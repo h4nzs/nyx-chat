@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { Conversation } from '@nyx/shared';
@@ -33,7 +33,7 @@ let nextBatchCursor = 0;
 
 function warnIfTruncated (response: GroupSyncResponse): void {
   if (response.truncated) {
-    console.warn('[GroupSync] Sebagian token belum tersinkron; batch yang gagal didahulukan pada sync berikutnya.');
+    console.warn('[GroupSync] Some tokens are not synced yet; the failed batch goes first on the next sync.');
   }
 }
 
@@ -77,7 +77,7 @@ async function refreshDueMemberships (tokens: string[], memberships: GroupSyncMe
   await Promise.all(due.map(async (membership) => {
     const token = tokens[membership.index]!;
     await anonymousPost('/api/groups/token/refresh', JSON.stringify({ token })).catch((error) => {
-      console.warn('[GroupSync] Refresh token anggota gagal:', error);
+      console.warn('[GroupSync] Member token refresh failed:', error);
     });
   }));
 }
@@ -137,7 +137,7 @@ async function syncBatch (
 ): Promise<GroupSyncResponse> {
   const proof = conversationId
     ? await takePrivacyPassProof(conversationId).catch((error) => {
-        console.warn('[PP] Bukti Privacy Pass tidak tersedia:', error);
+        console.warn('[PP] Privacy Pass proof is not available:', error);
         return undefined;
       })
     : undefined;
@@ -186,13 +186,13 @@ export async function syncGroupMemberships (
       nextBatchCursor = batchIndex;
       merged.truncated = true;
       lastError = error;
-      console.warn(`[GroupSync] Batch ${batchIndex + 1}/${totalBatches} gagal:`, error);
+      console.warn(`[GroupSync] Batch ${batchIndex + 1}/${totalBatches} failed:`, error);
       break;
     }
   }
 
   if (processed === totalBatches) nextBatchCursor = 0;
-  else if (processed === 0) throw lastError ?? new Error('Group sync gagal');
+  else if (processed === 0) throw lastError ?? new Error('Group sync failed');
   else warnIfTruncated(merged);
   merged.memberships.sort((a, b) => a.index - b.index);
   return merged;

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import {
@@ -32,7 +32,7 @@ export function pirEnabled(): boolean {
 
 function toIndex(oprfIndexHex: string): Uint8Array {
   if (!INDEX_HEX.test(oprfIndexHex)) {
-    throw new PirError('PIR_INDEX_INVALID', 'oprfIndex harus 32 byte hex huruf kecil');
+    throw new PirError('PIR_INDEX_INVALID', 'oprfIndex must be 32 bytes of lowercase hex');
   }
   const bytes = new Uint8Array(32);
   for (let offset = 0; offset < 32; offset += 1) {
@@ -66,7 +66,7 @@ async function postShare(
     });
   } catch (error) {
     if (error instanceof PirError) throw error;
-    throw new PirError('PIR_UNAVAILABLE', `query ${server.id} gagal`);
+    throw new PirError('PIR_UNAVAILABLE', `query ${server.id} failed`);
   }
   if (response.status < 200 || response.status >= 300) {
     throw new PirError('PIR_UNAVAILABLE', `query ${server.id} HTTP ${response.status}`);
@@ -79,14 +79,14 @@ function toHit(body: Uint8Array): UserSearchHit {
   try {
     parsed = JSON.parse(new TextDecoder().decode(body)) as unknown;
   } catch {
-    throw new PirError('PIR_TAMPERED', 'record bukan JSON');
+    throw new PirError('PIR_TAMPERED', 'record is not JSON');
   }
   if (!parsed || typeof parsed !== 'object') {
-    throw new PirError('PIR_TAMPERED', 'record bukan objek');
+    throw new PirError('PIR_TAMPERED', 'record is not an object');
   }
   const record = parsed as Record<string, unknown>;
   if (typeof record.id !== 'string' || record.id === '') {
-    throw new PirError('PIR_TAMPERED', 'record tanpa id');
+    throw new PirError('PIR_TAMPERED', 'record without an id');
   }
   const hit: UserSearchHit = { id: record.id };
   if (typeof record.encryptedProfile === 'string' || record.encryptedProfile === null) {
@@ -114,10 +114,10 @@ async function pairedManifests(
     fetchPirManifest(second, shard),
   ]);
   if (a.manifest.shardCount !== shardCount || b.manifest.shardCount !== shardCount) {
-    throw new PirError('PIR_DESYNC', 'shardCount berubah antar-request');
+    throw new PirError('PIR_DESYNC', 'shardCount changed between requests');
   }
   if (!pirManifestsAgree(a.manifest, b.manifest)) {
-    throw new PirError('PIR_DESYNC', `manifest shard ${shard} berbeda antar-server`);
+    throw new PirError('PIR_DESYNC', `manifest shard ${shard} differs between servers`);
   }
   checkPirEpoch(a.manifest);
   return a.manifest;
@@ -134,7 +134,7 @@ export async function pirSearch(oprfIndexHex: string): Promise<UserSearchHit | n
     fetchPirSummary(second),
   ]);
   if (summaryA.shardCount !== summaryB.shardCount || summaryA.epoch !== summaryB.epoch) {
-    throw new PirError('PIR_DESYNC', 'ringkasan manifest berbeda antar-server');
+    throw new PirError('PIR_DESYNC', 'manifest summary differs between servers');
   }
 
   const manifest = await pairedManifests(summaryA.shardCount, index);
@@ -149,13 +149,13 @@ export async function pirSearch(oprfIndexHex: string): Promise<UserSearchHit | n
       postShare(second, manifest.shard, q2),
     ]);
     if (a1.length !== manifest.recordBytes || a2.length !== manifest.recordBytes) {
-      throw new PirError('PIR_TAMPERED', 'panjang jawaban tidak sesuai manifest');
+      throw new PirError('PIR_TAMPERED', 'response length does not match the manifest');
     }
     let decoded;
     try {
       decoded = decodePirRecord(pirXor(a1, a2), index);
     } catch {
-      throw new PirError('PIR_TAMPERED', 'record gagal diverifikasi');
+      throw new PirError('PIR_TAMPERED', 'record verification failed');
     }
     if (decoded.status === 'ok') {
       notePirRoundTrip();

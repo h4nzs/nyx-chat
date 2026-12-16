@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 export type MetricType = 'counter' | 'gauge' | 'histogram';
@@ -44,18 +44,18 @@ type RejectionReason = 'unknown_metric' | 'unknown_label' | 'label_value' | 'wro
 
 function defineMetric(def: MetricDef): MetricDef {
   if (!METRIC_NAME_PATTERN.test(def.name)) {
-    throw new Error(`Nama metrik tidak sah (harus nyx_<snake_case>): ${def.name}`);
+    throw new Error(`Invalid metric name (must be nyx_<snake_case>): ${def.name}`);
   }
   if (metrics.has(def.name)) {
-    throw new Error(`Metrik sudah dideklarasikan: ${def.name}`);
+    throw new Error(`Metric already declared: ${def.name}`);
   }
   for (const label of def.labelNames) {
     if (!/^[a-z][a-z0-9_]*$/.test(label)) {
-      throw new Error(`Nama label tidak sah pada ${def.name}: ${label}`);
+      throw new Error(`Invalid label name on ${def.name}: ${label}`);
     }
   }
   if (def.type === 'histogram' && (!def.buckets || def.buckets.length === 0)) {
-    throw new Error(`Histogram ${def.name} harus punya buckets`);
+    throw new Error(`Histogram ${def.name} must have buckets`);
   }
   metrics.set(def.name, { def, series: new Map() });
   return def;
@@ -270,39 +270,39 @@ export function resetMetricsForTests(): void {
 
 export const METRICS_REJECTED = defineCounter(
   'nyx_metrics_rejected_total',
-  'Percobaan mencatat metrik dengan label tidak sah (indikasi kebocoran identitas ke metrik)',
+  'Attempts to record a metric with an invalid label (indicates identity leaking into metrics)',
   ['reason']
 );
 
 export const RELAY_OPS = defineCounter(
   'nyx_relay_ops_total',
-  'Operasi relay upstream yang diproses, per opcode',
+  'Upstream relay operations processed, per opcode',
   ['op', 'result']
 );
 
 export const SECURITY_BLOCKS = defineCounter(
   'nyx_security_blocks_total',
-  'Operasi yang diblokir pemeriksaan keamanan sesi/perangkat',
+  'Operations blocked by the session/device security check',
   ['op', 'reason']
 );
 
 // Buckets must match INGRESS_BUCKETS in the sidecar, or p95 is not comparable.
 export const WSS_INGRESS_SECONDS = defineHistogram(
   'nyx_wss_ingress_seconds',
-  'Latensi ingress jalur WSS: dari event socket.io diterima sampai handler selesai (validasi + rate limit + publish)',
+  'WSS path ingress latency: from socket.io event received to handler done (validate + rate limit + publish)',
   [0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5]
 );
 
 export const SWEEPER_DURATION = defineHistogram(
   'nyx_sweeper_duration_seconds',
-  'Durasi putaran sweeper sistem',
+  'Duration of the system sweeper cycle',
   [1, 5, 15, 30, 60, 120, 300],
   ['result']
 );
 
 export const SWEEPER_LAST_RUN = defineGauge(
   'nyx_sweeper_last_run_timestamp_seconds',
-  'Unix timestamp putaran sweeper terakhir yang selesai',
+  'Unix timestamp of the last finished sweeper round',
   ['result']
 );
 
@@ -325,172 +325,172 @@ export const PAYLOAD_OLDEST_CIPHERTEXT_SECONDS = defineGauge(
 
 export const BACKUP_OPS = defineCounter(
   'nyx_backup_ops_total',
-  'Operasi endpoint backup, per op dan hasil',
+  'Backup endpoint operations, per op and result',
   ['op', 'result']
 );
 
 export const LINK_HISTORY_OPS = defineCounter(
   'nyx_link_history_ops_total',
-  'Operasi arsip riwayat perangkat hasil link, per op dan hasil',
+  'Linked-device history archive operations, per op and result',
   ['op', 'result']
 );
 
 export const GROUP_RELEASE_DELAY_MS = defineHistogram(
   'nyx_group_release_delay_ms',
-  'Delay jitter rilis pesan grup yang benar-benar dipakai (ms)',
+  'Group message release jitter actually used (ms)',
   [0, 5, 10, 25, 50, 100, 250, 500, 1000, 2000]
 );
 
 export const KT_WRITES = defineCounter(
   'nyx_kt_writes_total',
-  'Penulisan entri log Key Transparency v2, per hasil',
+  'Key Transparency v2 log entry writes, per result',
   ['result']
 );
 
 export const KT_LAST_SUCCESS = defineGauge(
   'nyx_kt_last_success_timestamp_seconds',
-  'Unix timestamp penulisan log Key Transparency terakhir yang berhasil'
+  'Unix timestamp of the last successful Key Transparency log write'
 );
 
 export const KT_QUERIES = defineCounter(
   'nyx_kt_queries_total',
-  'Permintaan bukti Key Transparency (baca), per hasil',
+  'Key Transparency proof requests (read), per result',
   ['result']
 );
 
 export const KT_SNAPSHOT_UPLOAD = defineCounter(
   'nyx_kt_snapshot_upload_total',
-  'Unggahan arsip snapshot log Key Transparency ke R2, per hasil',
+  'Key Transparency log snapshot archive uploads to R2, per result',
   ['result']
 );
 
 export const KT_SNAPSHOT_DELETED = defineCounter(
   'nyx_kt_snapshot_deleted_total',
-  'Arsip snapshot log Key Transparency yang dihapus dari R2, per hasil',
+  'Key Transparency log snapshot archives deleted from R2, per result',
   ['result']
 );
 
 export const KT_SNAPSHOT_REMOTE_LATEST = defineGauge(
   'nyx_kt_snapshot_remote_latest_timestamp_seconds',
-  'Unix timestamp arsip snapshot log Key Transparency terbaru yang ada di R2'
+  'Unix timestamp of the newest Key Transparency log snapshot archive in R2'
 );
 
 export const REGISTRATION_GUARD_OBSERVED = defineCounter(
   'nyx_registration_guard_observed_total',
-  'Hasil evaluasi guard registrasi (shadow = keputusan hipotetis), per tindakan dan alasan',
+  'Registration guard evaluation results (shadow = hypothetical decision), per action and reason',
   ['action', 'reason']
 );
 
 export const SWEEPER_DELETED = defineCounter(
   'nyx_sweeper_deleted_rows_total',
-  'Baris yang dihapus sweeper sistem, per jenis',
+  'Rows deleted by the system sweeper, per kind',
   ['kind']
 );
 
 export const ADMIN_CLEANUP = defineCounter(
   'nyx_admin_cleanup_total',
-  'Pemanggilan pemeliharaan manual /api/admin/cleanup, per hasil',
+  'Manual maintenance calls to /api/admin/cleanup, per result',
   ['result']
 );
 
 export const ABUSE_GUARD_ENABLED = defineGauge(
   'nyx_abuse_guard_enabled',
-  'Guard anti-abuse registrasi menyala (1) atau off (0), per guard',
+  'Registration anti-abuse guard is on (1) or off (0), per guard',
   ['guard']
 );
 
 export const ATTESTATION_REGISTRATION = defineCounter(
   'nyx_attestation_registration_total',
-  'Hasil verifikasi attestation perangkat pada pendaftaran akun baru, per hasil dan alasan',
+  'Device attestation verification results on new account registration, per result and reason',
   ['result', 'reason']
 );
 
 export const ATTESTATION_ROOTS_EXPIRED_CERTS = defineGauge(
   'nyx_attestation_roots_expired_certs',
-  'Jumlah sertifikat root attestation di bundle yang sudah lewat validTo'
+  'Number of attestation root certificates in the bundle past validTo'
 );
 
 export const ATTESTATION_ROOTS_NEXT_UPDATE = defineGauge(
   'nyx_attestation_roots_next_update_timestamp_seconds',
-  'Tanggal nextUpdate FIDO MDS dari metadata bundle root attestation (detik epoch)'
+  'FIDO MDS nextUpdate date from the attestation root bundle metadata (epoch seconds)'
 );
 
 export const WSS_CAPABILITY = defineCounter(
   'nyx_wss_capability_total',
-  'Kapabilitas transport hasil negosiasi jalur WSS, per kapabilitas',
+  'Transport capabilities negotiated on the WSS path, per capability',
   ['capability']
 );
 
 export const CLIENT_VERSION_REJECTED = defineCounter(
   'nyx_client_version_rejected_total',
-  'Permintaan API yang ditolak karena versi klien di bawah minimum, per alasan',
+  'API requests rejected because the client version is below the minimum, per reason',
   ['result']
 );
 
 export const OHTTP_OPS = defineCounter(
   'nyx_ohttp_ops_total',
-  'Operasi OHTTP (config/relay/gateway/token), per jalur dan hasil',
+  'OHTTP operations (config/relay/gateway/token), per path and result',
   ['route', 'result']
 );
 
 export const OHTTP_CLIENT_TAG = defineCounter(
   'nyx_ohttp_client_tag_total',
-  'Request gateway OHTTP menurut status tag klien relay',
+  'OHTTP gateway requests by relay client tag',
   ['status']
 );
 
 export const PIR_QUERY = defineCounter(
   'nyx_pir_query_total',
-  'Proxy query share PIR ke sidecar, per hasil',
+  'PIR share query proxy to the sidecar, per result',
   ['result']
 );
 
 export const PIR_QUERY_SECONDS = defineHistogram(
   'nyx_pir_query_seconds',
-  'Durasi proxy query share PIR (detik)',
+  'PIR share query proxy duration (seconds)',
   [0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5]
 );
 
 export const PIR_REBUILD = defineCounter(
   'nyx_pir_rebuild_total',
-  'Rebuild dan pengiriman shard PIR, per hasil',
+  'PIR shard rebuild and delivery, per result',
   ['result']
 );
 
 export const PIR_REBUILD_SECONDS = defineHistogram(
   'nyx_pir_rebuild_seconds',
-  'Durasi rebuild dan pengiriman shard PIR (detik)',
+  'PIR shard rebuild and delivery duration (seconds)',
   [0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60]
 );
 
 export const PIR_LAST_REBUILD = defineGauge(
   'nyx_pir_last_rebuild_timestamp_seconds',
-  'Unix timestamp rebuild shard PIR terakhir yang berhasil'
+  'Unix timestamp of the last successful PIR shard rebuild'
 );
 
 export const PIR_ENTRIES = defineGauge(
   'nyx_pir_entries',
-  'Jumlah user ber-oprfIndex pada rebuild shard PIR terakhir'
+  'Number of users with an oprfIndex in the last PIR shard rebuild'
 );
 
 export const PIR_SHARDS = defineGauge(
   'nyx_pir_shards',
-  'Jumlah shard PIR yang dikirim pada rebuild terakhir'
+  'Number of PIR shards sent in the last rebuild'
 );
 
 export const PIR_MANIFEST_MISMATCH = defineCounter(
   'nyx_pir_manifest_mismatch_total',
-  'Manifest PIR yang ditolak proxy (tanda tangan/bentuk/shard tidak cocok)'
+  'PIR manifests rejected by the proxy (signature/shape/shard mismatch)'
 );
 
 export const GROUP_SYNC = defineCounter(
   'nyx_group_sync_total',
-  'Operasi token/sync grup (anonim), per hasil',
+  'Group token/sync operations (anonymous), per result',
   ['result']
 );
 
 export const PRIVACY_PASS = defineCounter(
   'nyx_privacy_pass_total',
-  'Operasi issuance/redemption Privacy Pass, per jalur dan hasil',
+  'Privacy Pass issuance/redemption operations, per path and result',
   ['route', 'result']
 );

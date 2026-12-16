@@ -1,11 +1,11 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { captureAutoDelete } from '../messagePipeline';
 
 describe('captureAutoDelete', () => {
-  it('menyalin penanda boolean lalu menghapus field dari parsed', () => {
+  it('copies the boolean flag then removes the field from parsed', () => {
     const parsed: Record<string, unknown> = { text: 'halo', autoDelete: true };
     const target: { autoDelete?: boolean } = {};
     captureAutoDelete(parsed, target);
@@ -13,13 +13,13 @@ describe('captureAutoDelete', () => {
     expect('autoDelete' in parsed).toBe(false);
   });
 
-  it('menerima representasi string "true"', () => {
+  it('accepts the string representation "true"', () => {
     const target: { autoDelete?: boolean } = {};
     captureAutoDelete({ autoDelete: 'true' }, target);
     expect(target.autoDelete).toBe(true);
   });
 
-  it('mengabaikan nilai lain tapi tetap menghapus field', () => {
+  it('ignores other values but still removes the field', () => {
     const parsed: Record<string, unknown> = { autoDelete: false };
     const target: { autoDelete?: boolean } = {};
     captureAutoDelete(parsed, target);
@@ -27,7 +27,7 @@ describe('captureAutoDelete', () => {
     expect('autoDelete' in parsed).toBe(false);
   });
 
-  it('menjaga collapse payload teks tetap bekerja setelah field dibuang', () => {
+  it('keeps text payload collapse working after the field is dropped', () => {
     const parsed: Record<string, unknown> = { text: 'halo', autoDelete: true };
     const target: { autoDelete?: boolean } = {};
     delete parsed.profileKey;
@@ -122,8 +122,8 @@ const baseTombstone = (id: string, extra: Record<string, unknown> = {}) => ({
 
 beforeEach(() => fakeMessages._rows.clear());
 
-describe('ShadowVault — persistensi penanda auto-delete (BUGFIX 2026-10-18)', () => {
-  it('menyimpan penanda ter-seal dan mengembalikannya sebagai true', async () => {
+describe('ShadowVault — auto-delete marker persistence (BUGFIX 2026-10-18)', () => {
+  it('stores the flag sealed and returns it as true', async () => {
     await shadowVault.upsertMessages([baseTombstone('m1', { autoDelete: true }) as never]);
 
     const raw = String(fakeMessages._rows.get('m1')?.autoDelete ?? '');
@@ -134,7 +134,7 @@ describe('ShadowVault — persistensi penanda auto-delete (BUGFIX 2026-10-18)', 
     expect(restored[0]!.autoDelete).toBe(true);
   });
 
-  it('baris lama tanpa kolom = bukan auto-delete', async () => {
+  it('old row without the column = not auto-delete', async () => {
     fakeMessages._rows.set('m-legacy', {
       id: 'm-legacy',
       conversationId: 'c1',
@@ -151,7 +151,7 @@ describe('ShadowVault — persistensi penanda auto-delete (BUGFIX 2026-10-18)', 
     expect(legacy!.autoDelete).toBe(false);
   });
 
-  it('update tanpa penanda mempertahankan nilai yang sudah tersimpan', async () => {
+  it('update without the flag keeps the stored value', async () => {
     await shadowVault.upsertMessages([baseTombstone('m1', { autoDelete: true }) as never]);
     const firstRaw = fakeMessages._rows.get('m1')?.autoDelete;
 

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 /**
@@ -42,12 +42,12 @@ for (const file of readdirSync(workflowsDir)) {
     const at = ref.lastIndexOf('@');
     const where = `${file}:${index + 1}`;
     if (at === -1) {
-      problems.push(`${where}: \`${ref}\` tanpa ref (pakai SHA atau tag)`);
+      problems.push(`${where}: \`${ref}\` has no ref (use a SHA or a tag)`);
       return;
     }
     const pin = ref.slice(at + 1);
     if (FLOATING.has(pin)) {
-      problems.push(`${where}: \`${ref}\` memakai ref bergerak — pin ke SHA (dan tulis tag-nya di komentar)`);
+      problems.push(`${where}: \`${ref}\` uses a moving ref — pin to a SHA (and write its tag in a comment)`);
     } else if (SHA.test(pin)) {
       shaPinned += 1;
     } else {
@@ -57,11 +57,11 @@ for (const file of readdirSync(workflowsDir)) {
 }
 
 if (problems.length > 0) {
-  console.error('Gate pin action gagal:');
+  console.error('Action pin gate failed:');
   for (const problem of problems) console.error(`  - ${problem}`);
   process.exit(1);
 }
 
 console.log(
-  `Gate pin action lulus (${shaPinned} action di-pin ke SHA, ${tagPinned} ke tag — tag boleh bergerak, prioritaskan SHA untuk job yang memegang rahasia).`
+  `Action pin gate passed (${shaPinned} actions pinned to a SHA, ${tagPinned} to a tag — tags can move, prefer SHA for jobs that hold secrets).`
 );

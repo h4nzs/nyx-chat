@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import test from 'node:test';
@@ -9,41 +9,41 @@ import { isAllowedOrigin } from '../src/utils/allowedOrigin.js';
 const prod = { corsOrigin: 'https://app.example.com', isProd: true };
 const dev = { corsOrigin: 'https://app.example.com', isProd: false };
 
-test('origin produksi NYX selalu diterima', () => {
+test('NYX production origins are always accepted', () => {
   for (const origin of [
-    'https://nyx-app.my.id',
-    'https://api.nyx-app.my.id',
-    'https://app.nyx-app.my.id',
-    'https://rt.nyx-app.my.id',
-    'https://storage.nyx-app.my.id',
+    'https://nyx.example',
+    'https://api.nyx.example',
+    'https://app.nyx.example',
+    'https://rt.nyx.example',
+    'https://storage.nyx.example',
   ]) {
     assert.equal(isAllowedOrigin(origin, prod), true, origin);
   }
 });
 
-test('CORS_ORIGIN tambahan diterima, origin asing ditolak', () => {
+test('extra CORS_ORIGIN accepted, foreign origins rejected', () => {
   assert.equal(isAllowedOrigin('https://app.example.com', prod), true);
   assert.equal(isAllowedOrigin('https://evil.example.org', prod), false);
 });
 
-test('localhost hanya diizinkan di luar production', () => {
+test('localhost is only allowed outside production', () => {
   assert.equal(isAllowedOrigin('http://localhost:5173', prod), false);
   assert.equal(isAllowedOrigin('http://localhost:5173', dev), true);
   assert.equal(isAllowedOrigin('http://localhost:4173', dev), true);
 });
 
-test('wildcard pada CORS_ORIGIN hanya cocok untuk domain itu', () => {
+test('a wildcard in CORS_ORIGIN only matches that domain', () => {
   const opts = { corsOrigin: 'https://*.example.com', isProd: true };
   assert.equal(isAllowedOrigin('https://chat.example.com', opts), true);
   assert.equal(isAllowedOrigin('https://example.com', opts), false);
   assert.equal(isAllowedOrigin('https://chat.example.com.evil.io', opts), false);
 });
 
-test('origin kosong (tanpa header Origin) diterima', () => {
+test('empty origin (no Origin header) accepted', () => {
   assert.equal(isAllowedOrigin('', prod), true);
 });
 
-test('entri kosong di CORS_ORIGIN tidak menjadi wildcard', () => {
+test('an empty entry in CORS_ORIGIN does not become a wildcard', () => {
   const opts = { corsOrigin: ['', ''], isProd: true };
   assert.equal(isAllowedOrigin('https://evil.example.org', opts), false);
 });

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import toast from 'react-hot-toast';
 import { CLIENT_VERSION_HEADER, CLIENT_VERSION_VALUE } from './clientVersion';
@@ -46,7 +46,7 @@ function combineWithTimeout(
   let timer: ReturnType<typeof setTimeout> | null = null;
   if (timeoutMs > 0) {
     timer = setTimeout(
-      () => controller.abort(new DOMException(`Request timeout setelah ${timeoutMs}ms`, 'TimeoutError')),
+      () => controller.abort(new DOMException(`Request timeout after ${timeoutMs}ms`, 'TimeoutError')),
       timeoutMs
     );
   }
@@ -157,7 +157,7 @@ export async function api<T = unknown>(
       if (!token) token = await getCsrfToken().catch(() => "");
       if (!token) {
         throw Object.assign(
-          new Error('CSRF_UNAVAILABLE: token CSRF tidak bisa diambil; request tidak dikirim'),
+          new Error('CSRF_UNAVAILABLE: CSRF token cannot be fetched; request not sent'),
           { status: 0 },
         );
       }
@@ -222,7 +222,7 @@ export async function api<T = unknown>(
     return await res.json();
   } catch (err) {
     if (err instanceof DOMException && err.name === 'TimeoutError') {
-      throw new ApiError(0, `Request timeout setelah ${timeoutMs}ms`);
+      throw new ApiError(0, `Request timeout after ${timeoutMs}ms`);
     }
     throw err;
   } finally {
@@ -254,7 +254,7 @@ export async function authFetch<T>(
           if (getLastRefreshFailureKind() !== 'transient') {
             if (onAuthFailure) await onAuthFailure();
           } else {
-            console.warn('[Auth] Refresh gagal transien — sesi dipertahankan.');
+            console.warn('[Auth] Transient refresh failure — session kept.');
           }
         }
       } catch (refreshErr) {

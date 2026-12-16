@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { getSodium } from '@lib/sodiumInitializer';
@@ -27,7 +27,7 @@ export async function computeSafetyNumberParts(
   const sodium = await getSodium();
 
   if (!peer.pqPublicKey || !peer.signingKeyV2) {
-    throw new Error('Peer belum mengunggah kunci PQ lengkap');
+    throw new Error('Peer has not uploaded full PQ keys yet');
   }
 
   const theirPqIdentityKey = sodium.from_base64(peer.pqPublicKey, sodium.base64_variants.URLSAFE_NO_PADDING);

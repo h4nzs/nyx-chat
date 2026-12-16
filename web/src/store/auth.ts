@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import { createWithEqualityFn } from "zustand/traditional";
 import { buildBundleV2Message, MinimalUserSchema, mlDsaGetPublicKey, PQ_V2_DOMAINS } from '@nyx/shared';
@@ -76,7 +76,7 @@ export async function setupAndUploadPreKeyBundle() {
     const pqIdentityKeyB64 = sodium.to_base64(pqIdentityKey, sodium.base64_variants.URLSAFE_NO_PADDING);
 
     const signingV2Keys = await getSigningV2KeyPair();
-    if (!signingV2Keys) throw new Error('Kunci verifikasi ML-DSA perangkat tidak tersedia.');
+    if (!signingV2Keys) throw new Error('Device ML-DSA verification key is unavailable.');
     const signingKeyV2B64 = sodium.to_base64(signingV2Keys.publicKey, sodium.base64_variants.URLSAFE_NO_PADDING);
     const message = buildBundleV2Message({
       pqIdentityKey,
@@ -183,13 +183,13 @@ async function settleWithin<T>(promise: Promise<T>, label: string, ms = 5000): P
       promise,
       new Promise<undefined>((resolve) => {
         timer = setTimeout(() => {
-          console.warn(`[logout] ${label} melewati ${ms} ms; dilanjutkan`);
+          console.warn(`[logout] ${label} exceeded ${ms} ms; continuing`);
           resolve(undefined);
         }, ms);
       }),
     ]);
   } catch (e) {
-    console.warn(`[logout] ${label} gagal:`, e);
+    console.warn(`[logout] ${label} failed:`, e);
     return undefined;
   } finally {
     if (timer) clearTimeout(timer);
@@ -472,7 +472,7 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
           (typeof status === 'number' && status >= 500) ||
           lastRefreshFailureKind === 'transient';
         if (transient && (get().user || localStorage.getItem("user"))) {
-          console.warn('[Bootstrap] Gangguan jaringan — sesi lokal dipertahankan, coba lagi nanti.');
+          console.warn('[Bootstrap] Network problem — local session kept, try again later.');
           set({ isBootstrapping: false });
           return;
         }
@@ -728,7 +728,7 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
 
     logout: async () => {
       let pushEndpoint: string | null = null;
-      logoutMark('mulai');
+      logoutMark('start');
       try {
         if (isPushSupported()) {
           const registration = await getReadyServiceWorker(1500);
@@ -742,9 +742,9 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
           }
         }
       } catch (e) {
-        console.warn('Push subscription tidak bisa dibaca saat logout:', e);
+        console.warn('Push subscription cannot be read on logout:', e);
       }
-      logoutMark(`push selesai (endpoint ${pushEndpoint ? 'ada' : 'tidak ada'})`);
+      logoutMark(`push done (endpoint ${pushEndpoint ? 'present' : 'absent'})`);
 
       try {
         logoutMark('POST /api/auth/logout');
@@ -756,7 +756,7 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
           "POST /api/auth/logout",
           8000,
         );
-        logoutMark('POST selesai');
+        logoutMark('POST done');
         if (pushEndpoint) {
           const registration = await getReadyServiceWorker(1500);
           if (registration) {
@@ -771,32 +771,32 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
 
         localStorage.removeItem('user');
         set({ user: null, accessToken: null, hasRestoredKeys: false });
-        try { disconnectSocket(); } catch (e) { console.warn('disconnectSocket saat logout gagal:', e); }
+        try { disconnectSocket(); } catch (e) { console.warn('disconnectSocket on logout failed:', e); }
         useConversationStore.getState().reset();
         useMessageStore.getState().reset();
-        logoutMark('reset state sinkron selesai');
+        logoutMark('sync state reset done');
 
         await settleWithin((async () => {
-          logoutMark('pembersihan lokal mulai');
+          logoutMark('local cleanup start');
           await clearKeys();
-          logoutMark('clearKeys selesai');
+          logoutMark('clearKeys done');
           await clearKtIdentifier();
-          logoutMark('clearKtIdentifier selesai');
-          logoutMark('clearKtStates mulai');
+          logoutMark('clearKtIdentifier done');
+          logoutMark('clearKtStates start');
           const { clearKtStates } = await import('../lib/ktMonitoring');
           await clearKtStates();
-          logoutMark('clearKtStates selesai');
+          logoutMark('clearKtStates done');
           const { clearPrivacyEvidence } = await import('../lib/privacyEvidence');
           await clearPrivacyEvidence();
-          logoutMark('clearPrivacyEvidence selesai');
+          logoutMark('clearPrivacyEvidence done');
           const { clearReconnectTimer } = await import('./connection');
           clearReconnectTimer();
-          logoutMark('clearReconnectTimer selesai');
+          logoutMark('clearReconnectTimer done');
           const { clearBlobCache } = await import('../utils/blobCache');
           clearBlobCache();
-          logoutMark('clearBlobCache selesai');
-        })(), "pembersihan sesi lokal", 10000);
-        logoutMark('selesai');
+          logoutMark('clearBlobCache done');
+        })(), "local session cleanup", 10000);
+        logoutMark('done');
       }
     },
 

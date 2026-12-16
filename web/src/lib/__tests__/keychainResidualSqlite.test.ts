@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -65,12 +65,12 @@ const {
   listPqDrSessionRows,
 } = await import('../keychainDb');
 
-describe('tabel keychain residual di KeyStore SQLite', () => {
+describe('residual keychain tables in the SQLite KeyStore', () => {
   beforeEach(() => {
     rows.clear();
   });
 
-  it('preKeys menyimpan byte kunci sebagai base64 dan menemukan id terbesar', async () => {
+  it('preKeys stores key bytes as base64 and finds the largest id', async () => {
     const privateKey = Uint8Array.from([0, 1, 2, 250]);
     await storeOneTimePreKey(7, privateKey, 'pq-public');
     await storeOneTimePreKey(12, Uint8Array.from([9]));
@@ -80,7 +80,7 @@ describe('tabel keychain residual di KeyStore SQLite', () => {
     expect(await getLastOtpkId()).toBe(12);
   });
 
-  it('messageKeys tetap byte mentah, bukan JSON', async () => {
+  it('messageKeys stay raw bytes, not JSON', async () => {
     const key = Uint8Array.from([5, 6, 7]);
     await storeMessageKey('msg-1', key);
 
@@ -88,7 +88,7 @@ describe('tabel keychain residual di KeyStore SQLite', () => {
     expect(rows.get('mk:msg-1')).toEqual(key);
   });
 
-  it('identityKeys bisa dibaca dan dibersihkan tanpa Dexie', async () => {
+  it('identityKeys can be read and cleared without Dexie', async () => {
     await saveProfileKey('user-1', 'profile-key');
     expect(await getProfileKey('user-1')).toBe('profile-key');
 
@@ -96,7 +96,7 @@ describe('tabel keychain residual di KeyStore SQLite', () => {
     expect(await getProfileKey('user-1')).toBeUndefined();
   });
 
-  it('pendingHeaders menyimpan JSON dan bisa dihapus', async () => {
+  it('pendingHeaders stores JSON and can be deleted', async () => {
     await storePendingHeader('conv-1', { n: 4, chainId: 'abc' });
     expect(await getPendingHeader('conv-1')).toEqual({ n: 4, chainId: 'abc' });
 
@@ -104,7 +104,7 @@ describe('tabel keychain residual di KeyStore SQLite', () => {
     expect(await getPendingHeader('conv-1')).toBeNull();
   });
 
-  it('state grup dan cache partisipan memakai prefix SQLite', async () => {
+  it('group state and participant cache use SQLite prefixes', async () => {
     await saveGroupReceiverState({
       id: 'conv-1_device-a',
       conversationId: 'conv-1' as never,
@@ -123,7 +123,7 @@ describe('tabel keychain residual di KeyStore SQLite', () => {
     expect([...rows.keys()].some((key) => key.startsWith('gs:conv-1'))).toBe(false);
   });
 
-  it('sesi PQ-DR disimpan per baris dan tidak mencampur percakapan', async () => {
+  it('PQ-DR sessions are stored per row and do not mix conversations', async () => {
     await putPqDrSessionRow({
       id: 'conv-1_device-a',
       conversationId: 'conv-1',

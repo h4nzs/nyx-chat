@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, it } from 'vitest';
@@ -18,7 +18,7 @@ const SECRET = 'A'.repeat(43);
 const SIGNER_PIN = 'B'.repeat(43);
 
 describe('buildDeviceLinkUrl', () => {
-  it('menaruh token di query dan rahasia di FRAGMEN (tidak dikirim ke server)', () => {
+  it('puts the token in the query and the secret in the FRAGMENT (not sent to the server)', () => {
     expect(buildDeviceLinkUrl('https://nyx.example/', TOKEN, SECRET)).toBe(
       `https://nyx.example/link?${LINK_TOKEN_QUERY_PARAM}=${TOKEN}#${LINK_SECRET_HASH_PARAM}=${SECRET}`,
     );
@@ -27,14 +27,14 @@ describe('buildDeviceLinkUrl', () => {
     );
   });
 
-  it('menambahkan hash kunci penanda tangan ke fragmen bila tersedia', () => {
+  it('adds the signer key hash to the fragment when available', () => {
     expect(buildDeviceLinkUrl('https://nyx.example', TOKEN, SECRET, SIGNER_PIN)).toBe(
       `https://nyx.example/link?${LINK_TOKEN_QUERY_PARAM}=${TOKEN}#${LINK_SECRET_HASH_PARAM}=${SECRET}&${LINK_SIGNER_PIN_HASH_PARAM}=${SIGNER_PIN}`,
     );
     expect(buildDeviceLinkUrl('https://nyx.example', TOKEN, SECRET)).not.toContain('&k=');
   });
 
-  it('meng-encode token (aman walau bentuknya menyimpang)', () => {
+  it('encodes the token (safe even if its shape is off)', () => {
     const url = buildDeviceLinkUrl('https://nyx.example', 'a b&c', SECRET);
     expect(url).toContain('%20');
     expect(url).toContain('%26');
@@ -42,7 +42,7 @@ describe('buildDeviceLinkUrl', () => {
 });
 
 describe('parseDeviceLinkSignerPin', () => {
-  it('membaca pin dari URL/fragmen, dan null bila tidak ada/rusak', () => {
+  it('reads the pin from URL/fragment, and null if missing/broken', () => {
     expect(
       parseDeviceLinkSignerPin(`https://nyx.example/link?t=${TOKEN}#s=${SECRET}&k=${SIGNER_PIN}`),
     ).toBe(SIGNER_PIN);
@@ -54,14 +54,14 @@ describe('parseDeviceLinkSignerPin', () => {
 });
 
 describe('parseDeviceLinkSecret', () => {
-  it('membaca rahasia dari URL penuh, fragmen mentah, dan path relatif', () => {
+  it('reads the secret from a full URL, raw fragment, and relative path', () => {
     expect(parseDeviceLinkSecret(`https://nyx.example/link?t=${TOKEN}#s=${SECRET}&k=${SIGNER_PIN}`)).toBe(SECRET);
     expect(parseDeviceLinkSecret(`/link?t=${TOKEN}#s=${SECRET}`)).toBe(SECRET);
     expect(parseDeviceLinkSecret(`#s=${SECRET}`)).toBe(SECRET);
     expect(parseDeviceLinkSecret(`s=${SECRET}`)).toBe(SECRET);
   });
 
-  it('null untuk tautan tanpa fragmen atau rahasia cacat (fail-closed)', () => {
+  it('null for a link without a fragment or a malformed secret (fail-closed)', () => {
     expect(parseDeviceLinkSecret(`https://nyx.example/link?t=${TOKEN}`)).toBeNull();
     expect(parseDeviceLinkSecret(`#s=short`)).toBeNull();
     expect(parseDeviceLinkSecret(`#s=${'!'.repeat(43)}`)).toBeNull();
@@ -72,7 +72,7 @@ describe('parseDeviceLinkSecret', () => {
 });
 
 describe('parseDeviceLinkToken', () => {
-  it('menerima URL penuh hasil scan', () => {
+  it('accepts a full scanned URL', () => {
     expect(parseDeviceLinkToken(`https://nyx.example/link?t=${TOKEN}`)).toBe(TOKEN);
     expect(parseDeviceLinkToken(`/link?t=${TOKEN}`)).toBe(TOKEN);
     expect(
@@ -80,19 +80,19 @@ describe('parseDeviceLinkToken', () => {
     ).toBe(TOKEN);
   });
 
-  it('menerima token mentah (input manual)', () => {
+  it('accepts a raw token (manual input)', () => {
     expect(parseDeviceLinkToken(TOKEN)).toBe(TOKEN);
     expect(parseDeviceLinkToken(`  ${TOKEN}  `)).toBe(TOKEN);
   });
 
-  it('kosong / null tidak menghasilkan token', () => {
+  it('empty / null produces no token', () => {
     expect(parseDeviceLinkToken(null)).toBeNull();
     expect(parseDeviceLinkToken(undefined)).toBeNull();
     expect(parseDeviceLinkToken('')).toBeNull();
     expect(parseDeviceLinkToken('   ')).toBeNull();
   });
 
-  it('tautan tanpa parameter t → null (bukan diperlakukan sebagai token)', () => {
+  it('link without a t parameter → null (not treated as a token)', () => {
     expect(parseDeviceLinkToken('https://nyx.example/login')).toBeNull();
     expect(parseDeviceLinkToken('/link?x=1')).toBeNull();
     expect(parseDeviceLinkToken('link?t=')).toBeNull();

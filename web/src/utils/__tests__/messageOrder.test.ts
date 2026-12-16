@@ -1,11 +1,11 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect } from 'vitest';
 import { compareMessagesByOrder, isPendingMessage } from '../messageOrder';
 
 describe('compareMessagesByOrder (B1)', () => {
-  it('pesan pending selalu di akhir (paling baru), bukan di atas riwayat', () => {
+  it('pending messages are always at the end (newest), not above the history', () => {
     const oldest = { seq: 1, createdAt: '2026-10-08T10:00:00.000Z' };
     const newest = { seq: 42, createdAt: '2026-10-08T10:00:00.000Z' };
     const pending = { id: 'temp_123', tempId: 123, optimistic: true, createdAt: '2026-10-08T11:00:00.000Z' };
@@ -16,32 +16,32 @@ describe('compareMessagesByOrder (B1)', () => {
     expect(sorted[1]).toBe(newest);
   });
 
-  it('deteksi pending lewat optimistic, tempId, atau id temp_', () => {
+  it('detects pending via optimistic, tempId, or a temp_ id', () => {
     expect(isPendingMessage({ optimistic: true })).toBe(true);
     expect(isPendingMessage({ tempId: 7 })).toBe(true);
     expect(isPendingMessage({ id: 'temp_7' })).toBe(true);
     expect(isPendingMessage({ id: 'uuid-7', seq: 3 })).toBe(false);
   });
 
-  it('baris legacy (seq 0) tetap di bawah pesan ber-seq', () => {
+  it('legacy rows (seq 0) stay below sequenced messages', () => {
     const legacy = { id: 'legacy-1', createdAt: '2026-10-08T09:00:00.000Z' };
     const seqed = { id: 'uuid-1', seq: 1, createdAt: '2026-10-08T09:00:00.000Z' };
     expect(compareMessagesByOrder(legacy, seqed)).toBeLessThan(0);
   });
 
-  it('createdAt kasar (bucket sama) tidak jadi penentu utama — seq yang menentukan', () => {
+  it('coarse createdAt (same bucket) is not the main tiebreaker — seq decides', () => {
     const a = { seq: 1, createdAt: '2026-10-08T10:00:00.000Z' };
     const b = { seq: 2, createdAt: '2026-10-08T10:00:00.000Z' };
     expect(compareMessagesByOrder(a, b)).toBeLessThan(0);
   });
 
-  it('saat rank sama, sentAt presisi dipakai sebagai tie-break', () => {
+  it('when rank is equal, precise sentAt is used as tie-break', () => {
     const a = { seq: 5, sentAt: 1_000, createdAt: '2026-10-08T10:00:00.000Z' };
     const b = { seq: 5, sentAt: 2_000, createdAt: '2026-10-08T10:00:00.000Z' };
     expect(compareMessagesByOrder(a, b)).toBeLessThan(0);
   });
 
-  it('dua pesan pending diurutkan berdasarkan sentAt', () => {
+  it('two pending messages are ordered by sentAt', () => {
     const first = { tempId: 1, optimistic: true, sentAt: 1000 };
     const second = { tempId: 2, optimistic: true, sentAt: 2000 };
     expect(compareMessagesByOrder(first, second)).toBeLessThan(0);

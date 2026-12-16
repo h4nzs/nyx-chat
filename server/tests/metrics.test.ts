@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { test } from 'node:test';
@@ -37,11 +37,11 @@ const rejectedTotal = (text: string, reason: string): number => {
   return match ? Number.parseInt(match[1]!, 10) : 0;
 };
 
-test('metrik: counter/gauge/histogram terekspos dengan format Prometheus', () => {
+test('metrics: counter/gauge/histogram exposed in Prometheus format', () => {
   resetMetricsForTests();
-  const counter = defineCounter('nyx_test_events_total', 'Hanya untuk test', ['kind']);
-  const gauge = defineGauge('nyx_test_queue_depth', 'Hanya untuk test');
-  const hist = defineHistogram('nyx_test_latency_seconds', 'Hanya untuk test', [0.5, 1, 5], ['op']);
+  const counter = defineCounter('nyx_test_events_total', 'For tests only', ['kind']);
+  const gauge = defineGauge('nyx_test_queue_depth', 'For tests only');
+  const hist = defineHistogram('nyx_test_latency_seconds', 'For tests only', [0.5, 1, 5], ['op']);
 
   incCounter(counter, { kind: 'a' });
   incCounter(counter, { kind: 'a' }, 4);
@@ -51,7 +51,7 @@ test('metrik: counter/gauge/histogram terekspos dengan format Prometheus', () =>
   observeHistogram(hist, 3, { op: 'relay' });
 
   const text = renderMetricsText();
-  assert.match(text, /# HELP nyx_test_events_total Hanya untuk test/);
+  assert.match(text, /# HELP nyx_test_events_total For tests only/);
   assert.match(text, /# TYPE nyx_test_events_total counter/);
   assert.match(text, /nyx_test_events_total\{kind="a"\} 5/);
   assert.match(text, /nyx_test_events_total\{kind="b"\} 1/);
@@ -65,7 +65,7 @@ test('metrik: counter/gauge/histogram terekspos dengan format Prometheus', () =>
   assert.match(text, /nyx_test_latency_seconds_count\{op="relay"\} 2/);
 });
 
-test('metrik: nilai label berbentuk identitas DITOLAK dan tercatat sebagai penolakan', () => {
+test('metrics: identity-shaped label values are REJECTED and recorded as rejections', () => {
   resetMetricsForTests();
   const before = rejectedTotal(renderMetricsText(), 'label_value');
 
@@ -75,7 +75,7 @@ test('metrik: nilai label berbentuk identitas DITOLAK dan tercatat sebagai penol
     token: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9',
     ipv4: '203.0.113.7',
     ipv6: '2001:db8::1',
-    email: 'han@nyx-app.my.id',
+    email: 'han@nyx.example',
   };
 
   for (const value of Object.values(forbiddenValues)) {
@@ -84,14 +84,14 @@ test('metrik: nilai label berbentuk identitas DITOLAK dan tercatat sebagai penol
 
   const text = renderMetricsText();
   const after = rejectedTotal(text, 'label_value');
-  assert.equal(after - before, Object.keys(forbiddenValues).length, 'setiap nilai identitas harus ditolak');
+  assert.equal(after - before, Object.keys(forbiddenValues).length, 'every identity value must be rejected');
 
   for (const value of Object.values(forbiddenValues)) {
-    assert.ok(!text.includes(value), `nilai terlarang bocor ke /metrics: ${value}`);
+    assert.ok(!text.includes(value), `forbidden value leaked into /metrics: ${value}`);
   }
 });
 
-test('metrik: kardinalitas terkendali — label tak terdeklarasi & label kurang ditolak', () => {
+test('metrics: bounded cardinality — undeclared labels & missing labels rejected', () => {
   resetMetricsForTests();
   const before = rejectedTotal(renderMetricsText(), 'label_value');
 
@@ -100,10 +100,10 @@ test('metrik: kardinalitas terkendali — label tak terdeklarasi & label kurang 
 
   const text = renderMetricsText();
   assert.equal(rejectedTotal(text, 'label_value') - before, 2);
-  assert.ok(!text.includes('uid='), 'label tak terdeklarasi tidak boleh muncul');
+  assert.ok(!text.includes('uid='), 'undeclared labels must not appear');
 });
 
-test('metrik: nilai label enum pendek tetap diterima (penjaga tidak over-blocking)', () => {
+test('metrics: short enum label values are still accepted (guard is not over-blocking)', () => {
   resetMetricsForTests();
   const before = rejectedTotal(renderMetricsText(), 'label_value');
   incCounter(RELAY_OPS, { op: '0x1', result: 'accepted' });
@@ -114,20 +114,20 @@ test('metrik: nilai label enum pendek tetap diterima (penjaga tidak over-blockin
   assert.match(text, /nyx_relay_ops_total\{op="0xb",result="blocked"\} 1/);
 });
 
-test('metrik: deklarasi ganda & nama tanpa prefix nyx_ ditolak saat definisi', () => {
-  assert.throws(() => defineCounter('events_total', 'tanpa prefix', []), /nyx_/);
-  assert.throws(() => defineCounter('nyx_test_events_total', 'duplikat', ['kind']), /sudah dideklarasikan/);
-  assert.throws(() => defineHistogram('nyx_test_hist_no_buckets', 'tanpa buckets', []), /buckets/);
+test('metrics: duplicate declarations & names without the nyx_ prefix are rejected at definition', () => {
+  assert.throws(() => defineCounter('events_total', 'no prefix', []), /nyx_/);
+  assert.throws(() => defineCounter('nyx_test_events_total', 'duplicate', ['kind']), /already declared/);
+  assert.throws(() => defineHistogram('nyx_test_hist_no_buckets', 'no buckets', []), /buckets/);
 });
 
-test('metrik: penulisan dengan tipe salah tercatat sebagai wrong_type, bukan crash', () => {
+test('metrics: writing with the wrong type is recorded as wrong_type, not a crash', () => {
   resetMetricsForTests();
   const before = rejectedTotal(renderMetricsText(), 'wrong_type');
   incCounter(SWEEPER_DURATION, { result: 'ok' });
   assert.equal(rejectedTotal(renderMetricsText(), 'wrong_type') - before, 1);
 });
 
-test('metrik: setGauge menimpa nilai (bukan menambah) dan timestamp masuk akal', () => {
+test('metrics: setGauge overwrites the value (not adds) and the timestamp is sane', () => {
   resetMetricsForTests();
   setGauge(SWEEPER_LAST_RUN, 1000, { result: 'ok' });
   setGauge(SWEEPER_LAST_RUN, 2000, { result: 'ok' });
@@ -135,22 +135,22 @@ test('metrik: setGauge menimpa nilai (bukan menambah) dan timestamp masuk akal',
   assert.match(text, /nyx_sweeper_last_run_timestamp_seconds\{result="ok"\} 2000/);
   assert.ok(!text.includes(' 1000'));
   const now = nowSeconds();
-  assert.ok(now > 1_700_000_000, 'timestamp unix detik (bukan milidetik)');
+  assert.ok(now > 1_700_000_000, 'unix seconds (not milliseconds)');
 });
 
-test('metrik: penolakan tidak menumbuhkan deret waktu tanpa batas (label reason tetap enum)', () => {
+test('metrics: rejections do not grow time series without bound (reason label stays an enum)', () => {
   resetMetricsForTests();
   for (let i = 0; i < 50; i++) {
-    incCounter(RELAY_OPS, { op: `user-${i}-bahkan-ini-panjang`, result: 'accepted' });
+    incCounter(RELAY_OPS, { op: `user-${i}-even-this-long-x`, result: 'accepted' });
   }
   const text = renderMetricsText();
   const rejectionSeries = text.match(/^nyx_metrics_rejected_total\{[^\n]*$/gm) ?? [];
-  assert.equal(rejectionSeries.length, 1, 'hanya satu deret penolakan (reason=label_value)');
+  assert.equal(rejectionSeries.length, 1, 'only one rejection series (reason=label_value)');
   assert.match(rejectionSeries[0]!, /reason="label_value"\} 50/);
   assert.equal(METRICS_REJECTED.name, 'nyx_metrics_rejected_total');
 });
 
-test('exporter: hidup di loopback, hanya melayani GET /metrics, dan bisa dimatikan', async () => {
+test('exporter: lives on loopback, serves only GET /metrics, and can be turned off', async () => {
   resetMetricsForTests();
   incCounter(RELAY_OPS, { op: '0x1', result: 'accepted' });
 
@@ -158,11 +158,11 @@ test('exporter: hidup di loopback, hanya melayani GET /metrics, dan bisa dimatik
   process.env.METRICS_HOST = '127.0.0.1';
   process.env.NODE_APP_INSTANCE = '0';
   const server = startMetricsServer();
-  assert.ok(server, 'exporter harus jalan pada port uji');
+  assert.ok(server, 'the exporter must run on the test port');
   await new Promise<void>((resolve) => server!.once('listening', () => resolve()));
 
   const host = metricsHost();
-  assert.equal(host, '127.0.0.1', 'default host wajib loopback');
+  assert.equal(host, '127.0.0.1', 'the default host must be loopback');
 
   const body = await new Promise<string>((resolve, reject) => {
     const req = request({ host, port: 19464, path: '/metrics', method: 'GET' }, (res) => {
@@ -188,7 +188,7 @@ test('exporter: hidup di loopback, hanya melayani GET /metrics, dan bisa dimatik
     req.on('error', reject);
     req.end();
   });
-  assert.equal(notFound, 404, 'path selain /metrics tidak dilayani');
+  assert.equal(notFound, 404, 'paths other than /metrics are not served');
 
   stopMetricsServer();
   delete process.env.METRICS_PORT;
@@ -199,18 +199,18 @@ test('exporter: hidup di loopback, hanya melayani GET /metrics, dan bisa dimatik
 test('exporter: port worker = METRICS_PORT + NODE_APP_INSTANCE', () => {
   assert.equal(metricsPortFor({ METRICS_PORT: '19464' }), 19464);
   assert.equal(metricsPortFor({ METRICS_PORT: '19464', NODE_APP_INSTANCE: '2' }), 19484);
-  assert.equal(metricsPortFor({ METRICS_PORT: '19464', NODE_APP_INSTANCE: 'rusak' }), 19464);
+  assert.equal(metricsPortFor({ METRICS_PORT: '19464', NODE_APP_INSTANCE: 'broken' }), 19464);
   assert.equal(metricsPortFor({ METRICS_PORT: '0', NODE_APP_INSTANCE: '2' }), 0);
 });
 
-test('exporter: METRICS_PORT=0 mematikan endpoint secara eksplisit', () => {
+test('exporter: METRICS_PORT=0 disables the endpoint explicitly', () => {
   process.env.METRICS_PORT = '0';
   const server = startMetricsServer();
   assert.equal(server, null);
   delete process.env.METRICS_PORT;
 });
 
-test('metrics-targets: file_sd berisi satu port per worker; METRICS_PORT=0 kosong', () => {
+test('metrics-targets: file_sd has one port per worker; METRICS_PORT=0 is empty', () => {
   const dir = mkdtempSync(join(tmpdir(), 'nyx-metrics-'));
   const script = fileURLToPath(new URL('../../scripts/metrics-targets.mjs', import.meta.url));
   const out = join(dir, 'nyx-api.json');

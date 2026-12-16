@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { test } from 'node:test';
@@ -22,7 +22,7 @@ function makeStore(initial: Record<string, string>) {
   };
 }
 
-test('consumeRecoveryNonce mengembalikan nonce kandidat pertama yang ada', async () => {
+test('consumeRecoveryNonce returns the first existing candidate nonce', async () => {
   const { store, calls } = makeStore({ 'recover_nonce:peppered': 'nonce-1' });
   const nonce = await consumeRecoveryNonce(store, ['raw', 'peppered']);
 
@@ -30,7 +30,7 @@ test('consumeRecoveryNonce mengembalikan nonce kandidat pertama yang ada', async
   assert.deepEqual(calls, ['recover_nonce:raw', 'recover_nonce:peppered']);
 });
 
-test('consumeRecoveryNonce hanya bisa dipakai sekali (paralel/retry)', async () => {
+test('consumeRecoveryNonce can be used only once (parallel/retry)', async () => {
   const { store } = makeStore({ 'recover_nonce:id': 'nonce-1' });
 
   const [first, second] = await Promise.all([
@@ -39,10 +39,10 @@ test('consumeRecoveryNonce hanya bisa dipakai sekali (paralel/retry)', async () 
   ]);
 
   assert.equal(first, 'nonce-1');
-  assert.equal(second, null, 'request kedua tidak boleh mendapat nonce yang sama');
+  assert.equal(second, null, 'the second request must not get the same nonce');
 });
 
-test('consumeRecoveryNonce mengembalikan null bila tidak ada kandidat', async () => {
+test('consumeRecoveryNonce returns null when there is no candidate', async () => {
   const { store } = makeStore({ 'recover_nonce:other': 'nonce-other' });
   assert.equal(await consumeRecoveryNonce(store, ['id']), null);
 });

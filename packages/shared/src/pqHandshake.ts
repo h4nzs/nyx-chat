@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 /**
@@ -68,7 +68,7 @@ export interface HandshakeV2Parsed extends HandshakeV2Ciphertexts {
 
 function assertLength(name: string, value: Uint8Array, expected: number): void {
   if (value.length !== expected) {
-    throw new Error(`x3dh v2: panjang ${name} tidak sah (${value.length}, harus ${expected})`);
+    throw new Error(`x3dh v2: invalid length for ${name} (${value.length}, must be ${expected})`);
   }
 }
 
@@ -105,13 +105,13 @@ export function serializeHandshakeV2(input: HandshakeV2Ciphertexts & { signature
 /** Parse wire v2. Throws on a bad magic byte, version or length. */
 export function deserializeHandshakeV2(buffer: Uint8Array): HandshakeV2Parsed {
   if (buffer.length < HANDSHAKE_V2_MIN_BYTES) {
-    throw new Error('x3dh v2: buffer handshake terlalu pendek');
+    throw new Error('x3dh v2: handshake buffer is too short');
   }
   if (buffer[0] !== HANDSHAKE_V2_MAGIC) {
-    throw new Error('x3dh v2: magic byte handshake tidak sah');
+    throw new Error('x3dh v2: invalid handshake magic byte');
   }
   if (buffer[1] !== HANDSHAKE_V2_VERSION) {
-    throw new Error('x3dh v2: versi handshake tidak didukung');
+    throw new Error('x3dh v2: unsupported handshake version');
   }
   const hasOtpk = (buffer[2]! & HANDSHAKE_V2_FLAG_OTPK) !== 0;
   const expected =
@@ -119,7 +119,7 @@ export function deserializeHandshakeV2(buffer: Uint8Array): HandshakeV2Parsed {
     HANDSHAKE_V2_CT_BYTES * (hasOtpk ? 3 : 2) +
     ML_DSA_65_SIGNATURE_BYTES;
   if (buffer.length !== expected) {
-    throw new Error(`x3dh v2: panjang handshake tidak sah (${buffer.length}, harus ${expected})`);
+    throw new Error(`x3dh v2: invalid handshake length (${buffer.length}, must be ${expected})`);
   }
   let offset = HANDSHAKE_V2_HEADER_BYTES;
   const ctId = buffer.slice(offset, offset + HANDSHAKE_V2_CT_BYTES);

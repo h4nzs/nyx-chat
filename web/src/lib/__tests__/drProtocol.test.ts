@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, it } from 'vitest';
@@ -19,20 +19,20 @@ describe('drProtocol — trimPaddedPlaintext (echo fix)', () => {
     expect(new TextDecoder().decode(trimmed)).toBe('{"content":"halo"}');
   });
 
-  it('passthrough bila buffer tidak ber-padded (tanpa marker)', () => {
+  it('passthrough when the buffer is not padded (no marker)', () => {
     const raw = new Uint8Array(encode('plain'));
     expect(Array.from(trimPaddedPlaintext(raw))).toEqual(Array.from(raw));
   });
 
-  it('passthrough bila semua byte nol (marker tidak ditemukan)', () => {
+  it('passthrough when all bytes are zero (marker not found)', () => {
     expect(trimPaddedPlaintext(new Uint8Array(8))).toEqual(new Uint8Array(8));
   });
 
-  it('buffer kosong → kosong', () => {
+  it('empty buffer → empty', () => {
     expect(trimPaddedPlaintext(new Uint8Array(0)).length).toBe(0);
   });
 
-  it('plaintext yang berakhiran byte data ≠ marker tidak terpangkas salah', () => {
+  it('plaintext ending in a data byte ≠ marker is not trimmed wrongly', () => {
     const raw = new Uint8Array(encode('ok{}}'));
     expect(Array.from(trimPaddedPlaintext(raw))).toEqual(Array.from(raw));
   });
@@ -45,33 +45,33 @@ const HS = {
 };
 
 describe('drProtocol — x3dh-until-confirmed', () => {
-  it('baru establish → wajib bawa handshake', () => {
+  it('just established → must carry the handshake', () => {
     expect(shouldIncludeHandshake({}, true)).toBe(true);
   });
 
-  it('state awal dengan salinan handshake → bawa', () => {
+  it('initial state with a handshake copy → carries it', () => {
     expect(shouldIncludeHandshake({ pendingHandshake: HS }, false)).toBe(true);
     expect(getHandshakePayload({ pendingHandshake: HS })).toEqual(HS);
   });
 
-  it('peer terkonfirmasi → berhenti membawa handshake', () => {
+  it('peer confirmed → stops carrying the handshake', () => {
     const state = { pendingHandshake: HS, peerSessionConfirmed: true };
     expect(shouldIncludeHandshake(state, false)).toBe(false);
     expect(getHandshakePayload(state)).toBeNull();
   });
 
-  it('tanpa salinan handshake (sisi penerima/bob) → tidak membawa x3dh', () => {
+  it('no handshake copy (receiver/bob side) → does not carry x3dh', () => {
     expect(shouldIncludeHandshake({}, false)).toBe(false);
     expect(getHandshakePayload({})).toBeNull();
   });
 
-  it('flag confirmed hilang tapi salinan ada → tetap bawa (aman, self-terminating)', () => {
+  it('confirmed flag missing but a copy exists → still carries it (safe, self-terminating)', () => {
     expect(getHandshakePayload({ pendingHandshake: HS })).toEqual(HS);
   });
 });
 
 describe('drProtocol — attachClientProtocolFields', () => {
-  it('bidang klien tidak ter-strip saat state worker di-persist ulang', () => {
+  it('client fields are not stripped when the worker state is re-persisted', () => {
     const workerState = {
       KEMs: { publicKey: 'pk', privateKey: 'sk' },
       RK: 'rk',
@@ -87,7 +87,7 @@ describe('drProtocol — attachClientProtocolFields', () => {
     expect((merged as unknown as Record<string, unknown>).Ns).toBe(3);
   });
 
-  it('patch menang atas nilai previous (mis. confirm saat decrypt sukses)', () => {
+  it('patch wins over previous values (e.g. confirm on successful decrypt)', () => {
     const merged = attachClientProtocolFields(
       { Ns: 4 },
       { pendingHandshake: HS, peerSessionConfirmed: false },

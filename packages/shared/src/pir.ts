@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 /**
@@ -60,7 +60,7 @@ export class PirRecordError extends Error {
 /** Record `ix`: domain-separated SHA-256 over the 32-byte OPRF index. */
 export function pirRecordIndexTag(oprfIndex: Uint8Array): Uint8Array {
   if (oprfIndex.length !== PIR_INDEX_BYTES) {
-    throw new PirRecordError('PIR_RECORD_INVALID', 'oprfIndex harus 32 byte');
+    throw new PirRecordError('PIR_RECORD_INVALID', 'oprfIndex must be 32 bytes');
   }
   const input = new Uint8Array(RECORD_INDEX_DOMAIN.length + oprfIndex.length);
   input.set(RECORD_INDEX_DOMAIN, 0);
@@ -71,10 +71,10 @@ export function pirRecordIndexTag(oprfIndex: Uint8Array): Uint8Array {
 /** Three candidate slots (ordered, unique) for one index in one shard. */
 export function pirRecordCandidates(oprfIndex: Uint8Array, slotCount: number): number[] {
   if (oprfIndex.length !== PIR_INDEX_BYTES) {
-    throw new PirRecordError('PIR_RECORD_INVALID', 'oprfIndex harus 32 byte');
+    throw new PirRecordError('PIR_RECORD_INVALID', 'oprfIndex must be 32 bytes');
   }
   if (!Number.isSafeInteger(slotCount) || slotCount < 1) {
-    throw new PirRecordError('PIR_RECORD_INVALID', 'slotCount tidak valid');
+    throw new PirRecordError('PIR_RECORD_INVALID', 'invalid slotCount');
   }
   const slots: number[] = [];
   const seen = new Set<number>();
@@ -93,7 +93,7 @@ export function pirRecordCandidates(oprfIndex: Uint8Array, slotCount: number): n
   }
   // A slotCount below 3 cannot give 3 unique slots; that is a config error.
   if (slots.length !== PIR_SLOT_CANDIDATES) {
-    throw new PirRecordError('PIR_RECORD_INVALID', 'slotCount terlalu kecil untuk 3 kandidat');
+    throw new PirRecordError('PIR_RECORD_INVALID', 'slotCount too small for 3 candidates');
   }
   return slots;
 }
@@ -113,11 +113,11 @@ export function encodePirRecord({ oprfIndex, body, recordBytes }: PirRecordInput
     recordBytes < PIR_MIN_RECORD_BYTES ||
     recordBytes > PIR_MAX_RECORD_BYTES
   ) {
-    throw new PirRecordError('PIR_RECORD_INVALID', 'recordBytes di luar batas');
+    throw new PirRecordError('PIR_RECORD_INVALID', 'recordBytes out of bounds');
   }
   const bodyLimit = recordBytes - PIR_RECORD_HEADER_BYTES - PIR_RECORD_TAG_BYTES;
   if (body.length > bodyLimit) {
-    throw new PirRecordError('PIR_RECORD_INVALID', 'body melebihi recordBytes');
+    throw new PirRecordError('PIR_RECORD_INVALID', 'body exceeds recordBytes');
   }
   const out = new Uint8Array(recordBytes);
   out[0] = PIR_RECORD_VERSION;
@@ -158,16 +158,16 @@ function equalsConstantTime(a: Uint8Array, b: Uint8Array): boolean {
  */
 export function decodePirRecord(bytes: Uint8Array, oprfIndex: Uint8Array): PirRecordDecode {
   if (bytes.length < PIR_MIN_RECORD_BYTES) {
-    throw new PirRecordError('PIR_RECORD_INVALID', 'record terlalu pendek');
+    throw new PirRecordError('PIR_RECORD_INVALID', 'record is too short');
   }
   if (allZero(bytes)) return { status: 'miss' };
   if (bytes[0] !== PIR_RECORD_VERSION) {
-    throw new PirRecordError('PIR_RECORD_INVALID', 'versi record tidak dikenal');
+    throw new PirRecordError('PIR_RECORD_INVALID', 'unknown record version');
   }
   const bodyLength = (bytes[33]! << 8) | bytes[34]!;
   const bodyLimit = bytes.length - PIR_RECORD_HEADER_BYTES - PIR_RECORD_TAG_BYTES;
   if (bodyLength > bodyLimit) {
-    throw new PirRecordError('PIR_RECORD_INVALID', 'panjang body melebihi record');
+    throw new PirRecordError('PIR_RECORD_INVALID', 'body length exceeds the record');
   }
   const tag = sha256(bytes.subarray(0, bytes.length - PIR_RECORD_TAG_BYTES));
   if (
@@ -176,7 +176,7 @@ export function decodePirRecord(bytes: Uint8Array, oprfIndex: Uint8Array): PirRe
       bytes.subarray(bytes.length - PIR_RECORD_TAG_BYTES),
     )
   ) {
-    throw new PirRecordError('PIR_RECORD_INVALID', 'checksum record salah');
+    throw new PirRecordError('PIR_RECORD_INVALID', 'wrong record checksum');
   }
   const expectedTag = pirRecordIndexTag(oprfIndex);
   if (!equalsConstantTime(bytes.subarray(1, 1 + PIR_INDEX_BYTES), expectedTag)) {
@@ -208,36 +208,36 @@ const HEX32 = /^[0-9a-f]{64}$/;
 
 function assertInteger(value: unknown, label: string, min: number): number {
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < min) {
-    throw new Error(`PIR manifest: ${label} tidak valid`);
+    throw new Error(`PIR manifest: invalid ${label}`);
   }
   return value;
 }
 
 export function parsePirManifest(raw: unknown): PirManifest {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    throw new Error('PIR manifest: bukan objek');
+    throw new Error('PIR manifest: not an object');
   }
   const obj = raw as Record<string, unknown>;
-  if (obj.suite !== PIR_SUITE) throw new Error('PIR manifest: suite tidak didukung');
+  if (obj.suite !== PIR_SUITE) throw new Error('PIR manifest: unsupported suite');
   const shard = assertInteger(obj.shard, 'shard', 0);
   const shardCount = assertInteger(obj.shardCount, 'shardCount', 1);
-  if (shard >= shardCount) throw new Error('PIR manifest: shard di luar shardCount');
+  if (shard >= shardCount) throw new Error('PIR manifest: shard outside shardCount');
   const slotCount = assertInteger(obj.slotCount, 'slotCount', PIR_SLOT_CANDIDATES);
   const recordBytes = assertInteger(obj.recordBytes, 'recordBytes', PIR_MIN_RECORD_BYTES);
   if (recordBytes > PIR_MAX_RECORD_BYTES) {
-    throw new Error('PIR manifest: recordBytes di luar batas');
+    throw new Error('PIR manifest: recordBytes out of bounds');
   }
   const epoch = assertInteger(obj.epoch, 'epoch', 1);
   const entryCount = assertInteger(obj.entryCount, 'entryCount', 0);
-  if (entryCount > slotCount) throw new Error('PIR manifest: entryCount melebihi slotCount');
+  if (entryCount > slotCount) throw new Error('PIR manifest: entryCount exceeds slotCount');
   if (typeof obj.dbRoot !== 'string' || !HEX32.test(obj.dbRoot)) {
-    throw new Error('PIR manifest: dbRoot bukan sha256 hex');
+    throw new Error('PIR manifest: dbRoot is not sha256 hex');
   }
   if (typeof obj.keyId !== 'string' || !HEX32.test(obj.keyId)) {
-    throw new Error('PIR manifest: keyId bukan sha256 hex');
+    throw new Error('PIR manifest: keyId is not sha256 hex');
   }
   if (typeof obj.operator !== 'string' || obj.operator.length === 0 || obj.operator.length > 64) {
-    throw new Error('PIR manifest: operator tidak valid');
+    throw new Error('PIR manifest: invalid operator');
   }
   return {
     suite: PIR_SUITE,
@@ -293,10 +293,10 @@ export function pirManifestsAgree(a: PirManifest, b: PirManifest): boolean {
  */
 export function pirShardFor(oprfIndex: Uint8Array, shardCount: number): number {
   if (oprfIndex.length !== PIR_INDEX_BYTES) {
-    throw new PirRecordError('PIR_RECORD_INVALID', 'oprfIndex harus 32 byte');
+    throw new PirRecordError('PIR_RECORD_INVALID', 'oprfIndex must be 32 bytes');
   }
   if (!Number.isSafeInteger(shardCount) || shardCount < 1) {
-    throw new PirRecordError('PIR_RECORD_INVALID', 'shardCount tidak valid');
+    throw new PirRecordError('PIR_RECORD_INVALID', 'invalid shardCount');
   }
   const digest = sha256(oprfIndex);
   const value = ((digest[0]! << 24) | (digest[1]! << 16) | (digest[2]! << 8) | digest[3]!) >>> 0;
@@ -311,14 +311,14 @@ export function pirShareLen(slotCount: number): number {
 /** `share[slot/8] ^= 1 << (slot%8)`: flip one bit without a copy. */
 export function pirShareToggle(share: Uint8Array, slot: number): void {
   const byte = slot >>> 3;
-  if (byte >= share.length) throw new PirRecordError('PIR_RECORD_INVALID', 'slot di luar share');
+  if (byte >= share.length) throw new PirRecordError('PIR_RECORD_INVALID', 'slot outside the share');
   share[byte] = share[byte]! ^ (1 << (slot & 7));
 }
 
 /** XOR two answers; a length mismatch means one server answered wrongly. */
 export function pirXor(a: Uint8Array, b: Uint8Array): Uint8Array {
   if (a.length !== b.length) {
-    throw new PirRecordError('PIR_RECORD_INVALID', 'panjang jawaban server berbeda');
+    throw new PirRecordError('PIR_RECORD_INVALID', 'server response length differs');
   }
   const out = new Uint8Array(a.length);
   for (let i = 0; i < a.length; i += 1) out[i] = a[i]! ^ b[i]!;
@@ -335,7 +335,7 @@ export function pirDbRoot(slots: Uint8Array[], recordBytes: number): string {
   length[3] = recordBytes & 0xff;
   hash.update(length);
   for (const slot of slots) {
-    if (slot.length !== recordBytes) throw new Error('PIR dbRoot: ukuran slot tidak seragam');
+    if (slot.length !== recordBytes) throw new Error('PIR dbRoot: non-uniform slot sizes');
     hash.update(slot);
   }
   return bytesToHex(hash.digest());

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
@@ -9,8 +9,8 @@ import { registerUser } from './helpers/registration';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const INDEX_HEX = /^[0-9a-f]{64}$/;
 
-test.describe('PIR dua server (docs/42 WP8)', () => {
-  test('mencari pengguna lewat XOR-PIR tanpa jalur pencarian biasa', async ({ page, context }) => {
+test.describe('Two-server PIR (docs/42 WP8)', () => {
+  test('find users via XOR-PIR without the regular search path', async ({ page, context }) => {
     test.setTimeout(360_000);
 
     const stamp = Date.now();

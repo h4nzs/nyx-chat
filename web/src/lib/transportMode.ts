@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { TransportOpCode } from '@nyx/shared';
@@ -37,7 +37,7 @@ export function resolveRelayOrigin(
   const cleaned = envUrl.replace(/\/api\/?$/, '').replace(/\/$/, '');
   if (cleaned) return cleaned;
   if (dev && windowOrigin) return windowOrigin;
-  return 'https://api.nyx-app.my.id';
+  return 'https://api.nyx.example';
 }
 
 export type OutgoingMapping =

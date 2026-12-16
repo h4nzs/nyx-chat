@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect } from 'vitest';
@@ -29,7 +29,7 @@ function toHex(u: Uint8Array): string {
 }
 
 describe('burner v2 — root key PQ-only', () => {
-  it('guest (X-Wing enc) dan host (X-Wing dec) menurunkan RK/CK yang sama', async () => {
+  it('guest (X-Wing enc) and host (X-Wing dec) derive the same RK/CK', async () => {
     const sodium = await getSodium();
     const hostKeypair = sodium.crypto_kem_xwing_keypair();
 
@@ -40,7 +40,7 @@ describe('burner v2 — root key PQ-only', () => {
     expect(toHex(guest.CKs)).toBe(toHex(host.CKr));
   });
 
-  it('RK v2 berbeda dari RK hybrid v1 (X25519 || X-Wing) untuk secret X-Wing yang sama', async () => {
+  it('v2 RK differs from the v1 hybrid RK (X25519 || X-Wing) for the same X-Wing secret', async () => {
     const sodium = await getSodium();
     const hostKeypair = sodium.crypto_kem_xwing_keypair();
 

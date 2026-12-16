@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
@@ -70,7 +70,7 @@ afterEach(() => {
 });
 
 describe('saveSpqrState / loadSpqrState', () => {
-  it('menulis setelah debounce, ter-seal, dan bisa dibaca utuh', async () => {
+  it('writes after debounce, sealed, and can be read back whole', async () => {
     await saveSpqrState({ sessionId: SESSION, state: stateBytes(7), now: 1000 });
     expect(putCount).toBe(0);
 
@@ -88,7 +88,7 @@ describe('saveSpqrState / loadSpqrState', () => {
     expect(loaded?.advanced).toBe(true);
   });
 
-  it('beberapa simpan dalam satu jendela = SATU tulis (state terakhir yang menang)', async () => {
+  it('several saves in one window = ONE write (last state wins)', async () => {
     await saveSpqrState({ sessionId: SESSION, state: stateBytes(1) });
     await saveSpqrState({ sessionId: SESSION, state: stateBytes(2) });
     await saveSpqrState({ sessionId: SESSION, state: stateBytes(3) });
@@ -98,7 +98,7 @@ describe('saveSpqrState / loadSpqrState', () => {
     expect((await loadSpqrState(SESSION))?.state).toEqual(stateBytes(3));
   });
 
-  it('flush memaksa tulis sebelum debounce habis', async () => {
+  it('flush forces a write before the debounce ends', async () => {
     await saveSpqrState({ sessionId: SESSION, state: stateBytes(9) });
     await flushSpqrState(SESSION);
     expect(putCount).toBe(1);
@@ -108,7 +108,7 @@ describe('saveSpqrState / loadSpqrState', () => {
     expect(putCount).toBe(1);
   });
 
-  it('state melampaui batas ditolak SEBELUM masuk antrean', async () => {
+  it('an over-limit state is rejected BEFORE entering the queue', async () => {
     await expect(
       saveSpqrState({
         sessionId: SESSION,
@@ -120,14 +120,14 @@ describe('saveSpqrState / loadSpqrState', () => {
     expect(putCount).toBe(0);
   });
 
-  it('sessionId kosong ditolak (nilai ini jadi bagian kunci baris)', async () => {
+  it('empty sessionId is rejected (this value is part of the row key)', async () => {
     await expect(saveSpqrState({ sessionId: '', state: stateBytes(1) })).rejects.toThrow(
       SpqrStateError
     );
   });
 
-  it('state rusak / tidak bisa dibuka = undefined, bukan "state kosong"', async () => {
-    rows.set(`${SPQR_STATE_KEY_PREFIX}${SESSION}`, { key: 'x', value: 'bukan-ENC1' });
+  it('corrupt / unopenable state = undefined, not an "empty state"', async () => {
+    rows.set(`${SPQR_STATE_KEY_PREFIX}${SESSION}`, { key: 'x', value: 'not-ENC1' });
     expect(await loadSpqrState(SESSION)).toBeUndefined();
 
     rows.set(`${SPQR_STATE_KEY_PREFIX}${SESSION}`, { key: 'x', value: 'ENC1:' + Buffer.from('{"v":"v9","s":"AA=="}').toString('base64') });
@@ -137,13 +137,13 @@ describe('saveSpqrState / loadSpqrState', () => {
     expect(await loadSpqrState(SESSION)).toBeUndefined();
   });
 
-  it('sesi tanpa state = undefined', async () => {
-    expect(await loadSpqrState('belum-ada')).toBeUndefined();
+  it('session without state = undefined', async () => {
+    expect(await loadSpqrState('not-yet')).toBeUndefined();
   });
 });
 
-describe('hapus state', () => {
-  it('deleteSpqrState membatalkan tulis yang tertunda untuk sesi itu', async () => {
+describe('delete state', () => {
+  it('deleteSpqrState cancels the pending write for that session', async () => {
     await saveSpqrState({ sessionId: SESSION, state: stateBytes(4) });
     await deleteSpqrState(SESSION);
     await vi.advanceTimersByTimeAsync(SPQR_STATE_WRITE_DEBOUNCE_MS);
@@ -152,7 +152,7 @@ describe('hapus state', () => {
     expect(await loadSpqrState(SESSION)).toBeUndefined();
   });
 
-  it('clearSpqrStates hanya menghapus baris ber-prefix braid', async () => {
+  it('clearSpqrStates only deletes braid-prefixed rows', async () => {
     rows.set('nyx_peer_identity_v1', { key: 'nyx_peer_identity_v1', value: 'ENC1:lain' });
     await saveSpqrState({ sessionId: 'a', state: stateBytes(1) });
     await saveSpqrState({ sessionId: 'b', state: stateBytes(2) });
@@ -166,8 +166,8 @@ describe('hapus state', () => {
   });
 });
 
-describe('arsip era braid (N5-01)', () => {
-  it('rotate memindahkan state aktif ke arsip dan mengosongkan baris aktif', async () => {
+describe('braid era archive (N5-01)', () => {
+  it('rotate moves the active state to the archive and empties the active row', async () => {
     await saveSpqrState({ sessionId: SESSION, state: stateBytes(1), advanced: true });
     await flushSpqrState(SESSION);
 
@@ -179,14 +179,14 @@ describe('arsip era braid (N5-01)', () => {
     expect(archived[0]?.state).toEqual(stateBytes(1));
   });
 
-  it('rotate men-flush tulis yang masih menunggu debounce', async () => {
+  it('rotate flushes writes still waiting for debounce', async () => {
     await saveSpqrState({ sessionId: SESSION, state: stateBytes(5), advanced: true });
     await rotateSpqrStateForNewSession(SESSION);
 
     expect((await loadArchivedSpqrStates(SESSION))[0]?.state).toEqual(stateBytes(5));
   });
 
-  it('FIFO: era terbaru di slot 0 dan jumlah arsip dibatasi', async () => {
+  it('FIFO: newest era in slot 0 and the archive count is limited', async () => {
     for (let era = 0; era <= SPQR_STATE_ARCHIVE_SLOTS; era++) {
       await saveSpqrState({ sessionId: SESSION, state: stateBytes(era), advanced: true });
       await flushSpqrState(SESSION);
@@ -202,7 +202,7 @@ describe('arsip era braid (N5-01)', () => {
     ]);
   });
 
-  it('arsip ter-seal dan tidak memuat state plaintext', async () => {
+  it('archive is sealed and contains no plaintext state', async () => {
     await saveSpqrState({ sessionId: SESSION, state: stateBytes(7), advanced: true });
     await flushSpqrState(SESSION);
     await rotateSpqrStateForNewSession(SESSION);
@@ -213,12 +213,12 @@ describe('arsip era braid (N5-01)', () => {
     expect(String(row!.value)).not.toContain(Buffer.from(stateBytes(7)).toString('base64').slice(0, 12));
   });
 
-  it('rotate tanpa state aktif tidak membuat arsip kosong', async () => {
-    await rotateSpqrStateForNewSession('sesi-baru');
-    expect(await loadArchivedSpqrStates('sesi-baru')).toEqual([]);
+  it('rotate without an active state does not create an empty archive', async () => {
+    await rotateSpqrStateForNewSession('session-new');
+    expect(await loadArchivedSpqrStates('session-new')).toEqual([]);
   });
 
-  it('clearSpqrStates ikut menghapus arsip era', async () => {
+  it('clearSpqrStates also deletes the era archive', async () => {
     await saveSpqrState({ sessionId: SESSION, state: stateBytes(3), advanced: true });
     await flushSpqrState(SESSION);
     await rotateSpqrStateForNewSession(SESSION);
@@ -230,7 +230,7 @@ describe('arsip era braid (N5-01)', () => {
     expect(await loadSpqrState(SESSION)).toBeUndefined();
   });
 
-  it('rotate era baru tanpa lalu lintas tidak menggeser arsip', async () => {
+  it('rotating to a new era without traffic does not shift the archive', async () => {
     await saveSpqrState({ sessionId: SESSION, state: stateBytes(1), advanced: true });
     await flushSpqrState(SESSION);
     await rotateSpqrStateForNewSession(SESSION);
@@ -249,7 +249,7 @@ describe('arsip era braid (N5-01)', () => {
     expect(await loadSpqrState(SESSION)).toBeUndefined();
   });
 
-  it('rotate setelah era maju tetap menggeser arsip', async () => {
+  it('rotate after the era advanced still shifts the archive', async () => {
     await saveSpqrState({ sessionId: SESSION, state: stateBytes(1), advanced: true });
     await flushSpqrState(SESSION);
     await rotateSpqrStateForNewSession(SESSION);
@@ -263,7 +263,7 @@ describe('arsip era braid (N5-01)', () => {
     expect(archived.every((record) => record.advanced)).toBe(true);
   });
 
-  it('simpan tanpa penanda dianggap maju: era lama tetap diarsipkan', async () => {
+  it('save without a flag is treated as advanced: the old era is still archived', async () => {
     await saveSpqrState({ sessionId: SESSION, state: stateBytes(1) });
     await flushSpqrState(SESSION);
     await rotateSpqrStateForNewSession(SESSION);
@@ -271,7 +271,7 @@ describe('arsip era braid (N5-01)', () => {
     expect((await loadArchivedSpqrStates(SESSION)).map((record) => record.state[0])).toEqual([1]);
   });
 
-  it('penanda false eksplisit menang atas default konservatif', async () => {
+  it('an explicit false flag beats the conservative default', async () => {
     await saveSpqrState({ sessionId: SESSION, state: stateBytes(1), advanced: true });
     await flushSpqrState(SESSION);
     await rotateSpqrStateForNewSession(SESSION);

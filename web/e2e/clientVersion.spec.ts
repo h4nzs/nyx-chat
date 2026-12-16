@@ -1,12 +1,12 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { test, expect } from '@playwright/test';
 
-test.describe('Gerbang versi klien (426)', () => {
+test.describe('Client version gate (426)', () => {
   test.setTimeout(120_000);
 
-  test('CLIENT_TOO_OLD menampilkan layar penuh tanpa jalan keluar', async ({ page }) => {
+  test('CLIENT_TOO_OLD shows a full-screen block with no way out', async ({ page }) => {
     await page.route('**/api/auth/login', async (route) => {
       await route.fulfill({
         status: 426,
@@ -27,7 +27,7 @@ test.describe('Gerbang versi klien (426)', () => {
     await expect(dialog.getByRole('button', { name: /continue without sending/i })).toHaveCount(0);
   });
 
-  test('CLIENT_VERSION_REQUIRED bisa ditutup untuk lanjut membaca', async ({ page }) => {
+  test('CLIENT_VERSION_REQUIRED can be dismissed to keep reading', async ({ page }) => {
     await page.route('**/api/auth/login', async (route) => {
       await route.fulfill({
         status: 426,

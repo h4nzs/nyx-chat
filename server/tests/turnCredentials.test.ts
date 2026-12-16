@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { test } from 'node:test';
@@ -16,7 +16,7 @@ import {
   parseTurnUrls,
 } from '../src/utils/turnCredentials.js';
 
-const SECRET = 'coturn-static-auth-secret-yang-panjang';
+const SECRET = 'coturn-static-auth-secret-that-is-long';
 
 function coturnExpectedCredential(secret: string, username: string): string {
   return createHmac('sha1', secret).update(username).digest('base64');
@@ -36,19 +36,19 @@ test('mintTurnCredential: username <expiry>:<tag> & credential HMAC-SHA1 base64'
   assert.equal(cred.ttlSeconds, 600);
 });
 
-test('mintTurnCredential: userId mentah tidak pernah masuk username', () => {
-  const userId = 'user-uuid-yang-harusnya-tidak-muncul';
+test('mintTurnCredential: raw userId never enters the username', () => {
+  const userId = 'user-uuid-that-must-not-appear';
   const cred = mintTurnCredential({ secret: SECRET, identityTag: 'HASHED_TAG', nowSeconds: 1 });
   assert.ok(!cred.username.includes(userId));
   assert.ok(cred.username.endsWith(':HASHED_TAG'));
 });
 
-test('mintTurnCredential: secret/tag kosong ditolak (fail-closed)', () => {
+test('mintTurnCredential: empty secret/tag rejected (fail-closed)', () => {
   assert.throws(() => mintTurnCredential({ secret: '', identityTag: 'tag' }));
   assert.throws(() => mintTurnCredential({ secret: SECRET, identityTag: '' }));
 });
 
-test('clampTurnTtl menjepit ke rentang sah dan default untuk nilai tak sah', () => {
+test('clampTurnTtl clamps to a valid range and defaults on invalid values', () => {
   assert.equal(clampTurnTtl(undefined), DEFAULT_TURN_TTL_SECONDS);
   assert.equal(clampTurnTtl(null), DEFAULT_TURN_TTL_SECONDS);
   assert.equal(clampTurnTtl(Number.NaN), DEFAULT_TURN_TTL_SECONDS);
@@ -59,27 +59,27 @@ test('clampTurnTtl menjepit ke rentang sah dan default untuk nilai tak sah', () 
   assert.equal(cred.expiresAt, MIN_TURN_TTL_SECONDS);
 });
 
-test('parseTurnUrls: hanya turn/turns, trim, dedup, buang sampah', () => {
+test('parseTurnUrls: only turn/turns, trim, dedup, drop garbage', () => {
   const urls = parseTurnUrls(
-    'turn:turn.nyx-app.my.id:3478?transport=udp, turns:turn.nyx-app.my.id:5349\n' +
-      'turn:turn.nyx-app.my.id:3478?transport=udp, https://salah.tempel, stun:stun.nyx-app.my.id:3478'
+    'turn:turn.nyx.example:3478?transport=udp, turns:turn.nyx.example:5349\n' +
+      'turn:turn.nyx.example:3478?transport=udp, https://wrong.place, stun:stun.nyx.example:3478'
   );
   assert.deepEqual(urls, [
-    'turn:turn.nyx-app.my.id:3478?transport=udp',
-    'turns:turn.nyx-app.my.id:5349',
+    'turn:turn.nyx.example:3478?transport=udp',
+    'turns:turn.nyx.example:5349',
   ]);
   assert.deepEqual(parseTurnUrls(undefined), []);
   assert.deepEqual(parseTurnUrls(''), []);
 });
 
-test('isCoturnConfigured butuh secret DAN minimal satu URL', () => {
+test('isCoturnConfigured needs a secret AND at least one URL', () => {
   assert.equal(isCoturnConfigured(SECRET, ['turn:x:3478']), true);
   assert.equal(isCoturnConfigured(undefined, ['turn:x:3478']), false);
   assert.equal(isCoturnConfigured('', ['turn:x:3478']), false);
   assert.equal(isCoturnConfigured(SECRET, []), false);
 });
 
-test('buildTurnIceServers: satu entri multi-URL, urls kosong → tanpa entri', () => {
+test('buildTurnIceServers: one multi-URL entry, empty urls → no entry', () => {
   const cred = mintTurnCredential({ secret: SECRET, identityTag: 't', ttlSeconds: 600, nowSeconds: 100 });
   const servers = buildTurnIceServers(['turn:a:3478', 'turns:a:5349'], cred);
   assert.equal(servers.length, 1);

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { test } from 'node:test';
@@ -74,7 +74,7 @@ function makeDb (rows: MailboxRow[] = []): { db: MailboxDb; rows: MailboxRow[]; 
   return { db, rows, created };
 }
 
-test('validasi: kind tertutup, tag 43-char, payload base64url ≤ 8 KB', () => {
+test('validation: closed kind set, 43-char tag, base64url payload ≤ 8 KB', () => {
   assert.equal(validateMailboxItems([]).ok, false);
   assert.deepEqual(
     validateMailboxItems([{ kind: 'CHAT', payload: PAYLOAD }]),
@@ -85,7 +85,7 @@ test('validasi: kind tertutup, tag 43-char, payload base64url ≤ 8 KB', () => {
     { ok: false, reason: 'bad_tag' }
   );
   assert.deepEqual(
-    validateMailboxItems([{ kind: 'KEY_ENVELOPE', payload: 'bukan+base64url' }]),
+    validateMailboxItems([{ kind: 'KEY_ENVELOPE', payload: 'not+base64url' }]),
     { ok: false, reason: 'payload_not_base64url' }
   );
   const tooBig = 'A'.repeat(Math.ceil((MAILBOX_MAX_PAYLOAD_BYTES + 10) * 4 / 3));
@@ -101,7 +101,7 @@ test('validasi: kind tertutup, tag 43-char, payload base64url ≤ 8 KB', () => {
   if (ok.ok) assert.deepEqual(ok.items[0], { kind: 'KEY_ENVELOPE', tag: TAG, payload: PAYLOAD });
 });
 
-test('post: TTL 7 hari, epoch dari pemanggil, TIDAK ada kolom pengirim', async () => {
+test('post: TTL 7 days, epoch from the caller, NO sender column', async () => {
   const { db, created } = makeDb();
   const now = new Date('2026-10-24T00:00:00Z');
   const written = await postMailboxItems(db, {
@@ -118,10 +118,10 @@ test('post: TTL 7 hari, epoch dari pemanggil, TIDAK ada kolom pengirim', async (
   assert.equal(data.epoch, 3);
   assert.equal(data.tag, TAG);
   assert.equal(new Date(data.expiresAt as Date).getTime(), now.getTime() + MAILBOX_TTL_MS);
-  assert.ok(!('senderId' in data) && !('userId' in data), 'mailbox tidak boleh menyimpan pengirim');
+  assert.ok(!('senderId' in data) && !('userId' in data), 'the mailbox must not store the sender');
 });
 
-test('post: seluruh batch ditulis lewat satu createMany', async () => {
+test('post: the whole batch is written via one createMany', async () => {
   let calls = 0;
   const { db, rows } = makeDb();
   const createMany = db.groupMailboxItem.createMany;
@@ -141,11 +141,11 @@ test('post: seluruh batch ditulis lewat satu createMany', async () => {
   });
 
   assert.equal(written, 3);
-  assert.equal(calls, 1, 'satu query untuk satu batch post');
+  assert.equal(calls, 1, 'one query for one post batch');
   assert.equal(rows.length, 3);
 });
 
-test('pull: hanya epoch berjalan, TTL dihormati, cursor maju', async () => {
+test('pull: current epoch only, TTL respected, cursor advances', async () => {
   const now = new Date('2026-10-24T12:00:00Z');
   const { db } = makeDb([
     {
@@ -201,10 +201,10 @@ test('pull: hanya epoch berjalan, TTL dihormati, cursor maju', async () => {
     cursor: parseMailboxCursor(first.nextCursor!)!,
     now,
   });
-  assert.deepEqual(second.items, [], 'cursor maju tidak mengulang item');
+  assert.deepEqual(second.items, [], 'an advanced cursor does not repeat items');
 });
 
-test('pull: cursor komposit tidak melewati item dengan createdAt sama', async () => {
+test('pull: composite cursor does not skip items with the same createdAt', async () => {
   const now = new Date('2026-10-24T12:00:00Z');
   const sameTime = new Date(now.getTime() - 60_000);
   const { db } = makeDb([
@@ -241,10 +241,10 @@ test('pull: cursor komposit tidak melewati item dengan createdAt sama', async ()
     cursor: parseMailboxCursor(first.nextCursor!)!,
     now,
   });
-  assert.deepEqual(second.items.map((item) => item.id), ['item-b'], 'batch createdAt sama tidak boleh terlewat');
+  assert.deepEqual(second.items.map((item) => item.id), ['item-b'], 'a batch with the same createdAt must not be skipped');
 });
 
-test('pull: batas byte memotong halaman (truncated=true)', async () => {
+test('pull: byte limit truncates the page (truncated=true)', async () => {
   const now = new Date('2026-10-24T12:00:00Z');
   const big = 'A'.repeat(10_000);
   const rows = Array.from({ length: 40 }, (_, index) => ({
@@ -260,12 +260,12 @@ test('pull: batas byte memotong halaman (truncated=true)', async () => {
   const { db } = makeDb(rows);
 
   const page = await pullMailboxItems(db, { conversationId: 'conv-1', epoch: 0, now });
-  assert.ok(page.items.length < rows.length, 'halaman dipotong di bawah jumlah item');
+  assert.ok(page.items.length < rows.length, 'the page is truncated below the item count');
   assert.equal(page.truncated, true);
   assert.ok(page.items.reduce((sum, item) => sum + item.payload.length, 0) <= 262_144);
 });
 
-test('GC: hapus hanya item yang sudah kedaluwarsa', async () => {
+test('GC: deletes only expired items', async () => {
   const now = new Date('2026-10-24T12:00:00Z');
   const { db, rows } = makeDb([
     {

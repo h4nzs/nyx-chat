@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { test } from 'node:test';
@@ -7,26 +7,26 @@ import { readFileSync } from 'node:fs';
 
 import { buildPushPayload, buildPushChallengePayload } from '../src/utils/sendPushNotification.js';
 
-test('[T3] payload push tanpa id percakapan/pesan (jalur terenkripsi)', () => {
+test('[T3] push payload without conversation/message ids (encrypted path)', () => {
   const payload = buildPushPayload(
     {
       type: 'ENCRYPTED_MESSAGE',
-      conversationId: 'conv-rahasia',
+      conversationId: 'conv-secret',
       data: { pushPayloadMap: { device1: 'opaque-cipher' } },
     },
     'opaque-cipher',
     'token-opaque'
   );
   const json = JSON.stringify(payload);
-  assert.doesNotMatch(json, /conversationId|messageId|conv-rahasia/, 'tidak ada id di payload');
+  assert.doesNotMatch(json, /conversationId|messageId|conv-secret/, 'no ids in the payload');
   assert.equal(payload.data.encryptedPushPayload, 'opaque-cipher');
-  assert.equal(payload.data.pushToken, 'token-opaque', 'deep link lewat token opaque');
+  assert.equal(payload.data.pushToken, 'token-opaque', 'deep link over an opaque token');
   assert.equal(payload.type, 'ENCRYPTED_MESSAGE');
 });
 
-test('[T3] payload push generik juga hanya sinyal "ada pesan"', () => {
+test('[T3] generic push payload is also only a "message present"', () => {
   const payload = buildPushPayload({ type: 'GENERIC_MESSAGE' }, undefined);
-  assert.deepEqual(payload.data, {}, 'tanpa data tambahan');
+  assert.deepEqual(payload.data, {}, 'no extra data');
   assert.equal(payload.type, 'GENERIC_MESSAGE');
   assert.doesNotMatch(JSON.stringify(payload), /conversationId|messageId/);
 });

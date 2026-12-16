@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import { test, expect } from '@playwright/test';
 import { registerUser } from './helpers/registration';
@@ -8,14 +8,14 @@ interface TurnPayload {
   stunOnly?: boolean;
 }
 
-test.describe('Panggilan (relay coturn nyata)', () => {
+test.describe('Calls (real coturn relay)', () => {
   test.setTimeout(180000);
 
-  test('kredensial coturn dari server benar-benar merelay media', async ({ page }) => {
+  test('coturn credentials from the server actually relay media', async ({ page }) => {
     const username = `turn_${Date.now()}`;
     await registerUser(page, 'Turn User', username);
 
-    const payload = await test.step('ambil kredensial TURN lewat klien API produksi', async () => {
+    const payload = await test.step('fetch TURN credentials through the production API client', async () => {
       return page.evaluate(async (): Promise<TurnPayload> => {
         // @ts-ignore — path absolut Vite dev server (runtime-only)
         const mod = (await import('/src/lib/api.ts')) as {
@@ -35,7 +35,7 @@ test.describe('Panggilan (relay coturn nyata)', () => {
       });
     });
 
-    expect(payload, 'respons /api/keys/turn kosong').toBeTruthy();
+    expect(payload, 'respons /api/keys/turn empty').toBeTruthy();
 
     const isCoturnCredential = (server: RTCIceServer) => /^\d+:/.test(String(server.username ?? ''));
     const coturnServers = payload!.iceServers.filter(
@@ -43,19 +43,19 @@ test.describe('Panggilan (relay coturn nyata)', () => {
     );
     test.skip(
       payload!.stunOnly === true || coturnServers.length === 0,
-      'TURN self-host (coturn) tidak dikonfigurasi di server ini — jalankan coturn + TURN_URLS/TURN_STATIC_AUTH_SECRET'
+      'TURN self-host (coturn) is not configured on this server — run coturn + TURN_URLS/TURN_STATIC_AUTH_SECRET'
     );
-    console.log(`[turn] entri coturn: ${JSON.stringify(coturnServers)}`);
+    console.log(`[turn] coturn entries: ${JSON.stringify(coturnServers)}`);
 
     const firstUsername = String(coturnServers[0]!.username);
     const [expiry, ...rest] = firstUsername.split(':');
-    expect(Number(expiry), `username TURN tanpa prefiks kedaluwarsa: ${firstUsername}`).toBeGreaterThan(Date.now() / 1000 - 60);
-    expect(rest.join(':').length, 'identityTag kosong di username TURN').toBeGreaterThan(0);
+    expect(Number(expiry), `TURN username without an expiry prefix: ${firstUsername}`).toBeGreaterThan(Date.now() / 1000 - 60);
+    expect(rest.join(':').length, 'identityTag empty di username TURN').toBeGreaterThan(0);
     expect(JSON.stringify(coturnServers[0]!.urls)).toContain('turn:');
 
     const turnServers = coturnServers;
 
-    const result = await test.step('dua peer relay-only: kumpulkan kandidat, sambungkan, periksa pasangan terpilih', async () => {
+    const result = await test.step('two relay-only peers: gather candidates, connect, check the selected pair', async () => {
       return page.evaluate(
         async ({ iceServers }) => {
           const makePeer = () =>
@@ -167,14 +167,14 @@ test.describe('Panggilan (relay coturn nyata)', () => {
     const callerRelay = result.callerCandidates.filter((candidate) => candidate.type === 'relay');
     const calleeRelay = result.calleeCandidates.filter((candidate) => candidate.type === 'relay');
     expect(callerRelay.length, `kandidat pemanggil: ${JSON.stringify(result.callerCandidates)}`).toBeGreaterThan(0);
-    expect(calleeRelay.length, `kandidat penerima: ${JSON.stringify(result.calleeCandidates)}`).toBeGreaterThan(0);
+    expect(calleeRelay.length, `callee candidates: ${JSON.stringify(result.calleeCandidates)}`).toBeGreaterThan(0);
     console.log(`[turn] relay pemanggil: ${JSON.stringify(callerRelay)}`);
 
-    expect(result.connected, `status koneksi: caller=${result.callerState} callee=${result.calleeState}`).toBe(true);
+    expect(result.connected, `connection status: caller=${result.callerState} callee=${result.calleeState}`).toBe(true);
 
     if (result.selected.localType) {
-      expect(result.selected.localType, `pasangan terpilih: ${JSON.stringify(result.selected)}`).toBe('relay');
-      console.log(`[turn] kandidat terpilih: ${JSON.stringify(result.selected)}`);
+      expect(result.selected.localType, `selected pair: ${JSON.stringify(result.selected)}`).toBe('relay');
+      console.log(`[turn] selected candidate: ${JSON.stringify(result.selected)}`);
     }
   });
 });

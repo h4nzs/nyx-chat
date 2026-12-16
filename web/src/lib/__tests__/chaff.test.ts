@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, it } from 'vitest';
@@ -10,19 +10,19 @@ import {
 } from '../chaff';
 
 describe('resolveChaffProfile', () => {
-  it('tab background: chaff berhenti', () => {
+  it('background tab: chaff stops', () => {
     const profile = resolveChaffProfile({ visible: false });
     expect(profile.enabled).toBe(false);
   });
 
-  it('tab terlihat: interval default 3 s, datagram ≤ MTU', () => {
+  it('visible tab: default interval 3 s, datagram ≤ MTU', () => {
     const profile = resolveChaffProfile({ visible: true });
     expect(profile.enabled).toBe(true);
     expect(profile.intervalMs).toBe(CHAFF_BASE_INTERVAL_MS);
     expect(profile.sizeBytes).toBeLessThanOrEqual(CHAFF_MAX_DATAGRAM_BYTES);
   });
 
-  it('mode Maximum: denyut lebih rapat tanpa memperbesar datagram', () => {
+  it('Maximum mode: tighter cadence without enlarging the datagram', () => {
     const base = resolveChaffProfile({ visible: true });
     const maximum = resolveChaffProfile({ visible: true, maximum: true });
     expect(maximum.intervalMs).toBe(CHAFF_MAXIMUM_INTERVAL_MS);

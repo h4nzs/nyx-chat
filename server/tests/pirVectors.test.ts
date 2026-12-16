@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { test } from 'node:test';
@@ -65,14 +65,14 @@ function buildSlots(): Uint8Array {
   return slots;
 }
 
-test('vektor XOR-PIR menghasilkan jawaban dan record yang sama dengan fixture', () => {
+test('XOR-PIR vectors produce the same answer and record as the fixture', () => {
   const { slotCount, recordBytes, shareHex, q2Hex } = fixture;
   const slots = buildSlots();
 
   const a1 = answer(slots, slotCount, recordBytes, hexToBytes(shareHex));
   const a2 = answer(slots, slotCount, recordBytes, hexToBytes(q2Hex));
-  assert.equal(sha256(a1), fixture.answerQ1Sha256, 'jawaban share pertama bergeser');
-  assert.equal(sha256(a2), fixture.answerQ2Sha256, 'jawaban share kedua bergeser');
+  assert.equal(sha256(a1), fixture.answerQ1Sha256, 'the first share answer shifted');
+  assert.equal(sha256(a2), fixture.answerQ2Sha256, 'the second share answer shifted');
 
   const record = pirXor(a1, a2);
   assert.equal(sha256(record), fixture.recordSha256);
@@ -83,18 +83,18 @@ test('vektor XOR-PIR menghasilkan jawaban dan record yang sama dengan fixture', 
       recordBytes,
     }))),
     0,
-    'XOR dua share harus mengembalikan record yang di-encode',
+    'XOR of the two shares must return the encoded record',
   );
 });
 
-test('q2 = q1 XOR e_i hanya pada slot kandidat pertama', () => {
+test('q2 = q1 XOR e_i only on the first candidate slot', () => {
   const q1 = Uint8Array.from(hexToBytes(fixture.shareHex));
   const q2 = Uint8Array.from(hexToBytes(fixture.q2Hex));
   pirShareToggle(q1, fixture.candidates[0]!);
   assert.deepEqual(Buffer.from(q1), Buffer.from(q2));
 });
 
-test('record yang dipulihkan lolos decode, versi/body/candidates cocok', () => {
+test('the recovered record decodes, version/body/candidates match', () => {
   const slots = buildSlots();
   const a1 = answer(slots, fixture.slotCount, fixture.recordBytes, hexToBytes(fixture.shareHex));
   const a2 = answer(slots, fixture.slotCount, fixture.recordBytes, hexToBytes(fixture.q2Hex));
@@ -104,7 +104,7 @@ test('record yang dipulihkan lolos decode, versi/body/candidates cocok', () => {
     assert.equal(
       Buffer.from(decoded.body).toString('base64url'),
       fixture.bodyBase64url,
-      'body record berubah',
+      'the record body changed',
     );
   }
 
@@ -113,7 +113,7 @@ test('record yang dipulihkan lolos decode, versi/body/candidates cocok', () => {
   assert.equal(new Set(candidates).size, 3);
 });
 
-test('satu byte rusak ditolak sebagai tamper, bukan "tidak ditemukan"', () => {
+test('one corrupt byte is rejected as tamper, not "not found"', () => {
   const slots = buildSlots();
   const a1 = answer(slots, fixture.slotCount, fixture.recordBytes, hexToBytes(fixture.shareHex));
   const a2 = answer(slots, fixture.slotCount, fixture.recordBytes, hexToBytes(fixture.q2Hex));
@@ -123,7 +123,7 @@ test('satu byte rusak ditolak sebagai tamper, bukan "tidak ditemukan"', () => {
   assert.throws(() => decodePirRecord(record, hexToBytes(fixture.oprfIndexHex)), /checksum/i);
 });
 
-test('dbRoot fixture dapat dihitung ulang dari slot', () => {
+test('the fixture dbRoot can be recomputed from slots', () => {
   const slots = buildSlots();
   const arrays: Uint8Array[] = [];
   for (let slot = 0; slot < fixture.slotCount; slot += 1) {

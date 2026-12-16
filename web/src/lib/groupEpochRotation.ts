@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { authFetch } from '@lib/api';
@@ -87,7 +87,7 @@ export async function maybeRotateGroupEpoch (
   try {
     status = await authFetch<ServerEpochStatus>(`/api/groups/${conversationId}/epoch`, { headers });
   } catch (error) {
-    console.warn(`[Epoch] Status era ${conversationId} tidak terbaca:`, error);
+    console.warn(`[Epoch] Era status for ${conversationId} is unreadable:`, error);
     return 'unavailable';
   }
 
@@ -117,7 +117,7 @@ export async function maybeRotateGroupEpoch (
       token = rotated.token;
       epoch = rotated.epoch;
     } catch (error) {
-      console.warn(`[Epoch] Rotasi token grup ${conversationId} gagal:`, error);
+      console.warn(`[Epoch] Group token rotation ${conversationId} failed:`, error);
       return 'unavailable';
     }
   }
@@ -134,7 +134,7 @@ export async function maybeRotateGroupEpoch (
   try {
     await rotateGroupKey(conversationId, 'periodic_rotation', true, token);
   } catch (error) {
-    console.error(`[Epoch] Re-encrypt metadata era baru ${conversationId} gagal:`, error);
+    console.error(`[Epoch] Re-encrypting the new-era metadata for ${conversationId} failed:`, error);
     return 'unavailable';
   }
 
@@ -164,7 +164,7 @@ export async function resumePendingGroupRotations (
     try {
       await maybeRotateGroupEpoch(conversationId);
     } catch (error) {
-      console.warn(`[Epoch] Penyelesaian rotasi tertunda gagal untuk ${conversationId}:`, error);
+      console.warn(`[Epoch] Completing the pending rotation failed for ${conversationId}:`, error);
     }
   }
 }
@@ -200,7 +200,7 @@ export function startGroupEpochLoop (options: GroupEpochLoopOptions = {}): () =>
         try {
           await rotate(conversationId);
         } catch (error) {
-          console.warn(`[Epoch] Rotasi terjadwal gagal untuk ${conversationId}:`, error);
+          console.warn(`[Epoch] Scheduled rotation failed for ${conversationId}:`, error);
         }
       }
     } finally {

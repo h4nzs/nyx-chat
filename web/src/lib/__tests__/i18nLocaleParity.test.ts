@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, it } from 'vitest';
@@ -41,7 +41,7 @@ function keysFor(language: string, namespace: string): string[] {
 }
 
 describe('paritas key locale i18n', () => {
-  it('keempat bahasa memakai himpunan namespace yang sama', () => {
+  it('all four languages use the same set of namespaces', () => {
     const expected = namespaceFiles(BASE_LANGUAGE);
     expect(expected.length).toBeGreaterThan(0);
 
@@ -50,22 +50,22 @@ describe('paritas key locale i18n', () => {
       for (const namespace of expected) {
         expect(
           statSync(path.join(localeDir(language), namespace)).isFile(),
-          `${language}/${namespace} harus berupa file`,
+          `${language}/${namespace} must be a file`,
         ).toBe(true);
       }
     }
   });
 
-  it('setiap namespace punya key yang sama persis di en, es, id, dan pt-BR', () => {
+  it('every namespace has the exact same keys in en, es, id, and pt-BR', () => {
     for (const namespace of namespaceFiles(BASE_LANGUAGE)) {
       const expected = keysFor(BASE_LANGUAGE, namespace);
-      expect(expected.length, `${BASE_LANGUAGE}/${namespace} tidak boleh kosong`).toBeGreaterThan(0);
+      expect(expected.length, `${BASE_LANGUAGE}/${namespace} must not be empty`).toBeGreaterThan(0);
 
       for (const language of LANGUAGES) {
         if (language === BASE_LANGUAGE) continue;
         expect(
           keysFor(language, namespace),
-          `key ${language}/${namespace} harus sama dengan ${BASE_LANGUAGE}/${namespace}`,
+          `key ${language}/${namespace} must match ${BASE_LANGUAGE}/${namespace}`,
         ).toEqual(expected);
       }
     }

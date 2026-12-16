@@ -16,7 +16,7 @@
     "title": "Reporting a Vulnerability",
     "warning": "DO NOT OPEN A PUBLIC ISSUE",
     "p1": "Under no circumstances should you report critical security vulnerabilities via public GitHub Issues or PRs. Doing so compromises all active NYX deployments.",
-    "p2": "Please report any suspected vulnerabilities directly to the core command at <strong>admin@nyx-app.my.id</strong>. We will acknowledge receipt within 48 hours and begin drafting a hotfix in a private sandbox."
+    "p2": "Please report any suspected vulnerabilities directly to the core command at <strong>admin@nyx.example</strong>. We will acknowledge receipt within 48 hours and begin drafting a hotfix in a private sandbox."
   },
   "scope": {
     "badge": "ENGAGEMENT RULES",

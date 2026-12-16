@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, it } from 'vitest';
@@ -14,7 +14,7 @@ const BENCH = process.env.NYX_BENCH === '1';
 const MESSAGE_COUNT = BENCH ? 10_000 : 500;
 
 describe('searchBench: fixture', () => {
-  it('deterministik dan berukuran sesuai permintaan', () => {
+  it('deterministic and sized as requested', () => {
     const a = generateSearchFixture({ messageCount: 50 });
     const b = generateSearchFixture({ messageCount: 50 });
     expect(a).toEqual(b);
@@ -22,7 +22,7 @@ describe('searchBench: fixture', () => {
     expect(new Set(a.map((m) => m.conversationId)).size).toBeGreaterThan(1);
   });
 
-  it('memuat terma langka di sebagian kecil pesan saja', () => {
+  it('includes a rare term in only a small subset of messages', () => {
     const messages = generateSearchFixture({ messageCount: 500, rareTerm: 'needle' });
     const withRare = messages.filter((m) => m.text.includes('needle'));
     expect(withRare.length).toBeGreaterThan(0);
@@ -30,8 +30,8 @@ describe('searchBench: fixture', () => {
   });
 });
 
-describe(`searchBench: indeks ${MESSAGE_COUNT} pesan`, () => {
-  it('membangun indeks & mencari dalam anggaran gate docs/30 §30.10', () => {
+describe(`searchBench: ${MESSAGE_COUNT}-message index`, () => {
+  it('builds the index & searches within the docs/30 §30.10 gate budget', () => {
     const result = runSearchBenchmark({ messageCount: MESSAGE_COUNT });
     console.log(formatSearchBenchmark(result));
 
@@ -41,7 +41,7 @@ describe(`searchBench: indeks ${MESSAGE_COUNT} pesan`, () => {
     expect(result.build.ms).toBeLessThan(SEARCH_BENCH_BUDGET.buildMs);
   });
 
-  it('kandidat untuk query selektif jauh lebih sedikit daripada seluruh pesan', () => {
+  it('candidates for a selective query are far fewer than all messages', () => {
     const result = runSearchBenchmark({ messageCount: MESSAGE_COUNT });
     expect(result.selectiveCandidates).toBeLessThan(MESSAGE_COUNT / 10);
   });

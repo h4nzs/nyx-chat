@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import { Router } from 'express'
 import { prisma } from '../lib/prisma.js'
@@ -707,7 +707,7 @@ router.post('/:conversationId/receipts', async (req, res, next) => {
         ciphertext: body.ciphertext,
         createdAt: batch.createdAt.toISOString(),
       },
-    }).catch((e: unknown) => console.warn('[Receipt] relay gagal:', e))
+    }).catch((e: unknown) => console.warn('[Receipt] relay failed:', e))
   } catch (error) {
     next(error)
   }

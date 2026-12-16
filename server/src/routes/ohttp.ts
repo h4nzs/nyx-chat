@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import express, { type RequestHandler, type Router } from 'express';
@@ -36,7 +36,7 @@ export default function createOhttpRouter(config: OhttpConfig, options: OhttpRou
   const tokenMode = config.tokenMode ?? 'on';
   const relayGuards = tokenMode === 'off' ? options.relayGuards ?? [] : [];
   if (tokenMode === 'off' && relayGuards.length === 0) {
-    throw new Error('OHTTP: token mode off membutuhkan relayGuards (auth + CSRF)');
+    throw new Error('OHTTP: token mode off requires relayGuards (auth + CSRF)');
   }
   const rawBody = express.raw({ type: () => true, limit: '8mb' });
   const ohttpLimiter = rateLimit({

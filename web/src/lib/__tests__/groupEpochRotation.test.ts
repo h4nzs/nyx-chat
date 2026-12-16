@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -66,20 +66,20 @@ beforeEach(() => {
 });
 
 describe('maybeRotateGroupEpoch', () => {
-  it('bukan admin → tidak ada request', async () => {
+  it('not admin → no request', async () => {
     adminState.admin = false;
     expect(await maybeRotateGroupEpoch('conv-1')).toBe('not_admin');
     expect(authFetchMock).not.toHaveBeenCalled();
     expect(rotateGroupKeyMock).not.toHaveBeenCalled();
   });
 
-  it('admin tanpa capability token → tidak ada request', async () => {
+  it('admin without a capability token → no request', async () => {
     adminState.token = undefined;
     expect(await maybeRotateGroupEpoch('conv-1')).toBe('not_admin');
     expect(authFetchMock).not.toHaveBeenCalled();
   });
 
-  it('era masih muda → skipped tanpa POST', async () => {
+  it('era still young → skipped without POST', async () => {
     statusRoute({ epoch: 3, rotatedAt: new Date(NOW - 60_000).toISOString(), createdAt: null, messageSeq: 20 });
 
     expect(await maybeRotateGroupEpoch('conv-1', { now: NOW })).toBe('skipped');
@@ -88,7 +88,7 @@ describe('maybeRotateGroupEpoch', () => {
     expect(rotateGroupKeyMock).not.toHaveBeenCalled();
   });
 
-  it('jatuh tempo → POST epoch lalu metadata ditulis ulang dengan token baru', async () => {
+  it('due → POST epoch then metadata is rewritten with the new token', async () => {
     statusRoute({ epoch: 3, rotatedAt: new Date(NOW - 48 * 3_600_000).toISOString(), createdAt: null, messageSeq: 120 });
 
     expect(await maybeRotateGroupEpoch('conv-1', { now: NOW })).toBe('rotated');
@@ -102,14 +102,14 @@ describe('maybeRotateGroupEpoch', () => {
     expect(stored.pendingToken).toBeUndefined();
   });
 
-  it('rotasi manual melewati kebijakan', async () => {
+  it('a manual rotation bypasses the policy', async () => {
     statusRoute({ epoch: 1, rotatedAt: new Date(NOW).toISOString(), createdAt: null, messageSeq: 0 });
 
     expect(await rotateGroupEpochNow('conv-1')).toBe('rotated');
     expect(rotateGroupKeyMock).toHaveBeenCalledTimes(1);
   });
 
-  it('metadata gagal ditulis → percobaan ulang memakai token yang sama', async () => {
+  it('metadata write fails → retry uses the same token', async () => {
     statusRoute({ epoch: 3, rotatedAt: new Date(NOW - 48 * 3_600_000).toISOString(), createdAt: null, messageSeq: 10 });
     rotateGroupKeyMock.mockRejectedValueOnce(new Error('PUT details 500'));
 
@@ -125,16 +125,16 @@ describe('maybeRotateGroupEpoch', () => {
     expect(rotateGroupKeyMock).toHaveBeenLastCalledWith('conv-1', 'periodic_rotation', true, 'NEW_TOKEN');
   });
 
-  it('status era tidak terbaca → unavailable, tanpa efek samping', async () => {
+  it('era status unreadable → unavailable, no side effects', async () => {
     authFetchMock.mockRejectedValueOnce(Object.assign(new Error('Forbidden'), { status: 403 }));
 
     expect(await maybeRotateGroupEpoch('conv-1', { now: NOW })).toBe('unavailable');
     expect(rotateGroupKeyMock).not.toHaveBeenCalled();
   });
 
-  it('rotasi tertunda diselesaikan walau kebijakan bilang skipped', async () => {
+  it('a pending rotation is finished even when the policy says skipped', async () => {
     statusRoute({ epoch: 3, rotatedAt: new Date(NOW - 48 * 3_600_000).toISOString(), createdAt: null, messageSeq: 10 });
-    rotateGroupKeyMock.mockRejectedValueOnce(new Error('reload di tengah rotasi'));
+    rotateGroupKeyMock.mockRejectedValueOnce(new Error('reload in the middle of rotation'));
     expect(await maybeRotateGroupEpoch('conv-1', { now: NOW })).toBe('unavailable');
 
     statusRoute({ epoch: 4, rotatedAt: new Date(NOW).toISOString(), createdAt: null, messageSeq: 10 });
@@ -145,9 +145,9 @@ describe('maybeRotateGroupEpoch', () => {
 });
 
 describe('resumePendingGroupRotations', () => {
-  it('hanya menyentuh grup yang punya pendingToken', async () => {
+  it('only touches groups that have a pendingToken', async () => {
     statusRoute({ epoch: 3, rotatedAt: new Date(NOW - 48 * 3_600_000).toISOString(), createdAt: null, messageSeq: 10 });
-    rotateGroupKeyMock.mockRejectedValueOnce(new Error('reload di tengah rotasi'));
+    rotateGroupKeyMock.mockRejectedValueOnce(new Error('reload in the middle of rotation'));
     expect(await maybeRotateGroupEpoch('conv-a', { now: NOW })).toBe('unavailable');
 
     authFetchMock.mockClear();

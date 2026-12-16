@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { test } from 'node:test';
@@ -97,7 +97,7 @@ async function makeDb (opts: FakeOpts = {}) {
 const keysFor = (...deviceIds: string[]) =>
   deviceIds.map((deviceId) => ({ deviceId, encryptedKey: KEY }));
 
-test('N3-01: user di luar percakapan tidak boleh menulis SessionKey (403, tanpa tulis)', async () => {
+test('N3-01: a user outside the conversation must not write SessionKey (403, no write)', async () => {
   const { db, calls } = await makeDb({
     members: ['u-a', 'u-b'],
     devices: { 'dev-attacker': 'u-attacker' },
@@ -114,10 +114,10 @@ test('N3-01: user di luar percakapan tidak boleh menulis SessionKey (403, tanpa 
   if (decision.ok) return;
   assert.equal(decision.status, 403);
   assert.match(decision.error, /SESSION_KEY_NOT_PARTICIPANT/);
-  assert.equal(calls.devices, 0, 'berhenti sebelum menyentuh tabel perangkat');
+  assert.equal(calls.devices, 0, 'stops before touching the device table');
 });
 
-test('N3-01: peserta lewat baris keanggotaan boleh menulis untuk perangkatnya sendiri', async () => {
+test('N3-01: a participant via membership row may write for their own device', async () => {
   const { db } = await makeDb({
     members: ['u-a', 'u-b'],
     devices: { 'dev-a1': 'u-a', 'dev-a2': 'u-a' },
@@ -135,7 +135,7 @@ test('N3-01: peserta lewat baris keanggotaan boleh menulis untuk perangkatnya se
   assert.deepEqual(decision.keys.map((k) => k.deviceId), ['dev-a1', 'dev-a2']);
 });
 
-test('N3-01: 1:1 boleh memakai bukti receipt (tanpa baris keanggotaan)', async () => {
+test('N3-01: 1:1 may use receipt proof (no membership row)', async () => {
   const { db } = await makeDb({
     receipts: ['u-a', 'u-b'],
     devices: { 'dev-a1': 'u-a', 'dev-b1': 'u-b' },
@@ -152,7 +152,7 @@ test('N3-01: 1:1 boleh memakai bukti receipt (tanpa baris keanggotaan)', async (
   assert.equal(decision.ok, true);
 });
 
-test('N3-01: perangkat orang lain yang belum pernah ada di percakapan ditolak', async () => {
+test('N3-01: another person\'s device never in the conversation is rejected', async () => {
   const { db } = await makeDb({
     members: ['u-a', 'u-b'],
     devices: { 'dev-a1': 'u-a', 'dev-victim': 'u-victim' },
@@ -171,7 +171,7 @@ test('N3-01: perangkat orang lain yang belum pernah ada di percakapan ditolak', 
   assert.match(decision.error, /SESSION_KEY_NOT_ENROLLED/);
 });
 
-test('N3-01: perangkat terdaftar milik non-peserta tetap ditolak (baris warisan)', async () => {
+test('N3-01: a registered device of a non-participant is still rejected (legacy row)', async () => {
   const { db } = await makeDb({
     members: ['u-a', 'u-b'],
     devices: { 'dev-a1': 'u-a', 'dev-victim': 'u-victim' },
@@ -190,7 +190,7 @@ test('N3-01: perangkat terdaftar milik non-peserta tetap ditolak (baris warisan)
   assert.match(decision.error, /SESSION_KEY_UNKNOWN_PEER/);
 });
 
-test('N3-01: bukti bootstrap = baris SessionKey yang ditulis server saat pembuatan', async () => {
+test('N3-01: bootstrapping proof = a SessionKey row the server wrote at creation', async () => {
   const { db } = await makeDb({
     devices: { 'dev-a1': 'u-a' },
     issuedByServerDeviceIds: ['dev-a1'],
@@ -207,7 +207,7 @@ test('N3-01: bukti bootstrap = baris SessionKey yang ditulis server saat pembuat
   assert.equal(decision.ok, true);
 });
 
-test('N3-01: perangkat pemanggil sendiri tidak butuh baris terdaftar, tapi pemanggil tetap harus terbukti', async () => {
+test('N3-01: the caller\'s own device needs no registered row, but the caller must still be proven', async () => {
   const { db } = await makeDb({ devices: { 'dev-a1': 'u-a' } });
 
   const decision = await authorizeSessionKeyRelay(db, {
@@ -222,7 +222,7 @@ test('N3-01: perangkat pemanggil sendiri tidak butuh baris terdaftar, tapi peman
   assert.match(decision.error, /SESSION_KEY_NOT_PARTICIPANT/);
 });
 
-test('N3-01: deviceId yang tidak terdaftar ditolak', async () => {
+test('N3-01: unregistered deviceId rejected', async () => {
   const { db } = await makeDb({
     members: ['u-a'],
     devices: { 'dev-a1': 'u-a' },
@@ -240,7 +240,7 @@ test('N3-01: deviceId yang tidak terdaftar ditolak', async () => {
   assert.match(decision.error, /SESSION_KEY_UNKNOWN_DEVICE/);
 });
 
-test('N3-01: payload dibatasi dan divalidasi (cap, base64url, sessionId)', async () => {
+test('N3-01: payload is limited and validated (cap, base64url, sessionId)', async () => {
   const { db } = await makeDb({ members: ['u-a'], devices: { 'dev-a1': 'u-a' } });
   const base = { conversationId: CONV, callerId: 'u-a', sessionId: 'sess-1' };
 
@@ -253,7 +253,7 @@ test('N3-01: payload dibatasi dan divalidasi (cap, base64url, sessionId)', async
 
   const badShape = await authorizeSessionKeyRelay(db, {
     ...base,
-    keys: [{ deviceId: 'dev-a1', encryptedKey: 'bukan/base64url!' }],
+    keys: [{ deviceId: 'dev-a1', encryptedKey: 'not/base64url!' }],
   });
   assert.equal(badShape.ok, false);
 
@@ -265,7 +265,7 @@ test('N3-01: payload dibatasi dan divalidasi (cap, base64url, sessionId)', async
 });
 
 
-test('N4-01: initialSession menolak perangkat milik orang di luar percakapan', async () => {
+test('N4-01: initialSession rejects devices of people outside the conversation', async () => {
   const { db } = await makeDb({ devices: { 'dev-a1': 'u-a', 'dev-victim': 'u-victim' } });
 
   const decision = await authorizeInitialSessionKeys(db, {
@@ -279,7 +279,7 @@ test('N4-01: initialSession menolak perangkat milik orang di luar percakapan', a
   assert.match(decision.error, /SESSION_KEY_FOREIGN_DEVICE/);
 });
 
-test('N4-01: initialSession menerima perangkat peserta (pembuat + peer)', async () => {
+test('N4-01: initialSession accepts participant devices (creator + peer)', async () => {
   const { db } = await makeDb({ devices: { 'dev-a1': 'u-a', 'dev-b1': 'u-b' } });
 
   const decision = await authorizeInitialSessionKeys(db, {
@@ -295,7 +295,7 @@ test('N4-01: initialSession menerima perangkat peserta (pembuat + peer)', async 
   assert.equal(decision.entries[1]!.initiatorCiphertexts, null);
 });
 
-test('N4-01: initialSession menolak deviceId hantu, base64 salah, dan daftar kosong', async () => {
+test('N4-01: initialSession rejects ghost deviceIds, bad base64, and an empty list', async () => {
   const { db } = await makeDb({ devices: { 'dev-a1': 'u-a' } });
 
   const ghost = await authorizeInitialSessionKeys(db, {
@@ -307,7 +307,7 @@ test('N4-01: initialSession menolak deviceId hantu, base64 salah, dan daftar kos
 
   const badB64 = await authorizeInitialSessionKeys(db, {
     allowedUserIds: ['u-a'],
-    initialKeysPerDevice: { 'dev-a1': 'bukan/base64!' },
+    initialKeysPerDevice: { 'dev-a1': 'not/base64!' },
   });
   assert.equal(badB64.ok, false);
   if (!badB64.ok) assert.equal(badB64.status, 400);
@@ -320,7 +320,7 @@ test('N4-01: initialSession menolak deviceId hantu, base64 salah, dan daftar kos
   if (!empty.ok) assert.match(empty.error, /INITIAL_SESSION_EMPTY/);
 });
 
-test('N4-01: initialSession dibatasi jumlah perangkatnya', async () => {
+test('N4-01: initialSession limits the number of devices', async () => {
   const devices: Record<string, string> = {};
   const initialKeysPerDevice: Record<string, string> = {};
   for (let i = 0; i <= MAX_INITIAL_SESSION_KEYS; i += 1) {
@@ -340,7 +340,7 @@ test('N4-01: initialSession dibatasi jumlah perangkatnya', async () => {
   assert.match(decision.error, /too many initial keys/);
 });
 
-test('N3-01: deviceId duplikat dalam satu request digabung (tidak menulis dua kali)', async () => {
+test('N3-01: duplicate deviceIds in one request are merged (no double write)', async () => {
   const { db } = await makeDb({ members: ['u-a'], devices: { 'dev-a1': 'u-a' } });
 
   const decision = await authorizeSessionKeyRelay(db, {

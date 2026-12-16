@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -119,14 +119,14 @@ beforeEach(() => {
   } as never);
 });
 
-describe('burner.sendMessage — hasil yang bisa ditindaklanjuti UI', () => {
-  it('tanpa sesi aktif → {ok:false, NO_SESSION}, tidak mengirim apa pun', async () => {
+describe('burner.sendMessage — results the UI can act on', () => {
+  it('no active session → {ok:false, NO_SESSION}, sends nothing', async () => {
     const result = await useBurnerStore.getState().sendMessage('halo');
     expect(result).toEqual({ ok: false, error: 'NO_SESSION' });
     expect(h.sendEventCalls).toHaveLength(0);
   });
 
-  it('transport tidak tersambung & token guest gagal diterbitkan → OFFLINE (pesan tidak dienkripsi)', async () => {
+  it('transport not connected & guest token issuance fails → OFFLINE (message not encrypted)', async () => {
     seedSession();
     h.transport.connected = false;
     h.authState.accessToken = null;
@@ -140,7 +140,7 @@ describe('burner.sendMessage — hasil yang bisa ditindaklanjuti UI', () => {
     expect(useBurnerStore.getState().messages).toHaveLength(0);
   });
 
-  it('ack ok → pesan muncul di UI dan hasil {ok:true}', async () => {
+  it('ack ok → message appears in the UI and result is {ok:true}', async () => {
     seedSession();
     h.ack.current = { ok: true };
 
@@ -157,7 +157,7 @@ describe('burner.sendMessage — hasil yang bisa ditindaklanjuti UI', () => {
     expect(messages[0]!.senderId).toBe('guest');
   });
 
-  it('ack ROOM_TERMINATED → {ok:false}, status terminated, penanda lokal ditulis', async () => {
+  it('ack ROOM_TERMINATED → {ok:false}, status terminated, local marker written', async () => {
     seedSession();
     h.ack.current = { ok: false, error: 'ROOM_TERMINATED' };
 
@@ -169,7 +169,7 @@ describe('burner.sendMessage — hasil yang bisa ditindaklanjuti UI', () => {
     expect(useBurnerStore.getState().messages).toHaveLength(0);
   });
 
-  it('ack error lain → tetap {ok:false} dengan alasannya (bukan hening)', async () => {
+  it('ack other error → still {ok:false} with the reason (not silent)', async () => {
     seedSession();
     h.ack.current = { ok: false, error: 'INTERNAL_ERROR' };
 
@@ -180,8 +180,8 @@ describe('burner.sendMessage — hasil yang bisa ditindaklanjuti UI', () => {
   });
 });
 
-describe('burner.initializeFromHash — gerbang room yang sudah dihancurkan', () => {
-  it('penanda lokal burned_<roomId> menolak tanpa menyentuh jaringan/kripto', async () => {
+describe('burner.initializeFromHash — gate for an already destroyed room', () => {
+  it('the local burned_<roomId> marker rejects without touching network/crypto', async () => {
     localStorage.setItem(`burned_${ROOM}`, 'true');
 
     await useBurnerStore.getState().initializeFromHash(HASH);
@@ -193,7 +193,7 @@ describe('burner.initializeFromHash — gerbang room yang sudah dihancurkan', ()
     expect(useBurnerStore.getState().activeSessions[ROOM]).toBeUndefined();
   });
 
-  it('status server terminated → menolak + menulis penanda lokal', async () => {
+  it('server status terminated → rejects and writes the local marker', async () => {
     h.api.mockResolvedValue({ roomId: ROOM, terminated: true });
 
     await useBurnerStore.getState().initializeFromHash(HASH);
@@ -203,7 +203,7 @@ describe('burner.initializeFromHash — gerbang room yang sudah dihancurkan', ()
     expect(h.initGuest).not.toHaveBeenCalled();
   });
 
-  it('status server hidup → sesi guest benar-benar diinisialisasi', async () => {
+  it('server status alive → the guest session is really initialized', async () => {
     h.api.mockResolvedValue({ roomId: ROOM, terminated: false, host: HOST_BUNDLE });
     h.initGuest.mockResolvedValue({ state: DR_STATE });
 
@@ -214,7 +214,7 @@ describe('burner.initializeFromHash — gerbang room yang sudah dihancurkan', ()
     expect(useBurnerStore.getState().hostUserId).toBe('host_1');
   });
 
-  it('userId di link berbeda dari bundle server → ditolak sebelum initGuest', async () => {
+  it('userId in the link differs from the server bundle → rejected before initGuest', async () => {
     h.api.mockResolvedValue({
       roomId: ROOM,
       terminated: false,
@@ -227,7 +227,7 @@ describe('burner.initializeFromHash — gerbang room yang sudah dihancurkan', ()
     expect(h.initGuest).not.toHaveBeenCalled();
   });
 
-  it('link 5/6 bagian (format lama) ditolak sebelum menyentuh jaringan', async () => {
+  it('a 5/6-part link (old format) is rejected before touching the network', async () => {
     const legacy5 = `${HASH}:clpk`;
     const legacy6 = `${HASH}:clpk:1`;
 
@@ -240,7 +240,7 @@ describe('burner.initializeFromHash — gerbang room yang sudah dihancurkan', ()
     expect(h.initGuest).not.toHaveBeenCalled();
   });
 
-  it('bundle host di server berbeda dari link → ditolak sebelum initGuest', async () => {
+  it('host bundle on the server differs from the link → rejected before initGuest', async () => {
     h.api.mockResolvedValue({
       roomId: ROOM,
       terminated: false,
@@ -253,7 +253,7 @@ describe('burner.initializeFromHash — gerbang room yang sudah dihancurkan', ()
     expect(h.initGuest).not.toHaveBeenCalled();
   });
 
-  it('room tanpa bundle host di server → ditolak', async () => {
+  it('room without a host bundle on the server → rejected', async () => {
     h.api.mockResolvedValue({ roomId: ROOM, terminated: false, host: null });
 
     await useBurnerStore.getState().initializeFromHash(HASH);
@@ -263,8 +263,8 @@ describe('burner.initializeFromHash — gerbang room yang sudah dihancurkan', ()
   });
 });
 
-describe('burner v2 (PQ-only) — gerbang VITE_PQ_V2 diabaikan', () => {
-  it('link PQ → initGuest hanya menerima hostPqPk (tanpa kunci klasik)', async () => {
+describe('burner v2 (PQ-only) — the VITE_PQ_V2 gate is ignored', () => {
+  it('PQ link → initGuest only accepts hostPqPk (no classic key)', async () => {
     h.api.mockResolvedValue({ roomId: ROOM, terminated: false, host: HOST_BUNDLE });
     h.initGuest.mockResolvedValue({ state: DR_STATE });
 
@@ -276,7 +276,7 @@ describe('burner v2 (PQ-only) — gerbang VITE_PQ_V2 diabaikan', () => {
     expect(useBurnerStore.getState().activeSessions[ROOM]?.drState).toBe(DR_STATE);
   });
 
-  it('guest sesi PQ → payload tanpa kunci klasik/versi', async () => {
+  it('PQ guest session → payload without classic key/version', async () => {
     useBurnerStore.setState({
       hostUserId: 'host_1',
       hostDeviceId: 'hostdev',

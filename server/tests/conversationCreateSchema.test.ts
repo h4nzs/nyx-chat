@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { test } from 'node:test';
@@ -27,21 +27,21 @@ const clientBody = {
   adminSecretHash: ADMIN_HASH,
 };
 
-test('POST /conversations: adminSecretHash SELAMAT dari parse (regresi strip zod)', () => {
+test('POST /conversations: adminSecretHash SURVIVES parse (zod strip regression)', () => {
   const parsed = createConversationBodySchema.parse(clientBody) as Record<string, unknown>;
   assert.equal(parsed.adminSecretHash, ADMIN_HASH,
-    'adminSecretHash harus sampai ke handler — zod membuang key yang tidak terdaftar di skema');
+    'adminSecretHash must reach the handler — zod drops keys not in the schema');
 });
 
-test('POST /conversations: semua key yang dibaca handler terdaftar di skema', () => {
+test('POST /conversations: every key read by the handler is in the schema', () => {
   const parsed = createConversationBodySchema.parse(clientBody) as Record<string, unknown>;
   for (const key of ['userIds', 'isGroup', 'encryptedMetadata', 'deliveryTokens', 'adminSecretHash']) {
-    assert.ok(key in parsed, `${key} hilang setelah parse (handler membacanya dari req.body)`);
+    assert.ok(key in parsed, `${key} missing after parse (the handler reads it from req.body)`);
   }
-  assert.equal(parsed.encryptedMetadata, null, 'null (grup tanpa metadata awal) dipertahankan');
+  assert.equal(parsed.encryptedMetadata, null, 'null (a group with no initial metadata) is kept');
 });
 
-test('POST /conversations: permintaan tanpa adminSecretHash tetap lolos skema', () => {
+test('POST /conversations: a request without adminSecretHash still passes the schema', () => {
   const parsed = createConversationBodySchema.parse({
     userIds: [PEER],
     isGroup: true,
@@ -54,52 +54,52 @@ test('POST /conversations: permintaan tanpa adminSecretHash tetap lolos skema', 
   assert.deepEqual(direct.userIds, [PEER]);
 });
 
-test('POST /conversations: key asing & payload tidak sah tetap ditolak/dibuang', () => {
+test('POST /conversations: foreign keys & invalid payloads are still rejected/dropped', () => {
   const parsed = createConversationBodySchema.parse({
     ...clientBody,
     adminSecret: ADMIN_HASH,
   }) as Record<string, unknown>;
-  assert.ok(!('adminSecret' in parsed), 'key tak dikenal dibuang (skema bukan passthrough)');
+  assert.ok(!('adminSecret' in parsed), 'unknown keys are dropped (the schema is not a passthrough)');
 
   assert.throws(() => createConversationBodySchema.parse({ ...clientBody, userIds: [] }),
-    'userIds kosong ditolak');
+    'empty userIds rejected');
   assert.throws(() => createConversationBodySchema.parse({
     ...clientBody,
     deliveryTokens: { [PEER]: 'short' },
-  }), 'token undangan bukan 43-char base64url ditolak');
+  }), 'an invite token that is not 43-char base64url is rejected');
   assert.throws(() => createConversationBodySchema.parse({
     ...clientBody,
     deliveryTokens: { [PEER]: 123 },
-  }), 'nilai token non-string ditolak');
+  }), 'non-string token values rejected');
 
   // A 1 MB body must not become thousands of upserts or events.
   assert.throws(() => createConversationBodySchema.parse({
     ...clientBody,
     userIds: Array.from({ length: 501 }, (_, i) => `user${i}`),
-  }), 'daftar userId melebihi 500 ditolak');
+  }), 'userId list over 500 rejected');
   assert.throws(() => createConversationBodySchema.parse({
     ...clientBody,
     userIds: ['../../etc/passwd'],
-  }), 'bentuk userId divalidasi');
+  }), 'the userId shape is validated');
 });
 
-test('POST /conversations: user tanpa delivery token ditolak sebelum tulis/event', () => {
+test('POST /conversations: a user without a delivery token is rejected before writes/events', () => {
   const all = ['creator', PEER];
   assert.deepEqual(missingDeliveryTokens(all, { [PEER]: DELIVERY_TOKEN }), ['creator']);
   assert.deepEqual(missingDeliveryTokens(all, { creator: DELIVERY_TOKEN, [PEER]: DELIVERY_TOKEN }), []);
   assert.deepEqual(
     missingDeliveryTokens([PEER, PEER], undefined),
     [PEER],
-    'daftar userId didedupe supaya satu user tidak ditulis dua kali',
+    'userId list is deduped so one user is not written twice',
   );
 });
 
-test('POST /conversations: route memakai skema bersama (wiring teruji)', () => {
+test('POST /conversations: the route uses the shared schema (wiring tested)', () => {
   const src = read('../src/routes/conversations.ts');
   assert.match(src, /zodValidate\(\{\s*body:\s*createConversationBodySchema\s*\}\)/,
-    'route memakai createConversationBodySchema, bukan definisi inline');
+    'the route uses createConversationBodySchema, not an inline definition');
   assert.match(src, /req\.body\.adminSecretHash/,
-    'handler masih membaca adminSecretHash dari req.body (pasangan skema↔handler)');
+    'the handler still reads adminSecretHash from req.body (schema↔handler pair)');
   assert.doesNotMatch(src, /const ConversationSchema = z\.object/,
-    'skema lokal non-passthrough tidak boleh kembali ke route');
+    'local non-passthrough schemas must not return to the route');
 });

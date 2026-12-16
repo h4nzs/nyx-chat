@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -35,12 +35,12 @@ const {
   replaceAppTableRows,
 } = await import('../storage/appStorage');
 
-describe('tabel aplikasi sisa di KvStore SQLite', () => {
+describe('remaining app tables in KvStore SQLite', () => {
   beforeEach(() => {
     rows.clear();
   });
 
-  it('conversations dan profile cache memakai prefix sendiri', async () => {
+  it('conversations and profile cache use their own prefixes', async () => {
     await putAppRow('conversations', 'conv-1', { id: 'conv-1', isGroup: 'ENC1:x' });
     await putAppRow('profileCache', 'peer-1', { id: 'peer-1', name: 'Peer' });
 
@@ -50,7 +50,7 @@ describe('tabel aplikasi sisa di KvStore SQLite', () => {
     expect(await listAppRows('profileCache')).toEqual([{ id: 'peer-1', name: 'Peer' }]);
   });
 
-  it('story key dan offline queue round-trip tanpa Dexie', async () => {
+  it('story key and offline queue round-trip without Dexie', async () => {
     await putAppRow('storyKeys', 'story-1', { storyId: 'story-1', key: 'ENC1:k' });
     await putAppRows('offlineQueue', [
       { tempId: 2, data: { content: 'b' }, timestamp: 2 },
@@ -61,7 +61,7 @@ describe('tabel aplikasi sisa di KvStore SQLite', () => {
     expect((await listAppRows<{ tempId: number }>('offlineQueue')).map((r) => r.tempId).sort()).toEqual([1, 2]);
   });
 
-  it('replace menghapus hanya baris tabel yang dimaksud', async () => {
+  it('replace deletes only the rows of the target table', async () => {
     await putAppRow('conversations', 'old', { id: 'old' });
     await putAppRow('storyKeys', 'keep', { storyId: 'keep', key: 'ENC1:k' });
 

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { test } from 'node:test';
@@ -46,7 +46,7 @@ async function startFakeAdapter(
 
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
-  if (address === null || typeof address === 'string') throw new Error('alamat server tiruan tidak diketahui');
+  if (address === null || typeof address === 'string') throw new Error('mock server address unknown');
 
   return {
     url: `http://127.0.0.1:${address.port}`,
@@ -78,7 +78,7 @@ const withAdapter = async (
   return adapter;
 };
 
-test('ktQuery: framing dibuka apa adanya dan tidak diubah', async (t) => {
+test('ktQuery: framing is opened as-is and unchanged', async (t) => {
   const treeHead = new Uint8Array([0x0a, 0x02, 0x08, 0x2a]);
   const condensed = new Uint8Array([0x0a, 0x01, 0xff]);
   await withAdapter(t, (_req, res) => {
@@ -91,7 +91,7 @@ test('ktQuery: framing dibuka apa adanya dan tidak diubah', async (t) => {
   assert.deepEqual([...proof.condensed], [...condensed]);
 });
 
-test('ktQuery: permintaan memuat hash/anchor, distinguished memakai jalurnya sendiri', async (t) => {
+test('ktQuery: requests include hash/anchor, distinguished uses its own path', async (t) => {
   const adapter = await withAdapter(t, (_req, res) => {
     res.writeHead(200);
     res.end(frame(new Uint8Array([0x01]), new Uint8Array([0x02])));
@@ -104,7 +104,7 @@ test('ktQuery: permintaan memuat hash/anchor, distinguished memakai jalurnya sen
   assert.equal(adapter.requests[1]!.url, '/distinguished?distinguished=7');
 });
 
-test('ktQuery: setiap kelas kegagalan punya kode sendiri (tidak ada "gagal senyap")', async (t) => {
+test('ktQuery: each failure class has its own code (no "silent failure")', async (t) => {
   let status = 404;
   await withAdapter(t, (_req, res) => {
     res.writeHead(status, { 'content-type': 'application/json' });
@@ -129,7 +129,7 @@ test('ktQuery: setiap kelas kegagalan punya kode sendiri (tidak ada "gagal senya
   );
 });
 
-test('ktQuery: tanpa KT_QUERY_URL → DISABLED, bukan TOFU senyap', async () => {
+test('ktQuery: no KT_QUERY_URL → DISABLED, not silent TOFU', async () => {
   delete process.env.KT_QUERY_URL;
   assert.equal(ktQueryConfigured(), false);
   await assert.rejects(
@@ -138,7 +138,7 @@ test('ktQuery: tanpa KT_QUERY_URL → DISABLED, bukan TOFU senyap', async () => 
   );
 });
 
-test('ktQuery: layanan mati dibedakan dari "tidak ada di log"', async (t) => {
+test('ktQuery: service down is distinguished from "not in the log"', async (t) => {
   const adapter = await startFakeAdapter((_req, res) => res.end());
   const url = adapter.url;
   await adapter.close();
@@ -153,7 +153,7 @@ test('ktQuery: layanan mati dibedakan dari "tidak ada di log"', async (t) => {
   );
 });
 
-test('ktQuery: framing rusak ditolak, bukan diteruskan setengah', () => {
+test('ktQuery: broken framing rejected, not half-forwarded', () => {
   assert.throws(() => parseFramedBytes(new Uint8Array([0x00, 0x00, 0x00])), KtQueryError);
   assert.throws(
     () => parseFramedBytes(new Uint8Array([0x00, 0x00, 0x00, 0x10, 0x01])),
@@ -162,7 +162,7 @@ test('ktQuery: framing rusak ditolak, bukan diteruskan setengah', () => {
   assert.equal(parseFramedBytes(new Uint8Array(0)).length, 0);
 });
 
-test('ktQuery: frame berjumlah ganjil (bukan 2) ditolak', async (t) => {
+test('ktQuery: odd frame count (not 2) rejected', async (t) => {
   await withAdapter(t, (_req, res) => {
     res.writeHead(200);
     res.end(frame(new Uint8Array([0x01])));
@@ -173,7 +173,7 @@ test('ktQuery: frame berjumlah ganjil (bukan 2) ditolak', async (t) => {
   );
 });
 
-test('ktQuery: monitor mengirim body biner dan mengembalikan respons apa adanya', async (t) => {
+test('ktQuery: monitor sends a binary body and returns the response as-is', async (t) => {
   const requestBytes = new Uint8Array([0x0a, 0x02, 0x08, 0x01]);
   const responseBytes = new Uint8Array([0x0a, 0x03, 0x08, 0x02, 0x01]);
   const adapter = await withAdapter(t, (_req, res) => {
@@ -188,7 +188,7 @@ test('ktQuery: monitor mengirim body biner dan mengembalikan respons apa adanya'
   assert.deepEqual([...Buffer.from(adapter.requests[0]!.body, 'latin1')], [...requestBytes]);
 });
 
-test('ktQuery: monitor kosong ditolak (tidak dipakai sebagai bukti)', async (t) => {
+test('ktQuery: empty monitor rejected (not used as evidence)', async (t) => {
   await withAdapter(t, (_req, res) => {
     res.writeHead(200);
     res.end(Buffer.alloc(0));
@@ -199,7 +199,7 @@ test('ktQuery: monitor kosong ditolak (tidak dipakai sebagai bukti)', async (t) 
   );
 });
 
-test('ktQuery: config publik dibaca sebagai JSON; non-JSON ditolak', async (t) => {
+test('ktQuery: public config read as JSON; non-JSON rejected', async (t) => {
   let body = JSON.stringify({ mode: 1, signatureKey: '00'.repeat(32), vrfKey: '11'.repeat(32) });
   await withAdapter(t, (_req, res) => {
     res.writeHead(200, { 'content-type': 'application/json' });
@@ -210,14 +210,14 @@ test('ktQuery: config publik dibaca sebagai JSON; non-JSON ditolak', async (t) =
   assert.equal(config.mode, 1);
   assert.equal(config.signatureKey, '00'.repeat(32));
 
-  body = 'bukan json';
+  body = 'not json';
   await assert.rejects(
     () => fetchKtPublicConfig(),
     (error: unknown) => error instanceof KtQueryError && error.code === 'MALFORMED_RESPONSE'
   );
 });
 
-test('ktQuery: head gossip divalidasi (angka + root 32 byte hex), bukan dipercaya apa adanya', async (t) => {
+test('ktQuery: head gossip is validated (number + 32-byte hex root), not trusted as-is', async (t) => {
   let body = JSON.stringify({ treeSize: 12, timestamp: 1_760_000_000_000, root: 'ab'.repeat(32) });
   await withAdapter(t, (_req, res) => {
     res.writeHead(200, { 'content-type': 'application/json' });
@@ -243,7 +243,7 @@ test('ktQuery: head gossip divalidasi (angka + root 32 byte hex), bukan dipercay
   }
 });
 
-test('ktQuery: hasil terhitung di metrik, termasuk saat nonaktif', async (t) => {
+test('ktQuery: results are counted in metrics, including when disabled', async (t) => {
   resetMetricsForTests();
   await withAdapter(t, (_req, res) => {
     res.writeHead(200);
@@ -259,37 +259,37 @@ test('ktQuery: hasil terhitung di metrik, termasuk saat nonaktif', async (t) => 
   assert.match(text, /nyx_kt_queries_total\{result="disabled"\} 1/);
 });
 
-test('ktQuery: proxy mengikat auth + limiter dan memetakan kode error yang terlihat', () => {
+test('ktQuery: the proxy binds auth + limiter and maps visible error codes', () => {
   assert.match(
     routerSource,
     /router\.post\('\/search', ktProofLimiter, async/,
-    'POST search harus anonim dan memakai limiter khusus'
+    'POST search must be anonymous and use a dedicated limiter'
   );
   assert.doesNotMatch(
     routerSource,
     /router\.post\('\/search',[^\n]*requireAuth/,
-    'POST search tidak boleh mewajibkan auth (kembalikan N7-01)'
+    'POST search must not require auth (revert N7-01)'
   );
-  assert.match(routerSource, /requireAuth/, 'route KT lain tetap terautentikasi');
-  assert.match(routerSource, /generalLimiter/, 'endpoint KT dibatasi lajunya');
-  assert.match(routerSource, /ktProofLimiter/, 'search memakai limiter terpisah');
-  assert.match(routerSource, /KT_QUERY_DISABLED/, 'tanpa KT_QUERY_URL = 503 terlihat');
-  assert.match(routerSource, /KT_NOT_FOUND/, 'tidak ada di log = 404 terpisah dari kegagalan layanan');
-  assert.match(routerSource, /KT_UNAVAILABLE/, 'kegagalan layanan = error yang terlihat');
+  assert.match(routerSource, /requireAuth/, 'other KT routes stay authenticated');
+  assert.match(routerSource, /generalLimiter/, 'KT endpoint is rate limited');
+  assert.match(routerSource, /ktProofLimiter/, 'search uses a separate limiter');
+  assert.match(routerSource, /KT_QUERY_DISABLED/, 'no KT_QUERY_URL = visible 503');
+  assert.match(routerSource, /KT_NOT_FOUND/, 'not in the log = 404 separate from service failure');
+  assert.match(routerSource, /KT_UNAVAILABLE/, 'service failure = visible error');
   assert.doesNotMatch(
     routerSource,
     /protobufjs|google-protobuf|@bufbuild\/protobuf/,
-    'server tidak boleh menafsirkan bukti dengan parser protobuf'
+    'the server must not parse proofs with a protobuf parser'
   );
 });
 
-test('ktQuery: router di-mount SEBELUM router keys yang lebih umum', () => {
+test('ktQuery: the router is mounted BEFORE the more general keys router', () => {
   const ktMount = appSource.indexOf('app.use("/api/keys/kt", ktQueryRouter)');
   const keysMount = appSource.indexOf('app.use("/api/keys", keysRouter)');
-  assert.ok(ktMount > 0, 'router KT terdaftar di app.ts');
-  assert.ok(keysMount > 0, 'router keys terdaftar di app.ts');
+  assert.ok(ktMount > 0, 'KT router registered in app.ts');
+  assert.ok(keysMount > 0, 'keys router registered in app.ts');
   assert.ok(
     ktMount < keysMount,
-    'router KT harus lebih dulu: kalau tidak, `/api/keys/kt/...` diperiksa router keys dulu'
+    'the KT router must come first: otherwise `/api/keys/kt/...` is checked by the keys router first'
   );
 });

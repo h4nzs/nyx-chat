@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect } from 'vitest';
@@ -14,11 +14,11 @@ describe('isServerUnreachable', () => {
     expect(isServerUnreachable(new ApiError(status, 'x'))).toBe(false);
   });
 
-  it('TypeError (fetch gagal di jaringan) → true', () => {
+  it('TypeError (fetch fails on the network) → true', () => {
     expect(isServerUnreachable(new TypeError('Failed to fetch'))).toBe(true);
   });
 
-  it('abort dari pemanggil & error lain → false', () => {
+  it('caller abort & other errors → false', () => {
     expect(isServerUnreachable(new DOMException('aborted', 'AbortError'))).toBe(false);
     expect(isServerUnreachable(new Error('boom'))).toBe(false);
     expect(isServerUnreachable(undefined)).toBe(false);

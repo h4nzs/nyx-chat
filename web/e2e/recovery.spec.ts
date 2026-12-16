@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import { test, expect, Page } from '@playwright/test';
 import { dismissModalCloseButton, registerUser } from './helpers/registration';
@@ -26,16 +26,16 @@ async function revealRecoveryPhrase(page: Page): Promise<string> {
   const words = (await wordCells.allTextContents())
     .map((word) => word.trim().toLowerCase())
     .filter((word) => word.length > 0);
-  expect(words.length, 'frasa pemulihan harus terdiri dari 12/24 kata').toBeGreaterThanOrEqual(12);
+  expect(words.length, 'recovery phrase must have 12/24 words').toBeGreaterThanOrEqual(12);
 
-  expect(await dismissModalCloseButton(page), 'modal frasa harus bisa ditutup').toBe(true);
+  expect(await dismissModalCloseButton(page), 'phrase modal must be closable').toBe(true);
   return words.join(' ');
 }
 
-test.describe('Pemulihan akun (recovery v2)', () => {
+test.describe('Account recovery (recovery v2)', () => {
   test.setTimeout(420_000);
 
-  test('frasa memulihkan akun dan server menerima tanda tangan ML-DSA', async ({ page, browser }) => {
+  test('phrase restores the account and the server accepts the ML-DSA signature', async ({ page, browser }) => {
     const username = `recover${Date.now()}`;
     await registerUser(page, 'Recovery Owner', username);
     const phrase = await revealRecoveryPhrase(page);
@@ -67,13 +67,13 @@ test.describe('Pemulihan akun (recovery v2)', () => {
       signatureV2?: unknown;
       signingKeyV2?: unknown;
     };
-    expect(payload.signatureV2, 'pemulihan harus membawa tanda tangan ML-DSA').toBeTruthy();
-    expect(payload.signingKeyV2, 'kunci verifikasi ML-DSA harus ikut dikirim').toBeTruthy();
+    expect(payload.signatureV2, 'recovery must carry an ML-DSA signature').toBeTruthy();
+    expect(payload.signingKeyV2, 'the ML-DSA verification key must be sent too').toBeTruthy();
 
     const recoverResponse = await responsePromise;
     expect(
       recoverResponse.status(),
-      `server menolak pemulihan v2: ${await recoverResponse.text()}`
+      `server rejected v2 recovery: ${await recoverResponse.text()}`
     ).toBe(200);
 
     await expect(freshPage).toHaveURL(/\/chat/, { timeout: 60000 });

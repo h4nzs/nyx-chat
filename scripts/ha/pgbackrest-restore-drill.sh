@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copyright (c) 2026 [han]. All rights reserved.
+# Copyright (c) 2026 Dehan Amada. All rights reserved.
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # Restore drill from a pgBackRest S3 repository.
@@ -25,7 +25,7 @@ fail() { echo "❌ $*" >&2; exit 1; }
 cleanup() {
   local status=$?
   if [[ $status -ne 0 ]]; then
-    echo "— log terakhir (untuk diagnosis) —" >&2
+    echo "— last logs (for diagnosis) —" >&2
     "${COMPOSE[@]}" logs --tail=100 >&2 || true
   fi
   "${COMPOSE[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
@@ -58,11 +58,11 @@ wait_sql() {
   done
 }
 
-log "menyalakan PostgreSQL + S3 gateway"
+log "starting PostgreSQL + the S3 gateway"
 "${COMPOSE[@]}" up -d --build
 
-wait_sql || fail "PostgreSQL tidak siap setelah ${DEADLINE}s"
-log "membuat stanza pgBackRest + full backup"
+wait_sql || fail "PostgreSQL not ready after ${DEADLINE}s"
+log "creating pgBackRest stanza + full backup"
 pgbackrest_pg stanza-create
 pgbackrest_pg check
 pgbackrest_pg backup --type=full
@@ -83,9 +83,9 @@ psql_pg "select pg_switch_wal();" >/dev/null
 pgbackrest_pg check
 
 [[ "$(psql_pg 'select count(*) from drill_restore;' | tr -d '[:space:]')" == "2" ]] \
-  || fail "dua baris harus ada sebelum restore"
+  || fail "two rows must exist before restore"
 
-log "menghapus PGDATA dan restore dari repository S3"
+log "deleting PGDATA and restoring from the S3 repository"
 "${COMPOSE[@]}" stop pg >/dev/null
 "${COMPOSE[@]}" run --rm --no-deps -e TARGET="$TARGET" --entrypoint sh pg -c '
   set -e
@@ -94,19 +94,19 @@ log "menghapus PGDATA dan restore dari repository S3"
     --type=time --target="$TARGET" --target-action=promote
 '
 
-log "menyalakan PostgreSQL hasil restore"
+log "starting the restored PostgreSQL"
 "${COMPOSE[@]}" up -d --no-deps pg >/dev/null
-wait_sql || fail "PostgreSQL hasil restore tidak siap"
+wait_sql || fail "restored PostgreSQL is not ready"
 
 started=$(date +%s)
 while [[ "$(psql_pg 'select pg_is_in_recovery();' | tr -d '[:space:]')" != "f" ]]; do
-  (( $(date +%s) - started < DEADLINE )) || fail "recovery tidak selesai"
+  (( $(date +%s) - started < DEADLINE )) || fail "recovery did not finish"
   sleep 2
 done
 
 BEFORE="$(psql_pg "select count(*) from drill_restore where id = 1 and note = 'before-target';" | tr -d '[:space:]')"
 AFTER="$(psql_pg "select count(*) from drill_restore where id = 2;" | tr -d '[:space:]')"
-[[ "$BEFORE" == "1" ]] || fail "baris sebelum target hilang setelah restore"
-[[ "$AFTER" == "0" ]] || fail "baris sesudah target ikut kembali (PITR salah)"
+[[ "$BEFORE" == "1" ]] || fail "a row before the target is missing after restore"
+[[ "$AFTER" == "0" ]] || fail "rows after the target came back too (wrong PITR)"
 
-log "✅ restore repository: before-target ada, after-target tidak ada"
+log "✅ repository restore: before-target present, after-target absent"

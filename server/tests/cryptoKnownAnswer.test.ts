@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { test } from 'node:test';
@@ -17,7 +17,7 @@ const ED25519_PKCS8_PREFIX = '302e020100300506032b657004220420';
 
 await sodium.ready;
 
-test('KAT: X25519 RFC 7748 §6.1 — vektor, OpenSSL, dan libsodium sepakat', () => {
+test('KAT: X25519 RFC 7748 §6.1 — vectors, OpenSSL, and libsodium agree', () => {
   const alicePriv = '77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a';
   const alicePub = '8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a';
   const bobPriv = '5dab087e624a8a4b79e17f8b83800ee66f3bb1292618b6fd1c2f8b27ff88e0eb';
@@ -36,14 +36,14 @@ test('KAT: X25519 RFC 7748 §6.1 — vektor, OpenSSL, dan libsodium sepakat', ()
   assert.equal(
     hex(sodium.crypto_scalarmult(bytes(bobPriv), bytes(alicePub))),
     expectedShared,
-    'libsodium: arah sebaliknya harus sama (DH simetris)'
+    'libsodium: the reverse direction must match (symmetric DH)'
   );
 });
 
-test('KAT: Ed25519 RFC 8032 §7.1 TEST 1 & 2 — seed→pubkey, tanda tangan, verifikasi', () => {
+test('KAT: Ed25519 RFC 8032 §7.1 TEST 1 & 2 — seed→pubkey, signature, verification', () => {
   const vectors = [
     {
-      name: 'TEST 1 (pesan kosong)',
+      name: 'TEST 1 (empty message)',
       seed: '9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60',
       publicKey: 'd75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a',
       message: new Uint8Array(0),
@@ -82,7 +82,7 @@ test('KAT: Ed25519 RFC 8032 §7.1 TEST 1 & 2 — seed→pubkey, tanda tangan, ve
   }
 });
 
-test('KAT: BLAKE2b-512 RFC 7693 App. A — vektor, OpenSSL, dan libsodium sepakat', () => {
+test('KAT: BLAKE2b-512 RFC 7693 App. A — vectors, OpenSSL, and libsodium agree', () => {
   const cases = [
     { input: '', expected: '786a02f742015903c6c6fd852552d272912f4740e15847618a86e217f71f5419d25e1031afee585313896444934eb04b903a685b1448b755d56f701afe9be2ce' },
     { input: 'abc', expected: 'ba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923' },
@@ -147,11 +147,11 @@ function hchacha20(key: Uint8Array, nonce16: Uint8Array): Uint8Array {
   return out;
 }
 
-test('KAT: XChaCha20-Poly1305 NYX = HChaCha20+ChaCha20/Poly1305 standar (dua implementasi)', () => {
+test('KAT: XChaCha20-Poly1305 NYX = standard HChaCha20+ChaCha20/Poly1305 (two implementations)', () => {
   const key = sodium.randombytes_buf(32);
   const nonce = sodium.randombytes_buf(24);
   const aad = new TextEncoder().encode('nyx-aad');
-  const message = new TextEncoder().encode('envelope at-rest NYX (ENC1:) diuji lintas-implementasi'.repeat(3));
+  const message = new TextEncoder().encode('at-rest envelope NYX (ENC1:) tested cross-implementation'.repeat(3));
 
   const combined = sodium.crypto_aead_xchacha20poly1305_ietf_encrypt(message, aad, null, nonce, key);
   assert.equal(combined.length, message.length + 16, 'ciphertext + tag 16 byte');
@@ -164,13 +164,13 @@ test('KAT: XChaCha20-Poly1305 NYX = HChaCha20+ChaCha20/Poly1305 standar (dua imp
   const nodeOut = Buffer.concat([cipher.update(Buffer.from(message)), cipher.final()]);
   const nodeCombined = Buffer.concat([nodeOut, cipher.getAuthTag()]);
 
-  assert.equal(nodeCombined.toString('hex'), Buffer.from(combined).toString('hex'), 'XChaCha20-Poly1305 lintas-implementasi identik');
+  assert.equal(nodeCombined.toString('hex'), Buffer.from(combined).toString('hex'), 'XChaCha20-Poly1305 cross-implementation identical');
 
   const opened = sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(null, new Uint8Array(nodeCombined), aad, nonce, key);
-  assert.equal(Buffer.from(opened).toString('utf8'), Buffer.from(message).toString('utf8'), 'libsodium membuka envelope OpenSSL');
+  assert.equal(Buffer.from(opened).toString('utf8'), Buffer.from(message).toString('utf8'), 'libsodium opens the OpenSSL envelope');
 });
 
-test('KAT: Argon2id RFC 9106 §5.3 — node-argon2 cocok tag yang dipublikasikan', async () => {
+test('KAT: Argon2id RFC 9106 §5.3 — node-argon2 matches the published tag', async () => {
   const password = Buffer.alloc(32, 0x01);
   const salt = Buffer.alloc(16, 0x02);
   const secret = Buffer.alloc(8, 0x03);
@@ -186,10 +186,10 @@ test('KAT: Argon2id RFC 9106 §5.3 — node-argon2 cocok tag yang dipublikasikan
   };
 
   const a = await argon2.hash(password, { ...base, salt });
-  assert.equal(a.toString('hex'), '03aab965c12001c9d7d0d2de33192c0494b684bb148196d73c1df1acaf6d0c2e', 'A: tanpa secret/AD');
+  assert.equal(a.toString('hex'), '03aab965c12001c9d7d0d2de33192c0494b684bb148196d73c1df1acaf6d0c2e', 'A: without secret/AD');
 
   const b = await argon2.hash(password, { ...base, salt, secret });
-  assert.equal(b.toString('hex'), '0034de3c8a75efc1148100eaf5ba9b1ce6d50ba5cdf6ae4018c54a4fc03ac10d', 'B: secret saja');
+  assert.equal(b.toString('hex'), '0034de3c8a75efc1148100eaf5ba9b1ce6d50ba5cdf6ae4018c54a4fc03ac10d', 'B: secret only');
 
   const c = await argon2.hash(password, { ...base, salt, secret, associatedData });
   assert.equal(
@@ -206,7 +206,7 @@ test('KAT: Argon2id RFC 9106 §5.3 — node-argon2 cocok tag yang dipublikasikan
     await argon2.hash(Buffer.alloc(32, 0x00), { ...base, salt }),
   ];
   for (const [i, v] of variants.entries()) {
-    assert.notEqual(v.toString('hex').slice(0, 32), a.toString('hex').slice(0, 32), `varian ${i} harus mengubah tag`);
+    assert.notEqual(v.toString('hex').slice(0, 32), a.toString('hex').slice(0, 32), `variant ${i} must change the tag`);
   }
 });
 
@@ -221,15 +221,15 @@ test('KAT: X-Wing draft-06 Appendix C — keypair, encapsulation, decapsulation'
   ) as { seed: string; eseed: string; pk: string; ct: string; ss: string };
 
   const keypair = sodium.crypto_kem_xwing_seed_keypair(bytes(vector.seed));
-  assert.equal(hex(keypair.publicKey), vector.pk, 'seed vector → public key persis draft-06');
+  assert.equal(hex(keypair.publicKey), vector.pk, 'seed vector → public key exactly per draft-06');
 
   const encapsulated = sodium.crypto_kem_xwing_enc_deterministic(keypair.publicKey, bytes(vector.eseed));
-  assert.equal(hex(encapsulated.ciphertext), vector.ct, 'eseed vector → ciphertext persis draft-06');
-  assert.equal(hex(encapsulated.sharedSecret), vector.ss, 'eseed vector → shared secret persis draft-06');
+  assert.equal(hex(encapsulated.ciphertext), vector.ct, 'eseed vector → ciphertext exactly per draft-06');
+  assert.equal(hex(encapsulated.sharedSecret), vector.ss, 'eseed vector → shared secret exactly per draft-06');
 
   const decapsulated = sodium.crypto_kem_xwing_dec(encapsulated.ciphertext, keypair.privateKey);
-  assert.equal(hex(decapsulated), vector.ss, 'decapsulation memulihkan shared secret vector');
+  assert.equal(hex(decapsulated), vector.ss, 'decapsulation recovers the vector shared secret');
 
   const other = sodium.crypto_kem_xwing_seed_keypair(new Uint8Array(32).fill(0x42));
-  assert.notEqual(hex(sodium.crypto_kem_xwing_dec(encapsulated.ciphertext, other.privateKey)), vector.ss, 'kunci lain → secret lain');
+  assert.notEqual(hex(sodium.crypto_kem_xwing_dec(encapsulated.ciphertext, other.privateKey)), vector.ss, 'another key → another secret');
 });

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect, beforeAll } from 'vitest';
@@ -80,8 +80,8 @@ function sortedBy(rows: unknown[], keyPath: string): string[] {
     .sort();
 }
 
-describe('backupRestore: roundtrip arsip ber-frame', () => {
-  it('build → restore mempertahankan biner, Date, dan nilai ENC1 apa adanya', async () => {
+describe('backupRestore: framed archive roundtrip', () => {
+  it('build → restore keeps binary, Date, and ENC1 values as-is', async () => {
     const key = sodium.randombytes_buf(BACKUP_KDF_PARAMS.hashLength);
     const source = memoryStore(sampleRecords());
     const built = await createFramedBackup({ store: source, key, crypto: cryptoBackend, codec });
@@ -106,7 +106,7 @@ describe('backupRestore: roundtrip arsip ber-frame', () => {
     }
   });
 
-  it('melaporkan progres per frame dengan total = frameCount', async () => {
+  it('reports progress per frame with total = frameCount', async () => {
     const key = sodium.randombytes_buf(BACKUP_KDF_PARAMS.hashLength);
     const source = memoryStore(sampleRecords());
     const built = await createFramedBackup({ store: source, key, crypto: cryptoBackend, codec });
@@ -127,7 +127,7 @@ describe('backupRestore: roundtrip arsip ber-frame', () => {
     for (let i = 1; i < calls.length; i++) expect(calls[i]![0]).toBeGreaterThan(calls[i - 1]![0]);
   });
 
-  it('menolak kunci salah sebelum menyentuh database', async () => {
+  it('rejects a wrong key before touching the database', async () => {
     const key = sodium.randombytes_buf(BACKUP_KDF_PARAMS.hashLength);
     const built = await createFramedBackup({ store: memoryStore(sampleRecords()), key, crypto: cryptoBackend, codec });
 
@@ -140,11 +140,11 @@ describe('backupRestore: roundtrip arsip ber-frame', () => {
 
     await expect(
       restoreFramedBackup({ store: guarded, bytes: built.bytes, key: sodium.randombytes_buf(32), crypto: cryptoBackend, codec })
-    ).rejects.toThrow(/Autentikasi frame gagal/);
+    ).rejects.toThrow(/Frame authentication failed/);
     expect(wrote).toBe(false);
   });
 
-  it('menolak arsip kosong (tidak ada restore "sukses" senyap)', async () => {
+  it('rejects an empty archive (no silent "success" restore)', async () => {
     const key = sodium.randombytes_buf(BACKUP_KDF_PARAMS.hashLength);
     await expect(
       createFramedBackup({ store: memoryStore(), key, crypto: cryptoBackend, codec })
@@ -152,8 +152,8 @@ describe('backupRestore: roundtrip arsip ber-frame', () => {
   });
 });
 
-describe('backupRestore: jalur berkas manual (recovery phrase)', () => {
-  it('restore dengan phrase yang benar, tolak phrase yang salah', async () => {
+describe('backupRestore: manual file path (recovery phrase)', () => {
+  it('restore with the right phrase, reject the wrong phrase', async () => {
     const key = sodium.randombytes_buf(BACKUP_KDF_PARAMS.hashLength);
     const salt = sodium.randombytes_buf(16);
     const built = await createFramedBackup({
@@ -194,12 +194,12 @@ describe('backupRestore: jalur berkas manual (recovery phrase)', () => {
         codec,
         params: TEST_KDF,
       })
-    ).rejects.toThrow(/Autentikasi frame gagal/);
+    ).rejects.toThrow(/Frame authentication failed/);
 
     expect(built.size).toBeGreaterThan(0);
   });
 
-  it('export (phrase dinormalkan) → restore dengan phrase yang belum rapi tetap terbuka', async () => {
+  it('export (phrase normalized) → restore with an untidy phrase still opens', async () => {
     const messyPhrase = `  ${PHRASE.toUpperCase()}  `;
     const salt = sodium.randombytes_buf(16);
     const exportKey = await (await import('../backupFormat')).deriveBackupKey(
@@ -231,22 +231,22 @@ describe('backupRestore: jalur berkas manual (recovery phrase)', () => {
   });
 });
 
-describe('backupRestore: arsip pra-SQLite', () => {
-  it('menolak arsip tanpa tabel SQLite alih-alih restore kosong yang "berhasil"', () => {
+describe('backupRestore: pre-SQLite archive', () => {
+  it('rejects an archive without SQLite tables instead of an empty restore that is "successful"', () => {
     expect(() => assertRestorableBackupTables({})).toThrow(BackupFormatError);
     expect(() => assertRestorableBackupTables({ kvStore: [{ key: 'locale', value: 'id' }] }))
-      .toThrow(/klien lama/);
+      .toThrow(/old client/);
   });
 
-  it('menerima arsip dengan kunci atau baris SQLite', () => {
+  it('accepts an archive with keys or SQLite rows', () => {
     expect(() => assertRestorableBackupTables({ sqliteMeta: [{ key: 'dbKey', value: new Uint8Array(32) }] })).not.toThrow();
     expect(() => assertRestorableBackupTables({ sqliteKv: [{ key: 'locale', value: 'id' }] })).not.toThrow();
     expect(() => assertRestorableBackupTables({ sqliteMessages: [{ id: 'm1' }] })).not.toThrow();
   });
 });
 
-describe('backupRestore: laporan ukuran', () => {
-  it('formatBackupSize membulatkan sesuai satuan', () => {
+describe('backupRestore: size report', () => {
+  it('formatBackupSize rounds per unit', () => {
     expect(formatBackupSize(512)).toBe('512 B');
     expect(formatBackupSize(2048)).toBe('2.00 KB');
     expect(formatBackupSize(1024 * 1024 * 1.234)).toBe('1.23 MB');
@@ -254,7 +254,7 @@ describe('backupRestore: laporan ukuran', () => {
     expect(() => formatBackupSize(-1)).toThrow(BackupFormatError);
   });
 
-  it('averageFrameBytes membagi ukuran arsip dengan jumlah frame', () => {
+  it('averageFrameBytes divides the archive size by the frame count', () => {
     expect(averageFrameBytes({ size: 4096, frameCount: 4 })).toBe(1024);
     expect(averageFrameBytes({ size: 4096, frameCount: 0 })).toBe(0);
   });

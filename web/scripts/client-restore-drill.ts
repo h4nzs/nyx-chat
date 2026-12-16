@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { createHash } from 'node:crypto';
@@ -65,7 +65,7 @@ let failures = 0;
 const ok = (msg: string) => console.log(`  OK   ${msg}`);
 const bad = (msg: string) => {
   failures += 1;
-  console.log(`  GAGAL ${msg}`);
+  console.log(`  FAILED ${msg}`);
 };
 const hdr = (msg: string) => console.log(`\n== ${msg} ==`);
 
@@ -197,10 +197,10 @@ async function writeDeviceTables(
       !!row && typeof row === 'object' && (row as { key?: unknown }).key === 'dbKey',
   );
   const hasRows = (tables.sqliteKv?.length ?? 0) > 0 || (tables.sqliteMessages?.length ?? 0) > 0;
-  if (hasRows && !meta) throw new Error('Backup berisi data SQLite tanpa kunci database');
-  if (!meta) throw new Error('Backup tidak memuat kunci database SQLite');
+  if (hasRows && !meta) throw new Error('Backup contains SQLite data without a database key');
+  if (!meta) throw new Error('Backup does not contain a SQLite database key');
   if (!(meta.value instanceof Uint8Array) || meta.value.length !== 32) {
-    throw new Error('Kunci database SQLite di backup tidak sah');
+    throw new Error('Invalid SQLite database key in the backup');
   }
 
   await device.kv.clear();
@@ -227,38 +227,38 @@ async function main(): Promise<void> {
   }
   const dump = JSON.parse(readFileSync(fixturePath, 'utf8')) as Fixture;
 
-  hdr('0. Fixture dump dan cakupan tabel arsip');
+  hdr('0. Dump fixture and archive table coverage');
   const fixtureOk = check(
     dump.messages.length > 0 && dump.conversations.length > 0,
-    `fixture: ${dump.messages.length} pesan, ${dump.conversations.length} percakapan, ${dump.devices.length} perangkat`,
-    'fixture kosong (butuh pesan + percakapan)',
+    `fixture: ${dump.messages.length} messages, ${dump.conversations.length} conversations, ${dump.devices.length} devices`,
+    'empty fixture (needs messages + conversations)',
   );
   if (!fixtureOk) {
-    console.log('\nADA 1 PEMERIKSAAN GAGAL — lihat baris GAGAL di atas.');
+    console.log('\n1 CHECK FAILED — see the FAILED lines above.');
     process.exit(1);
   }
   const missing = SQLITE_TABLES.filter((table) => !BACKUP_TABLE_ORDER.includes(table));
   check(
     missing.length === 0,
-    `arsip memuat tabel SQLite (${SQLITE_TABLES.join(', ')}) dari ${BACKUP_TABLE_ORDER.length} tabel`,
-    `tabel arsip tidak lengkap: kurang ${missing.join(',')}`,
+    `archive contains SQLite tables (${SQLITE_TABLES.join(', ')}) of ${BACKUP_TABLE_ORDER.length} tables`,
+    `archive tables incomplete: missing ${missing.join(',')}`,
   );
 
   await sodium.ready;
   const crypto = libsodiumBackupCrypto(sodium);
   const codec = libsodiumBackupValueCodec(sodium);
 
-  hdr('1. Perangkat sumber (SQLite + store produksi)');
+  hdr('1. Source device (SQLite + production store)');
   const dbKey = crypto.randomBytes(32);
   const source = await openDevice();
   await seedDevice(source, dump);
   const sourceCounts = await countDevice(source);
   check(
     sourceCounts.messages === dump.messages.length,
-    `${sourceCounts.messages} pesan tersimpan di SQLite`,
-    `${sourceCounts.messages} pesan tersimpan, harusnya ${dump.messages.length}`,
+    `${sourceCounts.messages} messages stored in SQLite`,
+    `${sourceCounts.messages} messages stored, expected ${dump.messages.length}`,
   );
-  check(sourceCounts.kv > 0, `${sourceCounts.kv} baris kvStore tersimpan`, 'kvStore kosong');
+  check(sourceCounts.kv > 0, `${sourceCounts.kv} kvStore rows stored`, 'empty kvStore');
   const rows = await readDeviceTables(source, dbKey, BACKUP_TABLE_ORDER);
   const expectedCounts: Record<string, number> = Object.fromEntries(
     BACKUP_TABLE_ORDER.filter((table) => (rows[table]?.length ?? 0) > 0).map((table) => [
@@ -269,8 +269,8 @@ async function main(): Promise<void> {
   const expectedTotal = Object.values(expectedCounts).reduce((sum, n) => sum + n, 0);
   check(
     expectedTotal > 0,
-    `sumber: ${expectedTotal} baris di ${Object.keys(expectedCounts).length} tabel (sisanya memang kosong)`,
-    'sumber tidak punya baris untuk diarsipkan',
+    `source: ${expectedTotal} rows in ${Object.keys(expectedCounts).length} tables (the rest really is empty)`,
+    'source has no rows to archive',
   );
 
   hdr('2. Ekspor .nyxbak (createFramedBackup)');
@@ -287,7 +287,7 @@ async function main(): Promise<void> {
         return out;
       }),
       writeTables: async () => {
-        throw new Error('store baca-saja');
+        throw new Error('read-only store');
       },
     },
     key: exportKey,
@@ -298,15 +298,15 @@ async function main(): Promise<void> {
   check(
     readBackupHeader(archive.bytes).formatVersion === 1,
     `header format v1 (${archive.size} byte, ${archive.frameCount} frame)`,
-    'header arsip bukan v1',
+    'archive header is not v1',
   );
   check(
     archive.records === expectedTotal,
-    `${archive.records} catatan terarsip = ${expectedTotal} baris sumber`,
-    `${archive.records} catatan terarsip ≠ ${expectedTotal}`,
+    `${archive.records} archived records = ${expectedTotal} source rows`,
+    `${archive.records} archived records ≠ ${expectedTotal}`,
   );
 
-  hdr('3. Restore arsip (openFramedBackupWithPhrase)');
+  hdr('3. Restore archive (openFramedBackupWithPhrase)');
   const target = await openDevice();
   const store: BackupStore = {
     readTables: (tables, onProgress) =>
@@ -330,32 +330,32 @@ async function main(): Promise<void> {
   });
   check(
     report.frameCount === archive.frameCount && framesSeen.at(-1) === archive.frameCount,
-    `progres per frame mencapai ${archive.frameCount}/${archive.frameCount}`,
-    `progres ${framesSeen.at(-1) ?? 0}/${archive.frameCount} tidak mencapai akhir`,
+    `progress per frame reached ${archive.frameCount}/${archive.frameCount}`,
+    `progres ${framesSeen.at(-1) ?? 0}/${archive.frameCount} did not reach the end`,
   );
   check(
     report.records === expectedTotal,
-    `laporan restore: ${report.records} catatan di ${Object.keys(report.tables).length} tabel`,
-    `laporan restore ${report.records} ≠ ${expectedTotal}`,
+    `restore report: ${report.records} records in ${Object.keys(report.tables).length} tables`,
+    `restore report ${report.records} ≠ ${expectedTotal}`,
   );
   const countsMatch = Object.keys({ ...report.tables, ...expectedCounts }).every(
     (table) => (report.tables[table] ?? 0) === (expectedCounts[table] ?? 0),
   );
   check(
     countsMatch,
-    `jumlah per tabel sama dengan sumber (${JSON.stringify(expectedCounts)})`,
-    `jumlah per tabel berbeda: ${JSON.stringify(report.tables)}`,
+    `per-table counts match the source (${JSON.stringify(expectedCounts)})`,
+    `per-table counts differ: ${JSON.stringify(report.tables)}`,
   );
 
-  hdr('4. Isi hasil restore identik dengan sumber');
+  hdr('4. Restored contents match the source');
   const restored = await readDeviceTables(target, dbKey, BACKUP_TABLE_ORDER);
   for (const table of BACKUP_TABLE_ORDER) {
     const before = sortedRows(rows[table] ?? []);
     const after = sortedRows(restored[table] ?? []);
     check(
       stable(before) === stable(after),
-      `${table}: ${after.length} baris identik (byte, Date, ENC1 utuh)`,
-      `${table}: isi berbeda setelah restore`,
+      `${table}: ${after.length} identical rows (bytes, Date, ENC1 intact)`,
+      `${table}: contents differ after restore`,
     );
   }
   const sealedValues = (tables: Record<string, unknown[]>): string[] =>
@@ -366,35 +366,35 @@ async function main(): Promise<void> {
   const sealedAfter = new Set(sealedValues(restored));
   check(
     sealedBefore.length > 0 && sealedBefore.every((value) => sealedAfter.has(value)),
-    `${sealedBefore.length} nilai \`ENC1:\` utuh di seluruh tabel (tidak didekripsi/disegel ulang)`,
-    `ada nilai \`ENC1:\` yang berubah atau hilang (${sealedBefore.filter((value) => !sealedAfter.has(value)).length})`,
+    `${sealedBefore.length} \`ENC1:\` values intact across all tables (not decrypted/resealed)`,
+    `some \`ENC1:\` value changed or disappeared (${sealedBefore.filter((value) => !sealedAfter.has(value)).length})`,
   );
 
-  hdr('5. Silang-cek dengan dump yang sudah direstore');
+  hdr('5. Cross-check against the restored dump');
   const restoredMessages = (restored.sqliteMessages ?? []) as MessageRow[];
   const restoredKv = (restored.sqliteKv ?? []) as Array<{ key: string; value: unknown }>;
   const restoredMessageIds = new Set(restoredMessages.map((row) => row.id));
   const restoredConversationKeys = new Set(restoredKv.map((row) => row.key));
   check(
     dump.messages.every((message) => restoredMessageIds.has(message.id)),
-    `semua ${dump.messages.length} id pesan dump ada di klien`,
-    'ada id pesan dump yang hilang di klien',
+    `all ${dump.messages.length} dump message ids are in the client`,
+    'some dump message id is missing from the client',
   );
   check(
     dump.conversations.every((conversation) => restoredConversationKeys.has(`conversation:${conversation.id}`)),
-    `semua ${dump.conversations.length} id percakapan dump ada di klien`,
-    'ada id percakapan dump yang hilang di klien',
+    `all ${dump.conversations.length} dump conversation ids are in the client`,
+    'some dump conversation id is missing from the client',
   );
   const contentMatch = dump.messages.every((message) =>
     restoredMessages.some((row) => row.id === message.id && row.content === message.content),
   );
   check(
     contentMatch,
-    'ciphertext pesan di klien sama persis dengan kolom dump',
-    'ciphertext pesan berbeda dari dump',
+    'message ciphertext in the client matches the dump column exactly',
+    'message ciphertext differs from the dump',
   );
 
-  hdr('6. Ekspor ulang dari perangkat pengganti');
+  hdr('6. Re-export from the replacement device');
   const reexport = await createFramedBackup({
     tables: BACKUP_TABLE_ORDER,
     store: {
@@ -404,7 +404,7 @@ async function main(): Promise<void> {
         return out;
       },
       writeTables: async () => {
-        throw new Error('store baca-saja');
+        throw new Error('read-only store');
       },
     },
     key: exportKey,
@@ -420,11 +420,11 @@ async function main(): Promise<void> {
   const secondSequence = frameSequence(reexport.bytes);
   check(
     reexport.size === archive.size && stable(firstSequence) === stable(secondSequence),
-    `ekspor ulang: ${secondSequence.length} frame, urutan + payload identik (${reexport.size} byte)`,
-    `ekspor ulang berbeda: ${secondSequence.length} frame vs ${firstSequence.length}, ukuran ${reexport.size} vs ${archive.size}`,
+    `re-export: ${secondSequence.length} frames, order + payload identical (${reexport.size} bytes)`,
+    `re-export differs: ${secondSequence.length} frames vs ${firstSequence.length}, size ${reexport.size} vs ${archive.size}`,
   );
 
-  hdr('7. Kontrol negatif (harus ditolak, tanpa menulis apa pun)');
+  hdr('7. Negative controls (must be rejected, writing nothing)');
   const negWrongPhrase = await openDevice();
   let wrongPhraseRejected = false;
   try {
@@ -436,7 +436,7 @@ async function main(): Promise<void> {
         },
       },
       bytes: archive.bytes,
-      phrase: `${phrase}-salah`,
+      phrase: `${phrase}-wrong`,
       crypto,
       codec,
     });
@@ -444,11 +444,11 @@ async function main(): Promise<void> {
     wrongPhraseRejected = true;
   }
   const negAfterPhrase = await countDevice(negWrongPhrase);
-  check(wrongPhraseRejected, 'phrase salah → restore ditolak', 'phrase salah DITERIMA (bug autentikasi)');
+  check(wrongPhraseRejected, 'wrong phrase → restore rejected', 'wrong phrase ACCEPTED (authentication bug)');
   check(
     negAfterPhrase.kv === 0 && negAfterPhrase.messages === 0,
-    'phrase salah → 0 baris tertulis',
-    `phrase salah menulis ${negAfterPhrase.kv} baris kv + ${negAfterPhrase.messages} pesan`,
+    'wrong phrase → 0 rows written',
+    `wrong phrase wrote ${negAfterPhrase.kv} kv rows + ${negAfterPhrase.messages} messages`,
   );
 
   const negTampered = await openDevice();
@@ -472,25 +472,25 @@ async function main(): Promise<void> {
     tamperRejected = true;
   }
   const negAfterTamper = await countDevice(negTampered);
-  check(tamperRejected, 'arsip dirusak 1 byte → restore ditolak', 'arsip rusak DITERIMA');
+  check(tamperRejected, 'archive corrupted by 1 byte → restore rejected', 'corrupted archive ACCEPTED');
   check(
     negAfterTamper.kv === 0 && negAfterTamper.messages === 0,
-    'arsip rusak → 0 baris tertulis',
-    `arsip rusak menulis ${negAfterTamper.kv} baris kv + ${negAfterTamper.messages} pesan`,
+    'corrupted archive → 0 rows written',
+    `corrupted archive wrote ${negAfterTamper.kv} kv rows + ${negAfterTamper.messages} messages`,
   );
 
   await Promise.all([source.driver.close(), target.driver.close(), negWrongPhrase.driver.close(), negTampered.driver.close()]);
 
   console.log('\n------------------------------------------------------------------');
   if (failures === 0) {
-    console.log('SEMUA LULUS — klien pulih utuh dari .nyxbak terhadap dump yang direstore.');
+    console.log('ALL PASSED — client fully recovered from .nyxbak against the restored dump.');
     process.exit(0);
   }
-  console.log(`ADA ${failures} PEMERIKSAAN GAGAL — lihat baris GAGAL di atas.`);
+  console.log(`${failures} CHECKS FAILED — see the FAILED lines above.`);
   process.exit(1);
 }
 
 main().catch((error) => {
-  console.error('GAGAL drill berhenti:', error);
+  console.error('FAILED drill stopped:', error);
   process.exit(1);
 });

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import test from 'node:test';
@@ -13,13 +13,13 @@ import {
   resolveDns,
 } from '../src/utils/secureLinkPreview.js';
 
-test('isPublicAddress: alamat publik lolos', () => {
+test('isPublicAddress: public addresses pass', () => {
   for (const address of ['8.8.8.8', '1.1.1.1', '2606:4700:4700::1111', '::ffff:8.8.8.8']) {
     assert.equal(isPublicAddress(address), true, address);
   }
 });
 
-test('isPublicAddress: alamat internal dan khusus ditolak', () => {
+test('isPublicAddress: internal and special addresses rejected', () => {
   const blocked = [
     '127.0.0.1',
     '10.0.0.1',
@@ -41,13 +41,13 @@ test('isPublicAddress: alamat internal dan khusus ditolak', () => {
   }
 });
 
-test('resolveDns: literal IPv4/IPv6 internal ditolak tanpa query DNS', async () => {
+test('resolveDns: internal IPv4/IPv6 literals rejected without a DNS query', async () => {
   await assert.rejects(() => resolveDns('http://127.0.0.1/'));
   await assert.rejects(() => resolveDns('http://[::1]/'));
   await assert.rejects(() => resolveDns('http://[::ffff:127.0.0.1]/'));
 });
 
-test('resolveDns: literal IPv6 publik diterima (bracket URL dilepas)', async () => {
+test('resolveDns: public IPv6 literals accepted (URL brackets stripped)', async () => {
   assert.equal(await resolveDns('http://[2606:4700:4700::1111]/'), '2606:4700:4700::1111');
 });
 
@@ -119,7 +119,7 @@ test('image proxy accepts raster types only and normalizes the header', () => {
   }
 });
 
-test('fetchImagePinned: URL internal ditolak sebelum koneksi dibuka', async () => {
+test('fetchImagePinned: internal URLs rejected before the connection opens', async () => {
   await assert.rejects(
     () => fetchImagePinned('http://127.0.0.1:1/secret.png'),
     /SSRF/

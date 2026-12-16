@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -30,7 +30,7 @@ const run = async () => {
 };
 
 describe('checkStatus', () => {
-  it('sukses → serverUnreachable=false & menyalin maintenance', async () => {
+  it('success → serverUnreachable=false & copies maintenance', async () => {
     apiMock.mockResolvedValue({ ...OK, maintenance: true });
     await run();
     expect(useSystemStore.getState()).toMatchObject({ serverUnreachable: false, maintenance: true });
@@ -38,35 +38,35 @@ describe('checkStatus', () => {
     expect(apiMock.mock.calls[0]?.[1]).toMatchObject({ timeoutMs: 8000 });
   });
 
-  it('gagal 2x berturut-turut (503) → serverUnreachable=true', async () => {
+  it('fails 2x in a row (503) → serverUnreachable=true', async () => {
     apiMock.mockRejectedValue(new ApiError(503, 'server_unreachable'));
     await run();
     expect(apiMock).toHaveBeenCalledTimes(2);
     expect(useSystemStore.getState().serverUnreachable).toBe(true);
   });
 
-  it('blip tunggal (gagal lalu sukses) → TIDAK menutup layar', async () => {
+  it('single blip (fail then success) → does NOT cover the screen', async () => {
     apiMock.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValueOnce(OK);
     await run();
     expect(apiMock).toHaveBeenCalledTimes(2);
     expect(useSystemStore.getState().serverUnreachable).toBe(false);
   });
 
-  it('pulih → serverUnreachable kembali false', async () => {
+  it('recovers → serverUnreachable is false again', async () => {
     useSystemStore.setState({ serverUnreachable: true });
     apiMock.mockResolvedValue(OK);
     await run();
     expect(useSystemStore.getState().serverUnreachable).toBe(false);
   });
 
-  it('error aplikasi (500/401) bukan server-down & tidak di-retry', async () => {
+  it('app errors (500/401) are not server-down & not retried', async () => {
     apiMock.mockRejectedValue(new ApiError(500, 'oops'));
     await run();
     expect(apiMock).toHaveBeenCalledTimes(1);
     expect(useSystemStore.getState().serverUnreachable).toBe(false);
   });
 
-  it('perangkat offline → tidak ada request & tidak menutup layar', async () => {
+  it('device offline → no request & does not cover the screen', async () => {
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
     apiMock.mockRejectedValue(new TypeError('Failed to fetch'));
     useSystemStore.setState({ serverUnreachable: true });
@@ -75,7 +75,7 @@ describe('checkStatus', () => {
     expect(useSystemStore.getState().serverUnreachable).toBe(false);
   });
 
-  it('single-flight: panggilan paralel berbagi satu request', async () => {
+  it('single-flight: parallel calls share one request', async () => {
     apiMock.mockResolvedValue(OK);
     const a = useSystemStore.getState().checkStatus();
     const b = useSystemStore.getState().checkStatus();

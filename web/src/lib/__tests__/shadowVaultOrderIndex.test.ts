@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -179,7 +179,7 @@ beforeEach(() => {
 });
 
 describe('shadowVault.normalizeOrderIndex', () => {
-  it('memperbaiki baris lama hasil restore: bucket diisi, presisi di-seal, plaintext dilepas', async () => {
+  it('repairs old rows after restore: bucket filled, precision sealed, plaintext removed', async () => {
     messageRows.set('old1', {
       id: 'old1',
       conversationId: 'conv_1',
@@ -198,12 +198,12 @@ describe('shadowVault.normalizeOrderIndex', () => {
     await expect(shadowVault.normalizeOrderIndex()).resolves.toBe(0);
   });
 
-  it('baris yang sudah ber-indeks dan ter-seal tidak ditulis ulang', async () => {
+  it('rows that are already indexed and sealed are not rewritten', async () => {
     messageRows.set('new1', await sealedRow('new1', 'conv_1', B0 + MIN));
     await expect(shadowVault.normalizeOrderIndex()).resolves.toBe(0);
   });
 
-  it('baris tanpa waktu sama sekali dibiarkan (tidak bisa diberi bucket)', async () => {
+  it('rows with no time at all are left alone (cannot be bucketed)', async () => {
     messageRows.set('broken', { id: 'broken', conversationId: 'conv_1', content: null, createdAt: null });
     await expect(shadowVault.normalizeOrderIndex()).resolves.toBe(0);
     expect(messageRows.get('broken')!.orderBucketMs ?? null).toBeNull();
@@ -211,7 +211,7 @@ describe('shadowVault.normalizeOrderIndex', () => {
 });
 
 describe('shadowVault.importDatabase', () => {
-  it('baris impor diberi bucket sehingga muncul di query', async () => {
+  it('imported rows get a bucket so they show up in the query', async () => {
     const legacy = { id: 'imp1', conversationId: 'conv_1', content: null, createdAt: new Date(B0 + 2 * MIN).toISOString() };
     await shadowVault.importDatabase(JSON.stringify({ messages: [legacy] }));
 
@@ -221,7 +221,7 @@ describe('shadowVault.importDatabase', () => {
   });
 });
 
-describe('[langkah 3] kolom struktur di-seal di tempat', () => {
+describe('[step 3] structure columns are sealed in place', () => {
   const liveTombstone = (id: string, extra: Record<string, unknown> = {}) => ({
     id,
     conversationId: 'c1',
@@ -232,7 +232,7 @@ describe('[langkah 3] kolom struktur di-seal di tempat', () => {
     ...extra,
   });
 
-  it('menulis senderId/isDeletedLocal ter-seal, bukan plaintext', async () => {
+  it('writes senderId/isDeletedLocal sealed, not plaintext', async () => {
     await shadowVault.upsertMessages([liveTombstone('m1') as never]);
 
     const raw = messageRows.get('m1')!;
@@ -248,7 +248,7 @@ describe('[langkah 3] kolom struktur di-seal di tempat', () => {
     expect(page[0]!.sender?.id).toBe('u_sender');
   });
 
-  it('baris lama plaintext (belum ditulis ulang) tetap terbaca', async () => {
+  it('old plaintext rows (not yet rewritten) are still readable', async () => {
     messageRows.set('legacy', {
       id: 'legacy',
       conversationId: 'c1',
@@ -269,7 +269,7 @@ describe('[langkah 3] kolom struktur di-seal di tempat', () => {
     expect(page[0]!.repliedToId).toBe('msg_parent');
   });
 
-  it('expiresAt ter-seal menyaring pesan timer yang kedaluwarsa (dan dipertahankan saat ditulis ulang)', async () => {
+  it('sealed expiresAt filters expired timer messages (and is kept on rewrite)', async () => {
     const aliveExpiry = new Date(Date.now() + 60 * MIN).toISOString();
     await shadowVault.upsertMessages([
       liveTombstone('expired', {
@@ -289,28 +289,28 @@ describe('[langkah 3] kolom struktur di-seal di tempat', () => {
     expect(reread.find((m) => m.id === 'alive')?.expiresAt).toBeDefined();
   });
 
-  it('pesan biasa ber-expiresAt lewat (deadline server) TIDAK disaring dan TIDAK dihapus', async () => {
+  it('regular messages with a past expiresAt (server deadline) are NOT filtered and NOT deleted', async () => {
     const past = new Date(Date.now() - 3 * 24 * 60 * MIN).toISOString();
     await shadowVault.upsertMessages([
-      liveTombstone('normal-lama', { expiresAt: past }) as never,
-      liveTombstone('normal-baru') as never,
+      liveTombstone('normal-old', { expiresAt: past }) as never,
+      liveTombstone('normal-new') as never,
     ]);
 
     const page = await shadowVault.getMessagesByConversation('c1', 10);
-    expect(page.map((m) => m.id).sort()).toEqual(['normal-baru', 'normal-lama']);
+    expect(page.map((m) => m.id).sort()).toEqual(['normal-new', 'normal-old']);
 
     await new Promise((r) => setTimeout(r, 0));
-    expect(messageRows.has('normal-lama')).toBe(true);
+    expect(messageRows.has('normal-old')).toBe(true);
   });
 
-  it('upsert pesan biasa tidak menyimpan deadline wire sama sekali', async () => {
+  it('upserting a regular message does not store the wire deadline at all', async () => {
     await shadowVault.upsertMessages([
       liveTombstone('plain', { expiresAt: new Date(Date.now() + 14 * 24 * 60 * MIN).toISOString() }) as never,
     ]);
     expect(messageRows.get('plain')!.expiresAt ?? null).toBeNull();
   });
 
-  it('migrateAtRestSealing menyegel kolom struktur baris lama (idempoten)', async () => {
+  it('migrateAtRestSealing seals legacy row structure columns (idempotent)', async () => {
     const expiry = new Date(Date.now() + 30 * MIN).toISOString();
     messageRows.set('legacy1', {
       id: 'legacy1',
@@ -355,7 +355,7 @@ describe('[langkah 3] kolom struktur di-seal di tempat', () => {
     expect(convs.find((c) => c.id === 'c1')!.isGroup).toBe(true);
   });
 
-  it('vault terkunci → migrasi TIDAK menghapus plaintext (hanya melewatinya)', async () => {
+  it('vault locked → migration does NOT delete plaintext (only skips it)', async () => {
     const atRest = await import('../localAtRest');
     const mocks = {
       text: vi.mocked(atRest.sealLocalText),
@@ -401,7 +401,7 @@ describe('[langkah 3] kolom struktur di-seal di tempat', () => {
     expect(page[0]!.createdAt).toBe(createdAt);
   });
 
-  it('Conversation.isGroup di-seal, dan baris lama boolean tetap terbaca', async () => {
+  it('Conversation.isGroup is sealed, and old boolean rows stay readable', async () => {
     await shadowVault.saveConversation({ id: 'c1', isGroup: true, participants: [] } as never);
     expect(typeof conversationRows.get('c1')!.isGroup).toBe('string');
     expect(String(conversationRows.get('c1')!.isGroup).startsWith('ENC1:')).toBe(true);
@@ -422,7 +422,7 @@ describe('[langkah 3] kolom struktur di-seal di tempat', () => {
 });
 
 describe('shadowVault.getMessagesByConversation (indeks bucket)', () => {
-  it('mengembalikan `limit` pesan terbaru, urut lama→baru', async () => {
+  it('returns the latest `limit` messages, ordered old→new', async () => {
     for (const [i, off] of [0, 1, 2, 3].entries()) {
       const row = await sealedRow(`m${i}`, 'conv_1', B0 + off * MIN);
       messageRows.set(row.id, row);
@@ -436,7 +436,7 @@ describe('shadowVault.getMessagesByConversation (indeks bucket)', () => {
     ]);
   });
 
-  it('kursor `beforeDate` inklusif dan tidak melewatkan baris di bucket batas', async () => {
+  it('`beforeDate` cursor is inclusive and does not skip rows in the boundary bucket', async () => {
     for (const [i, off] of [0, 1, 2, 3].entries()) {
       const row = await sealedRow(`m${i}`, 'conv_1', B0 + off * MIN);
       messageRows.set(row.id, row);
@@ -450,7 +450,7 @@ describe('shadowVault.getMessagesByConversation (indeks bucket)', () => {
     expect(olderPage.map((m) => m.id)).toEqual(['m0', 'm1']);
   });
 
-  it('mengambil bucket yang lebih lama sampai halaman penuh', async () => {
+  it('fetches older buckets until the page is full', async () => {
     for (const [i, off] of [0, 1].entries()) {
       const row = await sealedRow(`new${i}`, 'conv_1', B0 + off * MIN);
       messageRows.set(row.id, row);
@@ -464,14 +464,14 @@ describe('shadowVault.getMessagesByConversation (indeks bucket)', () => {
     expect(page.map((m) => m.id)).toEqual(['old1', 'new0', 'new1']);
   });
 
-  it('tidak mengambil pesan percakapan lain', async () => {
+  it('does not fetch messages from another conversation', async () => {
     messageRows.set('a', await sealedRow('a', 'conv_1', B0));
     messageRows.set('b', await sealedRow('b', 'conv_2', B0));
     const page = await shadowVault.getMessagesByConversation('conv_2', 10);
     expect(page.map((m) => m.id)).toEqual(['b']);
   });
 
-  it('menyaring pesan kedaluwarsa dari halaman', async () => {
+  it('filters expired messages from the page', async () => {
     messageRows.set('fresh', await sealedRow('fresh', 'conv_1', B0 + MIN));
     messageRows.set(
       'expired',
@@ -485,7 +485,7 @@ describe('shadowVault.getMessagesByConversation (indeks bucket)', () => {
     expect(page.map((m) => m.id)).toEqual(['fresh']);
   });
 
-  it('memulihkan seq ter-seal (kursor paginasi server)', async () => {
+  it('restores the sealed seq (server pagination cursor)', async () => {
     const row = await sealedRow('withSeq', 'conv_1', B0);
     row.seq = 'ENC1:' + Buffer.from('42', 'utf8').toString('base64');
     messageRows.set('withSeq', row);
@@ -495,15 +495,15 @@ describe('shadowVault.getMessagesByConversation (indeks bucket)', () => {
   });
 });
 
-describe('aturan expiry: grup & lampiran (AUDIT 2026-10-30)', () => {
+describe('expiry rules: groups & attachments (AUDIT 2026-10-30)', () => {
   const past = () => new Date(Date.now() - 3 * 24 * 60 * MIN).toISOString();
   const sealedText = (text: string) => 'VAULT:' + Buffer.from(text, 'utf8').toString('base64');
 
-  it('pesan grup biasa lewat TTL server tetap tampil, pesan timer grup tetap disaring', async () => {
+  it('a regular group message past the server TTL still shows, a group timer message is still filtered', async () => {
     messageRows.set(
-      'grp-biasa',
-      await sealedRow('grp-biasa', 'grp_1', B0 + MIN, {
-        content: sealedText('halo grup'),
+      'grp-plain',
+      await sealedRow('grp-plain', 'grp_1', B0 + MIN, {
+        content: sealedText('hello group'),
         senderId: 'ENC1:' + Buffer.from('pseudonym-1', 'utf8').toString('base64'),
         expiresAt: past(),
       })
@@ -511,31 +511,31 @@ describe('aturan expiry: grup & lampiran (AUDIT 2026-10-30)', () => {
     messageRows.set(
       'grp-timer',
       await sealedRow('grp-timer', 'grp_1', B0 + 2 * MIN, {
-        content: sealedText('pesan timer'),
+        content: sealedText('timer message'),
         autoDelete: true,
         expiresAt: past(),
       })
     );
 
     const page = await shadowVault.getMessagesByConversation('grp_1', 10);
-    expect(page.map((m) => m.id)).toEqual(['grp-biasa']);
-    expect(page[0]!.content).toBe('halo grup');
+    expect(page.map((m) => m.id)).toEqual(['grp-plain']);
+    expect(page[0]!.content).toBe('hello group');
 
     await new Promise((r) => setTimeout(r, 0));
-    expect(messageRows.has('grp-biasa')).toBe(true);
+    expect(messageRows.has('grp-plain')).toBe(true);
     expect(messageRows.has('grp-timer')).toBe(false);
   });
 
-  it('lampiran (fileMeta) pada pesan lampau tetap terbaca — galeri/attachment tidak kosong', async () => {
+  it('attachments (fileMeta) on past messages stay readable — the gallery/attachment is not empty', async () => {
     messageRows.set(
-      'file-lama',
-      await sealedRow('file-lama', 'conv_file', B0 + MIN, {
+      'file-old',
+      await sealedRow('file-old', 'conv_file', B0 + MIN, {
         expiresAt: past(),
         fileMeta: sealedText(
           JSON.stringify({
             fileUrl: 'https://cdn.example/attachment.enc',
             fileKey: 'k'.repeat(43),
-            fileName: 'dokumen.pdf',
+            fileName: 'document.pdf',
             fileType: 'application/pdf',
             fileSize: 1234,
           })
@@ -544,12 +544,12 @@ describe('aturan expiry: grup & lampiran (AUDIT 2026-10-30)', () => {
     );
 
     const page = await shadowVault.getMessagesByConversation('conv_file', 10);
-    expect(page.map((m) => m.id)).toEqual(['file-lama']);
+    expect(page.map((m) => m.id)).toEqual(['file-old']);
     expect(page[0]!.fileUrl).toBe('https://cdn.example/attachment.enc');
-    expect(page[0]!.fileName).toBe('dokumen.pdf');
+    expect(page[0]!.fileName).toBe('document.pdf');
     expect(page[0]!.fileKey).toBe('k'.repeat(43));
 
     const exported = await shadowVault.getMessagesForExport();
-    expect(exported.map((m) => m.id)).toEqual(['file-lama']);
+    expect(exported.map((m) => m.id)).toEqual(['file-old']);
   });
 });

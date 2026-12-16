@@ -21,7 +21,7 @@ from KT logs — without trusting the server. Verifier v1 (ABI 1) has been remov
 
 ```bash
 cd packages/keytrans-wasm-v2
-./build.sh                                   # sumber default: packages/keytrans-v2 (di repo ini)
+./build.sh                                   # default source: packages/keytrans-v2 (in this repo)
 KEYTRANS_V2_PATH=/path/lain ./build.sh       # crate libsignal-keytrans-v2 in another location
 # → dist/keytrans-v2.wasm
 ```
@@ -42,7 +42,7 @@ Source of truth: documentation in `src/lib.rs` (section "Framing v2"). Summary:
 | `kt_run(input_len)` | execute one operation; results are written to scratch output |
 
 Input frame (big-endian): `u8 op | u8 abi_version (REQUIRED 2) | u8 mode | u32 n_auditor_keys (n × (u32 len + ML-DSA-65 public key)) | u32 len + signature_key | u64 now_ms | u8 force_monitor | payload_a..d (u32 len + contents)`. **There is no VRF key field.**
-Output frames: `u8 status | out_a..d | u32 len + pesan error`.
+Output frames: `u8 status | out_a..d | u32 len + error message`.
 
 Operasi (`op`): 1 `verify_search`, 2 `verify_monitor`, 3 `verify_distinguished`,
 4 `monitor_next`, 5 `condense_update`, 6 `monitor_build`.

@@ -9,7 +9,7 @@
 > lands on code. This document now functions as a +threat log
 > guardrail, not postponed plans. See §28.5 (status per item), §28.6
 > (residuals intentionally left), §28.7 (artefacts & verification) as well as
-> §28.8–§28.9 (detail implementasi).
+> §28.8–§28.9 (implementation details).
 > Audit baseline: `main` @ `2464f23f` (2026-10-08). Columns/numbers in §28.1–§28.3
 > describes the state **before** repairs. Request focus: **extreme privacy —
 > what is the worst danger if the database is dumped**, then what still needs to be changed.
@@ -98,7 +98,7 @@ reader acknowledged.
 ## 28.2 What can be reconstructed from a dump (A1)
 
 What **can't** be: message/story/profile contents, private keys, session keys (encrypted
-masterSeed), kontak (opaque bundle).
+masterSeed), contacts (opaque bundle).
 
 What **can** — here are the dangers, ranked from worst:
 
@@ -108,7 +108,7 @@ What **can** — here are the dangers, ranked from worst:
    no longer answers **who read what message, when**: a `ReceiptBatch` is opaque
    and its tag is unlinkable without the pepper.
 2. **Device & session map.** `Device` (device name, fingerprint, installationId),
-   `RefreshToken` (IP-hash, userAgent, rantai rotasi), `PushSubscription`
+   `RefreshToken` (IP hash, userAgent, rotation chain), `PushSubscription`
 (`endpoint` FCM/APNs), `Authenticator`. → one human = N devices, with
    clear-cookie-resistant identifier.
 3. **Time pattern/traffic analysis.** `Message.createdAt` (+ `expiresAt`,
@@ -243,7 +243,7 @@ invitation (`/u/<usernameHash>` — built `buildUsernameLink` in
 `web/src/utils/usernameLink.ts`, used `ShareProfileModal`; old link
 `/connect?u=…` remains accepted as a reader).
 
-**Signal Reference (checked at `~/signal`):** plaintext username **never**
+**Signal Reference (checked against the Signal sources):** plaintext username **never**
 saved; the server stores `username_hash` 32 bytes and proves knowledge
 username with **ZK proof** (`Signal-Server/.../util/UsernameHashZkProofVerifier.java`,
 `libsignal` `Username.verifyProof`). The hash contains a random component
@@ -255,7 +255,7 @@ Clients don't need to change; without pepper, dump can't build rainbow table.
 (Migration: dual read — match legacy, then rewrite line on login.)
 **STATUS: COMPLETE (Tier 0.2).** Register holds `HMAC(pepper, argonKlien)`;
 login/recovery-verify/register-check/user search using candidates
-`[ter-pepper, nilai kiriman]` so the echoed client & hash-ID remains
+`[peppered, submitted value]` so the echoed client & hash-ID remains
 works (not legacy row tolerance). Guards:
 `tests/usernameBlindIndex.test.ts` (5) + `tests/schemaPrivacy.test.ts` (D6/D7).
 
@@ -277,7 +277,7 @@ server doesn't recognize your device". **STATUS: COMPLETE (Tier 0.4 + 1.5).**
 `tests/schemaPrivacy.test.ts` (D6/D7 + residual D4/D9/D10).
 
 ### D8 — MEDIUM: `Story.senderId` is the original FK
-`server/src/routes/stories.ts:57-63` (`senderId: userId`), TTL 24 jam +
+`server/src/routes/stories.ts:57-63` (`senderId: userId`), TTL 24 hours +
 sweeper (`server/src/jobs/systemSweeper.ts:92`).
 **Dangers:** "who made the story when" without needing to open the content; with D2, stories
 Complete the activity graph. Token patterns (such as groups) have not been used here.
@@ -435,7 +435,7 @@ for authenticator clone detection (counter should increase monotonically & be st
 
 **3.1 ✅ Land:** `server/tests/schemaPrivacy.test.ts` — one suite that
 lock findings D1/D2/D3/D4/D5/D6/D7/D10/D11 (plus residuals D4/D9/D10 & D11) in
-level schema + format penyimpanan + dokumentasi env (**7 test**). D14
+schema level + storage format + env documentation (**7 tests**). D14
 (Redis/presence) is locked by a separate suite: `tests/redisIdentity.test.ts` (7),
 `tests/conversationPresence.test.ts` (3), and `tests/presenceHub.test.ts` (2).
 Verified with **negative
@@ -447,7 +447,7 @@ actually captures regression, not just green.
 `server/src/utils/dumpAudit.ts`: parse section `COPY` from plain `pg_dump`, then
 check 11 identity columns + 2 authority secrets against a list of secret values
 seeded, plus audit of Redis artifacts (key & member SET). Thin wrapper:
-`server/scripts/privacy-dump-audit.ts` — mode live (seed DB lokal → `pg_dump --data-only` → audit → cleanup belongs to that run only) and offline mode
+`server/scripts/privacy-dump-audit.ts` — mode live (seed a local DB → `pg_dump --data-only` → audit → cleanup belongs to that run only) and offline mode
 (`--dump <file> --secrets <json>`, no DB).
 Executed proof: `tests/dumpAudit.test.ts` (9 tests) using **control
 negative** — clean dump PASSed, leaked dump (original userId in `MessageStatus.userId`
@@ -556,7 +556,7 @@ scratch `dumpcheck` (then deleted) so it can be queried with full SQL.
   DB column name, plus anti-vacuum guard (`hasColumn` → column missing = FAILED, not
   green). Proof: with real secret, `privacy-dump-audit --dump --secrets`
   changed from **exit 0 false** to **exit 1** and pointed exactly
-`Message.senderId: 6 identitas BOCOR`; `Message.deleteSecret` is also audited
+`Message.senderId: 6 identity LEAKS`; `Message.deleteSecret` is also audited
 (0 → 18 values). Test: `tests/dumpAudit.test.ts` (9 → **12**, +3 regression).
 
 **Two residual leaks found in real dump** (not yet repaired — need
@@ -569,7 +569,7 @@ maintainer's decision because it touches the pseudonym fallback path & metadata 
    This fallback was intentionally maintained for the v1 (26.2) group, but was dumped
    so you can map the sender. **Decided & executed 2026-10:** fallback
    userId removed (pseudonym required; otherwise userId is sealed server-side) —
-   lihat §28.5 Tier 4.
+   see §28.5 Tier 4.
 2. `Conversation.encryptedMetadata` (the blob stored as is) contains the fields
    outer `senderId` = **group creator's original userId**. In dump: 1/1 existing metadata.
    Sumber: `web/src/utils/crypto.ts` (`senderPseudonym: … ?? myId`).
@@ -598,7 +598,7 @@ audit dump offline exit 1 (according to findings), schema scratch cleaned.
 not touched) and the live dump simulator path. E2E privacy claims are still necessary
   run in a real environment.
 
-## 28.8 Progress Tier 0 (implementasi)
+## 28.8 Progress Tier 0 (implementation)
 
 Maintainer decision (2026-10-08): do full **Tier 0 + 1.1 & 1.2**, and
 presence becomes **per-contact/subscription**.
@@ -621,7 +621,7 @@ All pepper/keys come from env `NYX_AT_REST_PEPPER` (production: required).
 
 | # | Items | Notes |
 |---|---|---|
-| 0.2 ✅ | Pepper blind index `usernameHash` | **Landing.** Register stores `HMAC(pepper, argonKlien)`; login/recovery-verify/register-check/user search uses candidate `[ter-pepper, apa adanya]` (`findFirst` + `in`), so client & legacy lines are unchanged. Nonce recovery is keyed by a peppered identifier (Redis also does not load raw identifiers) with a candidate fallback. `isExactHash` accepts 43-char base64url (client Argon2id) **and** 64-hex (server echoed indexed value) so that the echoed invitation link can still be used to search for contacts. `engine.ts` (B2B user) also got peppered. Test: `tests/usernameBlindIndex.test.ts` (5 tests: privacy properties + wiring). |
+| 0.2 ✅ | Pepper blind index `usernameHash` | **Landing.** Register stores `HMAC(pepper, argonKlien)`; login/recovery-verify/register-check/user search uses candidate `[peppered, as-is]` (`findFirst` + `in`), so client & legacy lines are unchanged. Nonce recovery is keyed by a peppered identifier (Redis also does not load raw identifiers) with a candidate fallback. `isExactHash` accepts 43-char base64url (client Argon2id) **and** 64-hex (server echoed indexed value) so that the echoed invitation link can still be used to search for contacts. `engine.ts` (B2B user) also got peppered. Test: `tests/usernameBlindIndex.test.ts` (5 tests: privacy properties + wiring). |
 | 0.7 ✅ | Presence per-contact | **Landing.** Snapshot `{type:'bulk'}` and broadcast `join`/`leave` now only contain **peers** (users who share the conversation), not the entire contents of `online_users`. Peer derived server from `UserHiddenConversation` (`utils/presencePeers.ts`), **not** client declaration — so no new leak exchange (have client send its contact list = new leak). Disconnect (`handleDisconnect`) uses the same path + `try/catch` so that DB failure does not thwart connection cleanup. Client: store conversation requests a refresh presence after creating a group so new member badges populate immediately; another path follows at the next presence refresh/connect (limitation aware). Tests: `tests/presencePeers.test.ts` (6 tests). |
 | 1.1 ✅ | Blind receipts 1:1 | **Landed, then superseded by [docs/44 A].** The per-reader row (`MessageStatus.userId` = `conversationScopedTag`, server-derived, never a client value) is gone. A receipt is now one `ReceiptBatch` per acknowledgement keyed by the same peppered `readerTag` (idempotent proof only, unlinkable across conversations without the pepper), and the sealed payload names no reader at all (§44.13 item 3: aggregate tick, not a per-member list). Test: `server/tests/receiptBatches.test.ts`, `web/src/store/__tests__/messageReceiptAggregate.test.ts`. |
 | 1.2 ✅ | `UserHiddenConversation.userId` | **Landing.** The column now contains the **sealed routing identity** (`sealAtRest` = deterministic AEAD, key from pepper), instead of the original userId. The server can still open it for routing (push/sweeper, broadcast profile, peer presence), but the DB dump alone no longer contains the membership list. Sealing is centered on `utils/routingIdentity.ts` (`routingIdentity`, `routingCandidates`, `resolveRoutingUser`, `upsertMembership`, `findMembership`, `deleteMembership`) — all writes pass through the helper (4 sites) and revocation uses `deleteMany` (unique deliveryToken). [2026-10 purge] `routingCandidates` returns **one** sealed value; plaintext & legacy reader candidates removed. Readers included in the adjustment: `messageSweeper`, broadcast profile `users.ts`, `presencePeers`, kick/leave `conversations.ts`. Test: `tests/routingIdentity.test.ts` + 2 old contracts updated |
@@ -694,7 +694,7 @@ UPDATE "Conversation" c
 **Status B1–B5:** landed. Verification running **at that time**: server `tsc`
 0 + `npm test` **173/173**; web `tsc -b` 0 + `vitest` **278/278** + `pnpm build` 0.
 (Final total after Tier 2 residual + Tier 1.5/3 guard: server **191/191**, web
-**282/282** — lihat §28.7.)
+**282/282** — see §28.7.)
 **E2E verified** required in real environment (Postgres+Redis+Playwright): B2/B3
 touching decryption path & message display, and migration `seq`/bucket need
 `prisma db push` + backfill `seq`.
@@ -739,7 +739,7 @@ conscious decision: retained), and 2.4 (OTPK cycle) has landed — check it out 
 ## 28.10 Design references (Signals) — what is captured & what is not
 
 The above decisions were not improvised; some are taken consciously from
-audit source Signal (`~/signal/*`) as a benchmark of "what real ZK looks like":
+audit source Signal (the Signal sources) as a benchmark of "what real ZK looks like":
 
 - **Presence (D14/1.5).** Signal **does not provide** presence "online"/"last
 seen" as a product feature at all; existing social signals (typing indicators, read receipt) is limited
@@ -747,7 +747,7 @@ per-conversation. NYX previously broadcast instead global online roster — that
 with a subscription per-contact to be requested. References:
 `Signal-Server/service/src/main/java/org/whispersystems/textsecuregcm/push/MessageAvailabilityListener.java`,
 and the absence of a global presence model in `Signal-Desktop/ts`.
-- **Penemuan kontak (analog D2/D14).** Contact Discovery Service (`Icelake`, PSI)
+- **Contact discovery (D2/D14 analogue).** Contact Discovery Service (`Icelake`, PSI)
 use *private set intersection* so that the server does NOT learn the address book
   client. The same principle is used in NYX: the server derives a list of peers from
   `UserHiddenConversation` itself, instead of receiving contact declarations from clients
@@ -791,7 +791,7 @@ tampered): each destination has been separated via an HMAC label —
 
 | Goals | Derivation | Notes |
 |---|---|---|
-| Blind index | `HMAC(pepper, nilai)` | low-entropy input → required keyed |
+| Blind index | `HMAC(pepper, value)` | low-entropy input → required keyed |
 | Seal lock | `HMAC(materi, "NYX_AT_REST_SEAL_V2")` | domain-separated; `p1` uses pepper as the material |
 | Nonce deterministik | `HMAC(materi, "NYX_AT_REST_SEAL_V2:nonce:<keyId>:" ‖ plaintext)` | bound to the key id |
 | AAD envelope | `NYX_AT_REST_ENV_V2:<keyId>` | Ciphertext cannot be transferred between key ID |
@@ -808,7 +808,7 @@ blind index remains open:**
   custody (`NYX_AT_REST_KEYRING_FILE`), with pepper derivative `p1` always
   loaded. No re-seal job: lookup uses active key, so ring rotation
   only safe before there is a sealed line (docs/43 §43.3.3).
-- (c) ❌ Blind index (`HMAC(pepper, nilai)`) **cannot be rotated from server**:
+- (c) ❌ Blind index (`HMAC(pepper, value)`) **cannot be rotated from server**:
   HMAC is one way and plaintext is not saved. Column rotation is only possible
   from the client (or account reset), so do not schedule pepper rotation with
   I hope all the columns will change too.
@@ -839,7 +839,7 @@ Current mitigation: rate limit per IP on all paths, and
 public searches are restricted (sandboxes can only allow exact lookups,
 `users.ts` `isExactHash`). Full fix = **separating "ID to share"
 from the blind index** column (separate `shareId` column + second candidate restricted to
-endpoint pencarian).
+search endpoint).
 
 Full repair status (2026-10-21): **landed.** `User.shareId` (`s1_` +
 32 random bytes base64url, `@unique`, nullable) filled in at register and lazily

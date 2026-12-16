@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { readFileSync } from 'node:fs';
@@ -11,12 +11,12 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const read = (relative: string) => readFileSync(path.join(here, relative), 'utf8');
 
 describe('pushSupport', () => {
-  it('build dev/test tidak pernah membuka jalur push', () => {
+  it('dev/test builds never open the push path', () => {
     expect(import.meta.env.PROD).toBe(false);
     expect(isPushSupported()).toBe(false);
   });
 
-  it('logout dan halaman settings memakai gerbang yang sama, bukan cek mentah', () => {
+  it('logout and the settings page use the same gate, not a raw check', () => {
     const auth = read('../../store/auth.ts');
     const hook = read('../../hooks/usePushNotifications.ts');
 
@@ -27,7 +27,7 @@ describe('pushSupport', () => {
     expect(hook).toMatch(/isPushSupported\(\)/);
   });
 
-  it('registrasi SW dan wipe hanya menyentuh service worker di build produksi', () => {
+  it('SW registration and wipe only touch the service worker in production builds', () => {
     const registration = read('../serviceWorkerRegistration.ts');
     const nuke = read('../nukeProtocol.ts');
 

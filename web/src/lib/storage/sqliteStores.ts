@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import {
@@ -13,7 +13,7 @@ import {
 function encode(value: unknown, what: string): string {
   const encoded = JSON.stringify(value);
   if (encoded === undefined) {
-    throw new TypeError(`${what} harus JSON-serializable`);
+    throw new TypeError(`${what} must be JSON-serializable`);
   }
   return encoded;
 }

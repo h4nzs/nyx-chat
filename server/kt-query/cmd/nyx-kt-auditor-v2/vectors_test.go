@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 package main
@@ -46,7 +46,7 @@ func walkFields(t *testing.T, raw []byte, visit func(field protoField)) {
 	for len(raw) > 0 {
 		number, typ, tagLength := protowire.ConsumeTag(raw)
 		if tagLength < 0 {
-			t.Fatalf("tag protobuf tidak sah: %v", protowire.ParseError(tagLength))
+			t.Fatalf("invalid protobuf tag: %v", protowire.ParseError(tagLength))
 		}
 		raw = raw[tagLength:]
 
@@ -54,21 +54,21 @@ func walkFields(t *testing.T, raw []byte, visit func(field protoField)) {
 		case protowire.BytesType:
 			value, length := protowire.ConsumeBytes(raw)
 			if length < 0 {
-				t.Fatalf("field %d terpotong: %v", number, protowire.ParseError(length))
+				t.Fatalf("field %d truncated: %v", number, protowire.ParseError(length))
 			}
 			visit(protoField{number: number, bytes: value})
 			raw = raw[length:]
 		case protowire.VarintType:
 			value, length := protowire.ConsumeVarint(raw)
 			if length < 0 {
-				t.Fatalf("varint field %d terpotong: %v", number, protowire.ParseError(length))
+				t.Fatalf("varint field %d truncated: %v", number, protowire.ParseError(length))
 			}
 			visit(protoField{number: number, varint: value, isVarint: true})
 			raw = raw[length:]
 		default:
 			length := protowire.ConsumeFieldValue(number, typ, raw)
 			if length < 0 {
-				t.Fatalf("field %d tidak bisa dilewati: %v", number, protowire.ParseError(length))
+				t.Fatalf("cannot skip field %d: %v", number, protowire.ParseError(length))
 			}
 			raw = raw[length:]
 		}
@@ -123,7 +123,7 @@ func loadTestVectors(t *testing.T) testVectors {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join("testdata", "katie_test_vectors.pb"))
 	if err != nil {
-		t.Fatalf("baca vektor: %v", err)
+		t.Fatalf("read vectors: %v", err)
 	}
 
 	var out testVectors
@@ -146,7 +146,7 @@ func writeUint16LengthPrefixed(buffer *bytes.Buffer, value []byte) {
 func TestVectorsShouldSucceed(t *testing.T) {
 	vectors := loadTestVectors(t)
 	if len(vectors.shouldSucceed) != 10 {
-		t.Fatalf("vektor should_succeed berisi %d update, ingin 10", len(vectors.shouldSucceed))
+		t.Fatalf("should_succeed vector holds %d updates, want 10", len(vectors.shouldSucceed))
 	}
 
 	prefix := &condensedPrefixTree{}
@@ -154,14 +154,14 @@ func TestVectorsShouldSucceed(t *testing.T) {
 
 	for index, entry := range vectors.shouldSucceed {
 		if entry.update == nil {
-			t.Fatalf("update ke-%d kosong di vektor", index)
+			t.Fatalf("update %d is empty in the vector", index)
 		}
 		update, err := auditorUpdateFromProto(entry.update)
 		if err != nil {
-			t.Fatalf("update ke-%d tidak bisa dibaca: %v", index, err)
+			t.Fatalf("cannot read update %d: %v", index, err)
 		}
 		if err := prefix.apply(update, uint64(index)); err != nil {
-			t.Fatalf("update ke-%d ditolak: %v", index, err)
+			t.Fatalf("update %d rejected: %v", index, err)
 		}
 		if err := tree.addLeafNode(update.commitment, prefix.rootHash, uint64(index)); err != nil {
 			t.Fatalf("update ke-%d: %v", index, err)
@@ -172,7 +172,7 @@ func TestVectorsShouldSucceed(t *testing.T) {
 			t.Fatalf("update ke-%d: %v", index, err)
 		}
 		if !bytes.Equal(root, entry.logRoot) {
-			t.Fatalf("root pohon log setelah update ke-%d tidak cocok dengan vektor:\ndapat %x\ningin %x",
+			t.Fatalf("log tree root after update %d does not match the vector:\ngot %x\nwant %x",
 				index, root, entry.logRoot)
 		}
 	}
@@ -181,7 +181,7 @@ func TestVectorsShouldSucceed(t *testing.T) {
 func TestVectorsShouldFail(t *testing.T) {
 	vectors := loadTestVectors(t)
 	if len(vectors.shouldFail) == 0 {
-		t.Fatal("vektor should_fail kosong")
+		t.Fatal("should_fail vector is empty")
 	}
 
 	for _, vector := range vectors.shouldFail {
@@ -203,7 +203,7 @@ func TestVectorsShouldFail(t *testing.T) {
 				}
 			}
 			if failure == nil {
-				t.Fatalf("rangkaian update %q DITERIMA — seharusnya ditolak auditor", vector.description)
+				t.Fatalf("update sequence %q ACCEPTED — should be rejected by the auditor", vector.description)
 			}
 		})
 	}
@@ -219,11 +219,11 @@ func TestV2TreeHeadSignature(t *testing.T) {
 
 	logKey, err := mldsa.GenerateKey(mldsa.MLDSA65())
 	if err != nil {
-		t.Fatalf("buat kunci log: %v", err)
+		t.Fatalf("create log key: %v", err)
 	}
 	auditorKey, err := mldsa.GenerateKey(mldsa.MLDSA65())
 	if err != nil {
-		t.Fatalf("buat kunci auditor: %v", err)
+		t.Fatalf("create auditor key: %v", err)
 	}
 	config := &transparency.PublicConfig{
 		Mode:        transparency.ThirdPartyAuditing,
@@ -237,10 +237,10 @@ func TestV2TreeHeadSignature(t *testing.T) {
 		t.Fatalf("SignNewAuditorHead: %v", err)
 	}
 	if head.TreeSize != treeSize || head.Timestamp != nowMs {
-		t.Fatalf("head treeSize=%d timestamp=%d, ingin %d/%d", head.TreeSize, head.Timestamp, treeSize, nowMs)
+		t.Fatalf("head treeSize=%d timestamp=%d, want %d/%d", head.TreeSize, head.Timestamp, treeSize, nowMs)
 	}
 	if len(head.Signature) != transparency.MLDSA65SignatureSize {
-		t.Fatalf("panjang tanda tangan = %d, ingin %d", len(head.Signature), transparency.MLDSA65SignatureSize)
+		t.Fatalf("signature length = %d, want %d", len(head.Signature), transparency.MLDSA65SignatureSize)
 	}
 
 	buffer := &bytes.Buffer{}
@@ -254,18 +254,18 @@ func TestV2TreeHeadSignature(t *testing.T) {
 	expectedInput := buffer.Bytes()
 
 	if len(expectedInput) != 3959 {
-		t.Fatalf("panjang byte yang ditandatangani = %d, ingin 3959", len(expectedInput))
+		t.Fatalf("signed byte length = %d, want 3959", len(expectedInput))
 	}
 	if !bytes.Equal(expectedInput, raw) {
-		t.Fatalf("byte yang ditandatangani tidak cocok:\ndapat %x\ningin %x", raw, expectedInput)
+		t.Fatalf("signed bytes do not match:\ngot %x\nwant %x", raw, expectedInput)
 	}
 	if err := mldsa.Verify(auditorKey.PublicKey(), raw, head.Signature, &mldsa.Options{Context: transparency.AuditorContext}); err != nil {
-		t.Fatalf("tanda tangan auditor tidak bisa diverifikasi: %v", err)
+		t.Fatalf("auditor signature cannot be verified: %v", err)
 	}
 
 	tampered := append([]byte(nil), raw...)
 	tampered[len(tampered)-1] ^= 0xff
 	if err := mldsa.Verify(auditorKey.PublicKey(), tampered, head.Signature, &mldsa.Options{Context: transparency.AuditorContext}); err == nil {
-		t.Fatal("tanda tangan diterima untuk byte yang diubah")
+		t.Fatal("signature accepted for modified bytes")
 	}
 }

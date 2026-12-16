@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { create } from 'zustand';
@@ -46,7 +46,7 @@ export const useSystemStore = create<SystemState>((set) => {
       data = await fetchStatus();
     } catch (first) {
       if (!isServerUnreachable(first)) {
-        console.error('Gagal mengecek status sistem', first);
+        console.error('Failed to check system status', first);
         return;
       }
       await sleep(CONFIRM_DELAY_MS);
@@ -54,7 +54,7 @@ export const useSystemStore = create<SystemState>((set) => {
         data = await fetchStatus();
       } catch (second) {
         if (isServerUnreachable(second)) set({ serverUnreachable: true });
-        else console.error('Gagal mengecek status sistem', second);
+        else console.error('Failed to check system status', second);
         return;
       }
     }

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { api } from './api';
@@ -124,7 +124,7 @@ export const bytesToHex = (bytes: Uint8Array): string =>
 
 export function ktSearchKeyFromUsernameHash(usernameHashB64Url: string): Uint8Array {
   if (!BASE64URL_32.test(usernameHashB64Url)) {
-    throw new Error('kt: usernameHash harus base64url dari 32 byte');
+    throw new Error('kt: usernameHash must be base64url of 32 bytes');
   }
   const hash = base64UrlToBytes(usernameHashB64Url);
   const searchKey = new Uint8Array(1 + hash.length);
@@ -148,7 +148,7 @@ export function treeSizeFromFullTreeHead(fullTreeHead: Uint8Array): number {
       if ((byte & 0x80) === 0) return value >>> 0;
       shift += 7;
     }
-    throw new Error('kt: varint terpotong pada FullTreeHead');
+    throw new Error('kt: truncated varint in FullTreeHead');
   };
 
   while (index < fullTreeHead.length) {
@@ -159,7 +159,7 @@ export function treeSizeFromFullTreeHead(fullTreeHead: Uint8Array): number {
       if (key >> 3 === 1) {
         const sub = fullTreeHead.subarray(index, index + length);
         if ((sub[0]! >> 3) !== 1 || (sub[0]! & 0x07) !== 0) {
-          throw new Error('kt: tree head tidak diawali tree_size');
+          throw new Error('kt: tree head does not start with tree_size');
         }
         let subIndex = 1;
         let size = 0;
@@ -170,7 +170,7 @@ export function treeSizeFromFullTreeHead(fullTreeHead: Uint8Array): number {
           if ((byte & 0x80) === 0) return size >>> 0;
           shift += 7;
         }
-        throw new Error('kt: tree_size terpotong');
+        throw new Error('kt: tree_size truncated');
       }
       index += length;
     } else if (wire === 0) {
@@ -180,10 +180,10 @@ export function treeSizeFromFullTreeHead(fullTreeHead: Uint8Array): number {
     } else if (wire === 1) {
       index += 8;
     } else {
-      throw new Error(`kt: wire-type ${wire} tidak didukung`);
+      throw new Error(`kt: wire-type ${wire} is not supported`);
     }
   }
-  throw new Error('kt: FullTreeHead tanpa tree_head');
+  throw new Error('kt: FullTreeHead without tree_head');
 }
 
 let verifierPromise: Promise<KtVerifier> | undefined;
@@ -213,7 +213,7 @@ async function loadKtVerifier(): Promise<KtVerifier> {
     ]);
     const url = (wasmModule as { default: string }).default;
     const response = await fetch(url);
-    if (!response.ok) throw new Error(`kt: gagal mengunduh modul verifier v2 (${response.status})`);
+    if (!response.ok) throw new Error(`kt: failed to download the v2 verifier module (${response.status})`);
     const bytes = new Uint8Array(await response.arrayBuffer());
     return instantiate(bytes as Uint8Array<ArrayBuffer>);
   })();
@@ -228,7 +228,7 @@ async function loadKtVerifier(): Promise<KtVerifier> {
 
 const hexToBytesLocal = (value: string): Uint8Array => {
   if (value.length % 2 !== 0 || !/^[0-9a-f]*$/i.test(value)) {
-    throw new Error('kt: kunci publik log bukan hex');
+    throw new Error('kt: log public key is not hex');
   }
   return hexToBytes(value.toLowerCase());
 };
@@ -284,7 +284,7 @@ async function defaultFetchProof(query: KtProofQuery): Promise<KtProof> {
         throw new Error(`kt: search answered HTTP ${result.status} over OHTTP`);
       } else {
         defaultLog('kt.ohttp-degraded', { status: result.status, action: 'no-fallback' });
-        throw new Error(`kt: search dijawab HTTP ${result.status} lewat OHTTP`);
+        throw new Error(`kt: search answered HTTP ${result.status} over OHTTP`);
       }
     }
   }
@@ -299,7 +299,7 @@ async function defaultFetchProof(query: KtProofQuery): Promise<KtProof> {
 async function defaultFetchHead(): Promise<KtHeadAnchor> {
   const head = await api<{ treeSize: number; timestamp: number; root: string }>('/api/keys/kt/head');
   const anchor = parseHeadAnchorArg(head);
-  if (!anchor) throw new Error('kt: head layanan tidak sah');
+  if (!anchor) throw new Error('kt: invalid service head');
   return anchor;
 }
 
@@ -344,12 +344,12 @@ class KtConfigPinMismatchError extends KtVerificationError {}
 
 function assertV2Config(remote: KtRemoteConfig, pinnedToV2: boolean): void {
   if (remote.abiVersion !== 2) {
-    const reason = `kt: layanan baca bukan log v2 (abiVersion=${String(remote.abiVersion)}) — KT v1 sudah dipensiunkan`;
+    const reason = `kt: read service is not a v2 log (abiVersion=${String(remote.abiVersion)}) — KT v1 is retired`;
     if (pinnedToV2) throw new KtConfigPinMismatchError(reason);
     throw new Error(reason);
   }
   if (remote.valueFormat !== 'nyx-kt-value-v2') {
-    const reason = 'kt: format nilai log tidak cocok dengan ABI 2';
+    const reason = 'kt: log value format does not match ABI 2';
     if (pinnedToV2) throw new KtConfigPinMismatchError(reason);
     throw new Error(reason);
   }
@@ -365,13 +365,13 @@ async function resolveConfig(
     !Number.isInteger(remote.mode) ||
     !remote.signatureKey
   ) {
-    throw new Error('kt: config log tidak lengkap');
+    throw new Error('kt: log config is incomplete');
   }
 
   const pinState = await resolveKtConfigPin();
   if (pinState.status !== 'pin' && pinState.status !== 'empty') {
     throw new Error(
-      `kt: pin konfigurasi tidak bisa dibaca (${pinState.status}) — verifikasi ditunda`
+      `kt: config pin cannot be read (${pinState.status}) — verification deferred`
     );
   }
   const pin = pinState.status === 'pin' ? pinState.pin : undefined;
@@ -383,13 +383,13 @@ async function resolveConfig(
     signatureKey: remote.signatureKey,
     auditorKeys: remote.auditorKeys ?? [],
   });
-  if (!observed) throw new Error('kt: config log tidak valid');
+  if (!observed) throw new Error('kt: log config is invalid');
 
   let pinChanged = false;
   if (!pin || !ktConfigPinMatches(pin, observed)) {
     if (pin) {
       throw new KtConfigPinMismatchError(
-        'kt: konfigurasi log berubah dari pin (kemungkinan server menukar kunci verifikasi)'
+        'kt: log config changed from the pin (the server may have swapped the verification key)'
       );
     }
     pinChanged = true;
@@ -455,11 +455,11 @@ export async function checkBundleAgainstKeyTransparency(
 ): Promise<KtVerdict> {
   const log = deps.log ?? defaultLog;
   const username = input.username?.trim();
-  if (!username) return { status: 'unknown-subject', reason: 'username peer belum diketahui' };
+  if (!username) return { status: 'unknown-subject', reason: 'peer username is not known yet' };
 
   const now = input.now === undefined ? Date.now() : typeof input.now === 'number' ? input.now : input.now.getTime();
   if (now - lastUnavailableAt < KT_UNAVAILABLE_BACKOFF_MS) {
-    return { status: 'unavailable', reason: 'backoff setelah kegagalan sebelumnya' };
+    return { status: 'unavailable', reason: 'backoff after a previous failure' };
   }
 
   try {
@@ -530,7 +530,7 @@ export async function checkBundleAgainstKeyTransparency(
     try {
       servedPq = base64UrlToBytes(input.pqIdentityKey);
     } catch {
-      return { status: 'unavailable', reason: 'pqIdentityKey bundle bukan base64url' };
+      return { status: 'unavailable', reason: 'bundle pqIdentityKey is not base64url' };
     }
 
     if (!bytesEqual(parsed.pqIdentityKey, servedPq)) {
@@ -551,7 +551,7 @@ export async function checkBundleAgainstKeyTransparency(
       try {
         servedV2 = base64UrlToBytes(input.signingKeyV2);
       } catch {
-        return { status: 'unavailable', reason: 'signingKeyV2 bundle bukan base64url' };
+        return { status: 'unavailable', reason: 'bundle signingKeyV2 is not base64url' };
       }
       if (!bytesEqual(parsed.signingKeyV2, servedV2)) {
         log('kt.signing-key-v2-mismatch', {

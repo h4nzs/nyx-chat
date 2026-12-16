@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -100,7 +100,7 @@ function install(harness: Harness): void {
   vi.mocked(ohttpFetch).mockImplementation(async (input, init) => {
     const url = String(input);
     const server = /\/api\/pir\/([a-z0-9_-]+)\//.exec(url)?.[1] ?? 'a';
-    if (harness.failServer === server) throw new Error('relay mati');
+    if (harness.failServer === server) throw new Error('relay down');
     const manifestValue = harness.manifestFor(server);
     if (url.includes('/manifest')) {
       const shard = /shard=(\d+)/.exec(url)?.[1];
@@ -149,14 +149,14 @@ function slotsWithRecord(value: Uint8Array = record()): Uint8Array[] {
 }
 
 describe('pirSearch (xor-pir-v1)', () => {
-  it('memulihkan record dari slot kandidat lewat dua server', async () => {
+  it('recovers the record from candidate slots via two servers', async () => {
     install({ slots: slotsWithRecord(), manifestFor: (server) => manifest(`nyx-${server}`) });
     const hit = await pirSearch(INDEX_HEX);
     expect(hit).toEqual({ id: 'user-1', encryptedProfile: 'cipher', isVerified: true });
     expect(vi.mocked(ohttpFetch)).toHaveBeenCalledTimes(2 + 2 + 2 * 2);
   });
 
-  it('meneruskan identitas PQ dari record snapshot', async () => {
+  it('forwards the PQ identity from the snapshot record', async () => {
     install({
       slots: slotsWithRecord(record({ id: 'user-2', pqPublicKey: 'pq-b64', signingKeyV2: 'sig-b64' })),
       manifestFor: (server) => manifest(`nyx-${server}`),
@@ -168,7 +168,7 @@ describe('pirSearch (xor-pir-v1)', () => {
     });
   });
 
-  it('mengembalikan null bila ketiga slot kosong', async () => {
+  it('returns null when all three slots are empty', async () => {
     install({
       slots: Array.from({ length: SLOT_COUNT }, () => new Uint8Array(RECORD_BYTES)),
       manifestFor: (server) => manifest(`nyx-${server}`),
@@ -176,7 +176,7 @@ describe('pirSearch (xor-pir-v1)', () => {
     expect(await pirSearch(INDEX_HEX)).toBeNull();
   });
 
-  it('melewati slot berisi record sah milik kunci lain lalu menemukan slot sendiri', async () => {
+  it('skips a slot holding a valid record for another key, then finds its own slot', async () => {
     const slots = slotsWithRecord();
     const body = new TextEncoder().encode(JSON.stringify({ id: 'user-lain' }));
     const foreign = encodePirRecord({
@@ -189,7 +189,7 @@ describe('pirSearch (xor-pir-v1)', () => {
     expect(await pirSearch(INDEX_HEX)).toMatchObject({ id: 'user-1' });
   });
 
-  it('menolak perubahan shardCount di antara ringkasan dan manifest', async () => {
+  it('rejects a shardCount change between digest and manifest', async () => {
     install({
       slots: slotsWithRecord(),
       manifestFor: (server) => manifest(`nyx-${server}`, { shardCount: 2 }),
@@ -198,7 +198,7 @@ describe('pirSearch (xor-pir-v1)', () => {
     await expect(pirSearch(INDEX_HEX)).rejects.toMatchObject({ code: 'PIR_DESYNC' });
   });
 
-  it('menolak record yang checksum-nya rusak sebagai PIR_TAMPERED', async () => {
+  it('rejects a record with a broken checksum as PIR_TAMPERED', async () => {
     install({
       slots: slotsWithRecord(),
       tamper: true,
@@ -207,7 +207,7 @@ describe('pirSearch (xor-pir-v1)', () => {
     await expect(pirSearch(INDEX_HEX)).rejects.toMatchObject({ code: 'PIR_TAMPERED' });
   });
 
-  it('menolak manifest yang berbeda antar-server sebagai PIR_DESYNC', async () => {
+  it('rejects differing manifests across servers as PIR_DESYNC', async () => {
     install({
       slots: slotsWithRecord(),
       manifestFor: (server) => manifest(`nyx-${server}`, server === 'b' ? { epoch: 2 } : {}),
@@ -215,7 +215,7 @@ describe('pirSearch (xor-pir-v1)', () => {
     await expect(pirSearch(INDEX_HEX)).rejects.toMatchObject({ code: 'PIR_DESYNC' });
   });
 
-  it('menolak tanda tangan manifest yang salah', async () => {
+  it('rejects a wrong manifest signature', async () => {
     vi.mocked(ohttpFetch).mockImplementation(async (input) => {
       const url = String(input);
       if (url.includes('/manifest')) {
@@ -227,13 +227,13 @@ describe('pirSearch (xor-pir-v1)', () => {
     await expect(pirSearch(INDEX_HEX)).rejects.toMatchObject({ code: 'PIR_MANIFEST_INVALID' });
   });
 
-  it('menolak epoch yang turun (PIR_ROLLBACK)', async () => {
+  it('rejects a decreasing epoch (PIR_ROLLBACK)', async () => {
     localStorage.setItem('nyx_pir_epoch:0', '5');
     install({ slots: slotsWithRecord(), manifestFor: (server) => manifest(`nyx-${server}`) });
     await expect(pirSearch(INDEX_HEX)).rejects.toMatchObject({ code: 'PIR_ROLLBACK' });
   });
 
-  it('gagal tertutup bila satu server tidak terjangkau', async () => {
+  it('fails closed when one server is unreachable', async () => {
     install({
       slots: slotsWithRecord(),
       failServer: 'b',
@@ -242,7 +242,7 @@ describe('pirSearch (xor-pir-v1)', () => {
     await expect(pirSearch(INDEX_HEX)).rejects.toMatchObject({ code: 'PIR_UNAVAILABLE' });
   });
 
-  it('menolak indeks yang bukan hex 32 byte', async () => {
+  it('rejects an index that is not 32-byte hex', async () => {
     await expect(pirSearch('zz')).rejects.toBeInstanceOf(PirError);
   });
 });

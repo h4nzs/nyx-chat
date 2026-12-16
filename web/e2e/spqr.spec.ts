@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import { test, expect, Page } from '@playwright/test';
 import {
@@ -37,7 +37,7 @@ async function waitForCapabilities(page: Page, timeoutMs = 30000): Promise<strin
 test.describe('Ratchet v2 (braid SPQR)', () => {
   test.setTimeout(300000);
 
-  test('semua pesan v2 dan kedua sisi bisa membacanya', async ({ page, browser }) => {
+  test('all messages are v2 and both sides can read them', async ({ page, browser }) => {
     const usernameA = `sqra_${Date.now()}`;
     const usernameB = `sqrb_${Date.now()}`;
 
@@ -50,7 +50,7 @@ test.describe('Ratchet v2 (braid SPQR)', () => {
     const caps = await waitForCapabilities(page);
     test.skip(
       !caps.includes('spqr-ratchet'),
-      `relay tidak mengiklankan spqr-ratchet (ternegosiasi: ${JSON.stringify(caps)})`
+      `relay does not advertise spqr-ratchet (negotiated: ${JSON.stringify(caps)})`
     );
 
     await page.bringToFront();
@@ -105,11 +105,11 @@ test.describe('Ratchet v2 (braid SPQR)', () => {
       return { error: null, headers };
     })) as { error: string | null; headers: WireHeader[] };
 
-    expect(wire.error, `gagal membaca amplop: ${wire.error}`).toBeNull();
+    expect(wire.error, `failed to read envelope: ${wire.error}`).toBeNull();
     expect(wire.headers.length).toBeGreaterThanOrEqual(2);
 
     for (const header of wire.headers) {
-      expect(header, 'header bukan v2 — jalur v1 tidak boleh ditulis lagi').toMatchObject({
+      expect(header, 'header is not v2 — the v1 path must not be written again').toMatchObject({
         v: 2,
         hasBraidFrames: true,
         hasKemPk: false,

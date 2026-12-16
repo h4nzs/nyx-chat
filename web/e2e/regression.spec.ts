@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { test, expect, Page, BrowserContext } from '@playwright/test';
@@ -117,11 +117,11 @@ test.describe('Regression: burner flows', () => {
     const supported = await supportsWebTransport(page, { navigateToAppOrigin: true });
     test.skip(
       !supported || process.env.VITE_FORCE_WSS === '1',
-      'WebTransport/uplink sidecar tidak tersedia (burner butuh WT, bukan fallback WSS)'
+      'WebTransport/uplink sidecar is unavailable (burner needs WT, not the WSS fallback)'
     );
 
     const storage = await burnerStorageConfigured(page);
-    test.skip(!storage, 'Object storage (R2) tidak dikonfigurasi — upload burner tidak bisa diuji');
+    test.skip(!storage, 'Object storage (R2) is not configured — burner upload cannot be tested');
 
     const hostName = `bh_${Date.now()}`;
     await registerUser(page, 'Burn Host', hostName);
@@ -142,7 +142,7 @@ test.describe('Regression: burner flows', () => {
     const supported = await supportsWebTransport(page, { navigateToAppOrigin: true });
     test.skip(
       !supported || process.env.VITE_FORCE_WSS === '1',
-      'WebTransport/uplink sidecar tidak tersedia (burner butuh WT, bukan fallback WSS)'
+      'WebTransport/uplink sidecar is unavailable (burner needs WT, not the WSS fallback)'
     );
 
     const hostName = `bd_${Date.now()}`;
@@ -173,7 +173,7 @@ test.describe('Regression: burner flows', () => {
             const messages = (await readSqliteConversationRows(room)).length;
             return `${conversation ? 1 : 0}/${messages}`;
           }, roomId),
-        { timeout: 30000, message: 'vault masih memuat percakapan/pesan burner yang sudah dihancurkan' }
+        { timeout: 30000, message: 'vault still contains a destroyed burner conversation/message' }
       )
       .toBe('0/0');
 

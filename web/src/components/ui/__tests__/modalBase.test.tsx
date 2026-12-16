@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { beforeAll, describe, expect, it, vi } from 'vitest';
@@ -20,10 +20,10 @@ beforeAll(() => {
 });
 
 describe('ModalBase (native dialog)', () => {
-  it('membuka dialog native saat isOpen true', () => {
+  it('opens the native dialog when isOpen is true', () => {
     render(
       <ModalBase isOpen onClose={() => {}} title="Test">
-        <p>isi</p>
+        <p>content</p>
       </ModalBase>
     );
 
@@ -32,11 +32,11 @@ describe('ModalBase (native dialog)', () => {
     expect((dialog as HTMLDialogElement).open).toBe(true);
   });
 
-  it('meneruskan cancel (Escape) ke onClose tanpa menutup sendiri', () => {
+  it('forwards cancel (Escape) to onClose without closing itself', () => {
     const onClose = vi.fn();
     render(
       <ModalBase isOpen onClose={onClose} title="Test">
-        <p>isi</p>
+        <p>content</p>
       </ModalBase>
     );
 
@@ -47,11 +47,11 @@ describe('ModalBase (native dialog)', () => {
     expect((dialog as HTMLDialogElement).open).toBe(true);
   });
 
-  it('menutup lewat tombol close', () => {
+  it('closes through the close button', () => {
     const onClose = vi.fn();
     render(
       <ModalBase isOpen onClose={onClose} title="Test">
-        <p>isi</p>
+        <p>content</p>
       </ModalBase>
     );
 

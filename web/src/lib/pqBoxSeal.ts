@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { isPqSealV2 } from '@nyx/shared';
@@ -16,7 +16,7 @@ export async function openSealedForDevice(
   pqPrivateKey: Uint8Array
 ): Promise<Uint8Array> {
   if (!isPqSealV2(sealed)) {
-    throw new Error('sealed box v1 tidak lagi didukung (PQ-only)');
+    throw new Error('sealed box v1 is no longer supported (PQ-only)');
   }
   return worker_pq_box_seal_v2_open(sealed, pqPrivateKey);
 }

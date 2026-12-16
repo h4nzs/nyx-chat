@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import * as dotenv from 'dotenv';
@@ -15,7 +15,7 @@ dotenv.config({ path: path.resolve(__dirname, '../.env') });
 
 const connectionString = process.env.DATABASE_URL;
 if (!connectionString) {
-  console.error('❌ DATABASE_URL tidak diset — drill tidak punya sumber dump.');
+  console.error('❌ DATABASE_URL is not set — the drill has no dump source.');
   process.exit(1);
 }
 
@@ -109,14 +109,14 @@ async function main(): Promise<void> {
     messages: await prisma.message.count({ where: { conversationId: CONVERSATION_ID } }),
   };
   console.log(
-    `✅ seed drill: ${counts.users} user, ${counts.devices} perangkat, ` +
-      `${counts.conversations} percakapan, ${counts.messages} pesan (content bytea + kolom lain ter-seal).`
+    `✅ seed drill: ${counts.users} users, ${counts.devices} devices, ` +
+      `${counts.conversations} conversations, ${counts.messages} messages (content bytea + other columns sealed).`
   );
 }
 
 main()
   .catch((error) => {
-    console.error('❌ seed drill gagal:', error);
+    console.error('❌ seed drill failed:', error);
     process.exitCode = 1;
   })
   .finally(async () => {

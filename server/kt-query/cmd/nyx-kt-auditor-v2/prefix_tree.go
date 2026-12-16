@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Ported from signalapp/key-transparency-auditor (AGPL-3.0, Copyright 2024 Signal Messenger, LLC).
@@ -48,16 +48,16 @@ func (t *condensedPrefixTree) apply(update auditorUpdate, numLogEntries uint64) 
 func (t *condensedPrefixTree) verifyStartingRootHash(update auditorUpdate, numLogEntries uint64) error {
 	if update.proof.kind == proofNewTree {
 		if numLogEntries != 0 || len(t.rootHash) != 0 {
-			return invalidProof("auditor harus punya nol entri log dan tanpa root hash untuk proof newTree")
+			return invalidProof("the auditor must have zero log entries and no root hash for a newTree proof")
 		}
 		return nil
 	}
 
 	if len(t.rootHash) == 0 {
 		if numLogEntries == 0 {
-			return invalidProof("proof pertama harus bertipe newTree")
+			return invalidProof("first proof must be of type newTree")
 		}
-		return invalidProof("tidak ada root hash tersimpan untuk proof ini")
+		return invalidProof("no stored root hash for this proof")
 	}
 
 	var rootHashFromProof []byte
@@ -84,12 +84,12 @@ func (t *condensedPrefixTree) verifyStartingRootHash(update auditorUpdate, numLo
 			return err
 		}
 	default:
-		return invalidProof("tipe proof tidak dikenal: %d", update.proof.kind)
+		return invalidProof("unknown proof type: %d", update.proof.kind)
 	}
 
 	if !bytes.Equal(t.rootHash, rootHashFromProof) {
-		return invalidProof("root hash prefix tree awal auditor tidak cocok dengan yang diberikan layanan log "+
-			"(update ke-%d): ingin %x, dapat %x", numLogEntries, t.rootHash, rootHashFromProof)
+		return invalidProof("the auditor's initial prefix tree root hash does not match the one from the log service "+
+			"(update %d): want %x, got %x", numLogEntries, t.rootHash, rootHashFromProof)
 	}
 	return nil
 }
@@ -110,7 +110,7 @@ func calculateNewRootHashForRealUpdate(update auditorUpdate, numLogEntries uint6
 		leafHash, err = calculatePrefixLeafHash(update.commitmentIndex, int32(update.proof.counter)+1, update.proof.firstLogTreePosition)
 		copath = update.proof.copath
 	default:
-		return nil, invalidProof("tipe proof tidak dikenal untuk update nyata: %d", update.proof.kind)
+		return nil, invalidProof("unknown proof type for a real update: %d", update.proof.kind)
 	}
 	if err != nil {
 		return nil, err
@@ -126,7 +126,7 @@ func calculateNewRootHashForFakeUpdate(update auditorUpdate) ([]byte, error) {
 
 	switch update.proof.kind {
 	case proofNewTree:
-		return nil, invalidProof("proof newTree tidak boleh diberikan untuk update palsu")
+		return nil, invalidProof("a newTree proof must not be given for a fake update")
 	case proofDifferentKey:
 		standInHash, err = calculateStandInHash(update.seed, len(update.proof.copath))
 		if err != nil {
@@ -134,9 +134,9 @@ func calculateNewRootHashForFakeUpdate(update auditorUpdate) ([]byte, error) {
 		}
 		copath = update.proof.copath
 	case proofSameKey:
-		return nil, invalidProof("proof sameKey tidak boleh diberikan untuk update palsu")
+		return nil, invalidProof("a sameKey proof must not be given for a fake update")
 	default:
-		return nil, invalidProof("tipe proof tidak dikenal untuk update palsu: %d", update.proof.kind)
+		return nil, invalidProof("unknown proof type for a fake update: %d", update.proof.kind)
 	}
 
 	return calculateRootHash(standInHash, update.seed, update.commitmentIndex, copath, len(copath))
@@ -144,21 +144,21 @@ func calculateNewRootHashForFakeUpdate(update auditorUpdate) ([]byte, error) {
 
 func calculateRootHash(startingHash, seed, commitmentIndex []byte, copath [][]byte, startingLevel int) ([]byte, error) {
 	if len(startingHash) != 32 {
-		return nil, errors.New("starting hash harus 32 byte")
+		return nil, errors.New("starting hash must be 32 bytes")
 	}
 	if len(seed) != 16 {
-		return nil, errors.New("seed harus 16 byte")
+		return nil, errors.New("seed must be 16 bytes")
 	}
 	if len(commitmentIndex) != 32 {
-		return nil, errors.New("commitment index harus 32 byte")
+		return nil, errors.New("index commitment must be 32 bytes")
 	}
 	for _, hash := range copath {
 		if len(hash) != 32 {
-			return nil, errors.New("hash simpul antara harus 32 byte")
+			return nil, errors.New("inner node hash must be 32 bytes")
 		}
 	}
 	if len(copath) > prefixLeafLevel || startingLevel <= prefixRootLevel || startingLevel > prefixLeafLevel {
-		return nil, errors.New("ukuran copath atau level awal tidak sah")
+		return nil, errors.New("invalid copath size or start level")
 	}
 
 	hash := startingHash
@@ -197,10 +197,10 @@ func isCommitmentBitSet(commitmentIndex []byte, level int) bool {
 
 func calculatePrefixLeafHash(commitmentIndex []byte, updateCount int32, logTreePosition uint64) ([]byte, error) {
 	if len(commitmentIndex) != 32 {
-		return nil, errors.New("commitment index harus 32 byte")
+		return nil, errors.New("index commitment must be 32 bytes")
 	}
 	if updateCount < 0 {
-		return nil, errors.New("update count tidak boleh negatif")
+		return nil, errors.New("update count must not be negative")
 	}
 
 	var countAndPosition [12]byte
@@ -216,7 +216,7 @@ func calculatePrefixLeafHash(commitmentIndex []byte, updateCount int32, logTreeP
 
 func calculatePrefixParentHash(left, right []byte) ([]byte, error) {
 	if len(left) != 32 || len(right) != 32 {
-		return nil, errors.New("hash anak harus 32 byte")
+		return nil, errors.New("child hash must be 32 bytes")
 	}
 	digest := sha256.New()
 	digest.Write([]byte{prefixIntermediateNodeDomainIndicator})
@@ -227,10 +227,10 @@ func calculatePrefixParentHash(left, right []byte) ([]byte, error) {
 
 func calculateStandInHash(seed []byte, level int) ([]byte, error) {
 	if len(seed) != 16 {
-		return nil, errors.New("seed harus 16 byte")
+		return nil, errors.New("seed must be 16 bytes")
 	}
 	if level <= prefixRootLevel || level > prefixLeafLevel {
-		return nil, errors.New("level harus lebih besar dari 0 dan maksimal 256")
+		return nil, errors.New("level must be greater than 0 and at most 256")
 	}
 
 	digest := sha256.New()
@@ -243,13 +243,13 @@ func calculateStandInHash(seed []byte, level int) ([]byte, error) {
 // Length checks must run first: a broken log must not pass a comparison with the wrong length.
 func validateUpdateShape(update auditorUpdate) error {
 	if len(update.commitmentIndex) != 32 {
-		return fmt.Errorf("index update harus 32 byte, dapat %d", len(update.commitmentIndex))
+		return fmt.Errorf("update index must be 32 bytes, got %d", len(update.commitmentIndex))
 	}
 	if len(update.seed) != 16 {
-		return fmt.Errorf("seed update harus 16 byte, dapat %d", len(update.seed))
+		return fmt.Errorf("update seed must be 16 bytes, got %d", len(update.seed))
 	}
 	if len(update.commitment) != 32 {
-		return fmt.Errorf("commitment update harus 32 byte, dapat %d", len(update.commitment))
+		return fmt.Errorf("update commitment must be 32 bytes, got %d", len(update.commitment))
 	}
 	return nil
 }

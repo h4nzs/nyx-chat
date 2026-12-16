@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -20,7 +20,7 @@ let report;
 try {
   report = JSON.parse(readFileSync(reportPath, 'utf8'));
 } catch (error) {
-  console.error(`e2e-flake-summary: report tidak bisa dibaca (${reportPath}) — ${error.message}`);
+  console.error(`e2e-flake-summary: cannot read report (${reportPath}) — ${error.message}`);
   process.exit(0);
 }
 
@@ -53,7 +53,7 @@ const lines = [
   '',
   `Report: \`${path.relative(process.cwd(), reportPath)}\``,
   '',
-  '| Project | Tes | Lulus | Flaky (lulus setelah retry) | Gagal | Skip |',
+  '| Project | Tests | Passed | Flaky (passed after retry) | Failed | Skip |',
   '|---|---|---|---|---|---|',
 ];
 for (const [project, s] of Object.entries(projects)) {

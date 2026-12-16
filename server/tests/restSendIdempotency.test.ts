@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { test } from 'node:test'
@@ -21,7 +21,7 @@ const IDEMPOTENCY_KEY = 'k'.repeat(32)
 const CONVERSATION_ID = 'conv-1'
 const TOKEN = Buffer.alloc(32, 9).toString('base64url')
 
-test('C9 HTTP: retry idempotencyKey sama tidak membuat pesan kedua', async () => {
+test('C9 HTTP: retry with the same idempotencyKey does not create a second message', async () => {
   const created: Array<Record<string, unknown>> = []
   const slots = new Map<string, string>()
   let seq = 0
@@ -145,12 +145,12 @@ test('C9 HTTP: retry idempotencyKey sama tidak membuat pesan kedua', async () =>
     const second = await send()
     const secondBody = await second.json() as { id: string; content: string }
     assert.equal(second.status, 201)
-    assert.equal(secondBody.id, firstBody.id, 'retry mengembalikan id pesan yang sama')
+    assert.equal(secondBody.id, firstBody.id, 'retry returns the same message id')
     assert.equal(secondBody.content, CIPHERTEXT)
-    assert.equal(created.length, 1, 'message.create hanya sekali')
-    assert.equal(slots.size, 1, 'satu slot dedupe')
+    assert.equal(created.length, 1, 'message.create only once')
+    assert.equal(slots.size, 1, 'one dedupe slot')
     assert.match([...slots.keys()][0]!, /^nyx:rest_send:/)
-    assert.equal([...slots.keys()][0]!.includes('membership-1'), false, 'key Redis tidak memuat id membership mentah')
+    assert.equal([...slots.keys()][0]!.includes('membership-1'), false, 'the Redis key does not contain the raw membership id')
   } finally {
     server.closeAllConnections()
     await new Promise<void>((resolve, reject) =>

@@ -1,24 +1,24 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 const BUILTIN_ORIGINS = [
-  'https://nyx-app.my.id',
-  'https://www.nyx-app.my.id',
-  'https://api.nyx-app.my.id',
-  'https://app.nyx-app.my.id',
-  'https://rt.nyx-app.my.id',
-  'https://storage.nyx-app.my.id',
+  'https://nyx.example',
+  'https://www.nyx.example',
+  'https://api.nyx.example',
+  'https://app.nyx.example',
+  'https://rt.nyx.example',
+  'https://storage.nyx.example',
 ];
 
 const DEV_ORIGINS = [
   'http://localhost:5173',
   'http://localhost:4173',
-  'http://nyx-app.my.id',
-  'http://www.nyx-app.my.id',
-  'http://app.nyx-app.my.id',
-  'http://api.nyx-app.my.id',
-  'http://rt.nyx-app.my.id',
-  'http://storage.nyx-app.my.id',
+  'http://nyx.example',
+  'http://www.nyx.example',
+  'http://app.nyx.example',
+  'http://api.nyx.example',
+  'http://rt.nyx.example',
+  'http://storage.nyx.example',
 ];
 
 export function escapeRegExp (value: string): string {

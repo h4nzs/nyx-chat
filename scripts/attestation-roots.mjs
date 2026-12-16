@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 /**
@@ -91,7 +91,7 @@ function readCerts(path) {
   try {
     return [new X509Certificate(raw)];
   } catch {
-    throw new Error(`${path}: bukan sertifikat PEM/DER yang bisa dibaca`);
+    throw new Error(`${path}: not a readable PEM/DER certificate`);
   }
 }
 
@@ -104,7 +104,7 @@ function collect(paths) {
       byFingerprint.set(fingerprint(cert), cert);
     }
   }
-  if (byFingerprint.size === 0) throw new Error('tidak ada sertifikat yang terbaca');
+  if (byFingerprint.size === 0) throw new Error('no readable certificate');
   return [...byFingerprint.entries()];
 }
 
@@ -115,7 +115,7 @@ function inspect(paths) {
     console.log(`  issuer:  ${cert.issuer.replace(/\n/g, ', ')}`);
     console.log(`  CA:      ${cert.ca}   valid: ${cert.validFrom} .. ${cert.validTo}`);
     if (!cert.ca) {
-      console.warn('  ⚠️  bukan CA — jangan dipakai sebagai root attestation');
+      console.warn('  ⚠️  not a CA — do not use as an attestation root');
     }
   }
 }
@@ -125,13 +125,13 @@ function bundle(paths, out) {
   const nonCa = entries.filter(([, cert]) => !cert.ca);
   if (nonCa.length > 0) {
     for (const [fp, cert] of nonCa) {
-      console.error(`❌ bukan CA (basicConstraints): ${fp} — ${cert.subject.replace(/\n/g, ', ')}`);
+      console.error(`❌ not a CA (basicConstraints): ${fp} — ${cert.subject.replace(/\n/g, ', ')}`);
     }
-    throw new Error('root attestation harus CA; perbaiki daftar input sebelum menulis bundle');
+    throw new Error('attestation root must be a CA; fix the input list before writing the bundle');
   }
   const pem = entries.map(([, cert]) => cert.toString().trim()).join('\n') + '\n';
   writeFileSync(out, pem);
-  console.log(`✅ ${entries.length} root ditulis ke ${out}`);
+  console.log(`✅ ${entries.length} roots written to ${out}`);
   for (const [fp] of entries) console.log(`   ${fp}`);
 }
 
@@ -223,11 +223,11 @@ async function fetchText(url, { attempts = 3 } = {}) {
     const waitMs = Number.isFinite(retryAfter) && retryAfter > 0
       ? Math.min(retryAfter, 120) * 1000
       : 5_000 * attempt;
-    console.warn(`⚠️  ${detail} — coba lagi dalam ${Math.round(waitMs / 1000)}s (${attempt}/${attempts - 1}).`);
+    console.warn(`⚠️  ${detail} — retrying in ${Math.round(waitMs / 1000)}s (${attempt}/${attempts - 1}).`);
     lastError = detail;
     await new Promise((resolve) => setTimeout(resolve, waitMs));
   }
-  throw new Error(lastError ?? `${url}: gagal diunduh`);
+  throw new Error(lastError ?? `${url}: download failed`);
 }
 
 const JWS_ALGORITHMS = {
@@ -255,41 +255,41 @@ const JWS_ALGORITHMS = {
  */
 function verifyJwsChain(jwt, { expectedHost, pinnedRoots, now }) {
   const parts = jwt.split('.');
-  if (parts.length !== 3) throw new Error('blob MDS bukan JWT tiga bagian');
+  if (parts.length !== 3) throw new Error('MDS blob is not a three-part JWT');
   let header;
   try {
     header = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8'));
   } catch {
-    throw new Error('header JWT MDS tidak bisa dibaca');
+    throw new Error('cannot read the MDS JWT header');
   }
   if (!Array.isArray(header.x5c) || header.x5c.length === 0) {
-    throw new Error('header JWT MDS tidak memuat x5c — tidak ada rantai untuk diverifikasi');
+    throw new Error('the MDS JWT header has no x5c — no chain to verify');
   }
   const algorithm = JWS_ALGORITHMS[header.alg];
-  if (!algorithm) throw new Error(`algoritma JWS MDS tidak didukung: ${header.alg}`);
+  if (!algorithm) throw new Error(`unsupported MDS JWS algorithm: ${header.alg}`);
 
   const chain = header.x5c.map((b64) => new X509Certificate(Buffer.from(b64, 'base64')));
   const leaf = chain[0];
-  if (leaf.ca) throw new Error('leaf JWT MDS bertanda CA:true — bukan sertifikat penanda tangan');
+  if (leaf.ca) throw new Error('MDS JWT leaf marked CA:true — not a signing certificate');
 
   const signature = Buffer.from(parts[2], 'base64url');
   const signingInput = Buffer.from(`${parts[0]}.${parts[1]}`, 'utf8');
   const signatureValid = verifySignature(algorithm.algorithm, signingInput, algorithm.dsaEncoding
     ? { key: leaf.publicKey, dsaEncoding: algorithm.dsaEncoding }
     : leaf.publicKey, signature);
-  if (!signatureValid) throw new Error('tanda tangan JWS MDS TIDAK valid untuk kunci leaf x5c');
+  if (!signatureValid) throw new Error('the MDS JWS signature is NOT valid for the x5c leaf key');
 
   for (let i = 0; i < chain.length - 1; i += 1) {
     if (!chain[i].checkIssued(chain[i + 1])) {
-      throw new Error(`rantai MDS tidak nyambung: [${i}] tidak diterbitkan oleh [${i + 1}]`);
+      throw new Error(`MDS chain is broken: [${i}] was not issued by [${i + 1}]`);
     }
     if (!chain[i].verify(chain[i + 1].publicKey)) {
-      throw new Error(`tanda tangan rantai MDS tidak valid: [${i}] oleh [${i + 1}]`);
+      throw new Error(`MDS chain signature is not valid: [${i}] by [${i + 1}]`);
     }
   }
   for (const cert of chain) {
     if (new Date(cert.validFrom) > now || new Date(cert.validTo) <= now) {
-      throw new Error(`sertifikat rantai MDS di luar masa berlaku: ${cert.subject.replace(/\n/g, ', ')} (${cert.validTo})`);
+      throw new Error(`MDS chain certificate outside its validity window: ${cert.subject.replace(/\n/g, ', ')} (${cert.validTo})`);
     }
   }
 
@@ -297,10 +297,10 @@ function verifyJwsChain(jwt, { expectedHost, pinnedRoots, now }) {
   const subject = leaf.subject.replace(/\n/g, ', ');
   const commonName = /CN=([^,]+)/.exec(subject)?.[1]?.trim().toLowerCase() ?? '';
   if (commonName !== expected) {
-    throw new Error(`leaf JWT MDS bukan untuk ${expected} (CN=${commonName})`);
+    throw new Error(`MDS JWT leaf is not for ${expected} (CN=${commonName})`);
   }
   if (!/O=.*Fido Alliance/i.test(subject)) {
-    throw new Error(`leaf JWT MDS tidak diterbitkan untuk FIDO Alliance: ${subject}`);
+    throw new Error(`MDS JWT leaf was not issued to FIDO Alliance: ${subject}`);
   }
 
   // Optional anchor: when the operator pins a root, the chain MUST end there.
@@ -313,7 +313,7 @@ function verifyJwsChain(jwt, { expectedHost, pinnedRoots, now }) {
     );
     if (!anchored) {
       throw new Error(
-        `rantai MDS tidak berakhir di root yang dipin (puncak: ${top.subject.replace(/\n/g, ', ')}). Perbarui --mds-root bila GlobalSign benar-benar merotasi root.`
+        `MDS chain does not end at the pinned root (top: ${top.subject.replace(/\n/g, ', ')}). Update --mds-root if GlobalSign really rotated the root.`
       );
     }
   }
@@ -330,19 +330,19 @@ function verifyJwsChain(jwt, { expectedHost, pinnedRoots, now }) {
 function assertMdsChainContinuity({ chainFingerprints, previousMeta, acceptNewChain }) {
   const previous = previousMeta?.mds?.chain?.map((entry) => entry.sha256?.toUpperCase()).filter(Boolean) ?? [];
   if (previous.length === 0) {
-    console.warn('⚠️  Pin rantai MDS belum ada di metadata: menyimpan rantai saat ini sebagai pin TOFU.');
-    console.warn(`   leaf: ${chainFingerprints[0]} — periksa manual sekali, lalu simpan metadata ini.`);
+    console.warn('⚠️  MDS chain pin is not in the metadata yet: saving the current chain as a TOFU pin.');
+    console.warn(`   leaf: ${chainFingerprints[0]} — verify manually once, then save this metadata.`);
     return;
   }
   if (previous.join(',') === chainFingerprints.join(',')) return;
   if (acceptNewChain) {
-    console.warn('⚠️  Rantai MDS BERUBAH dan diterima lewat --accept-new-mds-chain:');
-    console.warn(`   lama: ${previous.join(' | ')}`);
-    console.warn(`   baru: ${chainFingerprints.join(' | ')}`);
+    console.warn('⚠️  MDS chain CHANGED and was accepted via --accept-new-mds-chain:');
+    console.warn(`   old: ${previous.join(' | ')}`);
+    console.warn(`   new: ${chainFingerprints.join(' | ')}`);
     return;
   }
   throw new Error(
-    `rantai MDS berubah dari pin di metadata (lama: ${previous[0]}…, baru: ${chainFingerprints[0]}…). Periksa manual (sertifikat mds.fidoalliance.org/root) lalu ulangi dengan --accept-new-mds-chain.`
+    `MDS chain changed from the pin in the metadata (old: ${previous[0]}…, new: ${chainFingerprints[0]}…). Check by hand (mds.fidoalliance.org/root certificate) then repeat with --accept-new-mds-chain.`
   );
 }
 
@@ -400,7 +400,7 @@ function parseArgs(argv, allowed) {
     if (arg.startsWith('--')) {
       const key = arg.slice(2);
       if (allowed && !allowed.includes(key)) {
-        throw new Error(`opsi tak dikenal: --${key} (opsi sah: ${allowed.map((k) => `--${k}`).join(', ')})`);
+        throw new Error(`unknown option: --${key} (valid options: ${allowed.map((k) => `--${k}`).join(', ')})`);
       }
       const next = argv[i + 1];
       if (next === undefined || next.startsWith('--')) {
@@ -410,7 +410,7 @@ function parseArgs(argv, allowed) {
         i += 1;
       }
     } else {
-      throw new Error(`argumen tak dikenal: ${arg}`);
+      throw new Error(`unknown argument: ${arg}`);
     }
   }
   return opts;
@@ -430,7 +430,7 @@ async function refresh(argv) {
     .map((s) => s.trim())
     .filter(Boolean);
   for (const name of sources) {
-    if (!['mds', 'android', 'apple'].includes(name)) throw new Error(`sumber tak dikenal: ${name}`);
+    if (!['mds', 'android', 'apple'].includes(name)) throw new Error(`unknown source: ${name}`);
   }
   const keepExpired = opts['keep-expired'] === true;
   const previousMeta = (() => {
@@ -439,7 +439,7 @@ async function refresh(argv) {
     try {
       return JSON.parse(raw);
     } catch {
-      console.warn(`⚠️  metadata lama tidak bisa dibaca sebagai JSON: ${metaPath} — pin rantai MDS dianggap belum ada.`);
+      console.warn(`⚠️  old metadata is not readable as JSON: ${metaPath} — the MDS chain pin is treated as absent.`);
       return null;
     }
   })();
@@ -476,8 +476,8 @@ async function refresh(argv) {
       serialNo: payload.no ?? null,
     });
     console.log(`✅ MDS ${blobFile ? blobFile : url}`);
-    console.log(`   JWS ${header.alg} valid · rantai ${chain.length} sertifikat · nextUpdate ${payload.nextUpdate ?? '?'} · entri ${(payload.entries ?? []).length}`);
-    console.log(`   kandidat ${mdsRoots.length} → disimpan ${filtered.kept.length} (bukan CA ${filtered.dropped.non_ca}, kedaluwarsa ${filtered.dropped.expired}, duplikat ${filtered.dropped.duplicate}, entri kompromi ${entryDrops.compromised_entry})`);
+    console.log(`   JWS ${header.alg} valid · ${chain.length}-certificate chain · nextUpdate ${payload.nextUpdate ?? '?'} · entries ${(payload.entries ?? []).length}`);
+    console.log(`   candidates ${mdsRoots.length} → kept ${filtered.kept.length} (not CA ${filtered.dropped.non_ca}, expired ${filtered.dropped.expired}, duplicate ${filtered.dropped.duplicate}, compromised entries ${entryDrops.compromised_entry})`);
 
     mdsMeta = {
       url: blobFile ? `file:${blobFile}` : url,
@@ -507,7 +507,7 @@ async function refresh(argv) {
       kept: filtered.kept.length,
       dropped: filtered.dropped,
     });
-    console.log(`✅ Android ${file ? file : url}: kandidat ${blocks.length} → disimpan ${filtered.kept.length}`);
+    console.log(`✅ Android ${file ? file : url}: candidates ${blocks.length} → kept ${filtered.kept.length}`);
   }
 
   if (sources.includes('apple')) {
@@ -524,7 +524,7 @@ async function refresh(argv) {
       kept: filtered.kept.length,
       dropped: filtered.dropped,
     });
-    console.log(`✅ Apple ${file ? file : url}: kandidat ${blocks.length} → disimpan ${filtered.kept.length}`);
+    console.log(`✅ Apple ${file ? file : url}: candidates ${blocks.length} → kept ${filtered.kept.length}`);
   }
 
   // Deduplicate across sources; the same root often appears both in MDS and in a
@@ -539,7 +539,7 @@ async function refresh(argv) {
     finalMap.set(entry.fp, entry);
   }
   const finalRoots = [...finalMap.values()].sort((a, b) => a.fp.localeCompare(b.fp));
-  if (finalRoots.length === 0) throw new Error('tidak ada root yang lolos filter — bundle tidak ditulis');
+  if (finalRoots.length === 0) throw new Error('no root passed the filter — bundle not written');
 
   const pem = finalRoots.map((entry) => entry.cert.toString().trim()).join('\n') + '\n';
   const expiredKept = finalRoots.filter((entry) => new Date(entry.cert.validTo) <= now);
@@ -564,23 +564,23 @@ async function refresh(argv) {
   };
 
   if (nextUpdate && daysUntil(nextUpdate, now) !== null && daysUntil(nextUpdate, now) < 0) {
-    meta.warnings.push(`MDS nextUpdate sudah lewat (${nextUpdate}); daftar root mungkin tidak lengkap.`);
+    meta.warnings.push(`MDS nextUpdate has passed (${nextUpdate}); the root list may be incomplete.`);
   }
   if (expiredKept.length > 0) {
     meta.warnings.push(
-      `${expiredKept.length} root kedaluwarsa disimpan karena --keep-expired; sertifikat itu tidak bisa memverifikasi tanda tangan baru.`
+      `${expiredKept.length} expired roots kept because of --keep-expired; those certificates cannot verify new signatures.`
     );
   }
   if (crossSourceDuplicates > 0) {
-    meta.warnings.push(`${crossSourceDuplicates} root duplikat lintas sumber dibuang.`);
+    meta.warnings.push(`${crossSourceDuplicates} duplicate roots across sources dropped.`);
   }
 
   if (opts['dry-run'] === true) {
-    console.log(`🧪 --dry-run: ${finalRoots.length} root akan ditulis ke ${out} (tidak ada berkas yang diubah)`);
+    console.log(`🧪 --dry-run: ${finalRoots.length} roots would be written to ${out} (no file changed)`);
   } else {
     writeFileSync(out, pem);
     writeFileSync(metaPath, JSON.stringify(meta, null, 2) + '\n');
-    console.log(`✅ ${finalRoots.length} root ditulis ke ${out}`);
+    console.log(`✅ ${finalRoots.length} roots written to ${out}`);
     console.log(`   metadata: ${metaPath}`);
   }
   if (nextUpdate) {
@@ -588,7 +588,7 @@ async function refresh(argv) {
     console.log(
       days === null
         ? `   nextUpdate MDS: ${nextUpdate}`
-        : `   nextUpdate MDS: ${nextUpdate} (${days >= 0 ? `${days} hari lagi` : `LEWAT ${Math.abs(days)} hari`})`
+        : `   nextUpdate MDS: ${nextUpdate} (${days >= 0 ? `${days} days left` : `${Math.abs(days)} days OVERDUE`})`
     );
   }
   for (const warning of meta.warnings) console.warn(`⚠️  ${warning}`);
@@ -606,13 +606,13 @@ function check(argv) {
   const errors = [];
 
   if (!existsSync(bundlePath)) {
-    console.error(`❌ bundle tidak ada: ${bundlePath}`);
+    console.error(`❌ bundle is missing: ${bundlePath}`);
     return 1;
   }
   const pem = readFileSync(bundlePath, 'utf8');
   const blocks = pem.match(PEM_BLOCK) ?? [];
   if (blocks.length === 0) {
-    console.error(`❌ bundle tidak memuat sertifikat PEM: ${bundlePath}`);
+    console.error(`❌ bundle contains no PEM certificates: ${bundlePath}`);
     return 1;
   }
   const certs = blocks.map((block) => new X509Certificate(block));
@@ -625,19 +625,19 @@ function check(argv) {
 
   console.log(`📦 ${bundlePath}`);
   console.log(`   ${certs.length} root · mtime ${statSync(bundlePath).mtime.toISOString()}`);
-  if (nonCa.length > 0) warnings.push(`${nonCa.length} entri bukan CA (basicConstraints) — tidak bisa membangun jalur.`);
+  if (nonCa.length > 0) warnings.push(`${nonCa.length} entries are not CAs (basicConstraints) — cannot build a path.`);
 
   let meta = null;
   const rawMeta = readOptional(metaPath);
   if (!rawMeta) {
     warnings.push(
-      `metadata tidak ada (${metaPath}): tanggal nextUpdate MDS tidak bisa diperiksa. Jalankan \`node scripts/attestation-roots.mjs refresh\`.`
+      `metadata is missing (${metaPath}): the MDS nextUpdate date cannot be checked. Run \`node scripts/attestation-roots.mjs refresh\`.`
     );
   } else {
     try {
       meta = JSON.parse(rawMeta);
     } catch {
-      warnings.push(`metadata tidak bisa dibaca sebagai JSON: ${metaPath}`);
+      warnings.push(`metadata is not readable as JSON: ${metaPath}`);
     }
   }
 
@@ -645,34 +645,34 @@ function check(argv) {
     const recorded = meta.bundle?.sha256;
     if (recorded && recorded !== sha256Hex(pem)) {
       warnings.push(
-        'bundle berbeda dari yang dicatat metadata (diganti manual/di-edit): nextUpdate dan pin rantai MDS di metadata TIDAK menggambarkan isi bundle ini.'
+        'the bundle differs from what the metadata recorded (replaced by hand/edited): the nextUpdate and MDS chain pin in the metadata do NOT describe this bundle.'
       );
     }
     if (meta.nextUpdate) {
       const days = daysUntil(meta.nextUpdate, now);
       if (days === null) {
-        warnings.push(`nextUpdate MDS di metadata tidak bisa dibaca: ${meta.nextUpdate}`);
+        warnings.push(`MDS nextUpdate in the metadata is not readable: ${meta.nextUpdate}`);
       } else if (days < 0) {
         warnings.push(
-          `bundle melewati nextUpdate MDS (${meta.nextUpdate}, ${Math.abs(days)} hari lalu): segarkan dengan \`refresh\`; perangkat baru bisa ditolak reason=root_not_trusted.`
+          `the bundle passed the MDS nextUpdate (${meta.nextUpdate}, ${Math.abs(days)} days ago): refresh with \`refresh\`; new devices may be rejected with reason=root_not_trusted.`
         );
       } else {
-        console.log(`   nextUpdate MDS: ${meta.nextUpdate} (${days} hari lagi)`);
+        console.log(`   nextUpdate MDS: ${meta.nextUpdate} (${days} days left)`);
       }
     } else {
-      warnings.push('metadata tidak memuat nextUpdate MDS — sumber refresh bukan MDS atau refresh dijalankan tanpa sumber MDS.');
+      warnings.push('the metadata has no MDS nextUpdate — the refresh source is not MDS or the refresh ran without the MDS source.');
     }
   }
 
   if (expired.length > 0) {
-    warnings.push(`${expired.length} root sudah kedaluwarsa (mis. ${expired[0].subject.replace(/\n/g, ', ')} — ${expired[0].validTo}).`);
+    warnings.push(`${expired.length} roots are already expired (e.g. ${expired[0].subject.replace(/\n/g, ', ')} — ${expired[0].validTo}).`);
   }
   if (expiringSoon.length > 0) {
-    warnings.push(`${expiringSoon.length} root kedaluwarsa dalam 30 hari (paling cepat ${expiringSoon[0].validTo}).`);
+    warnings.push(`${expiringSoon.length} roots expire within 30 days (earliest ${expiringSoon[0].validTo}).`);
   }
 
   if (warnings.length === 0) {
-    console.log('✅ bundle sehat: metadata ada, belum melewati nextUpdate, tidak ada root kedaluwarsa.');
+    console.log('✅ bundle is healthy: metadata present, nextUpdate not passed, no expired root.');
     return 0;
   }
   for (const warning of warnings) console.warn(`⚠️  ${warning}`);

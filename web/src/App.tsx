@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
 import { useEffect, useState, useCallback, useRef, Suspense, lazy } from 'react';
@@ -451,14 +451,14 @@ const AppContent = () => {
         await loadStoredAnchor();
         if (cancelled) return;
         stopGossipListener = onKtSplitView((record) => {
-          console.warn('[KT] Split-view tree head terdeteksi:', record);
+          console.warn('[KT] Split-view tree head detected:', record);
           toast(i18n.t('chat:banners.kt_split_view', {
             defaultValue:
               'Key Transparency: two clients saw different tree heads for the same tree size. This should never happen — verify your contacts.',
           }), { icon: '⚠️', duration: 10000 });
         });
       } catch (error) {
-        console.warn('[KT] Jangkar gossip tidak bisa dimuat:', error);
+        console.warn('[KT] Gossip anchor cannot be loaded:', error);
       }
     })();
 
@@ -487,11 +487,11 @@ const AppContent = () => {
             }), { icon: '🔐', duration: 6000 });
           },
           onError: (error) => {
-            console.warn('[KT] Langkah monitor gagal (loop tetap berjalan):', error);
+            console.warn('[KT] Monitor step failed (loop keeps running):', error);
           },
         });
       } catch (error) {
-        console.warn('[KT] Loop monitor tidak bisa dimulai:', error);
+        console.warn('[KT] Monitor loop cannot start:', error);
       }
     })();
 
@@ -512,11 +512,11 @@ const AppContent = () => {
         const { startGroupEpochLoop, resumePendingGroupRotations } = await import('@lib/groupEpochRotation');
         if (cancelled) return;
         void resumePendingGroupRotations().catch((error) => {
-          console.warn('[Epoch] Rotasi tertunda tidak bisa diselesaikan:', error);
+          console.warn('[Epoch] Pending rotation cannot be completed:', error);
         });
         stop = startGroupEpochLoop();
       } catch (error) {
-        console.warn('[Epoch] Loop rotasi era grup tidak bisa dimulai:', error);
+        console.warn('[Epoch] Group era rotation loop cannot start:', error);
       }
     })();
 
@@ -537,7 +537,7 @@ const AppContent = () => {
         if (cancelled) return;
         stop = startGroupMailboxLoop();
       } catch (error) {
-        console.warn('[Mailbox] Loop mailbox grup tidak bisa dimulai:', error);
+        console.warn('[Mailbox] Group mailbox loop cannot start:', error);
       }
     })();
 
@@ -560,7 +560,7 @@ const AppContent = () => {
           toast.success(i18n.t('common:link_history_restored', { count: outcome.records }));
         }
       } catch (error) {
-        console.warn('[Link] Percobaan otomatis impor riwayat gagal:', error);
+        console.warn('[Link] Automatic history import attempt failed:', error);
       }
     })();
     return () => { cancelled = true; };

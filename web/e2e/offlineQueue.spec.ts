@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { test, expect, type Browser, type Page } from '@playwright/test';
@@ -33,10 +33,10 @@ async function waitForComposer(page: Page): Promise<void> {
   await expect(composer).toBeEnabled({ timeout: 120000 });
 }
 
-test.describe('Antrean offline (SQLite)', () => {
+test.describe('Offline queue (SQLite)', () => {
   test.setTimeout(420000);
 
-  test('kirim saat offline → reconnect → tepat sekali', async ({ browser }: { browser: Browser }) => {
+  test('send while offline → reconnect → exactly once', async ({ browser }: { browser: Browser }) => {
     const run = String(RUN);
     const text = `offline-queued-${run}`;
     const ctxA = await browser.newContext();
@@ -62,7 +62,7 @@ test.describe('Antrean offline (SQLite)', () => {
       await openDirectChatWith(pageA, `offline_b_${run}`, 20000);
       await waitForComposer(pageA);
       const conversationId = new URL(pageA.url()).pathname.split('/').pop();
-      if (!conversationId) throw new Error('URL /chat/:id harus memuat conversation id');
+      if (!conversationId) throw new Error('the /chat/:id URL must contain the conversation id');
 
       await sendChatMessage(pageA, `priming-${run}`);
       await pageB.bringToFront();
@@ -74,7 +74,7 @@ test.describe('Antrean offline (SQLite)', () => {
       await expect
         .poll(() => connectionStatus(pageA), {
           timeout: 90000,
-          message: 'transport pengirim tidak pernah melaporkan disconnected',
+          message: 'the sender transport never reported disconnected',
         })
         .toBe('disconnected');
 
@@ -83,7 +83,7 @@ test.describe('Antrean offline (SQLite)', () => {
       await expect
         .poll(async () => (await queuedRows(pageA)).length, {
           timeout: 60000,
-          message: 'pesan offline tidak masuk antrean SQLite',
+          message: 'offline message did not enter the SQLite queue',
         })
         .toBe(1);
       await expect(pageA.locator('main').getByText(text)).toHaveCount(1, { timeout: 30000 });
@@ -92,7 +92,7 @@ test.describe('Antrean offline (SQLite)', () => {
       await expect
         .poll(async () => (await queuedRows(pageA)).length, {
           timeout: 180000,
-          message: 'antrean tidak terkuras setelah reconnect',
+          message: 'queue was not drained after reconnect',
         })
         .toBe(0);
       await expect(pageB.locator('main').getByText(text)).toHaveCount(1, { timeout: 180000 });

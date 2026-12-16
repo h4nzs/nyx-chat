@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
@@ -10,7 +10,7 @@ const testScript = String(scripts?.test ?? '');
 const [runner, ...testArgs] = testScript.split(/\s+/).filter(Boolean);
 
 if (runner === undefined || testArgs.length === 0) {
-  console.error('test:coverage: script "test" di server/package.json tidak bisa dibaca');
+  console.error('test:coverage: cannot read the "test" script in server/package.json');
   process.exit(1);
 }
 
@@ -29,7 +29,7 @@ const result = spawnSync(
 );
 
 if (result.error) {
-  console.error('test:coverage gagal menjalankan test runner:', result.error.message);
+  console.error('test:coverage failed to start the test runner:', result.error.message);
   process.exit(1);
 }
 

@@ -35,7 +35,7 @@ must be made before code changes.
 
 ### Signal source basis
 
-The Signal checkout at `~/signal/Signal-Server` is used as a design reference,
+The Signal checkout at `Signal-Server` is used as a design reference,
 not as a schema to copy:
 
 | NYX item | Signal source | What is adopted | What is not copied |
@@ -1584,7 +1584,7 @@ that stores an identifier.
 
 ## 44.20 L — Candidates from Signal examined and deferred
 
-A second pass over `~/signal/Signal-Server` (checkout `e2113204`) for anything else
+A second pass over `Signal-Server` (checkout `e2113204`) for anything else
 worth adopting. Verdicts, not a backlog:
 
 | Signal artifact | Verdict | Reason |

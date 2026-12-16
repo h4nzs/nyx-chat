@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import {test} from '@playwright/test';
 import {
@@ -8,12 +8,12 @@ import {
   expectPeerReceivesMessage,
 } from './helpers/registration';
 
-const FALLBACK_LOG = /beralih ke WebSocket fallback|WebTransport dilewati/i;
+const FALLBACK_LOG = /switching to the WebSocket fallback|WebTransport skipped/i;
 
 test.describe('Transport fallback (WebTransport → WebSocket)', () => {
   test.setTimeout(300000);
 
-  test('WT gagal → WSS, pesan tetap sampai', async ({ page, browser }) => {
+  test('WT fails → WSS, messages still arrive', async ({ page, browser }) => {
     const logs: string[] = [];
     page.on('console', (message) => logs.push(message.text()));
 
@@ -33,7 +33,7 @@ test.describe('Transport fallback (WebTransport → WebSocket)', () => {
     }
     test.skip(
       !fellBack,
-      'WebTransport aktif — jalur fallback tidak dapat dipicu di environment ini'
+      'WebTransport is active — the fallback path cannot be triggered in this environment'
     );
 
     await page.bringToFront();

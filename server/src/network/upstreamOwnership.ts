@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import { randomUUID } from 'node:crypto'
 import type { RedisClientType } from 'redis'
@@ -21,9 +21,9 @@ if owner and owner ~= ARGV[1] then
   end
 end
 redis.call('SET', KEYS[1], ARGV[1], 'PX', ARGV[2])
--- Pemenang klaim menulis heartbeat-nya sendiri secara atomik: dua worker yang
--- boot bersamaan tidak boleh saling menganggap mati hanya karena heartbeat
--- interval belum sempat jalan.
+-- The claim winner writes its own heartbeat atomically: two workers that
+-- boot at the same time must not treat each other as dead just because the heartbeat
+-- interval has not run yet.
 redis.call('SET', ARGV[3] .. ARGV[1], '1', 'PX', ARGV[4])
 return 1
 `

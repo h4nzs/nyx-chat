@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import DefaultAvatar from "@/components/ui/DefaultAvatar";
@@ -396,7 +396,7 @@ export default function ChatWindow({ id, onMenuClick }: { id: string, onMenuClic
            msgsToAck.map((m) => ({ id: m.id, senderId: m.senderId, sessionId: m.sessionId ?? null })),
            'READ',
            (m) => resolvePseudonymToUserId(id, m.senderId as string) ?? (m.senderId as string),
-         ).catch((error: unknown) => console.warn('[Receipt] READ batch gagal:', error));
+         ).catch((error: unknown) => console.warn('[Receipt] READ batch failed:', error));
     };
 
     markUnreadAsRead();

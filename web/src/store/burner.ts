@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { createWithEqualityFn } from 'zustand/traditional';
@@ -69,7 +69,7 @@ export async function ensureBurnerTransport(opts: { forceNewToken?: boolean } = 
       try { localStorage.setItem('deviceId', res.deviceId); } catch {  }
       token = res.accessToken;
     } catch (e) {
-      console.error('[Burner] Gagal mendapatkan token guest:', e);
+      console.error('[Burner] Failed to get a guest token:', e);
       return false;
     }
   }
@@ -103,7 +103,7 @@ async function readRoomStatus(roomId: string): Promise<BurnerRoomStatus | null> 
         try {
           return await api<{ roomId: string } & BurnerRoomStatus>(path);
         } catch (retryError) {
-          console.warn('[Burner] Status room tidak bisa diperiksa (setelah token baru):', retryError);
+          console.warn('[Burner] Room status cannot be checked (after a new token):', retryError);
           return null;
         }
       }
@@ -200,7 +200,7 @@ export const useBurnerStore = createWithEqualityFn<BurnerState & BurnerActions>(
           return;
         }
       } catch (e) {
-        console.warn('[Burner] Status room tidak bisa diperiksa:', e);
+        console.warn('[Burner] Room status cannot be checked:', e);
       }
 
       if (status && !status.host) {

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { beforeAll, describe, expect, it, vi } from 'vitest';
@@ -13,7 +13,7 @@ beforeAll(() => {
 });
 
 describe('ServerDownPage', () => {
-  it('membuka dialog native dan meneruskan aksi Retry', async () => {
+  it('opens the native dialog and forwards the Retry action', async () => {
     const onRetry = vi.fn().mockResolvedValue(undefined);
     const { unmount } = render(<ServerDownPage onRetry={onRetry} />);
 

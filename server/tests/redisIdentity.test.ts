@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { test } from 'node:test';
@@ -38,37 +38,37 @@ async function withPepper<T>(pepper: string, fn: () => T | Promise<T>): Promise<
   }
 }
 
-test('identityTag: deterministik, domain-separated, tidak memuat userId', async () => {
+test('identityTag: deterministic, domain-separated, does not contain userId', async () => {
   await withPepper('p-redis', () => {
     const tag = identityTag('user-123');
-    assert.equal(tag, identityTag('user-123'), 'nilai sama → tag sama (SET membership bekerja)');
-    assert.notEqual(tag, identityTag('user-124'), 'nilai beda → tag beda');
-    assert.equal(tag, pepperedIdentifier('redis:v1:user-123'), 'domain terpisah dari blind index lain');
-    assert.doesNotMatch(tag, /user-123/, 'userId asli tidak muncul di tag');
+    assert.equal(tag, identityTag('user-123'), 'same value → same tag (SET membership works)');
+    assert.notEqual(tag, identityTag('user-124'), 'different values → different tags');
+    assert.equal(tag, pepperedIdentifier('redis:v1:user-123'), 'domain separate from other blind indexes');
+    assert.doesNotMatch(tag, /user-123/, 'the raw userId does not appear in the tag');
   });
 });
 
-test('identityKey: sufiks key adalah tag, bukan userId', async () => {
+test('identityKey: the key suffix is a tag, not a userId', async () => {
   await withPepper('p-redis', () => {
     const key = identityKey('active_device', 'user-9');
     assert.equal(key, `active_device:${identityTag('user-9')}`);
-    assert.doesNotMatch(key, /user-9/, 'dump Redis tidak bisa memetakan key ke user');
+    assert.doesNotMatch(key, /user-9/, 'a Redis dump cannot map a key to a user');
     assert.notEqual(identityKey('active_device', 'user-9'), identityKey('rate_limit:chat', 'user-9'), 'base beda → key beda');
   });
 });
 
-test('sealIdentity/openIdentity: roundtrip; plaintext tidak pernah dikenali', async () => {
+test('sealIdentity/openIdentity: round-trip; plaintext is never recognized', async () => {
   await withPepper('p-redis', async () => {
     const sealed = await sealIdentity('user-42');
-    assert.equal(await openIdentity(sealed), 'user-42', 'member ter-seal bisa dibuka (routing)');
-    assert.notEqual(sealed, 'user-42', 'member tidak plaintext');
+    assert.equal(await openIdentity(sealed), 'user-42', 'sealed members can be opened (routing)');
+    assert.notEqual(sealed, 'user-42', 'members are not plaintext');
 
-    assert.equal(await openIdentity('user-plaintext'), null, 'nilai plaintext → null (tidak dikenali)');
+    assert.equal(await openIdentity('user-plaintext'), null, 'plaintext value → null (not recognized)');
     assert.equal(await openIdentity(null), null);
   });
 });
 
-test('openIdentityMembers: buka ter-seal, buang plaintext & kosong', async () => {
+test('openIdentityMembers: opens sealed, drops plaintext & empty', async () => {
   await withPepper('p-redis', async () => {
     const sealedA = await sealIdentity('a');
     const sealedB = await sealIdentity('b');
@@ -77,20 +77,20 @@ test('openIdentityMembers: buka ter-seal, buang plaintext & kosong', async () =>
   });
 });
 
-test('identityMatches: hanya cocok dengan nilai ter-seal yang sama', async () => {
+test('identityMatches: only matches the same sealed value', async () => {
   await withPepper('p-redis', async () => {
     const sealed = await sealIdentity('owner-1');
-    assert.equal(await identityMatches(sealed, 'owner-1'), true, 'nilai ter-seal cocok');
-    assert.equal(await identityMatches('owner-1', 'owner-1'), false, 'plaintext tidak lagi cocok');
-    assert.equal(await identityMatches(sealed, 'owner-2'), false, 'user lain ditolak');
-    assert.equal(await identityMatches(null, 'owner-1'), false, 'kosong → tidak cocok');
+    assert.equal(await identityMatches(sealed, 'owner-1'), true, 'the sealed value matches');
+    assert.equal(await identityMatches('owner-1', 'owner-1'), false, 'plaintext no longer matches');
+    assert.equal(await identityMatches(sealed, 'owner-2'), false, 'other users rejected');
+    assert.equal(await identityMatches(null, 'owner-1'), false, 'empty → no match');
   });
 });
 
-test('sealIdentity tidak terbaca tanpa pepper yang benar (attacker A1)', async () => {
-  const sealed = await withPepper('pepper-produksi', () => sealAtRest('victim-user'));
+test('sealIdentity is unreadable without the right pepper (attacker A1)', async () => {
+  const sealed = await withPepper('pepper-production', () => sealAtRest('victim-user'));
   await withPepper('pepper-attacker', async () => {
-    assert.equal(await openIdentity(sealed), null, 'tanpa pepper yang benar, member tidak bisa dipetakan');
+    assert.equal(await openIdentity(sealed), null, 'without the right pepper, members cannot be mapped');
   });
 });
 
@@ -162,7 +162,7 @@ function makeRecordingCtx(): { ctx: RealtimeContext; writes: RedisWrite[] } {
   return { ctx, writes };
 }
 
-test('D14 perilaku: join burner menulis member TER-SEAL, index memakai TAG', async () => {
+test('D14 behaviour: burner join writes SEALED members, the index uses a TAG', async () => {
   await withPepper('p-redis', async () => {
     const { ctx, writes } = makeRecordingCtx();
 
@@ -171,22 +171,22 @@ test('D14 perilaku: join burner menulis member TER-SEAL, index memakai TAG', asy
     const memberWrites = writes.filter(
       (w) => w.op === 'sAdd' && w.key.startsWith('burner:room:')
     );
-    assert.equal(memberWrites.length, 1, 'satu join burner');
+    assert.equal(memberWrites.length, 1, 'one burner join');
     for (const write of memberWrites) {
-      assert.notEqual(write.value, 'user-77', 'member harus ciphertext, bukan userId');
-      assert.equal(await openIdentity(write.value ?? null), 'user-77', 'routing masih bisa memetakan member');
+      assert.notEqual(write.value, 'user-77', 'members must be ciphertext, not userId');
+      assert.equal(await openIdentity(write.value ?? null), 'user-77', 'routing can still map members');
     }
 
     const indexWrites = writes.filter((w) => w.op === 'sAdd' && w.key.startsWith('room:member:'));
-    assert.equal(indexWrites.length, 1, 'index per-user dicatat untuk pembersihan disconnect');
+    assert.equal(indexWrites.length, 1, 'per-user index is recorded for disconnect cleanup');
     for (const write of indexWrites) {
-      assert.doesNotMatch(write.key, /user-77/, 'index di-key TAG, bukan userId');
+      assert.doesNotMatch(write.key, /user-77/, 'the index is keyed by TAG, not userId');
       assert.equal(write.key, `room:member:${identityTag('user-77')}`);
     }
   });
 });
 
-test('D14 perilaku: linking_token menyimpan {userId, deviceId} TER-SEAL', async () => {
+test('D14 behaviour: linking_token stores {userId, deviceId} SEALED', async () => {
   await withPepper('p-redis', async () => {
     const { ctx, writes } = makeRecordingCtx();
 
@@ -195,17 +195,17 @@ test('D14 perilaku: linking_token menyimpan {userId, deviceId} TER-SEAL', async 
     const token = writes.find((w) => w.op === 'setEx' && w.key.startsWith('linking_token:'));
     assert.ok(token, 'token dilahirkan');
     assert.doesNotMatch(token!.key, /user-99/);
-    assert.notEqual(token!.opts, undefined, 'memakai TTL');
-    assert.doesNotMatch(token!.value ?? '', /user-99/, 'nilai tidak plaintext');
+    assert.notEqual(token!.opts, undefined, 'uses a TTL');
+    assert.doesNotMatch(token!.value ?? '', /user-99/, 'value is not plaintext');
     assert.deepEqual(
       JSON.parse((await openIdentity(token!.value ?? null)) ?? 'null'),
       { userId: 'user-99', deviceId: 'dev-3' },
-      'redeemer bisa memulihkan identitas dari ciphertext'
+      'the redeemer can recover the identity from ciphertext'
     );
   });
 });
 
-test('D14 statis: key identitas memakai helper, bukan template literal userId', () => {
+test('D14 static: identity keys use the helper, not a userId template literal', () => {
   const files = [
     '../src/network/redisBridge.ts',
     '../src/network/realtimeHandlers.ts',
@@ -217,41 +217,41 @@ test('D14 statis: key identitas memakai helper, bukan template literal userId', 
 
   const joined = files.map((f) => read(f)).join('\n');
 
-  assert.doesNotMatch(joined, /active_device:\$\{/, 'active_device memakai identityKey');
-  assert.doesNotMatch(joined, /cache:keys:[a-z]+:\$\{/, 'cache:keys memakai identityKey');
-  assert.doesNotMatch(joined, /rate_limit:[^`'"]*\$\{userId\}/, 'rate_limit memakai identityKey');
+  assert.doesNotMatch(joined, /active_device:\$\{/, 'active_device uses identityKey');
+  assert.doesNotMatch(joined, /cache:keys:[a-z]+:\$\{/, 'cache:keys uses identityKey');
+  assert.doesNotMatch(joined, /rate_limit:[^`'"]*\$\{userId\}/, 'rate_limit uses identityKey');
 
   for (const f of files) {
     const src = read(f);
     if (/active_device/.test(src)) {
-      assert.match(src, /identityKey\(/, `${f}: key identitas via identityKey`);
+      assert.match(src, /identityKey\(/, `${f}: identity key via identityKey`);
     }
-    assert.doesNotMatch(src, /sAdd\('online_users', userId\)/, `${f}: online_users memakai tag`);
+    assert.doesNotMatch(src, /sAdd\('online_users', userId\)/, `${f}: online_users uses a tag`);
   }
 });
 
-test('D14 statis: routes/keys.ts tidak menutupi helper identityKey + invalidasi memakai helper', () => {
+test('D14 static: routes/keys.ts does not shadow the identityKey helper + invalidation uses the helper', () => {
   const keys = read('../src/routes/keys.ts');
   assert.doesNotMatch(
     keys,
     /const\s*\{[^}]*\bidentityKey\s*[,}][^}]*\}\s*=\s*req\.body/,
-    'routes/keys.ts: jangan mengikat nama `identityKey` langsung dari req.body (menutupi helper)'
+    'routes/keys.ts: do not bind the name `identityKey` directly from req.body (shadows the helper)'
   );
   assert.match(
     keys,
     /const\s*\{\s*pqIdentityKey\b/,
-    'body memakai pqIdentityKey sehingga helper identityKey() tidak tertutup'
+    'the body uses pqIdentityKey so the identityKey() helper is not shadowed'
   );
   assert.equal(
     (keys.match(/redisClient\.del\(identityKey\(/g) || []).length,
     2,
-    'invalidate cache pre-key memakai helper identityKey() (bundle + public)'
+    'invalidate pre-key cache uses the identityKey() helper (bundle + public)'
   );
 });
 
-test('D14 statis: disconnect memakai index per-user, bukan SCAN keyspace', () => {
+test('D14 static: disconnect uses the per-user index, not SCAN over the keyspace', () => {
   const bridge = read('../src/network/redisBridge.ts');
   assert.match(bridge, /sealIdentity\(userId\)/, 'cleanup disconnect menyamakan member ter-seal');
-  assert.match(bridge, /leaveAllRooms\(/, 'cleanup disconnect memakai index per-user');
-  assert.doesNotMatch(bridge, /SCAN.*burner:room/, 'cleanup disconnect tidak lagi memindai keyspace');
+  assert.match(bridge, /leaveAllRooms\(/, 'disconnect cleanup uses the per-user index');
+  assert.doesNotMatch(bridge, /SCAN.*burner:room/, 'disconnect cleanup no longer scans the keyspace');
 });

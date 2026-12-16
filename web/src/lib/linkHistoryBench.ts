@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { formatBackupSize } from './backupRestore';
@@ -195,11 +195,11 @@ export async function runLinkHistoryBenchmark(opts: {
 export function formatLinkHistoryBenchmark(result: LinkHistoryBenchmarkResult): string {
   const num = (n: number) => n.toLocaleString('en-US');
   return [
-    `Arsip riwayat benchmark — ${num(result.messageCount)} pesan (${num(result.totalRecords)} catatan)`,
-    `  arsip      : ${formatBackupSize(result.archiveBytes)} · ${num(result.frameCount)} frame`,
-    `  ekspor     : ${result.export.ms.toFixed(0)} ms · puncak heap ${formatBackupSize(result.export.peakHeapBytes)} · rss ${formatBackupSize(result.export.peakRssBytes)}`,
-    `  impor      : ${result.import.ms.toFixed(0)} ms · puncak heap ${formatBackupSize(result.import.peakHeapBytes)} · rss ${formatBackupSize(result.import.peakRssBytes)}`,
-    `  integritas : ${result.integrity.matches ? 'OK' : 'GAGAL'} (${num(result.integrity.importedRecords)} catatan, ${num(result.integrity.importedMessages)} pesan)`,
+    `History archive benchmark — ${num(result.messageCount)} messages (${num(result.totalRecords)} records)`,
+    `  archive    : ${formatBackupSize(result.archiveBytes)} · ${num(result.frameCount)} frames`,
+    `  export     : ${result.export.ms.toFixed(0)} ms · peak heap ${formatBackupSize(result.export.peakHeapBytes)} · rss ${formatBackupSize(result.export.peakRssBytes)}`,
+    `  import     : ${result.import.ms.toFixed(0)} ms · peak heap ${formatBackupSize(result.import.peakHeapBytes)} · rss ${formatBackupSize(result.import.peakRssBytes)}`,
+    `  integrity : ${result.integrity.matches ? 'OK' : 'FAILED'} (${num(result.integrity.importedRecords)} records, ${num(result.integrity.importedMessages)} messages)`,
   ].join('\n');
 }
 

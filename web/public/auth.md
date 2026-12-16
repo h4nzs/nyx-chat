@@ -9,7 +9,7 @@ AI agents can authenticate with the API to send/receive messages programmaticall
 
 To register as an agent:
 
-1. **Create a user account** at https://app.nyx-app.my.id/register
+1. **Create a user account** at https://app.nyx.example/register
 2. **Authenticate** via POST /api/auth/login with your credentials
 3. **Use the access token** in API requests as `Authorization: Bearer <token>`
 
@@ -17,7 +17,7 @@ To register as an agent:
 
 ### Bearer Token (Recommended for Agents)
 
-1. Register a user account via the web app at https://app.nyx-app.my.id
+1. Register a user account via the web app at https://app.nyx.example
 2. Generate an API token in Settings → API Keys
 3. Include the token in requests: `Authorization: Bearer <token>`
 
@@ -66,5 +66,5 @@ Machine-readable OAuth metadata is available at:
 
 ## Support
 
-For agent integration support: admin@nyx-app.my.id
-API docs: https://nyx-app.my.id/api-docs
+For agent integration support: admin@nyx.example
+API docs: https://nyx.example/api-docs

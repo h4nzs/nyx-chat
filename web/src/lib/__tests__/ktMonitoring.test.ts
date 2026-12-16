@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { existsSync, readFileSync } from 'node:fs';
@@ -116,8 +116,8 @@ beforeEach(() => {
   rows.clear();
 });
 
-describe('penyimpanan state KT', () => {
-  it('round-trip: nilai bytes kembali utuh dan tersimpan ter-seal (ENC1:)', async () => {
+describe('KT state storage', () => {
+  it('round-trip: bytes values come back intact and are stored sealed (ENC1:)', async () => {
     const searchKey = hexToBytes('aa'.repeat(33));
     const treeHead = new Uint8Array([1, 2, 3, 4, 5]);
     const monitoringData = new Uint8Array([9, 8, 7]);
@@ -142,7 +142,7 @@ describe('penyimpanan state KT', () => {
     expect(loaded!.keyVersion).toBe(1);
   });
 
-  it('[audit N7-02] baris legacy dipindah ke PK HMAC dan search key disegel', async () => {
+  it('[audit N7-02] legacy rows move to the HMAC PK and the search key is sealed', async () => {
     const searchKey = hexToBytes('dd'.repeat(33));
     const rawHex = ktSearchKeyHex(searchKey);
     rows.set(`${KT_MONITORING_PREFIX}${rawHex}`, {
@@ -164,7 +164,7 @@ describe('penyimpanan state KT', () => {
     expect(migrated.searchKey!.startsWith('ENC1:')).toBe(true);
   });
 
-  it('update parsial tidak menghapus nilai lama', async () => {
+  it('partial update does not delete old values', async () => {
     const searchKey = hexToBytes('bb'.repeat(32));
     await saveKtState({ searchKey, treeHead: new Uint8Array([7]), monitoringData: new Uint8Array([6]), keyVersion: 2 });
 
@@ -176,7 +176,7 @@ describe('penyimpanan state KT', () => {
     expect(loaded!.monitoringData).toEqual(new Uint8Array([6, 5]));
   });
 
-  it('clearKtStates mengosongkan semua baris', async () => {
+  it('clearKtStates empties all rows', async () => {
     await saveKtState({ searchKey: hexToBytes('cc'.repeat(32)), treeHead: new Uint8Array([1]) });
     await clearKtStates();
     expect(await loadKtStates()).toEqual([]);
@@ -184,7 +184,7 @@ describe('penyimpanan state KT', () => {
 });
 
 describe('planKtMonitor', () => {
-  it('null bila tidak ada baris yang punya monitoring data + anchor', () => {
+  it('null when no row has monitoring data + anchor', () => {
     expect(planKtMonitor([])).toBeNull();
     expect(planKtMonitor([{ searchKey: new Uint8Array(32) }])).toBeNull();
 
@@ -193,7 +193,7 @@ describe('planKtMonitor', () => {
     ).toBeNull();
   });
 
-  it('memilih hanya baris yang siap dan memakai anchor-nya', () => {
+  it('selects only ready rows and uses their anchor', () => {
     const ready = { searchKey: new Uint8Array(32).fill(1), monitoringData: new Uint8Array([1]), distinguishedTreeHead: new Uint8Array([2]) };
     const notReady = { searchKey: new Uint8Array(32).fill(3) };
     const plan = planKtMonitor([notReady, ready]);
@@ -204,7 +204,7 @@ describe('planKtMonitor', () => {
 });
 
 describe('runKtMonitorOnce', () => {
-  it('tanpa state siap → tidak memanggil server', async () => {
+  it('no ready state → does not call the server', async () => {
     const fetchMonitor = vi.fn(async () => new Uint8Array([1]));
     const outcome = await runKtMonitorOnce({ verifier, config, fetchMonitor, states: [] });
     expect(outcome).toEqual({ checked: 0, changed: [] });
@@ -212,7 +212,7 @@ describe('runKtMonitorOnce', () => {
   });
 
   it.skipIf(!HAS_FIXTURES)(
-    'merakit MonitorRequest dari state tersimpan dan fail-closed saat bukti tidak sah',
+    'assembles MonitorRequest from stored state and fails closed on invalid evidence',
     async () => {
       const [searchHead, searchCondensed] = splitFrames(new Uint8Array(readFileSync(SEARCH_FIXTURE_PATH)));
       const search = verifier.verifySearch({
@@ -257,7 +257,7 @@ describe('runKtMonitorOnce', () => {
 describe('startKtMonitorLoop', () => {
   const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-  it('menjalankan langkah pertama setelah jeda awal, lalu berulang', async () => {
+  it('runs the first step after the initial delay, then repeats', async () => {
     const timers: { fn: () => void; ms: number }[] = [];
     const run = vi.fn(async () => ({ checked: 1, changed: [] }));
 
@@ -288,13 +288,13 @@ describe('startKtMonitorLoop', () => {
     expect(run).toHaveBeenCalledTimes(1);
   });
 
-  it('melaporkan perubahan keyVersion dan tidak berhenti saat langkah gagal', async () => {
+  it('reports keyVersion changes and does not stop when a step fails', async () => {
     const timers: { fn: () => void }[] = [];
     const onChanged = vi.fn();
     const onError = vi.fn();
     const run = vi
       .fn<() => Promise<{ checked: number; changed: unknown[] }>>()
-      .mockRejectedValueOnce(new Error('KT mati'))
+      .mockRejectedValueOnce(new Error('KT down'))
       .mockResolvedValue({ checked: 1, changed: [{ searchKey: new Uint8Array([1]), previousVersion: 1, newVersion: 2 }] });
 
     startKtMonitorLoop({
@@ -322,7 +322,7 @@ describe('startKtMonitorLoop', () => {
     expect(run).toHaveBeenCalledTimes(2);
   });
 
-  it('tidak ada timer yang menumpuk selama langkah berjalan (satu langkah pada satu waktu)', async () => {
+  it('no timers pile up while a step runs (one step at a time)', async () => {
     const timers: { fn: () => void }[] = [];
     let release: (() => void) | null = null;
     const run = vi.fn(
@@ -361,7 +361,7 @@ describe('startKtMonitorLoop', () => {
 
 describe('monitorKeyTransparency', () => {
   it.skipIf(!HAS_FIXTURES)(
-    'tanpa state siap → tidak memanggil jaringan',
+    'no ready state → does not call the network',
     async () => {
     const { monitorKeyTransparency, resetKtBundleProofCaches } = await import('../ktBundleProof');
     resetKtBundleProofCaches();

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import * as dotenv from 'dotenv';
@@ -27,7 +27,7 @@ if (
     !connectionString.includes('127.0.0.1') &&
     !connectionString.includes('postgres'))
 ) {
-  console.error('❌ DANGER: load-test-user hanya untuk DB lokal (bukan produksi/eksternal).');
+  console.error('❌ DANGER: load-test-user is only for a local DB (not production/external).');
   process.exit(1);
 }
 
@@ -151,12 +151,12 @@ async function main() {
       ].join('\n')
     );
   } else {
-    console.log('✅ Akun + percakapan load test siap:');
+    console.log('✅ Load-test account and conversation ready:');
     console.log(JSON.stringify(summary, null, 2));
-    console.log('\nJalankan load test dengan:');
+    console.log('\nRun the load test with:');
     console.log('  eval "$(pnpm --filter nyx-server exec tsx scripts/load-test-user.ts --exports)"');
     console.log('  k6 run scripts/load/relay.k6.js');
-    console.log('atau tanpa eval:');
+    console.log('or without eval:');
     console.log(`  NYX_CONVERSATION_ID='${conversation.id}' \\`);
     console.log(`  NYX_CONVERSATION_TOKENS='${JSON.stringify(loadTokens)}' \\`);
     console.log('  k6 run scripts/load/relay.k6.js');

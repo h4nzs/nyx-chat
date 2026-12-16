@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { test } from 'node:test';
@@ -26,12 +26,12 @@ const REQUIRED = [
   'PIR_ADMIN_TOKEN',
 ];
 
-test('.env.example memuat env yang dipakai fitur keamanan', () => {
+test('.env.example includes envs used by security features', () => {
   const missing = REQUIRED.filter((name) => !new RegExp(`^${name}=`, 'm').test(example));
-  assert.deepEqual(missing, [], `env belum terdokumentasi di .env.example: ${missing.join(', ')}`);
+  assert.deepEqual(missing, [], `env not documented in .env.example: ${missing.join(', ')}`);
 });
 
-test('.env.example memakai placeholder, bukan nilai rahasia asli', () => {
+test('.env.example uses placeholders, not real secrets', () => {
   const looksReal = (value: string): boolean => {
     if (!value) return false;
     if (/YOUR|changeme|CHANGE_ME|\*|example|\.\.\./i.test(value)) return false;
@@ -42,5 +42,5 @@ test('.env.example memakai placeholder, bukan nilai rahasia asli', () => {
     .split('\n')
     .filter((line) => /^[A-Z][A-Z0-9_]*=/.test(line))
     .filter((line) => looksReal(line.slice(line.indexOf('=') + 1).trim()));
-  assert.deepEqual(suspicious, [], `kemungkinan rahasia asli di .env.example: ${suspicious.join(', ')}`);
+  assert.deepEqual(suspicious, [], `possible real secrets in .env.example: ${suspicious.join(', ')}`);
 });

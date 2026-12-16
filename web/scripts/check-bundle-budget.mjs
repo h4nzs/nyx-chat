@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import { readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -14,7 +14,7 @@ let files;
 try {
   files = readdirSync(DIST_ASSETS).filter((file) => file.endsWith('.js'));
 } catch {
-  console.error(`[bundle-budget] ${DIST_ASSETS} tidak ada; jalankan \`vite build\` dulu.`);
+  console.error(`[bundle-budget] ${DIST_ASSETS} is missing; run \`vite build\` first.`);
   process.exit(1);
 }
 
@@ -33,7 +33,7 @@ if (largest && largest.bytes > LIMITS.largestJsBytes) {
 }
 
 if (failures.length > 0) {
-  console.error(`[bundle-budget] GAGAL: ${failures.join('; ')}`);
+  console.error(`[bundle-budget] FAILED: ${failures.join('; ')}`);
   process.exit(1);
 }
 

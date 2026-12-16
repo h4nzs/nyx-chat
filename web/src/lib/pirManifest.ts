@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import {
@@ -54,7 +54,7 @@ const EPOCH_PREFIX = 'nyx_pir_epoch:';
 
 function decodeBase64Url(value: unknown, label: string): Uint8Array {
   if (typeof value !== 'string' || !/^[A-Za-z0-9_-]+$/.test(value)) {
-    throw new PirError('PIR_CONFIG_INVALID', `${label} bukan base64url`);
+    throw new PirError('PIR_CONFIG_INVALID', `${label} is not base64url`);
   }
   const padded = value.replace(/-/g, '+').replace(/_/g, '/');
   const binary = atob(padded.padEnd(Math.ceil(padded.length / 4) * 4, '='));
@@ -65,16 +65,16 @@ function decodeBase64Url(value: unknown, label: string): Uint8Array {
 
 function parseJsonEnv(raw: string | undefined, label: string): Record<string, unknown> {
   if (!raw || raw.trim() === '') {
-    throw new PirError('PIR_CONFIG_INVALID', `${label} kosong`);
+    throw new PirError('PIR_CONFIG_INVALID', `${label} is empty`);
   }
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
   } catch {
-    throw new PirError('PIR_CONFIG_INVALID', `${label} bukan JSON`);
+    throw new PirError('PIR_CONFIG_INVALID', `${label} is not JSON`);
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new PirError('PIR_CONFIG_INVALID', `${label} harus JSON object`);
+    throw new PirError('PIR_CONFIG_INVALID', `${label} must be a JSON object`);
   }
   return parsed as Record<string, unknown>;
 }
@@ -89,9 +89,9 @@ export function loadPirClientConfig(
 
   const servers = Object.entries(keys).map(([id, value]) => {
     if (!SERVER_ID.test(id)) {
-      throw new PirError('PIR_CONFIG_INVALID', `id server ${id} tidak valid`);
+      throw new PirError('PIR_CONFIG_INVALID', `server id ${id} is invalid`);
     }
-    const publicKey = decodeBase64Url(value, `kunci ${id}`);
+    const publicKey = decodeBase64Url(value, `key ${id}`);
     const relay = relays[id];
     return {
       id,
@@ -101,7 +101,7 @@ export function loadPirClientConfig(
   });
 
   if (servers.length !== 2) {
-    throw new PirError('PIR_CONFIG_INVALID', 'PIR membutuhkan tepat dua kunci manifest');
+    throw new PirError('PIR_CONFIG_INVALID', 'PIR needs exactly two manifest keys');
   }
   return { servers: [servers[0]!, servers[1]!] };
 }
@@ -126,7 +126,7 @@ function decodeJson(result: OhttpHttpResult, label: string): unknown {
   try {
     return JSON.parse(new TextDecoder().decode(result.body)) as unknown;
   } catch {
-    throw new PirError('PIR_MANIFEST_INVALID', `${label} bukan JSON`);
+    throw new PirError('PIR_MANIFEST_INVALID', `${label} is not JSON`);
   }
 }
 
@@ -146,12 +146,12 @@ export async function fetchPirSummary(server: PirClientServer): Promise<PirSumma
   } catch (error) {
     if (error instanceof PirError) throw error;
     const cause = error instanceof Error ? error.message : String(error);
-    throw new PirError('PIR_UNAVAILABLE', `manifest ringkasan tidak terjangkau: ${cause}`);
+    throw new PirError('PIR_UNAVAILABLE', `summary manifest is unreachable: ${cause}`);
   }
   if (!ok(response)) throw new PirError('PIR_UNAVAILABLE', `manifest HTTP ${response.status}`);
-  const parsed = decodeJson(response, 'ringkasan');
+  const parsed = decodeJson(response, 'summary');
   if (!parsed || typeof parsed !== 'object') {
-    throw new PirError('PIR_MANIFEST_INVALID', 'ringkasan bukan objek');
+    throw new PirError('PIR_MANIFEST_INVALID', 'summary is not an object');
   }
   const body = parsed as { suite?: unknown; shardCount?: unknown; epoch?: unknown };
   if (
@@ -161,7 +161,7 @@ export async function fetchPirSummary(server: PirClientServer): Promise<PirSumma
     !Number.isSafeInteger(body.epoch) ||
     (body.epoch as number) <= 0
   ) {
-    throw new PirError('PIR_MANIFEST_INVALID', 'ringkasan manifest tidak valid');
+    throw new PirError('PIR_MANIFEST_INVALID', 'manifest summary is invalid');
   }
   return {
     suite: PIR_SUITE,
@@ -184,24 +184,24 @@ export async function fetchPirManifest(
     response = await pirFetch(manifestUrl(server.id, shard), server.relayUrl);
   } catch (error) {
     if (error instanceof PirError) throw error;
-    throw new PirError('PIR_UNAVAILABLE', 'manifest tidak terjangkau');
+    throw new PirError('PIR_UNAVAILABLE', 'manifest is unreachable');
   }
   if (!ok(response)) throw new PirError('PIR_UNAVAILABLE', `manifest HTTP ${response.status}`);
 
   const parsedPayload = decodeJson(response, 'manifest');
   if (!parsedPayload || typeof parsedPayload !== 'object') {
-    throw new PirError('PIR_MANIFEST_INVALID', 'manifest bukan objek');
+    throw new PirError('PIR_MANIFEST_INVALID', 'manifest is not an object');
   }
   const payload = parsedPayload as { manifest?: unknown; signature?: unknown };
   const manifest = parsePirManifest(payload.manifest);
   if (manifest.shard !== shard) {
-    throw new PirError('PIR_MANIFEST_INVALID', 'manifest untuk shard lain');
+    throw new PirError('PIR_MANIFEST_INVALID', 'manifest for another shard');
   }
   const signature = typeof payload.signature === 'string' ? payload.signature : '';
   if (signature === '') {
-    throw new PirError('PIR_MANIFEST_INVALID', 'tanda tangan manifest kosong');
+    throw new PirError('PIR_MANIFEST_INVALID', 'manifest signature is empty');
   }
-  const signatureBytes = decodeBase64Url(signature, 'tanda tangan manifest');
+  const signatureBytes = decodeBase64Url(signature, 'manifest signature');
   let valid = false;
   try {
     valid = mlDsaVerify(
@@ -213,7 +213,7 @@ export async function fetchPirManifest(
   } catch {
     valid = false;
   }
-  if (!valid) throw new PirError('PIR_MANIFEST_INVALID', `tanda tangan ${server.id} tidak valid`);
+  if (!valid) throw new PirError('PIR_MANIFEST_INVALID', `signature ${server.id} is invalid`);
   return { manifest, signature };
 }
 

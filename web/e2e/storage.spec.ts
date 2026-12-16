@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { expect, test, type Page } from '@playwright/test';
@@ -48,7 +48,7 @@ async function openHandle(page: Page): Promise<void> {
       () => Boolean((window as unknown as { __nyxSqlite?: unknown }).__nyxSqlite),
     );
     if (mounted) return;
-    if (attempt >= 3) throw new Error('handle SQLite hilang setelah reload Vite');
+    if (attempt >= 3) throw new Error('SQLite handle lost after Vite reload');
   }
 }
 
@@ -59,7 +59,7 @@ async function writeRow(page: Page, row: Row): Promise<void> {
         __nyxSqlite?: { store: { put(input: Row): Promise<void> } };
       }
     ).__nyxSqlite;
-    if (!handle) throw new Error('SQLite handle belum dibuka');
+    if (!handle) throw new Error('SQLite handle is not open yet');
     await handle.store.put(value);
   }, row);
 }
@@ -75,7 +75,7 @@ async function readContents(page: Page, conversationId: string): Promise<string[
         };
       }
     ).__nyxSqlite;
-    if (!handle) throw new Error('SQLite handle belum dibuka');
+    if (!handle) throw new Error('SQLite handle is not open yet');
     const rows = await handle.store.listByConversation(id);
     return rows.map((row) => row.content ?? '');
   }, conversationId);
@@ -93,10 +93,10 @@ async function closeHandle(page: Page): Promise<void> {
   });
 }
 
-test.describe('SQLite OPFS lintas tab', () => {
+test.describe('SQLite OPFS across tabs', () => {
   test.setTimeout(60_000);
 
-  test('dua tab berbagi database dan saling melihat tulisan', async ({ page, context }) => {
+  test('two tabs share the database and see each other\'s writes', async ({ page, context }) => {
     const second = await context.newPage();
     try {
       await openHandle(page);
@@ -110,24 +110,24 @@ test.describe('SQLite OPFS lintas tab', () => {
         id: 'm1',
         conversationId: CONVERSATION,
         orderBucketMs: 1_000,
-        content: 'dari tab pertama',
+        content: 'from the first tab',
       });
 
       await expect.poll(() => readContents(second, CONVERSATION)).toEqual([
-        'dari tab pertama',
+        'from the first tab',
       ]);
 
       await writeRow(second, {
         id: 'm2',
         conversationId: CONVERSATION,
         orderBucketMs: 2_000,
-        content: 'dari tab kedua',
+        content: 'from the second tab',
       });
       await closeHandle(second);
 
       await expect.poll(() => readContents(page, CONVERSATION)).toEqual([
-        'dari tab pertama',
-        'dari tab kedua',
+        'from the first tab',
+        'from the second tab',
       ]);
     } finally {
       await closeHandle(page).catch(() => {});

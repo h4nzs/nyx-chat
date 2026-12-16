@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import 'fake-indexeddb/auto'
@@ -57,7 +57,7 @@ beforeEach(() => {
 })
 
 describe('auto-unlock key per user (kontrak [FIX #5])', () => {
-  it('save untuk user A menulis ke slot scoped, bukan global', async () => {
+  it('save for user A writes to the scoped slot, not the global one', async () => {
     asUser('user-A')
     await saveDeviceAutoUnlockKey('password-A')
 
@@ -66,7 +66,7 @@ describe('auto-unlock key per user (kontrak [FIX #5])', () => {
     expect(await getDeviceAutoUnlockKey()).toBe('password-A')
   })
 
-  it('dua akun bergantian → slot terpisah, tidak saling menimpa', async () => {
+  it('two alternating accounts → separate slots, no overwrite', async () => {
     asUser('user-A')
     await saveDeviceAutoUnlockKey('password-A')
 
@@ -82,7 +82,7 @@ describe('auto-unlock key per user (kontrak [FIX #5])', () => {
     expect(await getDeviceAutoUnlockKey()).toBe('password-B')
   })
 
-  it('clearKeys (logout) user A TIDAK menghapus slot user B', async () => {
+  it('clearKeys (logout) for user A does NOT delete user B\'s slot', async () => {
     asUser('user-A')
     await saveDeviceAutoUnlockKey('password-A')
     await setDeviceAutoUnlockReady(true)
@@ -99,14 +99,14 @@ describe('auto-unlock key per user (kontrak [FIX #5])', () => {
     expect(await getDeviceAutoUnlockKey()).toBe('password-B')
   })
 
-  it('legacy key global (tanpa scope) tetap terbaca saat scoped kosong (migrasi)', async () => {
+  it('global legacy key (unscoped) is still readable when the scoped slot is empty (migration)', async () => {
     asUser('user-A')
     sessionStore.set('nyx_device_auto_unlock_key', 'legacy-plain-key')
 
     expect(await getDeviceAutoUnlockKey()).toBe('legacy-plain-key')
   })
 
-  it('register flow: setAutoUnlockIdentity dipakai saat user belum ada di store/localStorage', async () => {
+  it('register flow: setAutoUnlockIdentity is used when the user is not yet in store/localStorage', async () => {
     fakeAuthState.user = null
     localStore.delete('user')
     setAutoUnlockIdentity('user-new')
@@ -124,7 +124,7 @@ describe('auto-unlock key per user (kontrak [FIX #5])', () => {
     expect(await getDeviceAutoUnlockKey()).toBeUndefined()
   })
 
-  it('ready flag juga scoped per user', async () => {
+  it('ready flag is also scoped per user', async () => {
     asUser('user-A')
     await setDeviceAutoUnlockReady(true)
     asUser('user-B')

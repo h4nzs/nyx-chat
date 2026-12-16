@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { test } from 'node:test';
@@ -21,8 +21,8 @@ import { hashCredentialToken, clearAtRestSecretCacheForTests } from '../src/util
 const CONVERSATION_ID = 'conv-1';
 const GHOST_CONVERSATION_ID = 'conv-ghost';
 const USER_ID = 'user-1';
-const GROUP_TOKEN = 'group-secret-token-yang-panjang';
-const ADMIN_TOKEN = 'admin-secret-token-yang-panjang';
+const GROUP_TOKEN = 'group-secret-token-that-is-long';
+const ADMIN_TOKEN = 'admin-secret-token-that-is-long';
 
 interface FakeOptions {
   exists?: boolean;
@@ -109,7 +109,7 @@ async function withPepper<T>(fn: () => Promise<T>): Promise<T> {
 
 const headers = (extra: Record<string, string> = {}) => ({ 'x-group-token': GROUP_TOKEN, ...extra });
 
-test('tambah/kick anggota: conversation hilang → 404 (tanpa semantik izin)', async () => {
+test('add/kick member: conversation missing → 404 (no permission semantics)', async () => {
   const { db } = fakeDb({ exists: false });
   assert.deepEqual(await authorizeMemberMutation(db, GHOST_CONVERSATION_ID, headers()), {
     ok: false,
@@ -118,9 +118,9 @@ test('tambah/kick anggota: conversation hilang → 404 (tanpa semantik izin)', a
   });
 });
 
-test('tambah/kick anggota: tanpa token, token salah, atau token tipe salah → 403 fail-closed', async () => {
+test('add/kick member: no token, wrong token, or wrong token type → 403 fail-closed', async () => {
   const { db } = fakeDb();
-  for (const bad of [{}, { 'x-group-token': '' }, { 'x-group-token': 'token-salah' }, { 'x-group-token': 42 }, { 'x-group-token': ['a'] }]) {
+  for (const bad of [{}, { 'x-group-token': '' }, { 'x-group-token': 'wrong-token' }, { 'x-group-token': 42 }, { 'x-group-token': ['a'] }]) {
     assert.deepEqual(await authorizeMemberMutation(db, CONVERSATION_ID, bad as Record<string, unknown>), {
       ok: false,
       status: 403,
@@ -129,7 +129,7 @@ test('tambah/kick anggota: tanpa token, token salah, atau token tipe salah → 4
   }
 });
 
-test('tambah anggota: group token lewat TTL → 403 walau hash cocok', async () => {
+test('add member: group token past TTL → 403 even if the hash matches', async () => {
   const { db } = fakeDb({ groupTokenExpired: true });
   assert.deepEqual(await authorizeMemberMutation(db, CONVERSATION_ID, headers()), {
     ok: false,
@@ -138,14 +138,14 @@ test('tambah anggota: group token lewat TTL → 403 walau hash cocok', async () 
   });
 });
 
-test('tambah/kick anggota: X-Group-Token benar → ok', async () => {
+test('add/kick member: correct X-Group-Token → ok', async () => {
   const { db, calls } = fakeDb();
   assert.deepEqual(await authorizeMemberMutation(db, CONVERSATION_ID, headers()), { ok: true });
-  assert.ok(calls.conversationSelects.every((s) => !readsAdminHash(s)), 'tidak membaca hash admin');
-  assert.equal(calls.memberCounts.length, 0, 'tidak menghitung anggota');
+  assert.ok(calls.conversationSelects.every((s) => !readsAdminHash(s)), 'does not read the admin hash');
+  assert.equal(calls.memberCounts.length, 0, 'does not count members');
 });
 
-test('kick anggota: token grup saja ditolak; X-Admin-Token benar → ok', async () => {
+test('kick member: group token alone is rejected; correct X-Admin-Token → ok', async () => {
   const { db } = fakeDb();
   assert.deepEqual(await authorizeMemberRemoval(db, CONVERSATION_ID, headers()), {
     ok: false,
@@ -162,7 +162,7 @@ test('kick anggota: token grup saja ditolak; X-Admin-Token benar → ok', async 
   );
 });
 
-test('leave: conversation hilang → tetap 404 (jalur kedua tidak boleh meloloskan)', async () => {
+test('leave: conversation missing → still 404 (the second path must not let it through)', async () => {
   const { db } = fakeDb({ exists: false, ownsDeliveryToken: true });
   assert.deepEqual(await authorizeMemberLeave(db, GHOST_CONVERSATION_ID, {}, USER_ID), {
     ok: false,
@@ -171,30 +171,30 @@ test('leave: conversation hilang → tetap 404 (jalur kedua tidak boleh melolosk
   });
 });
 
-test('leave: token grup benar → ok tanpa query keanggotaan', async () => {
+test('leave: correct group token → ok without a membership query', async () => {
   const { db, calls } = fakeDb();
   assert.deepEqual(await authorizeMemberLeave(db, CONVERSATION_ID, headers(), USER_ID), { ok: true });
   assert.equal(calls.membershipQueries.length, 0);
 });
 
-test('leave tanpa metadata: baris delivery-token sendiri → ok, dan lookup memakai nilai ter-seal', async () => {
+test('leave without metadata: own delivery-token row → ok, and lookup uses the sealed value', async () => {
   await withPepper(async () => {
     const { db, calls } = fakeDb({ ownsDeliveryToken: true });
     assert.deepEqual(await authorizeMemberLeave(db, CONVERSATION_ID, {}, USER_ID), { ok: true });
 
-    assert.equal(calls.membershipQueries.length, 1, 'satu query keanggotaan');
+    assert.equal(calls.membershipQueries.length, 1, 'one membership query');
     const where = calls.membershipQueries[0]!;
     assert.equal(where.conversationId, CONVERSATION_ID);
     const candidates = (where.userId as { in?: string[] }).in ?? [];
-    assert.ok(candidates.length > 0, 'lookup harus lewat kandidat routing');
+    assert.ok(candidates.length > 0, 'lookup must go through routing candidates');
     assert.ok(
       candidates.every((c) => c !== USER_ID),
-      'userId mentah tidak boleh jadi nilai query (docs/28 Tier 1.2)'
+      'raw userId must not be a query value (docs/28 Tier 1.2)'
     );
   });
 });
 
-test('leave: tanpa token grup DAN tanpa baris keanggotaan → 403 fail-closed', async () => {
+test('leave: no group token AND no membership row → 403 fail-closed', async () => {
   await withPepper(async () => {
     const { db } = fakeDb({ ownsDeliveryToken: false });
     assert.deepEqual(await authorizeMemberLeave(db, CONVERSATION_ID, {}, USER_ID), {
@@ -205,7 +205,7 @@ test('leave: tanpa token grup DAN tanpa baris keanggotaan → 403 fail-closed', 
   });
 });
 
-test('details: 403 untuk conversation hilang ATAU token salah (kontrak lama, bukan 404)', async () => {
+test('details: 403 for a missing conversation OR wrong token (old contract, not 404)', async () => {
   const { db } = fakeDb();
   assert.deepEqual(await authorizeDetailsWrite(db, GHOST_CONVERSATION_ID, headers()), {
     ok: false,
@@ -219,7 +219,7 @@ test('details: 403 untuk conversation hilang ATAU token salah (kontrak lama, buk
   });
 });
 
-test('details: token grup benar tapi tanpa X-Admin-Token → 403 ADMIN_AUTH_REQUIRED', async () => {
+test('details: correct group token but no X-Admin-Token → 403 ADMIN_AUTH_REQUIRED', async () => {
   const { db } = fakeDb();
   assert.deepEqual(await authorizeDetailsWrite(db, CONVERSATION_ID, headers()), {
     ok: false,
@@ -228,21 +228,21 @@ test('details: token grup benar tapi tanpa X-Admin-Token → 403 ADMIN_AUTH_REQU
   });
 });
 
-test('details: token grup salah TIDAK memeriksa admin (urutannya token dulu)', async () => {
+test('details: a wrong group token does NOT check admin (token first)', async () => {
   const { db, calls } = fakeDb();
-  await authorizeDetailsWrite(db, CONVERSATION_ID, { 'x-group-token': 'salah', 'x-admin-token': ADMIN_TOKEN });
+  await authorizeDetailsWrite(db, CONVERSATION_ID, { 'x-group-token': 'wrong', 'x-admin-token': ADMIN_TOKEN });
   assert.ok(
     calls.conversationSelects.every((s) => !readsAdminHash(s)),
-    'token salah → hash admin tidak boleh dibaca'
+    'wrong token → the admin hash must not be read'
   );
 });
 
-test('details: token grup + X-Admin-Token benar → ok', async () => {
+test('details: group token + correct X-Admin-Token → ok', async () => {
   const { db } = fakeDb();
   assert.deepEqual(await authorizeDetailsWrite(db, CONVERSATION_ID, headers({ 'x-admin-token': ADMIN_TOKEN })), { ok: true });
 });
 
-test('details: hash admin NULL (legacy) → fail-closed walau token apa pun', async () => {
+test('details: NULL admin hash (legacy) → fail-closed regardless of the token', async () => {
   const { db } = fakeDb({ adminSecretHash: null });
   assert.deepEqual(await authorizeDetailsWrite(db, CONVERSATION_ID, headers({ 'x-admin-token': ADMIN_TOKEN })), {
     ok: false,
@@ -251,7 +251,7 @@ test('details: hash admin NULL (legacy) → fail-closed walau token apa pun', as
   });
 });
 
-test('rotasi kunci: admin-only (tanpa capability → 403, conversation hilang → 404)', async () => {
+test('key rotation: admin-only (no capability → 403, conversation missing → 404)', async () => {
   const { db } = fakeDb();
   assert.deepEqual(await authorizeKeyRotation(db, CONVERSATION_ID, {}), {
     ok: false,
@@ -266,7 +266,7 @@ test('rotasi kunci: admin-only (tanpa capability → 403, conversation hilang �
   assert.deepEqual(await authorizeKeyRotation(db, CONVERSATION_ID, headers({ 'x-admin-token': ADMIN_TOKEN })), { ok: true });
 });
 
-test('purge: 404 conversation hilang, 400 bukan grup, 403 token salah', async () => {
+test('purge: 404 conversation missing, 400 not a group, 403 wrong token', async () => {
   assert.deepEqual(
     await authorizeGroupPurge(fakeDb({ exists: false }).db, GHOST_CONVERSATION_ID, headers({ 'x-admin-token': ADMIN_TOKEN })),
     { ok: false, status: 404, error: 'Not found' }
@@ -281,17 +281,17 @@ test('purge: 404 conversation hilang, 400 bukan grup, 403 token salah', async ()
   );
 });
 
-test('purge: tanpa capability admin → 403 dan anggota TIDAK dihitung', async () => {
+test('purge: no admin capability → 403 and members are NOT counted', async () => {
   const { db, calls } = fakeDb({ remainingMembers: 3 });
   assert.deepEqual(await authorizeGroupPurge(db, CONVERSATION_ID, headers()), {
     ok: false,
     status: 403,
     error: 'ADMIN_AUTH_REQUIRED: Invalid or missing X-Admin-Token',
   });
-  assert.equal(calls.memberCounts.length, 0, 'gate admin harus mendahului hitungan anggota');
+  assert.equal(calls.memberCounts.length, 0, 'the admin gate must precede the member count');
 });
 
-test('purge: masih ada anggota → 409 MEMBERS_REMAIN (bukan ok)', async () => {
+test('purge: members remain → 409 MEMBERS_REMAIN (not ok)', async () => {
   const { db, calls } = fakeDb({ remainingMembers: 1 });
   assert.deepEqual(await authorizeGroupPurge(db, CONVERSATION_ID, headers({ 'x-admin-token': ADMIN_TOKEN })), {
     ok: false,
@@ -301,7 +301,7 @@ test('purge: masih ada anggota → 409 MEMBERS_REMAIN (bukan ok)', async () => {
   assert.deepEqual(calls.memberCounts, [CONVERSATION_ID]);
 });
 
-test('purge: token + admin benar dan nol anggota → ok (pemanggil boleh menghapus)', async () => {
+test('purge: correct token + admin and zero members → ok (the caller may delete)', async () => {
   const { db, calls } = fakeDb({ remainingMembers: 0 });
   assert.deepEqual(await authorizeGroupPurge(db, CONVERSATION_ID, headers({ 'x-admin-token': ADMIN_TOKEN })), { ok: true });
   assert.deepEqual(calls.memberCounts, [CONVERSATION_ID]);

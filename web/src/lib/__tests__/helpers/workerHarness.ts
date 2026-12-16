@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import '../../../workers/crypto.worker';
@@ -22,7 +22,7 @@ export function installWorkerHarness(): void {
     if (!entry) return;
     pending.delete(message.id);
     if (message.success) entry.resolve(message.result);
-    else entry.reject(new Error(message.error ?? 'worker error tanpa pesan'));
+    else entry.reject(new Error(message.error ?? 'worker error without a message'));
   };
 }
 
@@ -34,7 +34,7 @@ export async function callWorker<T>(type: string, payload: unknown): Promise<T> 
   });
   const onmessage = (self as unknown as { onmessage: (event: { data: unknown }) => Promise<void> }).onmessage;
   if (typeof onmessage !== 'function') {
-    throw new Error('worker crypto belum ter-import (self.onmessage tidak ada)');
+    throw new Error('crypto worker not imported yet (self.onmessage missing)');
   }
   await onmessage({ data: { type, payload, id } });
   return promise;

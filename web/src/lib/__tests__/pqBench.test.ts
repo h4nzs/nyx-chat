@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, it } from 'vitest';
@@ -8,8 +8,8 @@ import { PQ_BENCH_BUDGET, formatPqBenchmark, runPqBenchmark } from '../pqBench';
 const ITERATIONS = process.env.NYX_BENCH === '1' ? 20 : 3;
 const ENFORCE_BUDGET = process.env.NYX_BENCH === '1';
 
-describe(`pq bench: ${ITERATIONS} iterasi`, () => {
-  it('mengukur ML-DSA-65 dan X-Wing beserta ukuran output', async () => {
+describe(`pq bench: ${ITERATIONS} iterations`, () => {
+  it('measures ML-DSA-65 and X-Wing along with output sizes', async () => {
     const result = await runPqBenchmark({ iterations: ITERATIONS });
     console.log(formatPqBenchmark(result));
 

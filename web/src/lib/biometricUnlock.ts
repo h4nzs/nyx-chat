@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import { isPlainObject } from '@utils/typeGuards';
 import { 
@@ -241,7 +241,7 @@ export async function setupBiometricUnlock(
 
   const attResp = await startRegistration(authOptions as unknown as Parameters<typeof startRegistration>[0]);
   if (!prfEnabled(attResp)) {
-      throw new Error("Perangkat tidak mendukung WebAuthn PRF.");
+      throw new Error("Device does not support WebAuthn PRF.");
   }
 
   let prf = prfFirst(attResp);

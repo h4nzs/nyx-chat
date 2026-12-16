@@ -24,32 +24,32 @@ ONLY_HOST=""
 
 usage() {
   cat <<'EOF'
-Pakai: bash scripts/mesh/gen.sh [--out DIR] [--keys] [--host NAMA]
+Usage: bash scripts/mesh/gen.sh [--out DIR] [--keys] [--host NAME]
 
   --out DIR     direktori keluaran (default <repo>/build/mesh, gitignored)
-  --keys        buat kunci privat WireGuard dengan `wg genkey` (mode 0600)
-                dan tulis `pubkeys.txt` untuk didistribusikan antar-host
-  --host NAMA   hasilkan hanya satu host
-  -h, --help    tampilkan bantuan ini
+  --keys        make WireGuard private keys with `wg genkey` (mode 0600)
+                and write `pubkeys.txt` for distribution between hosts
+  --host NAME   generate only one host
+  -h, --help    show this help
 EOF
 }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --out) OUT="${2:?--out butuh sebuah direktori}"; shift 2 ;;
+    --out) OUT="${2:?--out needs a directory}"; shift 2 ;;
     --keys) GEN_KEYS=1; shift ;;
-    --host) ONLY_HOST="${2:?--host butuh nama host}"; shift 2 ;;
+    --host) ONLY_HOST="${2:?--host needs a host name}"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
-    *) echo "❌ argumen tidak dikenal: $1" >&2; usage >&2; exit 2 ;;
+    *) echo "❌ unknown argument: $1" >&2; usage >&2; exit 2 ;;
   esac
 done
 
 die() { echo "❌ $*" >&2; exit 1; }
 
-[[ -f "$HOSTS_FILE" ]] || die "inventaris hilang: $HOSTS_FILE"
-[[ -f "$LINKS_FILE" ]] || die "matriks link hilang: $LINKS_FILE"
+[[ -f "$HOSTS_FILE" ]] || die "inventory is missing: $HOSTS_FILE"
+[[ -f "$LINKS_FILE" ]] || die "link matrix is missing: $LINKS_FILE"
 if [[ "$GEN_KEYS" == "1" ]] && ! command -v wg >/dev/null 2>&1; then
-  die '--keys butuh wireguard-tools (wg genkey); pasang paket wireguard-tools'
+  die '--keys needs wireguard-tools (wg genkey); install the wireguard-tools package'
 fi
 
 # read the inventory
@@ -58,19 +58,19 @@ declare -A ADDR_OF=()
 
 while IFS=$'\t' read -r name addr pubip port tcp udp note; do
   [[ -z "${name// /}" || "$name" == \#* ]] && continue
-  [[ -n "${addr:-}" ]] || die "baris inventaris tanpa alamat: $name"
-  [[ "$addr" =~ ^10\.44\.0\.([0-9]{1,3})$ ]] || die "$name: alamat WG harus 10.44.0.0/24, dapat '$addr'"
+  [[ -n "${addr:-}" ]] || die "inventory row without an address: $name"
+  [[ "$addr" =~ ^10\.44\.0\.([0-9]{1,3})$ ]] || die "$name: WG address must be in 10.44.0.0/24, got '$addr'"
   local_octet="${BASH_REMATCH[1]}"
-  (( 10#$local_octet >= 1 && 10#$local_octet <= 254 )) || die "$name: oktet terakhir $local_octet tidak sah"
+  (( 10#$local_octet >= 1 && 10#$local_octet <= 254 )) || die "$name: invalid last octet $local_octet"
   [[ -z "${ADDR_OF[$name]:-}" ]] || die "host ganda: $name"
-  [[ -z "${ADDR_OF[$addr]:-}" ]] || die "alamat ganda: $addr ($name dan ${ADDR_OF[$addr]})"
-  [[ "$port" =~ ^[0-9]{1,5}$ ]] || die "$name: wg_port tidak sah: '$port'"
+  [[ -z "${ADDR_OF[$addr]:-}" ]] || die "duplicate address: $addr ($name and ${ADDR_OF[$addr]})"
+  [[ "$port" =~ ^[0-9]{1,5}$ ]] || die "$name: invalid wg_port: '$port'"
   [[ "$pubip" == "-" || "$pubip" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] \
-    || die "$name: public_ip harus IPv4 atau '-': '$pubip'"
+    || die "$name: public_ip must be IPv4 or '-': '$pubip'"
   for spec in "$tcp" "$udp"; do
     [[ "$spec" == "-" ]] && continue
     [[ "$spec" =~ ^[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*$ ]] \
-      || die "$name: daftar port tidak sah: '$spec'"
+      || die "$name: invalid port list: '$spec'"
   done
 
   H_NAME+=("$name"); H_ADDR+=("$addr"); H_PUBIP+=("$pubip"); H_PORT+=("$port")
@@ -79,12 +79,12 @@ while IFS=$'\t' read -r name addr pubip port tcp udp note; do
   ADDR_OF["$addr"]="$name"
 done < "$HOSTS_FILE"
 
-(( ${#H_NAME[@]} >= 2 )) || die "inventaris butuh minimal dua host"
+(( ${#H_NAME[@]} >= 2 )) || die "inventory needs at least two hosts"
 
 if [[ -n "$ONLY_HOST" ]]; then
   found=0
   for h in "${H_NAME[@]}"; do [[ "$h" == "$ONLY_HOST" ]] && found=1; done
-  (( found )) || die "host '$ONLY_HOST' tidak ada di $HOSTS_FILE"
+  (( found )) || die "host '$ONLY_HOST' is not in $HOSTS_FILE"
 fi
 
 # read the link matrix; rules are collected per destination host:
@@ -94,16 +94,16 @@ declare -A LINKS_TCP=() LINKS_UDP=()
 while IFS=$'\t' read -r src dst proto ports note; do
   [[ -z "${src// /}" || "$src" == \#* ]] && continue
   [[ -n "${ADDR_OF[$src]:-}" && -n "${ADDR_OF[$dst]:-}" ]] \
-    || die "link menunjuk host tak dikenal: $src -> $dst"
-  [[ "$src" != "$dst" ]] || die "link ke diri sendiri: $src"
+    || die "link points at an unknown host: $src -> $dst"
+  [[ "$src" != "$dst" ]] || die "link to itself: $src"
   [[ "$ports" =~ ^[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*$ ]] \
-    || die "link $src->$dst: port tidak sah: '$ports'"
+    || die "link $src->$dst: invalid port: '$ports'"
   case "$proto" in
     tcp)      LINKS_TCP["$dst"]+="${ADDR_OF[$src]}:$ports:$note"$'\n' ;;
     udp)      LINKS_UDP["$dst"]+="${ADDR_OF[$src]}:$ports:$note"$'\n' ;;
     tcp,udp)  LINKS_TCP["$dst"]+="${ADDR_OF[$src]}:$ports:$note"$'\n'
               LINKS_UDP["$dst"]+="${ADDR_OF[$src]}:$ports:$note"$'\n' ;;
-    *) die "link $src->$dst: proto harus tcp|udp|tcp,udp, dapat '$proto'" ;;
+    *) die "link $src->$dst: proto must be tcp|udp|tcp,udp, got '$proto'" ;;
   esac
 done < "$LINKS_FILE"
 
@@ -120,16 +120,16 @@ if [[ "$GEN_KEYS" == "1" ]]; then
     if [[ ! -s "$keyfile" ]]; then
       umask 077
       wg genkey > "$keyfile"
-      echo "🔑 kunci privat baru: $keyfile"
+      echo "🔑 new private key: $keyfile"
     fi
     chmod 600 "$keyfile"
     PRIVKEY["$h"]="$(<"$keyfile")"
     PUBKEY["$h"]="$(wg pubkey < "$keyfile")"
   done
   {
-    echo "# NYX mesh — kunci publik WireGuard per host (docs/10 §10.1.1)"
-    echo "# Dihasilkan $(date -u +%Y-%m-%dT%H:%M:%SZ) oleh scripts/mesh/gen.sh --keys."
-    echo "# Bagikan HANYA kunci publik; kunci privat ada di keys/<host>.key (0600)."
+    echo "# NYX mesh — WireGuard public key per host (docs/10 §10.1.1)"
+    echo "# Generated $(date -u +%Y-%m-%dT%H:%M:%SZ) by scripts/mesh/gen.sh --keys."
+    echo "# Share ONLY the public key; the private key is in keys/<host>.key (0600)."
     for h in "${H_NAME[@]}"; do printf '%s\t%s\n' "$h" "${PUBKEY[$h]}"; done
   } > "$PUBKEYS_FILE"
   chmod 644 "$PUBKEYS_FILE"
@@ -215,13 +215,13 @@ emit_nft() {
     echo "#!/usr/sbin/nft -f"
     echo "# NYX firewall — host \`$name\` (${H_ADDR[$i]})"
     echo "# ${H_NOTE[$i]}"
-    echo "# Dibangkitkan scripts/mesh/gen.sh dari scripts/mesh/{hosts,links}.tsv."
-    echo "# Doktrin: docs/10 §10.1.1 — default deny, hanya port publik §10.1 yang terbuka."
+    echo "# Generated by scripts/mesh/gen.sh from scripts/mesh/{hosts,links}.tsv."
+    echo "# Doctrine: docs/10 §10.1.1 — default deny, only the public ports in §10.1 are open."
     echo "#"
-    echo "# Pasang:  nft -c -f nyx.nft   (uji)   lalu   nft -f nyx.nft"
-    echo "# Hati-hati: aturan ini men-drop semua yang tidak tercantum, termasuk SSH"
-    echo "# dari jaringan yang tidak ada di hosts.tsv. Pastikan sesi SSH Anda lolos"
-    echo "# sebelum melepas aturan lama."
+    echo "# Install:  nft -c -f nyx.nft   (test)   then   nft -f nyx.nft"
+    echo "# Careful: this rule drops everything not listed, including SSH"
+    echo "# from networks not in hosts.tsv. Make sure your SSH session passes"
+    echo "# before removing the old rules."
     echo ""
     echo "table inet nyx"
     echo "delete table inet nyx"
@@ -235,29 +235,29 @@ emit_nft() {
     echo "    ip protocol icmp accept"
     echo "    ip6 nexthdr ipv6-icmp accept"
     echo ""
-    echo "    # WireGuard: handshake tetap diautentikasi kuncinya."
+    echo "    # WireGuard: the key still authenticates the handshake."
     if [[ -n "$nat_peers" ]]; then
-      echo "    # PERINGATAN: $nat_peers di belakang NAT — handshake masuk mereka berasal"
-      echo "    # dari IP keluar NAT (tidak ada di hosts.tsv) dan akan DITOLAK aturan di bawah."
-      echo "    # Tambahkan alamat keluar itu bila peer NAT harus bisa mendial host ini."
+      echo "    # WARNING: $nat_peers are behind NAT — their incoming handshakes come from"
+      echo "    # from the NAT egress IP (not in hosts.tsv) and will be DROPPED by the rule below."
+      echo "    # Add that egress address if the NAT peer must be able to dial this host."
     fi
     if [[ -n "$wg_srcs" ]]; then
       echo "    ip saddr { $wg_srcs } udp dport ${H_PORT[$i]} accept"
     else
-      echo "    # Tidak ada peer dengan IP publik statis: batasi saddr tidak mungkin."
+      echo "    # No peer with a static public IP: limiting saddr is not possible."
       echo "    udp dport ${H_PORT[$i]} accept"
     fi
     echo ""
     if [[ "${H_TCP[$i]}" != "-" ]]; then
-      echo "    # Port publik TCP §10.1."
+      echo "    # Public TCP port §10.1."
       echo "    tcp dport { ${H_TCP[$i]//,/, } } accept"
     fi
     if [[ "${H_UDP[$i]}" != "-" ]]; then
-      echo "    # Port publik UDP §10.1."
+      echo "    # Public UDP port §10.1."
       echo "    udp dport { ${H_UDP[$i]//,/, } } accept"
     fi
     echo ""
-    echo "    # Link mesh (scripts/mesh/links.tsv): hanya host sumber yang tercantum."
+    echo "    # Mesh link (scripts/mesh/links.tsv): only the listed source host."
     link_rules LINKS_TCP "$name" tcp
     link_rules LINKS_UDP "$name" udp
     echo "  }"
@@ -301,29 +301,29 @@ for i in "${!H_NAME[@]}"; do
 done
 if (( ${#nat_hosts[@]} > 0 )); then
   for h in "${nat_hosts[@]}"; do
-    echo "⚠️  $h di belakang NAT: host lain tidak bisa mendialnya."
+    echo "⚠️  $h is behind NAT: other hosts cannot dial it."
     # A link to a NAT host is an inbound connection that can never arrive.
     while IFS=$'\t' read -r src dst _; do
       [[ -z "${src// /}" || "$src" == \#* || "${dst:-}" != "$h" ]] && continue
-      echo "   link $src -> $dst TIDAK akan terbentuk: balik arahnya atau beri $h IP publik."
+      echo "   link $src -> $dst will NOT form: reverse the direction or give $h a public IP."
     done < "$LINKS_FILE"
   done
 fi
 if (( ${#nat_hosts[@]} == ${#H_NAME[@]} )); then
-  die "tidak ada host dengan IP publik: mesh tidak akan pernah terbentuk"
+  die "no host has a public IP: the mesh will never form"
 fi
 
 echo ""
-echo "✅ $green host ditulis ke $OUT"
+echo "✅ $green hosts written to $OUT"
 if [[ "$GEN_KEYS" == "1" ]]; then
-  echo "   Kunci publik: $PUBKEYS_FILE"
-  echo "   Kunci privat: $KEYS_DIR/<host>.key (0600) — bagikan per host lewat kanal aman."
+  echo "   Public key: $PUBKEYS_FILE"
+  echo "   Private key: $KEYS_DIR/<host>.key (0600) — share per host over a secure channel."
 else
-  echo "   Config memakai placeholder kunci; jalankan ulang dengan --keys untuk kunci nyata."
+  echo "   Config uses placeholder keys; re-run with --keys for real keys."
 fi
 echo ""
-echo "Langkah berikutnya (per host, manual):"
+echo "Next steps (per host, manual):"
 echo "  install -m 600 wg0.conf /etc/wireguard/wg0.conf"
 echo "  systemctl enable --now wg-quick@wg0"
-echo "  nft -c -f nyx.nft && nft -f nyx.nft   # uji dulu sebelum melepas aturan lama"
-echo "  wg show    # pastikan semua peer handshake"
+echo "  nft -c -f nyx.nft && nft -f nyx.nft   # test first before dropping the old rules"
+echo "  wg show    # make sure all peers handshake"

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 package main
@@ -10,7 +10,7 @@ import (
 	tpb "github.com/signalapp/keytransparency/tree/transparency/pb"
 )
 
-var errInvalidProof = errors.New("bukti audit tidak sah")
+var errInvalidProof = errors.New("invalid audit proof")
 
 func invalidProof(format string, args ...any) error {
 	return fmt.Errorf("%w: %s", errInvalidProof, fmt.Sprintf(format, args...))
@@ -62,7 +62,7 @@ func (u auditorUpdate) String() string {
 func auditorUpdateFromProto(raw *tpb.AuditorUpdate) (auditorUpdate, error) {
 	var out auditorUpdate
 	if raw == nil {
-		return out, errors.New("update audit kosong")
+		return out, errors.New("audit update is empty")
 	}
 
 	out = auditorUpdate{
@@ -89,14 +89,14 @@ func auditorUpdateFromProto(raw *tpb.AuditorUpdate) (auditorUpdate, error) {
 			firstLogTreePosition: proof.SameKey.GetPosition(),
 		}
 	default:
-		return out, errors.New("tipe proof tidak dikenal (mungkin proof tidak diisi)")
+		return out, errors.New("unknown proof type (maybe the proof is empty)")
 	}
 
 	if err := validateUpdateShape(out); err != nil {
 		return out, err
 	}
 	if out.proof.kind == proofDifferentKey && len(out.proof.oldSeed) != 16 {
-		return out, fmt.Errorf("old seed proof differentKey harus 16 byte, dapat %d", len(out.proof.oldSeed))
+		return out, fmt.Errorf("differentKey old seed proof must be 16 bytes, got %d", len(out.proof.oldSeed))
 	}
 	return out, nil
 }

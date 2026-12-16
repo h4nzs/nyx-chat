@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
@@ -25,7 +25,7 @@ export const ML_DSA_65_LENGTHS = {
 export function mlDsaContext(domain: string): Uint8Array {
   const bytes = contextEncoder.encode(domain);
   if (bytes.length > 255) {
-    throw new Error('ml-dsa: context melebihi 255 byte');
+    throw new Error('ml-dsa: context exceeds 255 bytes');
   }
   return bytes;
 }

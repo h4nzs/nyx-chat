@@ -4,7 +4,7 @@ Content-Signal: ai-train=no, search=yes, ai-input=no
 
 User-agent: *
 Allow: /
-# Blokir akses crawler ke area privat dan API backend
+# Block crawler access to private areas and the backend API
 Disallow: /chat
 Disallow: /settings
 Disallow: /profile
@@ -28,4 +28,4 @@ Allow: /
 Disallow: /chat
 Disallow: /api/
 
-Sitemap: https://nyx-app.my.id/sitemap.xml
+Sitemap: https://nyx.example/sitemap.xml

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 /**
@@ -28,7 +28,7 @@ function readAuditJson() {
     });
   } catch (error) {
     const stdout = typeof error?.stdout === 'string' ? error.stdout : '';
-    if (!stdout.trim()) throw new Error(`pnpm audit gagal tanpa output: ${error?.message ?? error}`);
+    if (!stdout.trim()) throw new Error(`pnpm audit failed with no output: ${error?.message ?? error}`);
     return stdout;
   }
 }
@@ -42,24 +42,24 @@ const accepted = [];
 
 for (const advisory of advisories) {
   const id = advisory.github_advisory_id ?? String(advisory.id);
-  const name = advisory.module_name ?? '(tidak diketahui)';
+  const name = advisory.module_name ?? '(unknown)';
   const exception = exceptions[id];
   if (!exception) {
     problems.push(
-      `${name}: ${id} (${advisory.severity}, rentan ${advisory.vulnerable_versions}) belum diperbaiki dan tidak terdaftar sebagai pengecualian`,
+      `${name}: ${id} (${advisory.severity}, vulnerable ${advisory.vulnerable_versions}) is not fixed and not listed as an exception`,
     );
     continue;
   }
   if (exception.package !== name) {
-    problems.push(`${name}: pengecualian ${id} terdaftar untuk paket "${exception.package}"`);
+    problems.push(`${name}: exception ${id} is registered for package "${exception.package}"`);
     continue;
   }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(exception.expires ?? '') || exception.expires < today) {
-    problems.push(`${name}: pengecualian ${id} kedaluwarsa (${exception.expires ?? 'tanpa tanggal'})`);
+    problems.push(`${name}: exception ${id} expired (${exception.expires ?? 'no date'})`);
     continue;
   }
   if (String(exception.rationale ?? '').trim().length < 40) {
-    problems.push(`${name}: pengecualian ${id} tanpa alasan tertulis yang memadai`);
+    problems.push(`${name}: exception ${id} without an adequate written reason`);
     continue;
   }
   accepted.push(`${name} ${id} (${advisory.severity}) — ditoleransi s/d ${exception.expires}`);
@@ -68,16 +68,16 @@ for (const advisory of advisories) {
 for (const id of Object.keys(exceptions)) {
   const stillReported = advisories.some((advisory) => (advisory.github_advisory_id ?? String(advisory.id)) === id);
   if (!stillReported) {
-    problems.push(`pengecualian ${id} tidak lagi diperlukan (advisory tidak muncul di audit) — hapus dari scripts/audit-exceptions.json`);
+    problems.push(`exception ${id} is no longer needed (the advisory did not appear in the audit) — remove it from scripts/audit-exceptions.json`);
   }
 }
 
-for (const line of accepted) console.log(`[audit] diterima: ${line}`);
+for (const line of accepted) console.log(`[audit] accepted: ${line}`);
 
 if (problems.length > 0) {
-  console.error(`[audit] ${problems.length} masalah pada dependency produksi:`);
+  console.error(`[audit] ${problems.length} problems in production dependencies:`);
   for (const problem of problems) console.error(`  - ${problem}`);
   process.exit(1);
 }
 
-console.log(`[audit] bersih: 0 kerentanan produksi tanpa pengecualian aktif (${accepted.length} pengecualian)`);
+console.log(`[audit] clean: 0 production vulnerabilities without an active exception (${accepted.length} exceptions)`);

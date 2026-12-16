@@ -23,7 +23,7 @@ bash scripts/mesh/gen.sh --out /tmp/mesh  # another directory
 ```
 
 Each `wg0.conf` contains that host's `[Interface]` and one `[Peer]` for each
-another host with `AllowedIPs = <alamat>/32`. `nyx.nft` is table `inet nyx`
+another host with `AllowedIPs = <address>/32`. `nyx.nft` is table `inet nyx`
 complete (input policy `drop`, established, loopback, ICMP, WG handshake
 restricted `ip saddr`, public port from `hosts.tsv`, then link rules from
 `links.tsv`).

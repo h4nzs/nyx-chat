@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { useEffect, useState } from 'react';
@@ -49,7 +49,7 @@ async function acquireRecoveryPhrase(): Promise<string | null> {
       const phrase = await getRecoveryPhrase(encryptedKeysStr, autoUnlockKey);
       if (phrase) return phrase;
     } catch (e) {
-      console.warn('[BackupExport] auto-unlock gagal, jatuh ke prompt password:', e instanceof Error ? e.message : e);
+      console.warn('[BackupExport] auto-unlock failed, falling back to password prompt:', e instanceof Error ? e.message : e);
     }
   }
 
@@ -107,7 +107,7 @@ export default function BackupExportModal({ isOpen, onClose }: BackupExportModal
       const phrase = await acquireRecoveryPhrase();
       if (!phrase) {
         setPhase('idle');
-        setError(t('modals:backup_export.phrase_required', 'Recovery phrase diperlukan untuk mengenkripsi backup.'));
+        setError(t('modals:backup_export.phrase_required', 'A recovery phrase is required to encrypt the backup.'));
         return;
       }
 
@@ -141,7 +141,7 @@ export default function BackupExportModal({ isOpen, onClose }: BackupExportModal
             onProgress: (percent) => setProgress(percent),
           });
           uploaded = true;
-          toast.success(t('modals:backup_export.upload_success', 'Salinan terenkripsi tersimpan di awan.'), { id: 'backup-export-upload' });
+          toast.success(t('modals:backup_export.upload_success', 'Encrypted copy saved to the cloud.'), { id: 'backup-export-upload' });
         } catch (uploadError) {
           console.error('[BackupExport] cloud upload failed:', uploadError);
           uploadFailure = classifyUploadFailure(uploadError);
@@ -149,9 +149,9 @@ export default function BackupExportModal({ isOpen, onClose }: BackupExportModal
             uploadFailure === 'unverified'
               ? t(
                   'modals:backup_export.upload_unverified',
-                  'Akun belum terverifikasi — verifikasi perangkat dulu agar backup awan diizinkan. Berkas lokal tetap tersimpan.'
+                  'Account not verified yet — verify the device first so cloud backup is allowed. The local file is still saved.'
                 )
-              : t('modals:backup_export.upload_failed', 'Gagal mengunggah ke awan; berkas lokal tetap tersimpan.'),
+              : t('modals:backup_export.upload_failed', 'Failed to upload to the cloud; the local file is still saved.'),
             { id: 'backup-export-upload' }
           );
         }
@@ -167,7 +167,7 @@ export default function BackupExportModal({ isOpen, onClose }: BackupExportModal
       });
       setPhase('done');
       toast.success(
-        t('modals:backup_export.success', 'Backup dibuat: {{records}} catatan · {{size}}', {
+        t('modals:backup_export.success', 'Backup created: {{records}} records · {{size}}', {
           records: report.records.toLocaleString('en-US'),
           size: formatBackupSize(report.size),
         }),
@@ -176,7 +176,7 @@ export default function BackupExportModal({ isOpen, onClose }: BackupExportModal
     } catch (e) {
       console.error('[BackupExport] failed:', e);
       setPhase('idle');
-      setError(t('modals:backup_export.failed', 'Backup gagal dibuat.'));
+      setError(t('modals:backup_export.failed', 'Failed to create the backup.'));
     } finally {
       setProgress(0);
     }
@@ -186,13 +186,13 @@ export default function BackupExportModal({ isOpen, onClose }: BackupExportModal
     <ModalBase
       isOpen={isOpen}
       onClose={isWorking ? () => {} : onClose}
-      title={t('modals:backup_export.title', 'Buat Backup Terenkripsi')}
+      title={t('modals:backup_export.title', 'Create Encrypted Backup')}
     >
       <form onSubmit={handleCreate} className="space-y-5">
         <p className="text-2xs leading-relaxed text-text-secondary uppercase tracking-wider">
           {t(
             'modals:backup_export.warning',
-            'Arsip dienkripsi dengan recovery phrase Anda. Tanpa phrase itu, berkas ini tidak bisa dibuka siapa pun — termasuk kami.'
+            'The archive is encrypted with your recovery phrase. Without that phrase, nobody can open this file — including us.'
           )}
         </p>
 
@@ -201,7 +201,7 @@ export default function BackupExportModal({ isOpen, onClose }: BackupExportModal
           <p className="font-mono text-2xs leading-relaxed text-text-secondary">
             {t(
               'modals:backup_export.phrase_note',
-              'Kunci diturunkan dari recovery phrase (Argon2id). Kami tidak pernah melihat phrase atau isi arsip.'
+              'The key is derived from the recovery phrase (Argon2id). We never see the phrase or the archive content.'
             )}
           </p>
         </div>
@@ -221,12 +221,12 @@ export default function BackupExportModal({ isOpen, onClose }: BackupExportModal
           <FiCloud size={18} className={includeCloud ? 'text-accent' : 'text-text-secondary'} />
           <span className="flex-1">
             <span className="block text-2xs font-bold uppercase tracking-wider">
-              {t('modals:backup_export.cloud_label', 'Simpan juga salinan terenkripsi di awan')}
+              {t('modals:backup_export.cloud_label', 'Also save an encrypted copy in the cloud')}
             </span>
             <span className="block mt-1 font-mono text-2xs text-text-secondary">
               {t(
                 'modals:backup_export.cloud_hint',
-                'Objek opaque (satu per akun, unggahan menimpa). Bisa diambil kembali dari modal Restore.'
+                'Opaque object (one per account, upload overwrites). It can be fetched back from the Restore modal.'
               )}
             </span>
           </span>
@@ -245,17 +245,17 @@ export default function BackupExportModal({ isOpen, onClose }: BackupExportModal
               aria-valuemin={0}
               aria-valuemax={100}
               aria-valuenow={Math.round(progress)}
-              aria-label={t('modals:backup_export.title', 'Buat Backup Terenkripsi')}
+              aria-label={t('modals:backup_export.title', 'Create Encrypted Backup')}
               className="h-1.5 w-full rounded-full bg-bg-main shadow-neu-concave overflow-hidden"
             >
               <div className="h-full bg-accent transition-all duration-200" style={{ width: `${progress}%` }} />
             </div>
             <p className="text-2xs font-mono uppercase tracking-widest text-text-secondary text-center">
               {phase === 'phrase'
-                ? t('modals:backup_export.reading_phrase', 'Membaca recovery phrase...')
+                ? t('modals:backup_export.reading_phrase', 'Reading recovery phrase...')
                 : phase === 'uploading'
-                  ? t('modals:backup_export.uploading', 'Mengunggah ke awan...')
-                  : t('modals:backup_export.creating', 'Membuat arsip... {{percent}}%', { percent: progress })}
+                  ? t('modals:backup_export.uploading', 'Uploading to the cloud...')
+                  : t('modals:backup_export.creating', 'Creating archive... {{percent}}%', { percent: progress })}
             </p>
           </div>
         )}
@@ -264,7 +264,7 @@ export default function BackupExportModal({ isOpen, onClose }: BackupExportModal
           <div data-testid="backup-export-result" className="p-4 rounded-xl bg-bg-main shadow-neu-concave space-y-1">
             <p className="font-mono text-2xs text-text-secondary break-all">{result.fileName}</p>
             <p className="font-mono text-2xs text-text-secondary">
-              {t('modals:backup_export.result_summary', '{{records}} catatan · {{frames}} frame · {{size}}', {
+              {t('modals:backup_export.result_summary', '{{records}} records · {{frames}} frames · {{size}}', {
                 records: result.records.toLocaleString('en-US'),
                 frames: result.frameCount,
                 size: formatBackupSize(result.size),
@@ -272,7 +272,7 @@ export default function BackupExportModal({ isOpen, onClose }: BackupExportModal
             </p>
             {result.uploaded && (
               <p className="font-mono text-2xs text-accent">
-                {t('modals:backup_export.result_cloud', 'Tersimpan juga di awan.')}
+                {t('modals:backup_export.result_cloud', 'Also saved in the cloud.')}
               </p>
             )}
             {!result.uploaded && result.uploadFailure && (
@@ -280,11 +280,11 @@ export default function BackupExportModal({ isOpen, onClose }: BackupExportModal
                 {result.uploadFailure === 'unverified'
                   ? t(
                       'modals:backup_export.result_cloud_unverified',
-                      'Salinan awan dilewati: akun belum terverifikasi. Verifikasi perangkat di Pengaturan, lalu buat ulang backup.'
+                      'Cloud copy skipped: the account is not verified yet. Verify the device in Settings, then create the backup again.'
                     )
                   : t(
                       'modals:backup_export.result_cloud_failed',
-                      'Salinan awan gagal diunggah — berkas .nyxbak di perangkat ini tetap sah.'
+                      'Cloud copy upload failed — the .nyxbak file on this device is still valid.'
                     )}
               </p>
             )}
@@ -318,8 +318,8 @@ export default function BackupExportModal({ isOpen, onClose }: BackupExportModal
           >
             {isWorking ? <Spinner size="sm" className="text-white" /> : <FiDownload size={16} />}
             {isWorking
-              ? t('modals:backup_export.working', 'Membuat...')
-              : t('modals:backup_export.create_button', 'Buat & Unduh Backup')}
+              ? t('modals:backup_export.working', 'Creating...')
+              : t('modals:backup_export.create_button', 'Create & Download Backup')}
           </button>
         </div>
       </form>

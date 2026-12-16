@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -85,9 +85,9 @@ async function createSqliteBackend(): Promise<Backend> {
 }
 
 const rows: MessageRow[] = [
-  { id: 'm1', conversationId: 'c1', orderBucketMs: 100, content: 'satu' },
-  { id: 'm2', conversationId: 'c1', orderBucketMs: 300, content: 'tiga' },
-  { id: 'm3', conversationId: 'c1', orderBucketMs: 200, content: 'dua' },
+  { id: 'm1', conversationId: 'c1', orderBucketMs: 100, content: 'one' },
+  { id: 'm2', conversationId: 'c1', orderBucketMs: 300, content: 'three' },
+  { id: 'm3', conversationId: 'c1', orderBucketMs: 200, content: 'two' },
   { id: 'm4', conversationId: 'c2', orderBucketMs: 400, content: 'lain' },
 ];
 
@@ -106,7 +106,7 @@ describe('sqlite storage contract', () => {
     expect(await backend.kv.get('missing')).toBeUndefined();
 
     await backend.kv.put({ key: 'b', value: { n: 2 } });
-    await backend.kv.put({ key: 'a', value: 'satu' });
+    await backend.kv.put({ key: 'a', value: 'one' });
 
     expect(await backend.kv.get('b')).toEqual({ n: 2 });
     expect(await backend.kv.keys()).toEqual(['a', 'b']);
@@ -143,7 +143,7 @@ describe('sqlite storage contract', () => {
 
   it('keys: rejects a corrupted value instead of returning garbage', async () => {
     await backend.kv.put({ key: 'broken', value: { v: 42 } });
-    await expect(backend.keys.get('broken')).rejects.toThrow(/rusak/);
+    await expect(backend.keys.get('broken')).rejects.toThrow(/broken/);
   });
 
   it('messages: bulkPut, get, conversation order, limit', async () => {
@@ -179,14 +179,14 @@ describe('sqlite storage contract', () => {
       id: 'legacy',
       conversationId: 'c1',
       orderBucketMs: null,
-      content: 'tanpa bucket',
+      content: 'without bucket',
     });
 
     expect(await backend.messages.get('legacy')).toEqual({
       id: 'legacy',
       conversationId: 'c1',
       orderBucketMs: null,
-      content: 'tanpa bucket',
+      content: 'without bucket',
     });
     expect(await backend.messages.listByConversation('c1')).toEqual([]);
   });
@@ -194,11 +194,11 @@ describe('sqlite storage contract', () => {
   it('messages: update preserves one row, delete and clear remove', async () => {
     await backend.messages.bulkPut(rows);
     const first = rows[0]!;
-    await backend.messages.put({ ...first, content: 'diperbarui' });
+    await backend.messages.put({ ...first, content: 'updated' });
 
     expect(await backend.messages.get('m1')).toEqual({
       ...first,
-      content: 'diperbarui',
+      content: 'updated',
     });
 
     await backend.messages.delete('m2');

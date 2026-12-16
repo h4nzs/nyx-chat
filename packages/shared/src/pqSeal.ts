@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 /**
@@ -32,7 +32,7 @@ export interface PqSealV2Parts {
 
 function assertLength(name: string, value: Uint8Array, expected: number): void {
   if (value.length !== expected) {
-    throw new Error(`pq_seal v2: panjang ${name} tidak sah (${value.length}, harus ${expected})`);
+    throw new Error(`pq_seal v2: invalid length for ${name} (${value.length}, must be ${expected})`);
   }
 }
 
@@ -41,7 +41,7 @@ export function serializePqSealV2(parts: PqSealV2Parts): Uint8Array {
   assertLength('ciphertext', parts.ciphertext, PQ_SEAL_V2_CT_BYTES);
   assertLength('nonce', parts.nonce, PQ_SEAL_V2_NONCE_BYTES);
   if (parts.sealed.length < PQ_SEAL_V2_TAG_BYTES) {
-    throw new Error('pq_seal v2: ciphertext ter-seal terlalu pendek');
+    throw new Error('pq_seal v2: sealed ciphertext is too short');
   }
   const out = new Uint8Array(PQ_SEAL_V2_HEADER_BYTES + parts.ciphertext.length + parts.nonce.length + parts.sealed.length);
   const view = new DataView(out.buffer);
@@ -68,11 +68,11 @@ export function isPqSealV2(buffer: Uint8Array): boolean {
 /** Parse a v2 envelope; throws on a bad magic or length. */
 export function deserializePqSealV2(buffer: Uint8Array): PqSealV2Parts {
   if (buffer.length < PQ_SEAL_V2_MIN_BYTES) {
-    throw new Error('pq_seal v2: envelope terlalu pendek');
+    throw new Error('pq_seal v2: envelope is too short');
   }
   const view = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength);
   if (view.getUint32(0, false) !== PQ_SEAL_V2_MAGIC) {
-    throw new Error('pq_seal v2: magic envelope tidak sah');
+    throw new Error('pq_seal v2: invalid envelope magic');
   }
   let offset = PQ_SEAL_V2_HEADER_BYTES;
   const ciphertext = buffer.slice(offset, offset + PQ_SEAL_V2_CT_BYTES);

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { execSync } from 'child_process';
@@ -10,7 +10,7 @@ const __dirname = path.dirname(__filename);
 
 async function globalSetup() {
   if (process.env.NYX_E2E_SKIP_RESET === '1') {
-    console.log('⏭️  Global Setup: reset DB/Redis dilewati (NYX_E2E_SKIP_RESET=1).');
+    console.log('⏭️  Global Setup: DB/Redis reset skipped (NYX_E2E_SKIP_RESET=1).');
     return;
   }
 

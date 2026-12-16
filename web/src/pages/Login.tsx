@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { useState, useEffect, useRef, Suspense, lazy } from "react";
@@ -427,7 +427,7 @@ export default function Login() {
               <Link to="/restore" className="text-sm text-text-primary underline decoration-accent decoration-2 underline-offset-4 hover:text-accent">{t('auth:links.restore')}</Link>
             </div>
             <div className="mt-4 pt-4 border-t border-text-secondary/10 dark:border-white/5">
-              <a href="https://nyx-app.my.id/privacy" target="_blank" rel="noopener noreferrer" className="text-xs text-text-secondary hover:text-accent transition-colors">{t('common:nav.privacy')} & {t('common:nav.terms')}</a>
+              <a href="https://nyx.example/privacy" target="_blank" rel="noopener noreferrer" className="text-xs text-text-secondary hover:text-accent transition-colors">{t('common:nav.privacy')} & {t('common:nav.terms')}</a>
             </div>
           </div>
         </div>

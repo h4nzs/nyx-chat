@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { base64UrlToBytes, bytesToBase64Url } from '../base64url';
@@ -20,14 +20,14 @@ export function createKeyStore(kv: KvStore): KeyStore {
       const stored = await kv.get(key);
       if (stored === undefined) return undefined;
       if (!isStoredKey(stored)) {
-        throw new Error(`KeyStore: nilai '${key}' rusak (bukan material kunci)`);
+        throw new Error(`KeyStore: value '${key}' is corrupt (not key material)`);
       }
       return base64UrlToBytes(stored.v);
     },
 
     async put(key: string, value: Uint8Array): Promise<void> {
       if (!(value instanceof Uint8Array)) {
-        throw new TypeError('KeyStore: nilai harus Uint8Array');
+        throw new TypeError('KeyStore: value must be a Uint8Array');
       }
       await kv.put({ key, value: { v: bytesToBase64Url(value) } });
     },

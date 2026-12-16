@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "note": "Spec yang hanya bisa dibuktikan dengan Chrome penuh + sidecar WebTransport dan/atau relay coturn nyata. Dipakai job `e2e-chrome` (perintah run dan gate subset `--core`). Suite lengkap chrome berjalan di job `e2e-stack`; menambah berkas di sini berarti tesnya ikut wajib ada di snapshot project `chrome`.",
+  "note": "Specs that can only be proven with full Chrome + WebTransport sidecar and/or a real coturn relay. Used by the `e2e-chrome` job (run command and `--core` subset gate). The full chrome suite runs in the `e2e-stack` job; adding a file here means its tests become required in the `chrome` project snapshot.",
   "specs": [
     "call.spec.ts",
     "chat.spec.ts",

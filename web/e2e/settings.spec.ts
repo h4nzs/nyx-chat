@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { test, expect } from './helpers/engine';
@@ -9,7 +9,7 @@ test.describe('Settings & Emergency Eject', () => {
     test.setTimeout(600000);
     test.skip(
       test.info().project.name === 'webkit',
-      'WebKit: registrasi berhenti di Loading (SQLite/OPFS menggantung)',
+      'WebKit: registration stops at Loading (SQLite/OPFS hangs)',
     );
     const username = `logout_${Date.now()}`;
     await registerUser(page, 'Logout User', username);

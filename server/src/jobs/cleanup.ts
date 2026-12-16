@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import { MEMBERSHIP_ROW_GRACE_MS } from '../utils/groupTokens.js';
 
@@ -120,7 +120,7 @@ export async function runCleanup(db: CleanupDb, options: CleanupOptions = {}): P
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       report.errors.push(`${name}: ${message}`);
-      log(`[Cleanup] langkah ${name} gagal: ${message}`);
+      log(`[Cleanup] step ${name} failed: ${message}`);
       return undefined;
     }
   };
@@ -136,7 +136,7 @@ export async function runCleanup(db: CleanupDb, options: CleanupOptions = {}): P
       },
     });
     report.refreshTokens = deleted.count;
-    if (deleted.count > 0) log(`[Cleanup] ${deleted.count} refresh token kadaluarsa/revoked dihapus.`);
+    if (deleted.count > 0) log(`[Cleanup] ${deleted.count} expired/revoked refresh tokens deleted.`);
   });
 
   await step('session_key', async () => {
@@ -150,7 +150,7 @@ export async function runCleanup(db: CleanupDb, options: CleanupOptions = {}): P
       },
     });
     report.sessionKeys = deleted.count;
-    if (deleted.count > 0) log(`[Cleanup] ${deleted.count} session key kadaluarsa/basi dihapus.`);
+    if (deleted.count > 0) log(`[Cleanup] ${deleted.count} expired/stale session keys deleted.`);
   });
 
   await step('account', async () => {
@@ -173,25 +173,25 @@ export async function runCleanup(db: CleanupDb, options: CleanupOptions = {}): P
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         report.errors.push(`account: ${message}`);
-        log(`[Cleanup] gagal menghancurkan akun dorman: ${message}`);
+        log(`[Cleanup] failed to destroy dormant account: ${message}`);
       }
     }
-    if (report.accounts > 0) log(`[Cleanup] ${report.accounts} akun dorman dihancurkan.`);
+    if (report.accounts > 0) log(`[Cleanup] ${report.accounts} dormant accounts destroyed.`);
   });
   await step('group_mailbox', async () => {
     const deleted = await db.groupMailboxItem.deleteMany({ where: { expiresAt: { lte: now } } });
     report.mailboxItems = deleted.count;
-    if (deleted.count > 0) log(`[Cleanup] ${deleted.count} item mailbox grup kadaluarsa dihapus.`);
+    if (deleted.count > 0) log(`[Cleanup] ${deleted.count} expired group mailbox items deleted.`);
   });
   await step('report', async () => {
     const deleted = await db.report.deleteMany({ where: { expiresAt: { lte: now } } });
     report.reports = deleted.count;
-    if (deleted.count > 0) log(`[Cleanup] ${deleted.count} laporan kadaluarsa dihapus.`);
+    if (deleted.count > 0) log(`[Cleanup] ${deleted.count} expired reports deleted.`);
   });
   await step('deleted_account', async () => {
     const deleted = await db.deletedAccount.deleteMany({ where: { expiresAt: { lte: now } } });
     report.deletedAccounts = deleted.count;
-    if (deleted.count > 0) log(`[Cleanup] ${deleted.count} reservasi username kadaluarsa dihapus.`);
+    if (deleted.count > 0) log(`[Cleanup] ${deleted.count} expired username reservations deleted.`);
   });
   await step('push_subscription', async () => {
     const staleBefore = new Date(now.getTime() - UNVERIFIED_PUSH_SUBSCRIPTION_TTL_MS);
@@ -223,7 +223,7 @@ export async function runCleanup(db: CleanupDb, options: CleanupOptions = {}): P
     }
     const deleted = await db.story.deleteMany({ where: { expiresAt: { lte: now } } });
     report.stories = deleted.count;
-    if (deleted.count > 0) log(`[Cleanup] ${deleted.count} story kadaluarsa dihapus.`);
+    if (deleted.count > 0) log(`[Cleanup] ${deleted.count} expired stories deleted.`);
   });
 
   await step('upload_expiry', async () => {
@@ -237,12 +237,12 @@ export async function runCleanup(db: CleanupDb, options: CleanupOptions = {}): P
       .filter((key): key is string => typeof key === 'string' && key.length > 0);
     if (keys.length === 0) return;
     if (!options.deleteObjects) {
-      throw new Error('object deleter tidak tersedia; baris ledger dipertahankan');
+      throw new Error('object deleter is unavailable; ledger row kept');
     }
     await options.deleteObjects(keys);
     await db.uploadedObject.deleteMany({ where: { objectKey: { in: keys } } });
     report.uploadedObjects = keys.length;
-    log(`[Cleanup] ${keys.length} objek R2 kedaluwarsa dihapus.`);
+    log(`[Cleanup] ${keys.length} expired R2 objects deleted.`);
   });
 
   return report;

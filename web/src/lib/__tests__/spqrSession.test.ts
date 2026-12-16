@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect, beforeAll } from 'vitest';
@@ -43,14 +43,14 @@ function freshPair(seed = 0x5eed): { alice: SpqrRatchet; bob: SpqrRatchet; a: Ui
 const withSkip = HAS_WASM ? describe : describe.skip;
 if (!HAS_WASM) {
   describe('artefak spqr.wasm', () => {
-    it('packages/spqr-wasm/dist/spqr.wasm wajib ada — suite kripto v2 tidak boleh di-skip diam-diam', () => {
+    it('packages/spqr-wasm/dist/spqr.wasm must exist — the v2 crypto suite must not be skipped silently', () => {
       expect(HAS_WASM).toBe(true);
     });
   });
 }
 
 withSkip('initSpqrSession', () => {
-  it('state awal deterministik: akar sama + peran sama → state sama', () => {
+  it('deterministic initial state: same root + same role → same state', () => {
     const first = freshPair(0xa11ce);
     const second = freshPair(0xa11ce);
     expect(first.a).toEqual(second.a);
@@ -59,7 +59,7 @@ withSkip('initSpqrSession', () => {
     expect(first.a).not.toEqual(first.b);
   });
 
-  it('authKey kosong ditolak (tidak ada sesi tanpa akar)', () => {
+  it('empty authKey is rejected (no session without a root)', () => {
     const { alice } = freshPair();
     expect(() => initSpqrSession(alice, { authKey: new Uint8Array(), direction: 'A2B' })).toThrow(
       SpqrSessionError
@@ -68,7 +68,7 @@ withSkip('initSpqrSession', () => {
 });
 
 withSkip('spqrSendStep / spqrRecvStep', () => {
-  it('satu pertukaran: key sepakat, frame non-kosong, state maju', () => {
+  it('one exchange: keys agree, frame non-empty, state advances', () => {
     const { alice, bob, a, b } = freshPair();
 
     const sent = spqrSendStep(alice, a);
@@ -89,7 +89,7 @@ withSkip('spqrSendStep / spqrRecvStep', () => {
     expect(next.key).not.toEqual(sent.key);
   });
 
-  it('kedua peran bisa memulai sendiri (epoch-0 key dari akar braid)', () => {
+  it('both roles can start on their own (epoch-0 key from the braid root)', () => {
     const { alice, bob, a, b } = freshPair();
     const fromAlice = spqrSendStep(alice, a);
     const fromBob = spqrSendStep(bob, b);
@@ -100,7 +100,7 @@ withSkip('spqrSendStep / spqrRecvStep', () => {
     expect(spqrRecvStep(alice, { state: a, frames: fromBob.frames }).key).toEqual(fromBob.key);
   });
 
-  it('urutan nyata jalur pesan: peer (B2A) yang mengirim v2 pertama', () => {
+  it('the real message path order: the peer (B2A) sends v2 first', () => {
     const { alice, bob, a, b } = freshPair(0x8f2a);
 
     const fromBob = spqrSendStep(bob, b);
@@ -115,7 +115,7 @@ withSkip('spqrSendStep / spqrRecvStep', () => {
     expect(spqrRecvStep(alice, { state: fromAlice.state, frames: again.frames }).key).toEqual(again.key);
   });
 
-  it('pesan hilang (1..N−1) & keluar urutan tetap bisa dibuka', () => {
+  it('lost messages (1..N−1) & out-of-order still open', () => {
     const { alice, bob, a, b } = freshPair(0x10a);
 
     const first = spqrSendStep(alice, a);
@@ -138,7 +138,7 @@ withSkip('spqrSendStep / spqrRecvStep', () => {
     expect(outOfOrder.key).toEqual(survivors[1]!.key);
   });
 
-  it('entropi dari host: sumber tetap → frame & key identik', () => {
+  it('entropy from host: fixed source → identical frames & keys', () => {
     const fixed = new Uint8Array(128).fill(0x11);
     const a1 = instantiateSpqrRatchet(new Uint8Array(readFileSync(WASM_PATH)), { randomBytes: () => fixed });
     const a2 = instantiateSpqrRatchet(new Uint8Array(readFileSync(WASM_PATH)), { randomBytes: () => fixed });
@@ -151,7 +151,7 @@ withSkip('spqrSendStep / spqrRecvStep', () => {
     expect(s1.state).toEqual(s2.state);
   });
 
-  it('frame yang diulang ditolak crate (duplikat harus dicegah SEBELUM ratchet)', () => {
+  it('a repeated frame is rejected by the crate (duplicates must be prevented BEFORE the ratchet)', () => {
     const { alice, bob, a, b } = freshPair(0xfeed);
     const sent = spqrSendStep(alice, a);
     const first = spqrRecvStep(bob, { state: b, frames: sent.frames });
@@ -159,12 +159,12 @@ withSkip('spqrSendStep / spqrRecvStep', () => {
     expect(() => spqrRecvStep(bob, { state: first.state, frames: sent.frames })).toThrow();
   });
 
-  it('input tidak sah ditolak sebelum menyentuh state', () => {
+  it('invalid input is rejected before touching state', () => {
     const { bob, b } = freshPair();
-    expect(() => spqrRecvStep(bob, { state: b, frames: [] })).toThrow(/tidak ada frame/);
+    expect(() => spqrRecvStep(bob, { state: b, frames: [] })).toThrow(/no frames to apply/);
     expect(() =>
       spqrRecvStep(bob, { state: b, frames: Array(20).fill(new Uint8Array([1, 2, 3])) })
-    ).toThrow(/terlalu banyak frame/);
+    ).toThrow(/too many frames/);
   });
 });
 
@@ -202,8 +202,8 @@ function scriptedRatchet(sendSteps: ScriptedStep[], recvKeys: (Uint8Array | null
   return { ratchet, get sentStates() { return state.sentStates; }, get recvCalls() { return state.recvCalls; } };
 }
 
-describe('loop langkah (ratchet palsu)', () => {
-  it('mengumpulkan frame tanpa key lalu berhenti saat key muncul', () => {
+describe('step loop (fake ratchet)', () => {
+  it('collects frames without a key then stops when a key appears', () => {
     const script = scriptedRatchet([
       { msg: new Uint8Array([0xa1]), key: null },
       { msg: new Uint8Array(), key: null },
@@ -215,13 +215,13 @@ describe('loop langkah (ratchet palsu)', () => {
     expect(script.sentStates).toBe(3);
   });
 
-  it('rangkaian tanpa key sama sekali → SpqrSessionError (fail-closed)', () => {
+  it('a chain with no key at all → SpqrSessionError (fail-closed)', () => {
     const script = scriptedRatchet([{ msg: new Uint8Array([0xb1]), key: null }]);
     expect(() => spqrSendStep(script.ratchet, new Uint8Array([5]))).toThrow(SpqrSessionError);
     expect(script.sentStates).toBe(SPQR_MAX_STEPS_PER_MESSAGE);
   });
 
-  it('pesan penerima memakai key TERAKHIR yang dihasilkan', () => {
+  it('the receiver message uses the LAST generated key', () => {
     const script = scriptedRatchet(
       [{ msg: new Uint8Array([1]), key: null }],
       [new Uint8Array([1, 1]), null, new Uint8Array([2, 2])]
@@ -234,7 +234,7 @@ describe('loop langkah (ratchet palsu)', () => {
     expect(script.recvCalls).toBe(3);
   });
 
-  it('rangkaian frame tanpa key → key null (pemanggil menunggu, bukan sukses kosong)', () => {
+  it('frame chain without a key → null key (the caller waits, not an empty success)', () => {
     const script = scriptedRatchet([], [null, null]);
     const result = spqrRecvStep(script.ratchet, {
       state: new Uint8Array([0]),
@@ -246,6 +246,6 @@ describe('loop langkah (ratchet palsu)', () => {
 
 beforeAll(() => {
   if (!HAS_WASM) {
-    console.warn('[spqrSession.test] dist/spqr.wasm tidak ada — suite di-skip.');
+    console.warn('[spqrSession.test] dist/spqr.wasm is missing — suite skipped.');
   }
 });

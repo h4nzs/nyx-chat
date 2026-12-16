@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
@@ -32,12 +32,12 @@ async function scan(page: import('@playwright/test').Page, label: string, includ
         html: node.html.slice(0, 200),
       })),
     })),
-    `${label} tidak boleh punya pelanggaran a11y serious/critical`
+    `${label} must have no serious/critical a11y violations`
   ).toEqual([]);
 }
 
-test.describe('Aksesibilitas (axe)', () => {
-  test('halaman login tidak punya pelanggaran serious/critical', async ({ page }) => {
+test.describe('Accessibility (axe)', () => {
+  test('login page has no serious/critical violations', async ({ page }) => {
     test.setTimeout(90000);
     await page.goto('/login');
     await expect(page.locator('form')).toBeVisible({ timeout: 70000 });
@@ -45,14 +45,14 @@ test.describe('Aksesibilitas (axe)', () => {
     await scan(page, 'login');
   });
 
-  test('halaman landing/registrasi tidak punya pelanggaran serious/critical', async ({ page }) => {
+  test('landing/registration page has no serious/critical violations', async ({ page }) => {
     await page.goto('/register');
     await expect(page.locator('h1, h2').first()).toBeVisible({ timeout: 30000 });
     await page.waitForTimeout(500);
     await scan(page, page.url().includes('/register') ? 'register' : 'landing');
   });
 
-  test('halaman settings (ber-sesi) tidak punya pelanggaran serious/critical', async ({ page }) => {
+  test('settings page (signed-in) has no serious/critical violations', async ({ page }) => {
     test.setTimeout(240000);
     await registerUser(page, 'A11y Settings User', `a11y_settings_${Date.now()}`);
     await page.getByRole('link', { name: /settings/i }).first().click();
@@ -113,7 +113,7 @@ test.describe('Aksesibilitas (axe)', () => {
     await expect(cropDialog).toHaveCount(0, { timeout: 10000 });
   });
 
-  test('chat, privacy status, dan modal story (ber-sesi) bebas pelanggaran serious/critical', async ({ page }) => {
+  test('chat, privacy status, and story modal (signed-in) have no serious/critical violations', async ({ page }) => {
     test.setTimeout(300000);
     await registerUser(page, 'A11y Session User', `a11y_session_${Date.now()}`);
 
@@ -151,7 +151,7 @@ test.describe('Aksesibilitas (axe)', () => {
     await scan(page, 'story-modal');
   });
 
-  test('create group, group info, dan add participant (ber-sesi) bebas pelanggaran serious/critical', async ({ page }) => {
+  test('create group, group info, and add participant (signed-in) have no serious/critical violations', async ({ page }) => {
     test.setTimeout(300000);
     const run = Date.now();
     const peerName = 'A11y Group Peer';

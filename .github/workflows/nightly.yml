@@ -131,7 +131,7 @@ jobs:
             if curl -fsS http://127.0.0.1:4000/health >/dev/null 2>&1; then exit 0; fi
             sleep 2
           done
-          echo 'API tidak siap dalam 120 detik'; tail -n 60 /tmp/nyx-api.log; exit 1
+          echo 'API not ready within 120 seconds'; tail -n 60 /tmp/nyx-api.log; exit 1
       # `run-relay-load.sh` checks the API is up, creates an idempotent test
       # account/conversation, then runs a 5-VU SMOKE before the full profile — broken
       # auth must not look like "light load".
@@ -140,7 +140,7 @@ jobs:
           BASE_URL: http://127.0.0.1:4000
           NYX_MAX_VUS: '100'
         run: bash scripts/load/run-relay-load.sh
-      - name: Log API saat gagal
+      - name: API logs on failure
         if: failure()
         run: tail -n 200 /tmp/nyx-api.log || true
 
@@ -264,7 +264,7 @@ jobs:
       # settings) plus the WebTransport → WSS fallback path: WebKit/Firefox have no
       # `WebTransport`, so these engines really run `drainWtQueueToWss()`. Real
       # WebTransport stays with `e2e-chrome`, which starts the sidecar.
-      - name: Install Playwright Chromium untuk a11y
+      - name: Install Playwright Chromium for a11y
         working-directory: web
         run: pnpm exec playwright install --with-deps chromium
       # Production build + `vite preview`: the production worker is bundled, so WebKit
@@ -285,7 +285,7 @@ jobs:
           # (`e2e/helpers/engine.ts`). Firefox/Chromium keep the default fixture.
           NYX_PERSISTENT_CONTEXT: '1'
         run: pnpm exec playwright test --config=playwright.browsers.config.ts --project=webkit
-      - name: Aksesibilitas (axe, halaman tanpa sesi)
+      - name: Accessibility (axe, pages without a session)
         working-directory: web
         # Dedicated config: no global DB reset. Through the default config this step
         # would wipe the job database, which is what that config exists to prevent.

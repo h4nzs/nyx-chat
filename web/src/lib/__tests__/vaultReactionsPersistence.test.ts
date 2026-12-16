@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -97,8 +97,8 @@ const sampleReaction = {
 
 beforeEach(() => fakeMessages._rows.clear());
 
-describe('ShadowVault — persistensi reaksi (BUGFIX 2026-10-18)', () => {
-  it('menulis reaksi ke record dan mengembalikannya saat dibaca', async () => {
+describe('ShadowVault — reaction persistence (BUGFIX 2026-10-18)', () => {
+  it('writes reactions to the record and returns them on read', async () => {
     await shadowVault.upsertMessages([
       baseTombstone('m1', { reactions: [sampleReaction] }) as never,
     ]);
@@ -108,7 +108,7 @@ describe('ShadowVault — persistensi reaksi (BUGFIX 2026-10-18)', () => {
     expect(restored[0]!.reactions).toEqual([sampleReaction]);
   });
 
-  it('baris mentah TER-SEAL — emoji & userId tidak plaintext', async () => {
+  it('raw row is SEALED — emoji & userId are not plaintext', async () => {
     await shadowVault.upsertMessages([
       baseTombstone('m1', { reactions: [sampleReaction] }) as never,
     ]);
@@ -119,7 +119,7 @@ describe('ShadowVault — persistensi reaksi (BUGFIX 2026-10-18)', () => {
     expect(raw).not.toContain(REACTION_USER);
   });
 
-  it('update tanpa `reactions` mempertahankan reaksi yang sudah tersimpan', async () => {
+  it('update without `reactions` keeps the stored reactions', async () => {
     await shadowVault.upsertMessages([baseTombstone('m1', { reactions: [sampleReaction] }) as never]);
     const firstRaw = fakeMessages._rows.get('m1')?.reactions;
 
@@ -130,7 +130,7 @@ describe('ShadowVault — persistensi reaksi (BUGFIX 2026-10-18)', () => {
     expect(restored[0]!.reactions).toEqual([sampleReaction]);
   });
 
-  it('`reactions: []` eksplisit = dibersihkan (unsend) → tidak dihidupkan kembali', async () => {
+  it('explicit `reactions: []` = cleared (unsend) → not revived', async () => {
     await shadowVault.upsertMessages([baseTombstone('m1', { reactions: [sampleReaction] }) as never]);
     await shadowVault.upsertMessages([baseTombstone('m1', { reactions: [] }) as never]);
 
@@ -138,7 +138,7 @@ describe('ShadowVault — persistensi reaksi (BUGFIX 2026-10-18)', () => {
     expect(restored[0]!.reactions).toEqual([]);
   });
 
-  it('envelope rusak hanya menghilangkan reaksi — baris tetap terbaca', async () => {
+  it('a corrupt envelope only drops reactions — the row stays readable', async () => {
     fakeMessages._rows.set('m-broken', {
       id: 'm-broken',
       conversationId: 'c1',
@@ -146,7 +146,7 @@ describe('ShadowVault — persistensi reaksi (BUGFIX 2026-10-18)', () => {
       createdAt: '2026-10-08T09:00:00.000Z',
       senderId: 'u2',
       isDeletedLocal: true,
-      reactions: 'ENC1:' + Buffer.from('{bukan json', 'utf8').toString('base64'),
+      reactions: 'ENC1:' + Buffer.from('{not json', 'utf8').toString('base64'),
     });
     await shadowVault.normalizeOrderIndex();
 

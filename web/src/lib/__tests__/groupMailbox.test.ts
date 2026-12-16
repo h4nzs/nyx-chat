@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -55,7 +55,7 @@ beforeEach(() => {
 });
 
 describe('deriveMailboxTag', () => {
-  it('menghasilkan 43 char base64url yang deterministik', async () => {
+  it('produces 43 deterministic base64url characters', async () => {
     const a = await deriveMailboxTag('token-a');
     const b = await deriveMailboxTag('token-a');
     const c = await deriveMailboxTag('token-b');
@@ -65,18 +65,18 @@ describe('deriveMailboxTag', () => {
     expect(a).toMatch(/^[A-Za-z0-9_-]{43}$/);
   });
 
-  it('tidak punya tag tanpa member token', async () => {
+  it('has no tag without a member token', async () => {
     expect(await deriveMailboxTag(undefined)).toBeUndefined();
     expect(await deriveMailboxTag(null)).toBeUndefined();
   });
 
-  it('memakai label yang sama dengan dokumentasi server', () => {
+  it('uses the same label as the server documentation', () => {
     expect(MAILBOX_TAG_LABEL).toBe('nyx-mailbox-v1');
   });
 });
 
 describe('payload base64url', () => {
-  it('roundtrip JSON dan menolak payload di atas 8 KB', () => {
+  it('JSON round-trip and rejects payloads over 8 KB', () => {
     const encoded = encodeMailboxPayload({ k: 'cipher', t: 'dev' });
     expect(encoded).toBeTruthy();
     expect(encoded).toMatch(/^[A-Za-z0-9_-]+$/);
@@ -90,7 +90,7 @@ describe('payload base64url', () => {
 });
 
 describe('postGroupKeyEnvelopes', () => {
-  it('memakai mailbox per penerima dengan tag + hint perangkat', async () => {
+  it('uses a per-recipient mailbox with tag + device hint', async () => {
     deliveryTokens.value = { userA: 'token-a', userB: 'token-b' };
     apiMock.mockResolvedValue({ written: 2 });
 
@@ -117,7 +117,7 @@ describe('postGroupKeyEnvelopes', () => {
     });
   });
 
-  it('penerima yang dipaksa lewat realtime tidak dialamatkan/dianggap terkirim', async () => {
+  it('a recipient forced via realtime is not addressed/considered sent', async () => {
     deliveryTokens.value = { userA: 'token-a', userB: 'token-b' };
     apiMock.mockResolvedValue({ written: 1 });
 
@@ -132,7 +132,7 @@ describe('postGroupKeyEnvelopes', () => {
     expect(body.items[0]!.tag).toBe(await deriveMailboxTag('token-a'));
   });
 
-  it('tidak mengirim apa pun tanpa peta token / group token', async () => {
+  it('sends nothing without a token map / group token', async () => {
     deliveryTokens.value = undefined;
     expect((await postGroupKeyEnvelopes('conv-1', [{ userId: 'userA', key: 'k' }])).size).toBe(0);
     expect(apiMock).not.toHaveBeenCalled();
@@ -143,7 +143,7 @@ describe('postGroupKeyEnvelopes', () => {
     expect(apiMock).not.toHaveBeenCalled();
   });
 
-  it('batch yang tertulis sebagian dianggap GAGAL (supaya fallback jalan)', async () => {
+  it('a partially written batch is treated as FAILED (so fallback runs)', async () => {
     deliveryTokens.value = { userA: 'token-a', userB: 'token-b' };
     apiMock.mockResolvedValue({ written: 1 });
 
@@ -154,7 +154,7 @@ describe('postGroupKeyEnvelopes', () => {
     expect(delivered.size).toBe(0);
   });
 
-  it('error server tidak melempar ke jalur kirim', async () => {
+  it('server errors do not throw into the send path', async () => {
     deliveryTokens.value = { userA: 'token-a' };
     apiMock.mockRejectedValue(new Error('403 GROUP_AUTH_REQUIRED'));
 
@@ -174,7 +174,7 @@ describe('processGroupMailbox', () => {
     }) as string;
   }
 
-  it('hanya memproses envelope ber-tag milik saya dan meneruskannya ke store', async () => {
+  it('only processes tagged envelopes addressed to me and forwards them to the store', async () => {
     const myTag = await deriveMailboxTag('MY_TOKEN');
     apiMock.mockResolvedValue({
       epoch: 3,
@@ -205,7 +205,7 @@ describe('processGroupMailbox', () => {
     expect(JSON.parse(options.body as string)).toEqual({ token: 'GROUP_TOKEN' });
   });
 
-  it('kunci era baru diterima walau metadata era itu belum ada (key-before-metadata)', async () => {
+  it('a new era key is accepted even when that era\'s metadata is absent (key-before-metadata)', async () => {
     apiMock.mockResolvedValue({
       epoch: 3,
       items: [{
@@ -235,7 +235,7 @@ describe('processGroupMailbox', () => {
     });
   });
 
-  it('memakai cursor halaman sebelumnya dan tidak memproses ulang item', async () => {
+  it('uses the previous page cursor and does not reprocess items', async () => {
     apiMock.mockResolvedValue({
       epoch: 0,
       items: [{ id: 'item-1', kind: 'COVER', payload: 'e30', createdAt: '2026-10-24T00:00:00.000Z' }],
@@ -250,14 +250,14 @@ describe('processGroupMailbox', () => {
     expect(secondBody).toEqual({ token: 'GROUP_TOKEN', cursor: 'CURSOR-1' });
   });
 
-  it('tanpa group token maupun member token tidak memanggil server', async () => {
+  it('without a group token or member token it does not call the server', async () => {
     groupToken.value = undefined;
     myDeliveryToken.value = undefined;
     expect(await processGroupMailbox('conv-1')).toBe(0);
     expect(apiMock).not.toHaveBeenCalled();
   });
 
-  it('pull memakai member token saat group token sudah mati (rotasi)', async () => {
+  it('pull uses the member token when the group token is dead (rotation)', async () => {
     groupToken.value = undefined;
     apiMock.mockResolvedValue({ epoch: 2, items: [], nextCursor: null, truncated: false });
 
@@ -268,12 +268,12 @@ describe('processGroupMailbox', () => {
     expect(JSON.parse(options.body as string)).toEqual({ token: 'MY_TOKEN' });
   });
 
-  it('pullGroupMailbox menormalkan halaman yang tidak lengkap', async () => {
+  it('pullGroupMailbox normalizes incomplete pages', async () => {
     apiMock.mockResolvedValue({});
     expect(await pullGroupMailbox('conv-1')).toEqual({ epoch: 0, items: [], nextCursor: null, truncated: false });
   });
 
-  it('token era lama (403) bukan kegagalan yang perlu dilaporkan', async () => {
+  it('an old-era token (403) is not a failure to report', async () => {
     apiMock.mockRejectedValue(Object.assign(new Error('GROUP_AUTH_REQUIRED'), { status: 403 }));
     expect(await processGroupMailbox('conv-1')).toBe(0);
 
@@ -283,7 +283,7 @@ describe('processGroupMailbox', () => {
 });
 
 describe('startGroupMailboxLoop', () => {
-  it('memproses tiap grup dan berhenti saat stop() dipanggil', async () => {
+  it('processes each group and stops when stop() is called', async () => {
     vi.useFakeTimers();
     try {
       const process = vi.fn<(conversationId: string) => Promise<number>>(async () => 0);
@@ -304,7 +304,7 @@ describe('startGroupMailboxLoop', () => {
     }
   });
 
-  it('gagal di satu grup tidak menghentikan grup berikutnya', async () => {
+  it('a failure in one group does not stop the next group', async () => {
     vi.useFakeTimers();
     try {
       const process = vi.fn<(conversationId: string) => Promise<void>>(async (conversationId: string) => {

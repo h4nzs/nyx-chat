@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
@@ -76,7 +76,7 @@ describe('clearMessagesForConversation — preserveVault (kick)', () => {
     })
   })
 
-  it('preserveVault: state in-memory dibersihkan, vault + kunci TIDAK disentuh', async () => {
+  it('preserveVault: in-memory state is cleared, vault + keys are NOT touched', async () => {
     useMessageStore.getState().clearMessagesForConversation('g1', { preserveVault: true })
     await flushAsync()
 
@@ -85,7 +85,7 @@ describe('clearMessagesForConversation — preserveVault (kick)', () => {
     expect(deleteConversationKeychain).not.toHaveBeenCalled()
   })
 
-  it('tanpa opsi: vault + keychain ikut dihapus (hapus lokal biasa)', async () => {
+  it('no option: vault + keychain are also deleted (regular local delete)', async () => {
     useMessageStore.getState().clearMessagesForConversation('g1')
     await flushAsync()
 

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import { test, expect, Page, BrowserContext } from '@playwright/test';
 import {
@@ -189,14 +189,14 @@ async function readGuestBurnerState(
   }, roomId)) as { hasDrState: boolean; burnerVersion: unknown; guestClassicalPk: unknown };
 }
 
-test.describe('PQ v2 (X3DH/grup/burner) — gerbang VITE_PQ_V2', () => {
+test.describe('PQ v2 (X3DH/group/burner) — VITE_PQ_V2 gate', () => {
   test.setTimeout(300000);
 
-  test('1:1 memakai X3DH v2 di wire dan peer bisa membacanya', async ({ page, browser }) => {
+  test('1:1 uses X3DH v2 on the wire and the peer can read it', async ({ page, browser }) => {
     const enabled = await readPqV2Enabled(page);
     test.skip(
       !enabled,
-      'VITE_PQ_V2 tidak aktif (jalankan dev server dengan VITE_PQ_V2=1) — gerbang v2 default mati'
+      'VITE_PQ_V2 is not enabled (run the dev server with VITE_PQ_V2=1) — the v2 gate is off by default'
     );
 
     const usernameA = `pqa_${Date.now()}`;
@@ -220,19 +220,19 @@ test.describe('PQ v2 (X3DH/grup/burner) — gerbang VITE_PQ_V2', () => {
 
     await page.bringToFront();
     const handshakes = await readDirectHandshakes(page);
-    expect(handshakes.length, 'tidak ada handshake X3DH di amplop server').toBeGreaterThan(0);
+    expect(handshakes.length, 'no X3DH handshake in the server envelopes').toBeGreaterThan(0);
     const v2 = handshakes.filter((h) => h.handshakeVersion === 2 && h.hasV2SigningKey);
-    expect(v2.length, `tidak ada handshake v2 di wire: ${JSON.stringify(handshakes)}`).toBeGreaterThan(0);
+    expect(v2.length, `no v2 handshake on the wire: ${JSON.stringify(handshakes)}`).toBeGreaterThan(0);
     expect(handshakes.every((h) => h.handshakeVersion === 1 || h.handshakeVersion === 2)).toBe(true);
 
     await contextB.close();
   });
 
-  test('grup memakai tanda tangan ML-DSA (sigV=2 + senderKeyId)', async ({ page, browser }) => {
+  test('group uses ML-DSA signatures (sigV=2 + senderKeyId)', async ({ page, browser }) => {
     const enabled = await readPqV2Enabled(page);
     test.skip(
       !enabled,
-      'VITE_PQ_V2 tidak aktif (jalankan dev server dengan VITE_PQ_V2=1) — gerbang v2 default mati'
+      'VITE_PQ_V2 is not enabled (run the dev server with VITE_PQ_V2=1) — the v2 gate is off by default'
     );
 
     const usernameA = `pqga_${Date.now()}`;
@@ -274,22 +274,22 @@ test.describe('PQ v2 (X3DH/grup/burner) — gerbang VITE_PQ_V2', () => {
 
     await page.bringToFront();
     const envelopes = await readGroupEnvelopes(page, groupTitle);
-    expect(envelopes.length, 'tidak ada pesan grup di amplop server').toBeGreaterThan(0);
+    expect(envelopes.length, 'no group messages in the server envelopes').toBeGreaterThan(0);
     const v4 = envelopes.filter((e) => e.sigV === 2 && e.hasSenderKeyId);
-    expect(v4.length, `tidak ada pesan grup v4: ${JSON.stringify(envelopes)}`).toBeGreaterThan(0);
+    expect(v4.length, `no v4 group messages: ${JSON.stringify(envelopes)}`).toBeGreaterThan(0);
 
     await contextB.close();
   });
 
-  test('burner init PQ-only tanpa kunci X25519', async ({ page, browser }) => {
+  test('PQ-only burner init without an X25519 key', async ({ page, browser }) => {
     const enabled = await readPqV2Enabled(page);
     test.skip(
       !enabled,
-      'VITE_PQ_V2 tidak aktif (jalankan dev server dengan VITE_PQ_V2=1) — gerbang v2 default mati'
+      'VITE_PQ_V2 is not enabled (run the dev server with VITE_PQ_V2=1) — the v2 gate is off by default'
     );
     test.skip(
       process.env.VITE_FORCE_WSS === '1',
-      'WebTransport/uplink sidecar tidak tersedia (burner PQ-only butuh WT)'
+      'WebTransport/uplink sidecar is unavailable (PQ-only burner needs WT)'
     );
 
     await registerUser(page, 'Alice Burner PQ', `pqburn_${Date.now()}`);
@@ -302,9 +302,9 @@ test.describe('PQ v2 (X3DH/grup/burner) — gerbang VITE_PQ_V2', () => {
     await sendBurnerMessage(guestPage, 'pq-ping');
 
     const state = await readGuestBurnerState(guestPage, roomId);
-    expect(state.hasDrState, `sesi guest tidak punya state DR: ${JSON.stringify(state)}`).toBe(true);
-    expect(state.burnerVersion, 'burner masih mencatat versi wire').toBeNull();
-    expect(state.guestClassicalPk, 'burner masih membawa kunci klasik').toBeNull();
+    expect(state.hasDrState, `guest session has no DR state: ${JSON.stringify(state)}`).toBe(true);
+    expect(state.burnerVersion, 'burner still records a wire version').toBeNull();
+    expect(state.guestClassicalPk, 'burner still carries a classical key').toBeNull();
 
     await page.bringToFront();
     const burnerRow = page.getByRole('button').filter({ hasText: 'pq-ping' }).first();

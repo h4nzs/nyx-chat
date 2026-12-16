@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -68,7 +68,7 @@ beforeEach(() => {
 });
 
 describe('messageSearch + indeks in-memory', () => {
-  it('mengembalikan hasil yang sama seperti pencarian substring lama', async () => {
+  it('returns the same results as the old substring search', async () => {
     rows.set('m1', message('m1', 'Hello world from Alice'));
     rows.set('m2', message('m2', 'unrelated'));
     rows.set('m3', message('m3', 'WORLD traveler'));
@@ -83,9 +83,9 @@ describe('messageSearch + indeks in-memory', () => {
     expect(useMessageSearchStore.getState().searchResults.map((m) => m.id)).toEqual(['m1', 'm3']);
   });
 
-  it('tidak mendekripsi ulang baris yang tidak berubah pada pencarian berikutnya', async () => {
-    rows.set('m1', message('m1', 'rahasia proyek alpha'));
-    rows.set('m2', message('m2', 'rahasia proyek beta'));
+  it('does not re-decrypt unchanged rows on the next search', async () => {
+    rows.set('m1', message('m1', 'secret project alpha'));
+    rows.set('m2', message('m2', 'secret project beta'));
 
     await search('alpha');
     const afterFirst = decryptCalls.length;
@@ -98,51 +98,51 @@ describe('messageSearch + indeks in-memory', () => {
     expect(decryptCalls.length - afterFirst).toBe(0);
   });
 
-  it('mendekripsi HANYA baris baru setelah pesan ditambahkan', async () => {
-    rows.set('m1', message('m1', 'rahasia proyek alpha'));
+  it('decrypts ONLY new rows after a message is added', async () => {
+    rows.set('m1', message('m1', 'secret project alpha'));
     await search('alpha');
     const baseline = decryptCalls.length;
 
-    rows.set('m2', message('m2', 'rahasia proyek gamma'));
+    rows.set('m2', message('m2', 'secret project gamma'));
     await search('gamma');
     expect(decryptCalls.length - baseline).toBe(1);
     expect(useMessageSearchStore.getState().searchResults.map((m) => m.id)).toEqual(['m2']);
   });
 
-  it('tombstone/unsend keluar dari hasil, termasuk yang diubah setelah terindeks', async () => {
-    rows.set('m1', message('m1', 'pesan terhapus'));
-    await search('terhapus');
+  it('tombstone/unsend leaves the results, including changes made after indexing', async () => {
+    rows.set('m1', message('m1', 'deleted message'));
+    await search('deleted');
     expect(useMessageSearchStore.getState().searchResults.map((m) => m.id)).toEqual(['m1']);
 
     rows.set('m1', message('m1', null, { isDeletedLocal: true }));
-    await search('terhapus');
+    await search('deleted');
     expect(useMessageSearchStore.getState().searchResults).toEqual([]);
   });
 
-  it('pesan view-once tidak diindeks (sesuai perilaku lama)', async () => {
-    rows.set('m1', message('m1', 'sekali lihat', { isViewOnce: true }));
-    rows.set('m2', message('m2', 'sekali lihat juga'));
-    await search('sekali');
+  it('view-once messages are not indexed (as before)', async () => {
+    rows.set('m1', message('m1', 'view once', { isViewOnce: true }));
+    rows.set('m2', message('m2', 'view once too'));
+    await search('view');
     expect(useMessageSearchStore.getState().searchResults.map((m) => m.id)).toEqual(['m2']);
   });
 
-  it('query tanpa token (mis. tanda baca) jatuh ke pemindaian penuh seperti dulu', async () => {
-    rows.set('m1', message('m1', 'penting!!!'));
-    rows.set('m2', message('m2', 'biasa'));
+  it('a query with no tokens (e.g. punctuation) falls back to a full scan as before', async () => {
+    rows.set('m1', message('m1', 'important!!!'));
+    rows.set('m2', message('m2', 'plain'));
     await search('!!!');
     expect(useMessageSearchStore.getState().searchResults.map((m) => m.id)).toEqual(['m1']);
   });
 
-  it('baris yang dihapus dari vault hilang dari indeks', async () => {
-    rows.set('m1', message('m1', 'akan dihapus'));
-    rows.set('m2', message('m2', 'tetap ada'));
-    await search('dihapus');
+  it('rows deleted from the vault disappear from the index', async () => {
+    rows.set('m1', message('m1', 'will be deleted'));
+    rows.set('m2', message('m2', 'still here'));
+    await search('deleted');
     expect(useMessageSearchStore.getState().searchResults.map((m) => m.id)).toEqual(['m1']);
 
     rows.delete('m1');
-    await search('dihapus');
+    await search('deleted');
     expect(useMessageSearchStore.getState().searchResults).toEqual([]);
-    await search('tetap');
+    await search('still');
     expect(useMessageSearchStore.getState().searchResults.map((m) => m.id)).toEqual(['m2']);
   });
 });

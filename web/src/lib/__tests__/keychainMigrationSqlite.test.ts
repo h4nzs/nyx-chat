@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -22,7 +22,7 @@ const memoryKv: KvStore = {
 
 vi.mock('../storage/sqliteMessages', () => ({
   openSqliteKeyStore: async () => {
-    if (!keyStore) throw new Error('KeyStore tes belum disiapkan');
+    if (!keyStore) throw new Error('Test KeyStore not set up');
     return keyStore;
   },
 }));
@@ -64,8 +64,8 @@ beforeEach(() => {
   keyStore = createKeyStore(memoryKv);
 });
 
-describe('migrasi at-rest keychain di KeyStore SQLite', () => {
-  it('menyegel CK/initialCK, receiver skippedKeys, dan group skipped key tanpa Dexie', async () => {
+describe('at-rest keychain migration in the SQLite KeyStore', () => {
+  it('seals CK/initialCK, receiver skippedKeys, and group skipped keys without Dexie', async () => {
     await keyStore!.put('gs:conv-1', encode({
       conversationId: 'conv-1',
       state: { CK: 'plain-ck', initialCK: 'plain-initial', N: 2 },
@@ -95,7 +95,7 @@ describe('migrasi at-rest keychain di KeyStore SQLite', () => {
     expect(skippedRaw.startsWith('ENC1:')).toBe(true);
   });
 
-  it('idempoten: baris yang sudah ter-seal tidak ditulis ulang', async () => {
+  it('idempotent: already sealed rows are not rewritten', async () => {
     await keyStore!.put('gs:conv-2', encode({
       conversationId: 'conv-2',
       state: { CK: 'plain-ck', initialCK: 'plain-initial' },

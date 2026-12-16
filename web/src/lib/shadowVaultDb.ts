@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type {
@@ -256,7 +256,7 @@ class NyxShadowVaultProxy {
       updated += sealedSessionCount;
     } catch (e) {
       if (e instanceof Error && e.name === 'AtRestSealUnavailableError') {
-        console.debug('[ShadowVault] At-rest sealing dilewati: vault terkunci');
+        console.debug('[ShadowVault] At-rest sealing skipped: vault locked');
       } else {
         console.error('[ShadowVault] At-rest sealing migration failed:', e);
       }
@@ -371,7 +371,7 @@ class NyxShadowVaultProxy {
       const isTombstone = !!m.isDeletedLocal;
 
       if (m.error) return false;
-      if (hasContent && typeof m.content === 'string' && m.content.includes('Pesan gagal didekripsi')) return false;
+      if (hasContent && typeof m.content === 'string' && m.content.includes('Failed to decrypt message')) return false;
 
       return hasContent || isFile || isTombstone;
     });
@@ -646,7 +646,7 @@ class NyxShadowVaultProxy {
           if (msg.isViewOnce) continue;
           messages.push({ ...msg, receipt: undefined });
         } catch (e) {
-          console.warn('[ShadowVault] Baris pesan dilewati saat ekspor riwayat:', e);
+          console.warn('[ShadowVault] Message row skipped during history export:', e);
         }
       }
       return messages;

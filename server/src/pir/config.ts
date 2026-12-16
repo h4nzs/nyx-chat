@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { ML_DSA_65_PUBLIC_KEY_BYTES, PIR_SUITE } from '@nyx/shared';
@@ -36,30 +36,30 @@ function isLoopbackHostname(hostname: string): boolean {
 
 function parseServerUrl(raw: unknown, id: string, allowInsecureHttp: boolean): string {
   if (typeof raw !== 'string' || raw.trim() === '') {
-    throw new Error(`PIR: URL server ${id} kosong`);
+    throw new Error(`PIR: server ${id} URL is empty`);
   }
   let url: URL;
   try {
     url = new URL(raw);
   } catch {
-    throw new Error(`PIR: URL server ${id} tidak valid`);
+    throw new Error(`PIR: server ${id} URL is invalid`);
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-    throw new Error(`PIR: URL server ${id} harus http(s)`);
+    throw new Error(`PIR: server ${id} URL must be http(s)`);
   }
   if (isLoopbackHostname(url.hostname) && url.protocol !== 'http:') {
-    throw new Error(`PIR: server ${id} loopback harus http:// tanpa TLS`);
+    throw new Error(`PIR: loopback server ${id} must be http:// without TLS`);
   }
   if (!isLoopbackHostname(url.hostname) && url.protocol !== 'https:') {
     if (!allowInsecureHttp) {
       throw new Error(
-        `PIR: server ${id} non-loopback harus https:// ` +
-          '(set PIR_ALLOW_INSECURE_HTTP=1 hanya untuk jaringan internal)',
+        `PIR: non-loopback server ${id} must be https:// ` +
+          '(set PIR_ALLOW_INSECURE_HTTP=1 only for an internal network)',
       );
     }
   }
   if (url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
-    throw new Error(`PIR: URL server ${id} tidak boleh memuat credentials/path/query/hash`);
+    throw new Error(`PIR: server ${id} URL must not contain credentials/path/query/hash`);
   }
   return url.origin;
 }
@@ -69,17 +69,17 @@ function parseServers(raw: string | undefined, allowInsecureHttp: boolean): PirS
   try {
     parsed = JSON.parse(raw ?? '');
   } catch {
-    throw new Error('PIR: PIR_SERVERS harus JSON array [{ "id": "a", "url": "http://…" }]');
+    throw new Error('PIR: PIR_SERVERS must be a JSON array [{ "id": "a", "url": "http://…" }]');
   }
   if (!Array.isArray(parsed) || parsed.length < PIR_MIN_SERVERS) {
-    throw new Error(`PIR: PIR_SERVERS minimal ${PIR_MIN_SERVERS} server`);
+    throw new Error(`PIR: PIR_SERVERS needs at least ${PIR_MIN_SERVERS} servers`);
   }
   const seen = new Set<string>();
   return parsed.map((entry) => {
     const record = entry as Record<string, unknown>;
     const id = String(record?.id ?? '');
     if (!ID_PATTERN.test(id)) {
-      throw new Error('PIR: id server harus 1..16 karakter [a-z0-9_-]');
+      throw new Error('PIR: server id must be 1..16 characters [a-z0-9_-]');
     }
     if (seen.has(id)) throw new Error(`PIR: id server ${id} duplikat`);
     seen.add(id);
@@ -95,30 +95,30 @@ function parseManifestKeys(
   try {
     parsed = JSON.parse(raw ?? '');
   } catch {
-    throw new Error('PIR: PIR_MANIFEST_KEYS harus JSON object { "a": "<base64url pubkey>" }');
+    throw new Error('PIR: PIR_MANIFEST_KEYS must be a JSON object { "a": "<base64url pubkey>" }');
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new Error('PIR: PIR_MANIFEST_KEYS harus object');
+    throw new Error('PIR: PIR_MANIFEST_KEYS must be an object');
   }
   const keys = new Map<string, Uint8Array>();
   const seen = new Map<string, string>();
   for (const server of servers) {
     const value = (parsed as Record<string, unknown>)[server.id];
     if (typeof value !== 'string' || value.trim() === '') {
-      throw new Error(`PIR: kunci manifest untuk server ${server.id} tidak ada`);
+      throw new Error(`PIR: no manifest key for server ${server.id}`);
     }
     const bytes = new Uint8Array(Buffer.from(value.trim(), 'base64url'));
     if (bytes.length !== ML_DSA_65_PUBLIC_KEY_BYTES) {
       throw new Error(
-        `PIR: kunci manifest ${server.id} harus ${ML_DSA_65_PUBLIC_KEY_BYTES} byte ML-DSA-65`,
+        `PIR: manifest key ${server.id} must be ${ML_DSA_65_PUBLIC_KEY_BYTES} bytes of ML-DSA-65`,
       );
     }
     const fingerprint = Buffer.from(bytes).toString('hex');
     const duplicate = seen.get(fingerprint);
     if (duplicate) {
       throw new Error(
-        `PIR: kunci manifest server ${server.id} sama dengan server ${duplicate}; ` +
-          'setiap server harus memakai kunci sendiri',
+        `PIR: manifest key of server ${server.id} equals server ${duplicate}; ` +
+          'each server must use its own key',
       );
     }
     seen.set(fingerprint, server.id);
@@ -135,16 +135,16 @@ function parseSigningKeys(
   try {
     parsed = JSON.parse(raw ?? '');
   } catch {
-    throw new Error('PIR: PIR_SIGNING_KEYS harus JSON object { "a": "/path/a.key" }');
+    throw new Error('PIR: PIR_SIGNING_KEYS must be a JSON object { "a": "/path/a.key" }');
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new Error('PIR: PIR_SIGNING_KEYS harus object');
+    throw new Error('PIR: PIR_SIGNING_KEYS must be an object');
   }
   const keys = new Map<string, string>();
   for (const server of servers) {
     const value = (parsed as Record<string, unknown>)[server.id];
     if (typeof value !== 'string' || value.trim() === '') {
-      throw new Error(`PIR: berkas kunci manifest server ${server.id} tidak ada di PIR_SIGNING_KEYS`);
+      throw new Error(`PIR: no manifest key file for server ${server.id} in PIR_SIGNING_KEYS`);
     }
     keys.set(server.id, value.trim());
   }
@@ -159,7 +159,7 @@ export function loadPirConfig(env: NodeJS.ProcessEnv = process.env): PirConfig |
 
   const suite = env.PIR_SUITE?.trim();
   if (suite && suite !== PIR_SUITE) {
-    throw new Error(`PIR: PIR_SUITE ${suite} tidak didukung (harus ${PIR_SUITE})`);
+    throw new Error(`PIR: PIR_SUITE ${suite} is not supported (must be ${PIR_SUITE})`);
   }
 
   return {

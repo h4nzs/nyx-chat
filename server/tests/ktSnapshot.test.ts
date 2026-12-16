@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import test from 'node:test';
@@ -58,11 +58,11 @@ function harness(overrides: {
         return new Uint8Array([1, 2, 3]);
       },
       putObject: async (key: string, body: Uint8Array) => {
-        if (overrides.failPut) throw new Error('R2 menolak');
+        if (overrides.failPut) throw new Error('R2 rejects');
         state.put.push({ key, body });
       },
       listObjects: async () => {
-        if (overrides.failList) throw new Error('R2 tidak bisa dibaca');
+        if (overrides.failList) throw new Error('R2 cannot be read');
         return overrides.remote ?? [];
       },
       deleteObjects: async (keys: string[]) => {
@@ -74,7 +74,7 @@ function harness(overrides: {
   };
 }
 
-test('tanpa KT_SNAPSHOT_DIR: dilewati tanpa menyentuh berkas/objek', async () => {
+test('no KT_SNAPSHOT_DIR: skipped without touching files/objects', async () => {
   const { state, deps } = harness();
   const prev = process.env.KT_SNAPSHOT_DIR;
   delete process.env.KT_SNAPSHOT_DIR;
@@ -89,8 +89,8 @@ test('tanpa KT_SNAPSHOT_DIR: dilewati tanpa menyentuh berkas/objek', async () =>
   assert.deepEqual(state.readPaths, []);
 });
 
-test('manifest tidak sah: tidak ada berkas yang dibaca dan tidak ada unggahan', async () => {
-  for (const text of ['', 'bukan json', JSON.stringify({ ...MANIFEST, file: '../rahasia.tar.gz' }), JSON.stringify({ ...MANIFEST, root: 'zz'.repeat(32) }), JSON.stringify({ ...MANIFEST, treeSize: 0 })]) {
+test('invalid manifest: no file is read and nothing is uploaded', async () => {
+  for (const text of ['', 'not json', JSON.stringify({ ...MANIFEST, file: '../secret.tar.gz' }), JSON.stringify({ ...MANIFEST, root: 'zz'.repeat(32) }), JSON.stringify({ ...MANIFEST, treeSize: 0 })]) {
     const { state, deps } = harness({ manifestText: text });
     const outcome = await uploadLatestKtSnapshot(deps);
     assert.equal(outcome.skipped, 'manifest-invalid');
@@ -99,7 +99,7 @@ test('manifest tidak sah: tidak ada berkas yang dibaca dan tidak ada unggahan', 
   }
 });
 
-test('arsip baru diunggah dengan kunci prefix dan isi berkas apa adanya', async () => {
+test('a new archive is uploaded with a prefixed key and the file content as-is', async () => {
   const { state, deps } = harness();
   const outcome = await uploadLatestKtSnapshot(deps);
   assert.equal(outcome.uploaded, `kt-snapshots/${FILE}`);
@@ -107,7 +107,7 @@ test('arsip baru diunggah dengan kunci prefix dan isi berkas apa adanya', async 
   assert.deepEqual(outcome.errors, []);
 });
 
-test('idempoten: arsip yang sudah ada di R2 tidak diunggah ulang', async () => {
+test('idempotent: an archive already in R2 is not re-uploaded', async () => {
   const { state, deps } = harness({
     remote: [{ key: `kt-snapshots/${FILE}`, lastModified: new Date('2026-10-14T03:05:00Z') }],
   });
@@ -117,7 +117,7 @@ test('idempoten: arsip yang sudah ada di R2 tidak diunggah ulang', async () => {
   assert.deepEqual(state.deleted, []);
 });
 
-test('retensi: objek lebih tua dari batas dihapus, yang baru dipertahankan', async () => {
+test('retention: objects older than the limit are deleted, newer ones kept', async () => {
   const { state, deps } = harness({
     remote: [
       { key: 'kt-snapshots/kt-snapshot-20260101T030000Z.tar.gz', lastModified: new Date('2026-01-01T03:00:00Z') },
@@ -129,21 +129,21 @@ test('retensi: objek lebih tua dari batas dihapus, yang baru dipertahankan', asy
   assert.equal(outcome.deleted, 1);
 });
 
-test('kegagalan unggah dilaporkan, tidak dilempar', async () => {
+test('upload failure is reported, not thrown', async () => {
   const { state, deps } = harness({ failPut: true });
   const outcome = await uploadLatestKtSnapshot(deps);
   assert.equal(outcome.uploaded, null);
-  assert.deepEqual(outcome.errors, ['R2 menolak']);
+  assert.deepEqual(outcome.errors, ['R2 rejects']);
   assert.deepEqual(state.put, []);
 });
 
-test('expiredKtSnapshotKeys: umur dari lastModified, fallback stempel nama', () => {
+test('expiredKtSnapshotKeys: age from lastModified, fallback to name stamp', () => {
   const now = new Date('2026-10-14T00:00:00Z');
   const expired = expiredKtSnapshotKeys(
     [
       { key: 'kt-snapshots/kt-snapshot-20260901T000000Z.tar.gz' },
       { key: 'kt-snapshots/kt-snapshot-20261013T000000Z.tar.gz' },
-      { key: 'kt-snapshots/tanpa-stempel.tar.gz' },
+      { key: 'kt-snapshots/no-stamp.tar.gz' },
       { key: 'kt-snapshots/kt-snapshot-20260902T000000Z.tar.gz', lastModified: new Date('2026-10-13T23:00:00Z') },
     ],
     now,
@@ -153,21 +153,21 @@ test('expiredKtSnapshotKeys: umur dari lastModified, fallback stempel nama', () 
 });
 
 
-test('newestKtSnapshotRemoteSeconds: lastModified menang, stempel nama jadi cadangan', () => {
+test('newestKtSnapshotRemoteSeconds: lastModified wins, name stamp is the backup', () => {
   assert.equal(newestKtSnapshotRemoteSeconds([]), null);
   assert.equal(
     newestKtSnapshotRemoteSeconds([
       { key: 'kt-snapshots/kt-snapshot-20261001T000000Z.tar.gz' },
       { key: 'kt-snapshots/kt-snapshot-20261002T000000Z.tar.gz' },
-      { key: 'kt-snapshots/tanpa-stempel.tar.gz' },
+      { key: 'kt-snapshots/no-stamp.tar.gz' },
       { key: 'kt-snapshots/kt-snapshot-20260601T000000Z.tar.gz', lastModified: new Date('2026-10-14T03:05:00Z') },
     ]),
     Math.floor(Date.parse('2026-10-14T03:05:00Z') / 1000)
   );
-  assert.equal(newestKtSnapshotRemoteSeconds([{ key: 'kt-snapshots/tanpa-stempel.tar.gz' }]), null);
+  assert.equal(newestKtSnapshotRemoteSeconds([{ key: 'kt-snapshots/no-stamp.tar.gz' }]), null);
 });
 
-test('kesegaran di R2 tetap termutakhir walau unggahan hari ini DILEWATI (idempoten)', async () => {
+test('R2 freshness is still updated even when today\'s upload is SKIPPED (idempotent)', async () => {
   resetMetricsForTests();
   const { deps } = harness({
     remote: [{ key: `kt-snapshots/${FILE}`, lastModified: new Date('2026-10-14T03:05:00Z') }],
@@ -183,7 +183,7 @@ test('kesegaran di R2 tetap termutakhir walau unggahan hari ini DILEWATI (idempo
   );
 });
 
-test('kesegaran di R2 memakai waktu unggah saat arsip BARU benar-benar diunggah', async () => {
+test('R2 freshness uses the upload time when the NEW archive is really uploaded', async () => {
   resetMetricsForTests();
   const { state, deps } = harness();
   await uploadLatestKtSnapshot(deps);
@@ -196,7 +196,7 @@ test('kesegaran di R2 memakai waktu unggah saat arsip BARU benar-benar diunggah'
   );
 });
 
-test('daftar R2 gagal dibaca + unggahan gagal: TIDAK ada klaim kesegaran', async () => {
+test('R2 listing fails + upload fails: NO freshness claim', async () => {
   resetMetricsForTests();
   const { deps } = harness({ failList: true, failPut: true });
   const outcome = await uploadLatestKtSnapshot(deps);
@@ -207,10 +207,10 @@ test('daftar R2 gagal dibaca + unggahan gagal: TIDAK ada klaim kesegaran', async
   const gaugeSamples = renderMetricsText()
     .split('\n')
     .filter((line) => line.startsWith('nyx_kt_snapshot_remote_latest_timestamp_seconds '));
-  assert.deepEqual(gaugeSamples, [], 'kesegaran tidak diketahui → tidak ada sampel yang diklaim');
+  assert.deepEqual(gaugeSamples, [], 'freshness unknown → no sample claimed');
 });
 
-test('parseKtSnapshotManifest menerima bentuk dari kt-query dan menolak sisanya', () => {
+test('parseKtSnapshotManifest accepts the kt-query shape and rejects the rest', () => {
   const parsed = parseKtSnapshotManifest(JSON.stringify(MANIFEST));
   assert.deepEqual(parsed, MANIFEST);
   assert.equal(parseKtSnapshotManifest(JSON.stringify({ ...MANIFEST, file: '/etc/passwd' })), null);

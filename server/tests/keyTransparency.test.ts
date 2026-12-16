@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { test } from 'node:test';
@@ -72,7 +72,7 @@ function validInput(overrides: Partial<Parameters<typeof buildKtLogEntry>[0]> = 
   };
 }
 
-test('encodeKtUpdateRequest: search key, value, dan flag proof masuk field yang benar', () => {
+test('encodeKtUpdateRequest: search key, value, and proof flag go into the right fields', () => {
   const searchKey = ktSearchKey(USERNAME_HASH);
   const value = buildKtLogEntry(validInput({ keyVersion: 3, updatedAtDay: 20_000 })).value;
 
@@ -96,7 +96,7 @@ test('encodeKtUpdateRequest: search key, value, dan flag proof masuk field yang 
   assert.equal(consistency.get(2)![0], 9n);
 });
 
-test('framing gRPC: header 5 byte, pesan berurutan, sisa terpotong dikembalikan', () => {
+test('gRPC framing: 5-byte header, messages in order, trailing bytes returned', () => {
   const a = new Uint8Array([1, 2, 3]);
   const b = new Uint8Array([4, 5]);
 
@@ -123,7 +123,7 @@ test('framing gRPC: header 5 byte, pesan berurutan, sisa terpotong dikembalikan'
   assert.throws(() => parseGrpcFrames(compressed), /GRPC_COMPRESSED_MESSAGE_UNSUPPORTED/);
 });
 
-test('summarizeKtUpdateResponse: ukuran pohon & panjang proof terbaca', () => {
+test('summarizeKtUpdateResponse: tree size & proof length readable', () => {
   const summary = summarizeKtUpdateResponse(buildUpdateResponse(42n, 96));
   assert.equal(summary.treeSize, 42n);
   assert.equal(summary.vrfProofLength, 96);
@@ -136,7 +136,7 @@ test('summarizeKtUpdateResponse: ukuran pohon & panjang proof terbaca', () => {
   });
 });
 
-test('search key & nilai log v2', () => {
+test('search key & log value v2', () => {
   const searchKey = ktSearchKey(USERNAME_HASH);
   assert.equal(searchKey.length, 33);
   assert.equal(searchKey[0], KT_USERNAME_HASH_PREFIX);
@@ -155,7 +155,7 @@ test('search key & nilai log v2', () => {
   assert.deepEqual(Array.from(decoded.signingKeyV2), Array.from(SIGNING_KEY_V2));
 });
 
-test('buildKtLogEntry: entri tidak membocorkan identitas selain search key', () => {
+test('buildKtLogEntry: the entry leaks no identity beyond the search key', () => {
   const entry = buildKtLogEntry(validInput({ keyVersion: 2 }));
 
   assert.equal(entry.keyVersion, 2);
@@ -164,7 +164,7 @@ test('buildKtLogEntry: entri tidak membocorkan identitas selain search key', () 
   assert.equal(entry.entryTag.length, 16);
 
   const valueHex = Buffer.from(entry.value).toString('hex');
-  assert.ok(!valueHex.includes('5a5a5a5a5a5a5a5a'), 'nilai log tidak boleh memuat usernameHash');
+  assert.ok(!valueHex.includes('5a5a5a5a5a5a5a5a'), 'the log value must not contain usernameHash');
 
   assert.throws(
     () => buildKtLogEntry(validInput({ usernameHash: Buffer.from(new Uint8Array(16)).toString('base64url') })),
@@ -176,7 +176,7 @@ test('buildKtLogEntry: entri tidak membocorkan identitas selain search key', () 
   );
 });
 
-test('buildKtLogEntry: bundle tanpa kunci ML-DSA-65 ditolak, bukan ditulis sebagai v1', () => {
+test('buildKtLogEntry: a bundle without an ML-DSA-65 key is rejected, not written as v1', () => {
   assert.throws(() => buildKtLogEntry(validInput({ signingKeyV2: null })), /KT_V2_SIGNING_KEY_INVALID/);
   assert.throws(
     () => buildKtLogEntry(validInput({ signingKeyV2: new Uint8Array(32) })),
@@ -184,7 +184,7 @@ test('buildKtLogEntry: bundle tanpa kunci ML-DSA-65 ditolak, bukan ditulis sebag
   );
 });
 
-test('penulis: idempoten, tidak melempar, dan fail-visible', async () => {
+test('writer: idempotent, does not throw, and fail-visible', async () => {
   const previousKtUrl = process.env.KT_V2_SERVER_URL;
   delete process.env.KT_V2_SERVER_URL;
   clearKtDedupeForTests();
@@ -213,7 +213,7 @@ test('penulis: idempoten, tidak melempar, dan fail-visible', async () => {
   );
   const afterRotation = await commitKeyTransparencyEntry(rotated, { transport: okTransport, now: 3_000 });
   assert.equal(afterRotation.ok, true);
-  assert.equal(calls, 2, 'nilai yang berubah tidak boleh ikut ter-dedupe');
+  assert.equal(calls, 2, 'a changed value must not be deduped away');
 
   const third = await commitKeyTransparencyEntry(entry, { transport: okTransport, now: 2_000 + 11 * 60 * 1000 });
   assert.equal(third.ok, true);
@@ -234,7 +234,7 @@ test('penulis: idempoten, tidak melempar, dan fail-visible', async () => {
   if (previousKtUrl !== undefined) process.env.KT_V2_SERVER_URL = previousKtUrl;
 });
 
-test('publishKeyTransparencyEntry: bentuk tidak sah tidak ditulis ke log', async () => {
+test('publishKeyTransparencyEntry: invalid shapes are not written to the log', async () => {
   let calls = 0;
   const transport = {
     async update() {
@@ -249,14 +249,14 @@ test('publishKeyTransparencyEntry: bentuk tidak sah tidak ditulis ke log', async
   );
   assert.equal(bad.ok, false);
   assert.equal(bad.reason, 'KT_USERNAME_HASH_LENGTH_INVALID');
-  assert.equal(calls, 0, 'tidak ada penulisan saat entri tidak sah');
+  assert.equal(calls, 0, 'no write when the entry is invalid');
 
   const good = await publishKeyTransparencyEntry(validInput({ keyVersion: 4 }), { transport });
   assert.equal(good.ok, true);
   assert.equal(calls, 1);
 });
 
-test('jalur pemulihan: bentuk ter-pepper dilewati dengan alasan yang bisa dibedakan', async () => {
+test('recovery path: peppered shapes are skipped with a distinguishable reason', async () => {
   const peppered = 'a1'.repeat(32);
   assert.equal(peppered.length, 64);
 
@@ -277,59 +277,59 @@ test('jalur pemulihan: bentuk ter-pepper dilewati dengan alasan yang bisa dibeda
   const skipped = await publishKeyTransparencyEntry({ usernameHash: peppered, ...entry }, { transport });
   assert.equal(skipped.ok, false);
   assert.equal(skipped.reason, 'KT_USERNAME_HASH_LENGTH_INVALID');
-  assert.equal(calls, 0, 'bentuk ter-pepper tidak boleh ditulis ke log');
+  assert.equal(calls, 0, 'peppered shapes must not be written to the log');
 
   clearKtDedupeForTests();
   const published = await publishKeyTransparencyEntry({ usernameHash: USERNAME_HASH_B64, ...entry }, { transport });
-  assert.equal(published.ok, true, `penulisan KT gagal: ${published.reason ?? 'unknown'}`);
+  assert.equal(published.ok, true, `KT write failed: ${published.reason ?? 'unknown'}`);
   assert.equal(calls, 1);
 });
 
-test('wiring: registrasi (keyVersion 1) + pemulihan (keyVersion 2), fire-and-forget, bucket harian', () => {
+test('wiring: registration (keyVersion 1) + recovery (keyVersion 2), fire-and-forget, daily bucket', () => {
   const auth = read('../src/routes/auth.ts');
 
   const calls = auth.match(/void publishKeyTransparencyEntry\(\{[\s\S]*?\n    \}\);/g) ?? [];
-  assert.equal(calls.length, 2, 'dua situs: registrasi + pemulihan akun');
+  assert.equal(calls.length, 2, 'two sites: registration + account recovery');
 
   const versionOne = calls.filter((call) => /keyVersion: KT_KEY_VERSION_REGISTRATION,/.test(call));
   const versionTwo = calls.filter((call) => /keyVersion: KT_KEY_VERSION_RECOVERY,/.test(call));
-  assert.equal(versionOne.length, 1, 'registrasi menulis dengan label registrasi');
-  assert.equal(versionTwo.length, 1, 'pemulihan menulis dengan label pemulihan');
-  assert.doesNotMatch(auth, /keyVersion: [0-9]+,\n\s+updatedAtDay/, 'tidak ada label alur berbentuk angka sihir');
+  assert.equal(versionOne.length, 1, 'registration writes with the registration label');
+  assert.equal(versionTwo.length, 1, 'recovery writes with the recovery label');
+  assert.doesNotMatch(auth, /keyVersion: [0-9]+,\n\s+updatedAtDay/, 'no magic-number flow label');
 
   for (const call of calls) {
-    assert.doesNotMatch(call, /await publishKeyTransparencyEntry/, 'log tidak boleh memblokir respons');
+    assert.doesNotMatch(call, /await publishKeyTransparencyEntry/, 'the log must not block the response');
     assert.match(
       call,
       /updatedAtDay: Math\.floor\(dayBucket\(\)\.getTime\(\) \/ 86_400_000\),/,
-      'updatedAtDay = bucket harian'
+      'updatedAtDay = daily bucket'
     );
     assert.match(call, /pqIdentityKey: Buffer\.from\(pqPublicKey, 'base64url'\),/);
     assert.match(call, /signingKeyV2: Buffer\.from\(signingKeyV2, 'base64url'\),/);
     assert.doesNotMatch(
       call,
       /userId|passwordHash|encryptedPrivateKey|fingerprint|installationTag|req\.ip/,
-      'log publik tidak boleh memuat identitas/rahasia'
+      'the public log must not contain identity/secrets'
     );
   }
 
   let cursor = 0;
-  for (const label of ['registrasi', 'pemulihan'] as const) {
+  for (const label of ['registration', 'recovery'] as const) {
     const publishIndex = auth.indexOf('void publishKeyTransparencyEntry({', cursor);
-    assert.ok(publishIndex > -1, `situs ${label} tidak ditemukan`);
+    assert.ok(publishIndex > -1, `site ${label} not found`);
 
     const writeIndex = auth.lastIndexOf('await prisma.', publishIndex);
     assert.ok(
       writeIndex > -1 && writeIndex < publishIndex,
-      `${label}: penulisan log harus setelah tulisan DB`
+      `${label}: log write must come after the DB write`
     );
-    assert.ok(auth.indexOf('res.', publishIndex) > publishIndex, `${label}: respons setelah penulisan`);
+    assert.ok(auth.indexOf('res.', publishIndex) > publishIndex, `${label}: response after the write`);
 
     cursor = publishIndex + 1;
   }
 });
 
-test('wiring: jalur yang menimpa Device.publicKey = 2 tertulis + 1 dikecualikan + 1 bukan penulisan', () => {
+test('wiring: paths that overwrite Device.publicKey = 2 written + 1 excluded + 1 not a write', () => {
   const srcRoot = join(here, '..', 'src');
   const sources: string[] = [];
   const walk = (dir: string): void => {
@@ -351,30 +351,30 @@ test('wiring: jalur yang menimpa Device.publicKey = 2 tertulis + 1 dikecualikan 
   assert.deepEqual(
     writers,
     ['routes/auth.ts'],
-    'jalur baru yang menimpa kunci identitas: tentukan dulu status log-nya (docs/32 §32.7 poin 2)'
+    'new path overwriting an identity key: decide its log status first (docs/32 §32.7 point 2)'
   );
 
   assert.match(
     readSrc('network/realtimeHandlers.ts'),
     /where: \{ pqPublicKey: Buffer\.from\(/,
-    'realtimeHandlers hanya mencari device dengan kunci itu, bukan menimpanya'
+    'realtimeHandlers only looks up the device with that key, not overwrites it'
   );
 
   for (const logged of ['routes/auth.ts', 'routes/keys.ts'] as const) {
-    assert.match(readSrc(logged), /publishKeyTransparencyEntry\(|publishIdentityKeyChange\(/, `${logged} menulis log`);
+    assert.match(readSrc(logged), /publishKeyTransparencyEntry\(|publishIdentityKeyChange\(/, `${logged} writes the log`);
   }
 
   assert.match(
     readSrc('routes/keys.ts'),
     /markPirSnapshotDirty\('prekey-bundle'\)/,
-    'prekey bundle wajib menandai snapshot PIR basi',
+    'prekey bundles must mark the PIR snapshot stale',
   );
 });
 
 const KT_LIVE_WRITE =
   process.env.NYX_KT_LIVE_WRITE === '1' && Boolean(process.env.KT_V2_SERVER_URL);
 
-test('live: penulisan nyata ke log KT v2 (opt-in NYX_KT_LIVE_WRITE=1)', { skip: !KT_LIVE_WRITE }, async () => {
+test('live: a real write to the KT v2 log (opt-in NYX_KT_LIVE_WRITE=1)', { skip: !KT_LIVE_WRITE }, async () => {
   clearKtDedupeForTests();
   const usernameHash = new Uint8Array(32);
   for (let i = 0; i < 32; i++) usernameHash[i] = (i * 7 + Date.now() % 251) & 0xff;
@@ -383,6 +383,6 @@ test('live: penulisan nyata ke log KT v2 (opt-in NYX_KT_LIVE_WRITE=1)', { skip: 
     validInput({ usernameHash: Buffer.from(usernameHash).toString('base64url') })
   );
 
-  assert.equal(result.ok, true, `penulisan KT gagal: ${result.reason ?? 'unknown'}`);
-  assert.ok(result.treeSize !== null && result.treeSize >= 1n, 'ukuran pohon harus bertambah setelah update');
+  assert.equal(result.ok, true, `KT write failed: ${result.reason ?? 'unknown'}`);
+  assert.ok(result.treeSize !== null && result.treeSize >= 1n, 'the tree size must grow after an update');
 });

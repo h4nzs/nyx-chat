@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { test } from 'node:test';
@@ -20,16 +20,16 @@ import {
 
 const TOKEN = 'A'.repeat(43);
 
-test('bentuk token: 43-char base64url, 256-bit acak', () => {
+test('token shape: 43-char base64url, 256-bit random', () => {
   assert.ok(isOpaqueToken(TOKEN));
-  assert.ok(!isOpaqueToken('A'.repeat(22)), 'token 128-bit lama ditolak');
+  assert.ok(!isOpaqueToken('A'.repeat(22)), 'old 128-bit tokens are rejected');
   assert.ok(!isOpaqueToken('A'.repeat(44)));
   assert.ok(!isOpaqueToken('A'.repeat(42) + '+'));
   assert.ok(!isOpaqueToken(undefined));
 
   const generated = newOpaqueToken();
-  assert.ok(isOpaqueToken(generated), 'token baru berbentuk tepat');
-  assert.notEqual(newOpaqueToken(), generated, 'tidak deterministik');
+  assert.ok(isOpaqueToken(generated), 'the new token has the exact shape');
+  assert.notEqual(newOpaqueToken(), generated, 'not deterministic');
 });
 
 test('hash: SHA-256 hex, deterministik, beda token beda hash', () => {
@@ -39,7 +39,7 @@ test('hash: SHA-256 hex, deterministik, beda token beda hash', () => {
   assert.notEqual(hashGroupToken('B'.repeat(43)), hash);
 });
 
-test('groupTokenMatches: hanya token yang hash-nya cocok (timing-safe compare)', () => {
+test('groupTokenMatches: only a token whose hash matches (timing-safe compare)', () => {
   const stored = hashGroupToken(TOKEN);
   assert.equal(groupTokenMatches(stored, TOKEN), true);
   assert.equal(groupTokenMatches(stored, 'B'.repeat(43)), false);
@@ -47,27 +47,27 @@ test('groupTokenMatches: hanya token yang hash-nya cocok (timing-safe compare)',
   assert.equal(groupTokenMatches(stored, ''), false);
 });
 
-test('evaluateMemberToken: epoch mismatch = stale, grace 24 jam, refresh di 25% terakhir', () => {
+test('evaluateMemberToken: epoch mismatch = stale, 24-hour grace, refresh in the last 25%', () => {
   const now = new Date('2026-10-24T12:00:00Z');
   const inDays = (days: number) => new Date(now.getTime() + days * 86_400_000);
 
   assert.equal(evaluateMemberToken({ tokenEpoch: 2, expiresAt: inDays(7) }, 2, now), 'ok');
   assert.equal(evaluateMemberToken({ tokenEpoch: 1, expiresAt: inDays(7) }, 2, now), 'stale',
-    'epoch lama tidak dihidupkan oleh TTL panjang');
+    'an old epoch is not revived by a long TTL');
   assert.equal(
     evaluateMemberToken({ tokenEpoch: 2, expiresAt: new Date(now.getTime() - TOKEN_REFRESH_GRACE_MS - 1000) }, 2, now),
     'stale',
-    'kedaluwarsa melewati grace = mati'
+    'expired past grace = dead'
   );
   assert.equal(
     evaluateMemberToken({ tokenEpoch: 2, expiresAt: new Date(now.getTime() - 1000) }, 2, now),
     'refresh',
-    'baru saja kedaluwarsa masih boleh pull + refresh'
+    'just expired can still pull + refresh'
   );
   assert.equal(
     evaluateMemberToken({ tokenEpoch: 2, expiresAt: inDays(MEMBER_TOKEN_TTL_MS / 86_400_000 * 0.2) }, 2, now),
     'refresh',
-    'TTL tinggal <25% → klien harus refresh'
+    'TTL left <25% → the client must refresh'
   );
 });
 
@@ -105,23 +105,23 @@ function makeDb (initialEpoch = 0): {
   return { db, state, members };
 }
 
-test('rotateGroupToken: epoch naik, hash token baru tersimpan, token lama mati', async () => {
+test('rotateGroupToken: epoch rises, new token hash stored, old token dies', async () => {
   const { db, state, members } = makeDb(4);
   state.authSecret = hashGroupToken('C'.repeat(43));
 
   const now = new Date('2026-10-24T00:00:00Z');
   const rotated = await rotateGroupToken(db, 'conv-1', now);
   assert.equal(rotated.epoch, 5, 'epoch increment atomik');
-  assert.equal(members[0]!.tokenEpoch, 5, 'baris anggota ikut epoch baru (tidak stale)');
+  assert.equal(members[0]!.tokenEpoch, 5, 'member rows move to the new epoch (not stale)');
   assert.ok(isOpaqueToken(rotated.token));
-  assert.equal(state.authSecret, hashGroupToken(rotated.token), 'yang disimpan hanya hash');
+  assert.equal(state.authSecret, hashGroupToken(rotated.token), 'only the hash is stored');
   assert.equal(groupTokenMatches(state.authSecret, rotated.token), true);
-  assert.equal(groupTokenMatches(state.authSecret, 'C'.repeat(43)), false, 'token era lama langsung mati');
-  assert.equal(rotated.expiresAt.getTime(), groupTokenExpiry(now).getTime(), 'TTL grup 24 jam');
+  assert.equal(groupTokenMatches(state.authSecret, 'C'.repeat(43)), false, 'old-era tokens die immediately');
+  assert.equal(rotated.expiresAt.getTime(), groupTokenExpiry(now).getTime(), 'group TTL 24 hours');
   assert.equal(state.expiresAt?.getTime(), rotated.expiresAt.getTime());
 });
 
-test('rotateGroupToken: dua rotasi berurutan menghasilkan epoch berbeda', async () => {
+test('rotateGroupToken: two consecutive rotations yield different epochs', async () => {
   const { db } = makeDb(0);
   const first = await rotateGroupToken(db, 'conv-1');
   const second = await rotateGroupToken(db, 'conv-1');
@@ -130,7 +130,7 @@ test('rotateGroupToken: dua rotasi berurutan menghasilkan epoch berbeda', async 
   assert.notEqual(first.token, second.token);
 });
 
-test('refreshMemberToken: sliding TTL, tidak mengubah epoch/hash', async () => {
+test('refreshMemberToken: sliding TTL, does not change epoch/hash', async () => {
   let updated: Record<string, unknown> | null = null;
   const db = {
     conversation: {

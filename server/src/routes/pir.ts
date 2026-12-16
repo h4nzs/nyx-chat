@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import express, { type RequestHandler, type Router } from 'express';
@@ -70,7 +70,7 @@ async function forwardSummary(
       (payload.shardCount as number) < 1 ||
       !Number.isSafeInteger(payload.epoch)
     ) {
-      console.warn(`[PIR] ringkasan manifest server ${server.id} tidak valid`);
+      console.warn(`[PIR] manifest summary for server ${server.id} is invalid`);
       incCounter(PIR_MANIFEST_MISMATCH);
       res.status(502).json({ error: PIR_MANIFEST_INVALID });
       return;
@@ -81,7 +81,7 @@ async function forwardSummary(
     res.json({ shardCount: payload.shardCount, epoch: payload.epoch, suite: payload.suite });
   } catch (error) {
     console.warn(
-      '[PIR] ringkasan manifest gagal:',
+      '[PIR] manifest summary failed:',
       error instanceof Error ? error.message : error,
     );
     res.status(503).json({ error: PIR_UNAVAILABLE });
@@ -144,7 +144,7 @@ export default function createPirRouter(
         manifest = parsePirManifest(payload?.manifest);
         signature = typeof payload?.signature === 'string' ? payload.signature : '';
       } catch {
-        console.warn(`[PIR] manifest server ${server.id} bukan manifest v2`);
+        console.warn(`[PIR] manifest for server ${server.id} is not a v2 manifest`);
         incCounter(PIR_MANIFEST_MISMATCH);
         res.status(502).json({ error: PIR_MANIFEST_INVALID });
         return;
@@ -153,7 +153,7 @@ export default function createPirRouter(
         manifest.shard !== shard ||
         !verifyPirManifest(manifest, signature, publicKey)
       ) {
-        console.warn(`[PIR] manifest server ${server.id} shard ${shard} tidak valid`);
+        console.warn(`[PIR] manifest for server ${server.id} shard ${shard} is invalid`);
         incCounter(PIR_MANIFEST_MISMATCH);
         res.status(502).json({ error: PIR_MANIFEST_INVALID });
         return;
@@ -164,7 +164,7 @@ export default function createPirRouter(
       res.json({ manifest, signature });
     } catch (error) {
       console.warn(
-        '[PIR] manifest gagal:',
+        '[PIR] manifest failed:',
         error instanceof Error ? error.message : error,
       );
       res.status(503).json({ error: PIR_UNAVAILABLE });
@@ -224,7 +224,7 @@ export default function createPirRouter(
       res.send(bytes);
     } catch (error) {
       console.warn(
-        '[PIR] query gagal:',
+        '[PIR] query failed:',
         error instanceof Error ? error.message : error,
       );
       recordQueryResult('unavailable', startedAt);

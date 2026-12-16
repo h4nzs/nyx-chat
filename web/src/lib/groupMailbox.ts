@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { api } from '@lib/api';
@@ -130,11 +130,11 @@ export async function postGroupKeyEnvelopes (
   try {
     const written = await postGroupMailboxItems(conversationId, items);
     if (written < items.length) {
-      console.warn(`[Mailbox] ${conversationId}: hanya ${written}/${items.length} item tertulis`);
+      console.warn(`[Mailbox] ${conversationId}: only ${written}/${items.length} items written`);
       return new Set();
     }
   } catch (error) {
-    console.warn('[Mailbox] Post envelope gagal, memakai jalur lama:', error);
+    console.warn('[Mailbox] Envelope post failed, using the old path:', error);
     return new Set();
   }
   return delivered;
@@ -233,7 +233,7 @@ export async function processGroupMailbox (conversationId: string): Promise<numb
         });
         handled += 1;
       } catch (error) {
-        console.warn('[Mailbox] Envelope kunci gagal diproses:', error);
+        console.warn('[Mailbox] Key envelope failed to process:', error);
       }
     }
 
@@ -280,7 +280,7 @@ export function startGroupMailboxLoop (options: GroupMailboxLoopOptions = {}): (
         try {
           await process(conversationId);
         } catch (error) {
-          console.warn(`[Mailbox] Poll gagal untuk ${conversationId}:`, error);
+          console.warn(`[Mailbox] Poll failed for ${conversationId}:`, error);
         }
       }
     } finally {

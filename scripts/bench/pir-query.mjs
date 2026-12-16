@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 /**
@@ -77,7 +77,7 @@ function waitForPort(port, deadline) {
       req.on('error', retry);
     };
     const retry = () => {
-      if (Date.now() > deadline) reject(new Error(`sidecar tidak siap di :${port}`));
+      if (Date.now() > deadline) reject(new Error(`sidecar not ready on :${port}`));
       else setTimeout(attempt, 100);
     };
     attempt();
@@ -177,8 +177,8 @@ async function main() {
   let answered = 0;
   for (let i = 0; i < WARMUP + QUERIES; i += 1) {
     const response = await request(agent, share);
-    if (response.status !== 200) fail(`query #${i} menjawab HTTP ${response.status} (harus 200)`);
-    if (response.length !== RECORD_BYTES) fail(`panjang jawaban ${response.length} B, harus ${RECORD_BYTES} B`);
+    if (response.status !== 200) fail(`query #${i} returned HTTP ${response.status} (must be 200)`);
+    if (response.length !== RECORD_BYTES) fail(`response length ${response.length} B, must be ${RECORD_BYTES} B`);
     if (i >= WARMUP) {
       latencies.push(response.elapsedMs);
       bytes += response.bytes;
@@ -199,16 +199,16 @@ async function main() {
 
   console.log(`\nXOR-PIR bench — S=${SLOTS}, R=${RECORD_BYTES}, ${answered} query (+${WARMUP} warmup)`);
   console.log(`  p50 ${p50.toFixed(3)} ms  p95 ${p95.toFixed(3)} ms  p99 ${p99.toFixed(3)} ms  rata-rata ${mean.toFixed(3)} ms`);
-  console.log(`  trafik ${bytesPerQuery.toFixed(0)} B/query (share ${share.length} B + jawaban ${RECORD_BYTES} B)`);
+  console.log(`  traffic ${bytesPerQuery.toFixed(0)} B/query (share ${share.length} B + response ${RECORD_BYTES} B)`);
   console.log(`  RSS sidecar ${(rss / 1024 / 1024).toFixed(1)} MiB, shard ${(shardBytes / 1024 / 1024).toFixed(1)} MiB, rasio ${rssRatio?.toFixed(2) ?? 'n/a'}x`);
-  console.log(`  batas regresi: p95 < ${MAX_P95_MS} ms, <= ${MAX_BYTES} B/query, RSS <= ${MAX_RSS_RATIO}x`);
+  console.log(`  regression limits: p95 < ${MAX_P95_MS} ms, <= ${MAX_BYTES} B/query, RSS <= ${MAX_RSS_RATIO}x`);
 
   const problems = [];
   if (p95 >= MAX_P95_MS) problems.push(`p95 ${p95.toFixed(3)} ms >= ${MAX_P95_MS} ms`);
   if (bytesPerQuery > MAX_BYTES) problems.push(`${bytesPerQuery.toFixed(0)} B/query > ${MAX_BYTES} B`);
   if (rssRatio && rssRatio > MAX_RSS_RATIO) problems.push(`RSS ${rssRatio.toFixed(2)}x > ${MAX_RSS_RATIO}x`);
-  if (problems.length > 0) fail(`di luar batas regresi: ${problems.join('; ')}`);
-  console.log('✅ dalam batas regresi.\n');
+  if (problems.length > 0) fail(`outside regression limits: ${problems.join('; ')}`);
+  console.log('✅ within regression limits.\n');
   // The keep-alive agent holds the event loop; without an explicit exit the process
   // hangs after printing (seen as `timeout` exit 124 in CI).
   process.exit(0);

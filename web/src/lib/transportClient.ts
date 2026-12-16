@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { EventEmitter } from 'eventemitter3';
@@ -164,8 +164,8 @@ export class NyxWebTransportClient extends EventEmitter<TransportEvents> {
     }
     if (!resolveTransportUrl(url)) {
       console.info(
-        '[Transport] VITE_TRANSPORT_URL tidak diset (dan VITE_API_URL relatif) — ' +
-          'WebTransport dilewati, memakai WebSocket.'
+        '[Transport] VITE_TRANSPORT_URL is not set (and VITE_API_URL is relative) — ' +
+          'WebTransport skipped, using WebSocket.'
       );
       this.mode = 'wss';
       this.connectWss();
@@ -252,7 +252,7 @@ export class NyxWebTransportClient extends EventEmitter<TransportEvents> {
     socket.on('capabilities', (caps: unknown) => {
       const parsed = sanitizeCapabilityList(caps);
       if (!parsed) {
-        console.warn('[Transport] Balasan kapabilitas WSS tidak sah — diabaikan (mode legacy).');
+        console.warn('[Transport] Invalid WSS capability reply — ignored (legacy mode).');
         return;
       }
       this.finishCapabilityNegotiation(
@@ -268,7 +268,7 @@ export class NyxWebTransportClient extends EventEmitter<TransportEvents> {
 
     socket.on('connect_error', (err: Error) => {
       const message = err?.message || 'connect_error';
-      console.warn(`[Transport] WebSocket ditolak gateway: ${message}`);
+      console.warn(`[Transport] WebSocket rejected by the gateway: ${message}`);
       this.emit('connect_error', message);
     });
 
@@ -441,12 +441,12 @@ export class NyxWebTransportClient extends EventEmitter<TransportEvents> {
       const message: MainToTransportWorker = { type: 'CAPABILITY_HELLO', payload };
       this.worker.postMessage(message, [payload.buffer]);
     } catch (e) {
-      console.warn('[Transport] Gagal mengirim HELLO kapabilitas:', e);
+      console.warn('[Transport] Failed to send capability HELLO:', e);
     }
     this.helloTimer = setTimeout(() => {
       this.helloTimer = null;
       resetCapabilityState(true);
-      console.info('[Transport] Tidak ada balasan HELLO — jalan dalam mode legacy (tanpa kapabilitas).');
+      console.info('[Transport] No HELLO reply — running in legacy mode (no capabilities).');
       this.emit('capabilities', []);
     }, HELLO_ACK_TIMEOUT_MS);
   }
@@ -456,7 +456,7 @@ export class NyxWebTransportClient extends EventEmitter<TransportEvents> {
     resetCapabilityState(false);
     this.helloTimer = setTimeout(() => {
       this.helloTimer = null;
-      console.info('[Transport] Gateway WSS tidak membalas kapabilitas — jalan dalam mode legacy (tanpa kapabilitas).');
+      console.info('[Transport] WSS gateway did not reply with capabilities — running in legacy mode (no capabilities).');
       this.finishCapabilityNegotiation([], 'wss');
     }, HELLO_ACK_TIMEOUT_MS);
   }
@@ -465,7 +465,7 @@ export class NyxWebTransportClient extends EventEmitter<TransportEvents> {
     negotiatedCapabilities = agreed;
     capabilityNegotiationDone = true;
     this.clearHelloTimer();
-    const protocol = negotiatedProtocolVersion > 0 ? ` protokol v${negotiatedProtocolVersion}` : '';
+    const protocol = negotiatedProtocolVersion > 0 ? ` protocol v${negotiatedProtocolVersion}` : '';
     console.info(
       `[Transport] Kapabilitas ${source}${protocol} dinegosiasikan: ${agreed.length > 0 ? agreed.join(', ') : '—'}`
     );
@@ -475,7 +475,7 @@ export class NyxWebTransportClient extends EventEmitter<TransportEvents> {
   private handleCapabilityHelloReply(payload: BinaryPayload): void {
     const parsed = parseTransportHello(payload);
     if (!parsed) {
-      console.warn('[Transport] Balasan HELLO tidak sah — diabaikan (mode legacy).');
+      console.warn('[Transport] Invalid HELLO reply — ignored (legacy mode).');
       return;
     }
     const agreed = negotiateCapabilities(ANNOUNCED_CLIENT_CAPABILITIES, parsed.caps);
@@ -530,17 +530,17 @@ export class NyxWebTransportClient extends EventEmitter<TransportEvents> {
     });
 
     if (decision.shouldSwitchToWss) {
-      console.info(`[Transport] WebTransport gagal ${this.wtFailCount}x berturut-turut, beralih ke WebSocket fallback.`);
+      console.info(`[Transport] WebTransport failed ${this.wtFailCount} times in a row, switching to the WebSocket fallback.`);
       if (import.meta.env.DEV) {
         console.info(
-          `[Transport] DEV: cek VITE_TRANSPORT_CERT_HASH vs hash yang dicetak sidecar ` +
-            `(sertifikat lokal masa berlaku 10 hari; sidecar merotasi & mencetak hash baru saat kedaluwarsa).`
+          `[Transport] DEV: check VITE_TRANSPORT_CERT_HASH against the hash printed by the sidecar ` +
+            `(local certificate valid for 10 days; the sidecar rotates and prints a new hash when it expires).`
         );
       }
       this.mode = 'wss';
       this.connectWss();
     } else if (decision.shouldRetryWt) {
-      console.info(`[Transport] Percobaan WebTransport ke-${this.wtFailCount} gagal, mencoba ulang...`);
+      console.info(`[Transport] WebTransport attempt ${this.wtFailCount} failed, retrying...`);
       void this.connectWt(this.lastConnectParams.url, this.lastConnectParams.token, this.lastConnectParams.certificateHash);
     }
   }
@@ -609,7 +609,7 @@ export class NyxWebTransportClient extends EventEmitter<TransportEvents> {
       case 'noop':
         if (!this.silentNoopOpcodes.has(opCode)) {
           this.silentNoopOpcodes.add(opCode);
-          console.info(`[Transport] WebSocket fallback: opCode 0x${opCode.toString(16)} tidak didukung, diabaikan.`);
+          console.info(`[Transport] WebSocket fallback: opCode 0x${opCode.toString(16)} is not supported, ignored.`);
         }
         break;
     }
@@ -755,7 +755,7 @@ export async function emitGroupKeyDistribution(conversationId: string, keys: { u
   try {
     const { sendGroupKeyDistributionPairwise } = await import('../utils/crypto');
     const { pairwise } = await sendGroupKeyDistributionPairwise(conversationId, keys);
-    if (pairwise > 0) console.debug(`[T2] ${pairwise} envelope(s) dikirim via pairwise session`);
+    if (pairwise > 0) console.debug(`[T2] ${pairwise} envelope(s) sent via pairwise session`);
   } catch (e) {
     throw e instanceof Error ? e : new Error('Failed to distribute keys');
   }

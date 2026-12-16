@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { execFileSync } from 'node:child_process';
@@ -24,7 +24,7 @@ const goAvailable = ((): boolean => {
     execFileSync('go', ['version'], { stdio: 'ignore' });
     return true;
   } catch (error) {
-    console.warn('[interop] toolchain Go tidak tersedia —', (error as Error).message);
+    console.warn('[interop] Go toolchain not available —', (error as Error).message);
     return false;
   }
 })();
@@ -55,7 +55,7 @@ const bob = vector.bob as Record<string, { publicKey: string; privateKey: string
 const plaintextBytes = (text: string) => new Uint8Array(Array.from(text, (c) => c.charCodeAt(0)));
 
 describe.skipIf(!goAvailable)('interop NYX → oracle (Go: circl + x/crypto)', () => {
-  it('ratchet + AEAD dua arah: oracle membuka ciphertext NYX, NYX membuka ciphertext oracle', async () => {
+  it('two-way ratchet + AEAD: the oracle opens NYX ciphertext, NYX opens oracle ciphertext', async () => {
     const sessionKey = b64uToBytes((vector.sessionKey as string));
     const plaintext = 'interop-nyx-frozen-ratchet-v1';
     const plaintextInput = plaintextBytes(plaintext);
@@ -97,7 +97,7 @@ describe.skipIf(!goAvailable)('interop NYX → oracle (Go: circl + x/crypto)', (
     expect(new TextDecoder().decode(trimPaddedPlaintext(openedByNyx))).toBe(plaintext);
   }, INTEROP_TIMEOUT_MS);
 
-  it('kontrol negatif: message key salah → oracle TIDAK bisa membuka ciphertext NYX', async () => {
+  it('negative control: wrong message key → the oracle CANNOT open NYX ciphertext', async () => {
     const sessionKey = b64uToBytes((vector.sessionKey as string));
     const initialState = await callWorker<Record<string, unknown>>('dr_init_alice', {
       sk: sessionKey,
@@ -105,7 +105,7 @@ describe.skipIf(!goAvailable)('interop NYX → oracle (Go: circl + x/crypto)', (
     });
     const encrypted = await callWorker<{ ciphertext: Uint8Array; mk: Uint8Array }>('dr_ratchet_encrypt', {
       serializedState: initialState,
-      plaintext: plaintextBytes('kontrol-negatif'),
+      plaintext: plaintextBytes('negative-control'),
     });
     const wrongKey = new Uint8Array(encrypted.mk);
     wrongKey[31] = wrongKey[31]! ^ 0x01;
@@ -117,7 +117,7 @@ describe.skipIf(!goAvailable)('interop NYX → oracle (Go: circl + x/crypto)', (
       ckS: initialState.CKs as string,
       messageKey: bytesToB64u(wrongKey),
       ciphertext: bytesToB64u(encrypted.ciphertext),
-      plaintext: 'kontrol-negatif',
+      plaintext: 'negative-control',
     });
     expect(reply.ok).toBe(false);
 

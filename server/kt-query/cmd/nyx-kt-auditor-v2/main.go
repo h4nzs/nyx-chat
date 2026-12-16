@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 package main
@@ -70,46 +70,46 @@ func parseFlags(args []string) (options, error) {
 	flags := flag.NewFlagSet("nyx-kt-auditor", flag.ContinueOnError)
 	flags.SetOutput(os.Stderr)
 	flags.StringVar(&parsed.name, "name", envOr("NYX_KT_V2_AUDITOR_NAME", ""),
-		"nama auditor; harus punya entri di `api.auditors` config log")
+		"auditor name; must have an entry in the log config `api.auditors`")
 	flags.StringVar(&parsed.keyFile, "key-file", envOr("NYX_KT_V2_AUDITOR_KEY_FILE", ""),
-		"berkas berisi seed ML-DSA-65 auditor (64 karakter hex = 32 byte, mode 0600)")
+		"file with the auditor ML-DSA-65 seed (64 hex characters = 32 bytes, mode 0600)")
 	flags.StringVar(&parsed.stateFile, "state-file", envOr("NYX_KT_V2_AUDITOR_STATE_FILE", "/var/lib/nyx/kt-auditor-v2/state.json"),
-		"berkas state auditor (JSON bertanda tangan; dibuat bila belum ada)")
+		"auditor state file (signed JSON; created if absent)")
 	flags.StringVar(&parsed.readURL, "read-url", envOr("NYX_KT_V2_QUERY_URL", "http://127.0.0.1:8089"),
-		"basis URL layanan baca (dipakai untuk mengambil /config)")
+		"read service base URL (used to fetch /config)")
 	flags.StringVar(&parsed.auditorAddr, "auditor-addr", envOr("NYX_KT_V2_AUDITOR_ADDR", "127.0.0.1:8087"),
-		"alamat gRPC layanan auditor log")
+		"log auditor service gRPC address")
 	flags.StringVar(&parsed.metricsAddr, "metrics-addr", envOr("NYX_KT_V2_AUDITOR_METRICS_ADDR", "127.0.0.1:9469"),
-		"alamat exporter /metrics (loopback WAJIB; \"0\" = matikan)")
+		"exporter address /metrics (loopback REQUIRED; \"0\" = off)")
 	flags.Uint64Var(&parsed.batchSize, "batch-size", envUint("NYX_KT_V2_AUDITOR_BATCH_SIZE", auditMaxBatchSize),
-		"jumlah update per permintaan Audit (maksimum 1000, batas upstream)")
+		"number of updates per Audit request (max 1000, upstream limit)")
 	flags.DurationVar(&parsed.interval, "interval", envDuration("NYX_KT_V2_AUDITOR_INTERVAL", time.Minute),
-		"jeda antar putaran audit")
+		"delay between audit rounds")
 	flags.DurationVar(&parsed.signatureInterval, "signature-interval", envDuration("NYX_KT_V2_AUDITOR_SIGNATURE_INTERVAL", time.Hour),
-		"irama mengirim tree head bertanda tangan (0 = setiap putaran)")
+		"cadence for sending the signed tree head (0 = every round)")
 	flags.Uint64Var(&parsed.signaturePageSize, "signature-page-size", envUint("NYX_KT_V2_AUDITOR_SIGNATURE_PAGE_SIZE", 1_000_000),
-		"jumlah update yang memicu pengiriman tree head")
+		"number of updates that trigger sending a tree head")
 	flags.BoolVar(&parsed.once, "once", false,
-		"proses semua update yang tersedia, kirim SATU tree head di akhir, lalu keluar (drill/verifikasi)")
+		"process every available update, send ONE tree head at the end, then exit (drill/verification)")
 	flags.BoolVar(&parsed.check, "check", false,
-		"periksa config layanan + koneksi layanan auditor, lalu keluar (tidak menyentuh state)")
+		"check service config + auditor service connection, then exit (does not touch state)")
 	flags.BoolVar(&parsed.printPublicKey, "print-public-key", false,
-		"cetak kunci publik auditor (hex) + baris `api.auditors` yang siap ditempel, lalu keluar")
+		"print the auditor public key (hex) + a ready-to-paste `api.auditors` line, then exit")
 	flags.Usage = func() {
-		fmt.Fprint(os.Stderr, `nyx-kt-auditor-v2 — auditor pihak ketiga (ML-DSA-65) untuk log KT NYX v2
+		fmt.Fprint(os.Stderr, `nyx-kt-auditor-v2 — third-party auditor (ML-DSA-65) for the NYX KT v2 log
 
-  nyx-kt-auditor-v2 -name <nama> -key-file <berkas> [-state-file <berkas>]
+  nyx-kt-auditor-v2 -name <name> -key-file <file> [-state-file <file>]
                     [-read-url http://127.0.0.1:8089] [-auditor-addr 127.0.0.1:8087]
                     [-metrics-addr 127.0.0.1:9469]
                     [-batch-size 1000] [-interval 1m] [-signature-interval 1h]
                     [-signature-page-size 1000000] [-once] [-check] [-print-public-key]
 
-Semua flag bisa lewat env: NYX_KT_V2_AUDITOR_NAME, NYX_KT_V2_AUDITOR_KEY_FILE,
+Every flag can also come from env: NYX_KT_V2_AUDITOR_NAME, NYX_KT_V2_AUDITOR_KEY_FILE,
 NYX_KT_V2_AUDITOR_STATE_FILE, NYX_KT_V2_QUERY_URL, NYX_KT_V2_AUDITOR_ADDR,
 NYX_KT_V2_AUDITOR_METRICS_ADDR, dst.
 
-Keluar dengan status ≠ 0 bila config layanan bukan mode 3, kunci auditor tidak
-terdaftar di config, atau update tidak bisa diverifikasi.
+Exits with status ≠ 0 if the service config is not mode 3, the auditor key is
+not registered in the config, or an update cannot be verified.
 `)
 		flags.PrintDefaults()
 	}
@@ -117,13 +117,13 @@ terdaftar di config, atau update tidak bisa diverifikasi.
 		return parsed, err
 	}
 	if parsed.name == "" {
-		return parsed, errors.New("flag -name wajib diisi (nama auditor di `api.auditors`)")
+		return parsed, errors.New("flag -name is required (auditor name in `api.auditors`)")
 	}
 	if parsed.keyFile == "" {
-		return parsed, errors.New("flag -key-file wajib diisi (seed ML-DSA-65 auditor)")
+		return parsed, errors.New("flag -key-file is required (auditor ML-DSA-65 seed)")
 	}
 	if parsed.stateFile == "" && !parsed.check {
-		return parsed, errors.New("flag -state-file wajib diisi")
+		return parsed, errors.New("flag -state-file is required")
 	}
 	return parsed, nil
 }
@@ -145,7 +145,7 @@ func run(parsed options) error {
 	if err != nil {
 		return err
 	}
-	log.Printf("config=%s mode=%d kunci auditor %q cocok dengan yang terdaftar",
+	log.Printf("config=%s mode=%d auditor key %q matches the registered one",
 		parsed.readURL, config.Mode, parsed.name)
 
 	conn, err := dialAuditor(parsed.auditorAddr, parsed.name)
@@ -202,23 +202,23 @@ func run(parsed options) error {
 func loadAuditorKey(path string) (*mldsa.PrivateKey, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("baca kunci auditor %s: %w", path, err)
+		return nil, fmt.Errorf("read auditor key %s: %w", path, err)
 	}
 	if info, err := os.Stat(path); err == nil && info.Mode().Perm()&0o077 != 0 {
-		log.Printf("peringatan: %s bermode %04o — sebaiknya 0600", path, info.Mode().Perm())
+		log.Printf("warning: %s has mode %04o — should be 0600", path, info.Mode().Perm())
 	}
 
 	trimmed := strings.TrimPrefix(strings.TrimSpace(string(raw)), "0x")
 	seed, err := hex.DecodeString(trimmed)
 	if err != nil {
-		return nil, fmt.Errorf("kunci auditor %s bukan hex: %w", path, err)
+		return nil, fmt.Errorf("auditor key %s is not hex: %w", path, err)
 	}
 	if len(seed) != mldsa.PrivateKeySize {
-		return nil, fmt.Errorf("kunci auditor %s %d byte, ingin %d (seed ML-DSA-65)", path, len(seed), mldsa.PrivateKeySize)
+		return nil, fmt.Errorf("auditor key %s is %d bytes, want %d (ML-DSA-65 seed)", path, len(seed), mldsa.PrivateKeySize)
 	}
 	key, err := mldsa.NewPrivateKey(mldsa.MLDSA65(), seed)
 	if err != nil {
-		return nil, fmt.Errorf("kunci auditor %s tidak sah: %w", path, err)
+		return nil, fmt.Errorf("auditor key %s is invalid: %w", path, err)
 	}
 	return key, nil
 }
@@ -249,12 +249,12 @@ func fetchPublicConfig(base, name string, publicKey *mldsa.PublicKey) (*transpar
 		return nil, fmt.Errorf("GET /config: urai JSON: %w", err)
 	}
 	if payload.ABIVersion != 2 || payload.ValueFormat != "nyx-kt-value-v2" {
-		return nil, fmt.Errorf("layanan bukan log KT v2 (abiVersion=%d valueFormat=%q) — "+
+		return nil, fmt.Errorf("service is not a KT v2 log (abiVersion=%d valueFormat=%q) — "+
 			"arahkan -read-url ke nyx-kt-query-v2", payload.ABIVersion, payload.ValueFormat)
 	}
 	if transparency.DeploymentMode(payload.Mode) != transparency.ThirdPartyAuditing {
-		return nil, fmt.Errorf("layanan berjalan di mode %d, bukan 3 (ThirdPartyAuditing) — "+
-			"tambahkan auditor ke `api.auditors` di config log lalu restart layanan", payload.Mode)
+		return nil, fmt.Errorf("service runs in mode %d, not 3 (ThirdPartyAuditing) — "+
+			"add the auditor to `api.auditors` in the log config then restart the service", payload.Mode)
 	}
 
 	sigKey, err := parseMLDSAPublicKey(payload.SignatureKey)
@@ -277,8 +277,8 @@ func fetchPublicConfig(base, name string, publicKey *mldsa.PublicKey) (*transpar
 		auditors[fmt.Sprintf("config-%d", index)] = key
 	}
 	if !found {
-		return nil, fmt.Errorf("kunci publik auditor ini tidak ada di %d kunci yang terdaftar di config log — "+
-			"periksa entri `api.auditors` untuk %q", len(payload.AuditorKeys), name)
+		return nil, fmt.Errorf("this auditor public key is not among the %d keys registered in the log config — "+
+			"check the `api.auditors` entry for %q", len(payload.AuditorKeys), name)
 	}
 
 	return &transparency.PublicConfig{
@@ -291,14 +291,14 @@ func fetchPublicConfig(base, name string, publicKey *mldsa.PublicKey) (*transpar
 func parseMLDSAPublicKey(value string) (*mldsa.PublicKey, error) {
 	raw, err := hex.DecodeString(value)
 	if err != nil {
-		return nil, fmt.Errorf("bukan hex: %w", err)
+		return nil, fmt.Errorf("not hex: %w", err)
 	}
 	if len(raw) != transparency.MLDSA65PublicKeySize {
-		return nil, fmt.Errorf("%d byte, ingin %d", len(raw), transparency.MLDSA65PublicKeySize)
+		return nil, fmt.Errorf("%d bytes, want %d", len(raw), transparency.MLDSA65PublicKeySize)
 	}
 	key, err := mldsa.NewPublicKey(mldsa.MLDSA65(), raw)
 	if err != nil {
-		return nil, fmt.Errorf("tidak sah: %w", err)
+		return nil, fmt.Errorf("invalid: %w", err)
 	}
 	return key, nil
 }
@@ -311,7 +311,7 @@ func dialAuditor(addr, name string) (*grpc.ClientConn, error) {
 		}),
 	)
 	if err != nil {
-		return nil, fmt.Errorf("sambung layanan auditor %s: %w", addr, err)
+		return nil, fmt.Errorf("connect auditor service %s: %w", addr, err)
 	}
 	return conn, nil
 }
@@ -330,7 +330,7 @@ func envUint(name string, fallback uint64) uint64 {
 	}
 	parsed, err := parseUint(raw)
 	if err != nil {
-		log.Printf("env %s tidak sah (%q), memakai %d", name, raw, fallback)
+		log.Printf("env %s invalid (%q), using %d", name, raw, fallback)
 		return fallback
 	}
 	return parsed
@@ -351,7 +351,7 @@ func envDuration(name string, fallback time.Duration) time.Duration {
 	}
 	parsed, err := time.ParseDuration(raw)
 	if err != nil {
-		log.Printf("env %s tidak sah (%q), memakai %s", name, raw, fallback)
+		log.Printf("env %s invalid (%q), using %s", name, raw, fallback)
 		return fallback
 	}
 	return parsed

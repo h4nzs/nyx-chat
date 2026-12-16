@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { test } from 'node:test';
@@ -49,7 +49,7 @@ async function withRelay<T>(gatewayTarget: string, fn: (baseUrl: string) => Prom
   }
 }
 
-test('relay: meneruskan byte amplop apa adanya + TIDAK meneruskan header klien', async () => {
+test('relay: forwards envelope bytes as-is + does NOT forward client headers', async () => {
   await withServer(
     (_req, res) => {
       res.writeHead(200, { 'content-type': 'message/ohttp-res' });
@@ -62,7 +62,7 @@ test('relay: meneruskan byte amplop apa adanya + TIDAK meneruskan header klien',
           method: 'POST',
           headers: {
             'content-type': 'application/octet-stream',
-            cookie: 'at=rahasia; rt=rahasia',
+            cookie: 'at=secret; rt=secret',
             authorization: 'Bearer token-palsu',
             'x-forwarded-for': '203.0.113.99',
             'user-agent': 'nyx-test-agent',
@@ -78,17 +78,17 @@ test('relay: meneruskan byte amplop apa adanya + TIDAK meneruskan header klien',
         const seen = captured[0]!;
         assert.equal(seen.method, 'POST');
         assert.deepEqual(seen.body, payload, 'amplop identik byte-per-byte');
-        assert.equal(seen.headers['content-type'], 'message/ohttp-req', 'content-type relay, bukan milik klien');
+        assert.equal(seen.headers['content-type'], 'message/ohttp-req', 'relay content-type, not the client\'s');
         for (const forbidden of ['cookie', 'authorization', 'x-forwarded-for']) {
-          assert.equal(seen.headers[forbidden], undefined, `header ${forbidden} tidak boleh diteruskan`);
+          assert.equal(seen.headers[forbidden], undefined, `header ${forbidden} must not be forwarded`);
         }
-        assert.notEqual(seen.headers['user-agent'], 'nyx-test-agent', 'UA klien tidak diteruskan');
+        assert.notEqual(seen.headers['user-agent'], 'nyx-test-agent', 'client UA is not forwarded');
       });
     }
   );
 });
 
-test('relay: status gateway diteruskan (bukan selalu 200)', async () => {
+test('relay: the gateway status is forwarded (not always 200)', async () => {
   await withServer(
     (_req, res) => {
       res.writeHead(429, { 'content-type': 'application/json' });
@@ -104,30 +104,30 @@ test('relay: status gateway diteruskan (bukan selalu 200)', async () => {
   );
 });
 
-test('relay: body kosong ditolak sebelum menyentuh gateway', async () => {
+test('relay: empty body rejected before touching the gateway', async () => {
   await withServer(
     (_req, res) => res.end('should-not-be-called'),
     async (gatewayUrl, captured) => {
       await withRelay(gatewayUrl, async (relayUrl) => {
         const response = await fetch(`${relayUrl}/relay`, { method: 'POST' });
         assert.equal(response.status, 400);
-        assert.equal(captured.length, 0, 'gateway tidak dipanggil untuk body kosong');
+        assert.equal(captured.length, 0, 'the gateway is not called for an empty body');
       });
     }
   );
 });
 
-test('relay: upstream gagal = 502 tanpa membocorkan detail internal', async () => {
+test('relay: upstream failure = 502 without leaking internal details', async () => {
   await withRelay('http://127.0.0.1:1', async (relayUrl) => {
     const response = await fetch(`${relayUrl}/relay`, { method: 'POST', body: Buffer.from([1, 2, 3]) });
     assert.equal(response.status, 502);
     const text = await response.text();
     assert.match(text, /OHTTP_UPSTREAM_FAILED/);
-    assert.doesNotMatch(text, /127\.0\.0\.1|ECONNREFUSED|port/i, 'detail internal tidak boleh keluar');
+    assert.doesNotMatch(text, /127\.0\.0\.1|ECONNREFUSED|port/i, 'internal details must not leak');
   });
 });
 
-test('relay: healthz ada dan tidak menyentuh upstream', async () => {
+test('relay: healthz exists and does not touch upstream', async () => {
   await withServer(
     (_req, res) => res.end('nope'),
     async (gatewayUrl, captured) => {
@@ -136,23 +136,23 @@ test('relay: healthz ada dan tidak menyentuh upstream', async () => {
         assert.equal(response.status, 200);
         const body = (await response.json()) as { ok: boolean; upstream: string };
         assert.equal(body.ok, true);
-        assert.match(body.upstream, /127\.0\.0\.1/, 'status menyebut tujuan tanpa rahasia');
+        assert.match(body.upstream, /127\.0\.0\.1/, 'status names the target without secrets');
         assert.equal(captured.length, 0);
       });
     }
   );
 });
 
-test('relay: target non-loopback ditolak saat start (bukan open proxy)', () => {
-  assert.throws(() => assertLoopbackGateway('https://example.com/gateway'), /harus loopback/);
-  assert.throws(() => assertLoopbackGateway('not-a-url'), /bukan URL/);
-  assert.throws(() => createOhttpRelayApp({ gatewayTarget: 'http://10.0.0.5:4000/gw' }), /harus loopback/);
+test('relay: a non-loopback target is rejected at start (not an open proxy)', () => {
+  assert.throws(() => assertLoopbackGateway('https://example.com/gateway'), /must be loopback/);
+  assert.throws(() => assertLoopbackGateway('not-a-url'), /is not a valid URL/);
+  assert.throws(() => createOhttpRelayApp({ gatewayTarget: 'http://10.0.0.5:4000/gw' }), /must be loopback/);
   assert.equal(assertLoopbackGateway('http://127.0.0.1:4000/api/ohttp/gateway').port, '4000');
   assert.equal(assertLoopbackGateway('http://localhost:4101/relay').hostname, 'localhost');
 });
 
-test('relay: host Docker dipercaya hanya bila disebut eksplisit', () => {
-  assert.throws(() => assertLoopbackGateway('http://server:4000/api/ohttp/gateway'), /harus loopback/);
+test('relay: the Docker host is trusted only when named explicitly', () => {
+  assert.throws(() => assertLoopbackGateway('http://server:4000/api/ohttp/gateway'), /must be loopback/);
 
   assert.equal(
     assertLoopbackGateway('http://server:4000/api/ohttp/gateway', ['server']).hostname,
@@ -160,7 +160,7 @@ test('relay: host Docker dipercaya hanya bila disebut eksplisit', () => {
   );
   assert.throws(
     () => assertLoopbackGateway('http://evil.internal:4000/gw', ['server']),
-    /harus loopback/
+    /must be loopback/
   );
   assert.equal(assertLoopbackGateway('http://SERVER:4000/gw', ['  ', 'Server']).hostname, 'server');
 });

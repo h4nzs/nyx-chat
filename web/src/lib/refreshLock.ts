@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { isSwMutexAvailable, withSwMutex } from './swMutexClient';
@@ -23,7 +23,7 @@ export async function runExclusive<T>(fn: () => Promise<T>): Promise<T> {
       timeoutMs: SW_MUTEX_ACQUIRE_TIMEOUT_MS,
     });
     if (result.ok) return result.value;
-    console.warn('[refreshLock] Mutex SW gagal/timeout — jatuh ke fallback localStorage.');
+    console.warn('[refreshLock] SW mutex failed/timeout — falling back to localStorage.');
   }
 
   const token = crypto.randomUUID();

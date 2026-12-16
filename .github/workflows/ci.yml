@@ -43,7 +43,7 @@ jobs:
         with:
           go-version-file: server/kt-query/go.mod
           cache-dependency-path: server/kt-query/go.sum
-      - name: Build & test log KT v2 dari vendor (Go)
+      - name: Build & test KT v2 log from vendor (Go)
         working-directory: server/kt-query
         run: |
           go build ./...
@@ -77,7 +77,7 @@ jobs:
   # hashes with `packages/wasm-artifacts.json`. Before the sources were in the repo
   # this check was impossible; now it is possible, and required.
   wasm:
-    name: WASM reproducible (rebuild dari vendor + bandingkan hash)
+    name: WASM reproducible (rebuild from vendor + compare hash)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -92,7 +92,7 @@ jobs:
       # protoc is a build dependency of `spqr` and `keytrans-v2` (prost-build).
       - name: Install protoc
         run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
-      - name: Rebuild dari vendor + verifikasi hash manifest
+      - name: Rebuild from vendor + verify manifest hash
         run: bash scripts/wasm-repro-build.sh --verify
 
   unit:
@@ -330,7 +330,7 @@ jobs:
           go build ./...
           go vet ./...
           go test ./... -v
-      - name: Gate drift vektor (oracle vs berkas ter-commit)
+      - name: Vector drift gate (oracle vs committed file)
         working-directory: tools/dr-oracle
         run: go run . -check
       - name: Build shared package
@@ -370,7 +370,7 @@ jobs:
       # `server/src/utils/keyTransparency.ts`.
       - name: Build shared package
         run: pnpm --filter @nyx/shared run build
-      - name: Drill pemulihan KT v2
+      - name: KT v2 recovery drill
         run: bash scripts/kt-v2-restore-drill.sh
 
   audit:
@@ -398,7 +398,7 @@ jobs:
       - name: Overrides pnpm berlaku
         run: node scripts/check-overrides.mjs
       # Reject actions pinned to a moving ref (`@master`/`@main`).
-      - name: Pin action (tidak ada ref bergerak)
+      - name: Action pins (no moving refs)
         run: node scripts/check-actions-pins.mjs
 
   e2e-shards:
@@ -447,7 +447,7 @@ jobs:
           PUPPETEER_SKIP_DOWNLOAD: 'true'
       # One DB per shard: the service only creates `ci_db`, and each shard uses its own
       # so two concurrent jobs do not wipe each other's test data.
-      - name: Buat DB shard
+      - name: Create shard DB
         env:
           PGPASSWORD: ci
         run: |
@@ -486,7 +486,7 @@ jobs:
           path: web/blob-report
           if-no-files-found: warn
           retention-days: 7
-      - name: Upload artifact Playwright saat gagal
+      - name: Upload Playwright artifact on failure
         if: failure()
         uses: actions/upload-artifact@v7
         with:
@@ -575,7 +575,7 @@ jobs:
       # The separate step stays so the X3DH v2 / group `sigV:2` / burner PQ-only paths
       # have automated proof; the main suite covers the same flow, which is no longer
       # v1 by default.
-      - name: Run E2E PQ v2 (PQ-only, tanpa gerbang)
+      - name: Run PQ v2 E2E (PQ-only, no gate)
         working-directory: web
         env:
           # This job does not run the Rust sidecar; force WSS like the main E2E step.
@@ -629,14 +629,14 @@ jobs:
           cd .. && PROMTOOL_VERSION=3.15.0 bash scripts/drill-alerts.sh
       # The API process log started by the step above — without it a drill/scrape
       # failure only shows as "curl failed".
-      - name: Dump log API saat gagal
+      - name: Dump API logs on failure
         if: failure()
         run: |
           echo '--- /tmp/nyx-api.live.log ---'
-          tail -n 200 /tmp/nyx-api.live.log 2>/dev/null || echo '(tidak ada log API)'
-          echo '--- port TCP yang listen ---'
+          tail -n 200 /tmp/nyx-api.live.log 2>/dev/null || echo '(no API log)'
+          echo '--- listening TCP ports ---'
           ss -ltnp 2>/dev/null || true
-      - name: Upload artifact Playwright saat gagal
+      - name: Upload Playwright artifact on failure
         if: failure()
         uses: actions/upload-artifact@v7
         with:
@@ -666,7 +666,7 @@ jobs:
         run: pnpm install --frozen-lockfile --reporter=append-only
         env:
           PUPPETEER_SKIP_DOWNLOAD: 'true'
-      - name: Unduh blob report semua shard
+      - name: Download report blobs for all shards
         uses: actions/download-artifact@v7
         with:
           pattern: e2e-blob-*
@@ -681,7 +681,7 @@ jobs:
       # report: the core test count must not shrink, required tests must really run, and
       # every skip must have an allowed reason. `--self-test` proves the gate itself can
       # fail.
-      - name: Gate tes wajib E2E (suite inti, report gabungan)
+      - name: Required E2E tests gate (core suite, merged report)
         working-directory: web
         run: |
           node e2e/verify-required-tests.mjs --self-test
@@ -782,7 +782,7 @@ jobs:
       # apt package): the version and config match the local recipe that is proven to
       # relay. The apt package can clash with a preinstalled coturn unit, so port 3478
       # "listens" but the server's HMAC credentials are rejected → 0 relay candidates.
-      - name: Start coturn (TURN self-host untuk e2e/call.spec.ts)
+      - name: Start coturn (self-hosted TURN for e2e/call.spec.ts)
         run: |
           cat > /tmp/turnserver.conf <<EOF
           listening-ip=127.0.0.1
@@ -809,7 +809,7 @@ jobs:
           done
           ss -lun | grep ':3478'   # fail hard when coturn is not listening
           docker logs --tail 10 nyx-coturn
-      - name: Start sidecar & ambil cert hash untuk pinning
+      - name: Start sidecar & get cert hash for pinning
         working-directory: server
         run: |
           ./transport-sidecar/target/release/transport-sidecar > /tmp/sidecar.log 2>&1 &
@@ -837,7 +837,7 @@ jobs:
       # `chrome` project snapshot to the files in `wt-specs.json`. Without it, a spec
       # missing from the run or an unused sidecar still passes as green. The full suite
       # and full `--project chrome` gate live in `e2e-stack`.
-      - name: Gate tes wajib E2E (subset WebTransport)
+      - name: Required E2E tests gate (WebTransport subset)
         working-directory: web
         run: |
           node e2e/verify-required-tests.mjs --self-test
@@ -847,17 +847,17 @@ jobs:
       # is not listening, the cert hash is wrong, or coturn rejects the credentials. The
       # logs of all three services are printed here so the cause is in the job log, not
       # only in an artifact.
-      - name: Dump log layanan & port saat gagal
+      - name: Dump service logs & ports on failure
         if: failure()
         run: |
           echo '--- /tmp/sidecar.log ---'
-          tail -n 200 /tmp/sidecar.log 2>/dev/null || echo '(tidak ada log sidecar)'
+          tail -n 200 /tmp/sidecar.log 2>/dev/null || echo '(no sidecar log)'
           echo '--- coturn (docker logs) ---'
-          docker logs --tail 100 nyx-coturn 2>&1 || echo '(coturn tidak berjalan)'
-          echo '--- port TCP/UDP yang listen ---'
+          docker logs --tail 100 nyx-coturn 2>&1 || echo '(coturn is not running)'
+          echo '--- listening TCP/UDP ports ---'
           ss -ltnp 2>/dev/null || true
           ss -lun 2>/dev/null || true
-      - name: Upload artifact Playwright saat gagal
+      - name: Upload Playwright artifact on failure
         if: failure()
         uses: actions/upload-artifact@v7
         with:
@@ -875,7 +875,7 @@ jobs:
     # API, WebTransport sidecar, separate OHTTP relay, two PIR sidecars, KT v2 +
     # auditor, Postgres/Redis, and coturn — all through Docker Compose. This closes the
     # gap "E2E green while the privacy services never ran together".
-    name: E2E stack (semua layanan — Docker Compose)
+    name: E2E stack (all services — Docker Compose)
     runs-on: ubuntu-latest
     # The stack suite takes ~72 minutes locally plus image builds; the runner can be
     # slower. 90 minutes leaves too little margin, so 120.
@@ -900,14 +900,14 @@ jobs:
           echo "deb [arch=amd64 signed-by=/usr/share/keyrings/google-chrome.gpg] http://dl.google.com/linux/chrome/deb/ stable main" | sudo tee /etc/apt/sources.list.d/google-chrome.list
           sudo apt-get update
           sudo apt-get install -y google-chrome-stable
-      - name: Build stack, nyalakan semua layanan, jalankan E2E + gate
+      - name: Build stack, start all services, run E2E + gate
         run: bash scripts/sim/e2e.sh
-      - name: Dump log compose saat gagal
+      - name: Dump compose logs on failure
         if: failure()
         run: |
           docker compose -f docker-compose.yml ps || true
           docker compose -f docker-compose.yml logs --tail=250 || true
-      - name: Upload artifact Playwright saat gagal
+      - name: Upload Playwright artifact on failure
         if: failure()
         uses: actions/upload-artifact@v7
         with:

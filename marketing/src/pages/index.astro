@@ -1,5 +1,5 @@
 ---
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import MainLayout from '../layouts/MainLayout.astro';
 import Footer from '../components/Footer.astro';
@@ -18,7 +18,7 @@ const lang = propLang || Astro.currentLocale || getLangFromUrl(Astro.url);
 const langPrefix = lang === 'en' ? '' : `/${lang}`;
 const t = useTranslations(lang);
 
-const APP_URL = "https://app.nyx-app.my.id";
+const APP_URL = "https://app.nyx.example";
 // The version comes from `define` in astro.config.mjs; `npm_package_version`
 // is undefined here, so the badge would fall back to a stale value.
 const APP_VERSION = __APP_VERSION__;
@@ -44,7 +44,7 @@ const landingSchema = JSON.stringify({
       "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
       "description": description,
       "inLanguage": lang,
-      "softwareHelp": "https://nyx-app.my.id/help/",
+      "softwareHelp": "https://nyx.example/help/",
       "author": { "@type": "Person", "name": "Han", "url": "https://github.com/h4nzs" }
     },
     {

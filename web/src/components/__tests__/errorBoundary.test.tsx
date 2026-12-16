@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { beforeAll, describe, expect, it, vi } from 'vitest';
@@ -17,17 +17,17 @@ function Boom(): never {
 }
 
 describe('ErrorBoundary', () => {
-  it('merender children selama tidak ada error', () => {
+  it('renders children while there is no error', () => {
     render(
       <ErrorBoundary>
-        <div>konten aman</div>
+        <div>safe content</div>
       </ErrorBoundary>,
     );
 
-    expect(screen.getByText('konten aman')).toBeInTheDocument();
+    expect(screen.getByText('safe content')).toBeInTheDocument();
   });
 
-  it('menangkap error render dan menampilkan layar pemulihan', () => {
+  it('catches render errors and shows the recovery screen', () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
 
     render(
@@ -48,16 +48,16 @@ describe('ErrorBoundary', () => {
     consoleError.mockRestore();
   });
 
-  it('memakai fallback kustom bila disediakan', () => {
+  it('uses a custom fallback when provided', () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
 
     render(
-      <ErrorBoundary fallback={<div>fallback khusus</div>}>
+      <ErrorBoundary fallback={<div>custom fallback</div>}>
         <Boom />
       </ErrorBoundary>,
     );
 
-    expect(screen.getByText('fallback khusus')).toBeInTheDocument();
+    expect(screen.getByText('custom fallback')).toBeInTheDocument();
     expect(screen.queryByText('System Malfunction')).toBeNull();
     consoleError.mockRestore();
   });

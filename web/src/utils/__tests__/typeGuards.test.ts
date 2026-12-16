@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import { describe, it, expect } from 'vitest'
 import {
@@ -15,34 +15,34 @@ import {
 const parse = (s: string) => JSON.parse(s)
 
 describe('isReactionPayload', () => {
-  it('menerima payload reaction valid', () => {
+  it('accepts a valid reaction payload', () => {
     expect(isReactionPayload(parse('{"type":"reaction","targetMessageId":"m1","emoji":"🔥"}'))).toBe(true)
   })
-  it('menolak non-reaction', () => {
+  it('rejects a non-reaction', () => {
     expect(isReactionPayload(parse('{"type":"edit","targetMessageId":"m1","text":"x"}'))).toBe(false)
     expect(isReactionPayload(null)).toBe(false)
-    expect(isReactionPayload('bukan objek')).toBe(false)
+    expect(isReactionPayload('not an object')).toBe(false)
   })
 })
 
 describe('isEditPayload', () => {
-  it('menerima edit valid & menolak lainnya', () => {
-    expect(isEditPayload(parse('{"type":"edit","targetMessageId":"m1","text":"baru"}'))).toBe(true)
+  it('accepts a valid edit & rejects the rest', () => {
+    expect(isEditPayload(parse('{"type":"edit","targetMessageId":"m1","text":"new"}'))).toBe(true)
     expect(isEditPayload(parse('{"type":"reaction"}'))).toBe(false)
   })
 })
 
 describe('isSilentPayload', () => {
-  it('mengenali tipe silent yang dikenal', () => {
+  it('recognizes known silent types', () => {
     expect(isSilentPayload(parse('{"type":"CALL_INIT"}'))).toBe(true)
     expect(isSilentPayload(parse('{"type":"UNSEND","targetMessageId":"m1"}'))).toBe(true)
     expect(isSilentPayload(parse('{"type":"STORY_KEY"}'))).toBe(true)
   })
-  it('menolak tipe tidak dikenal / non-objek', () => {
-    expect(isSilentPayload(parse('{"type":"tidak-ada"}'))).toBe(false)
+  it('rejects unknown types / non-objects', () => {
+    expect(isSilentPayload(parse('{"type":"missing"}'))).toBe(false)
     expect(isSilentPayload('string')).toBe(false)
   })
-  it('[T2] mengenali GROUP_KEY control payload dengan envelope groupKey', () => {
+  it('[T2] recognizes a GROUP_KEY control payload with a groupKey envelope', () => {
     const payload = parse('{"type":"GROUP_KEY","groupKey":{"key":"sealed-envelope","senderId":"AAAAAAAAAAAAAAAAAAAAAA","senderDeviceKey":"dev-key-b64","targetDeviceKey":"my-device-b64"}}')
     expect(isSilentPayload(payload)).toBe(true)
     if (isSilentPayload(payload)) {
@@ -51,7 +51,7 @@ describe('isSilentPayload', () => {
       expect(payload.groupKey?.targetDeviceKey).toBe('my-device-b64')
     }
   })
-  it('[T2] GROUP_KEY tanpa groupKey tetap silent tapi tanpa envelope', () => {
+  it('[T2] GROUP_KEY without groupKey stays silent but has no envelope', () => {
     const payload = parse('{"type":"GROUP_KEY"}')
     expect(isSilentPayload(payload)).toBe(true)
     if (isSilentPayload(payload)) expect(payload.groupKey).toBeUndefined()
@@ -69,11 +69,11 @@ describe('isStoryReplyPayload / isStoryKeyPayload', () => {
 })
 
 describe('isSystemMessagePayload', () => {
-  it('mengenali payload sistem (objek dengan type string)', () => {
+  it('recognizes system payloads (objects with a string type)', () => {
     expect(isSystemMessagePayload(parse('{"type":"SYSTEM_KEY_REQUEST"}'))).toBe(true)
     expect(isSystemMessagePayload(parse('{"type":"GROUP_KEY_DISTRIBUTION"}'))).toBe(true)
   })
-  it('menolak non-objek', () => {
+  it('rejects a non-object', () => {
     expect(isSystemMessagePayload('halo')).toBe(false)
     expect(isSystemMessagePayload(null)).toBe(false)
   })
@@ -86,7 +86,7 @@ describe('isPlainObject / isCiphertextWrapper', () => {
     expect(isPlainObject(null)).toBe(false)
     expect(isPlainObject('str')).toBe(false)
   })
-  it('ciphertext wrapper: objek tanpa ciphertext juga valid (optional)', () => {
+  it('ciphertext wrapper: an object without ciphertext is also valid (optional)', () => {
     expect(isCiphertextWrapper({ header: {}, ciphertext: 'ct' })).toBe(true)
     expect(isCiphertextWrapper({ plaintext: 'x' })).toBe(true)
     expect(isCiphertextWrapper({ ciphertext: 123 })).toBe(false)

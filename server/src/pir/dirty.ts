@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { redisClient } from '../lib/redis.js';
@@ -34,7 +34,7 @@ export async function markPirSnapshotDirty(
     return true;
   } catch (error) {
     console.warn(
-      `[PIR] gagal menandai snapshot basi (${reason}):`,
+      `[PIR] failed to mark the snapshot stale (${reason}):`,
       error instanceof Error ? error.message : error,
     );
     return false;

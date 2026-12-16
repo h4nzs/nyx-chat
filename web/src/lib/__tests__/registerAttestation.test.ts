@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -41,7 +41,7 @@ beforeEach(() => {
 });
 
 describe('isAttestationRequiredError', () => {
-  it('hanya 428 / ATTESTATION_REQUIRED yang dianggap permintaan attestation', () => {
+  it('only 428 / ATTESTATION_REQUIRED is treated as an attestation request', () => {
     expect(isAttestationRequiredError(new ApiError(428, 'ATTESTATION_REQUIRED'))).toBe(true);
     expect(isAttestationRequiredError(new Error('ATTESTATION_REQUIRED'))).toBe(true);
     expect(isAttestationRequiredError(new ApiError(403, 'ATTESTATION_REJECTED: NOT_HARDWARE_ATTESTATION'))).toBe(false);
@@ -52,7 +52,7 @@ describe('isAttestationRequiredError', () => {
 });
 
 describe('createRegistrationAttestation', () => {
-  it('mengambil opsi dari server lalu menjalankan upacara dengan opsi itu', async () => {
+  it('fetches options from the server then runs the ceremony with those options', async () => {
     apiMock.mockResolvedValueOnce({ challenge: CHALLENGE, rp: { id: 'app.example.test' }, pubKeyCredParams: [] });
     startRegistrationMock.mockResolvedValueOnce({ id: 'cred-id', rawId: 'cred-id', type: 'public-key', response: {} });
 
@@ -68,19 +68,19 @@ describe('createRegistrationAttestation', () => {
     expect(result.response).toMatchObject({ id: 'cred-id' });
   });
 
-  it('opsi tanpa challenge → gagal jelas (tidak mengirim bukti kosong)', async () => {
+  it('options without a challenge → fails clearly (sends no empty proof)', async () => {
     apiMock.mockResolvedValueOnce({ rp: { id: 'app.example.test' } });
     await expect(createRegistrationAttestation()).rejects.toThrow('ATTESTATION_OPTIONS_INVALID');
     expect(startRegistrationMock).not.toHaveBeenCalled();
   });
 
-  it('perangkat tanpa navigator.credentials → ATTESTATION_UNSUPPORTED_DEVICE', async () => {
+  it('device without navigator.credentials → ATTESTATION_UNSUPPORTED_DEVICE', async () => {
     Object.defineProperty(navigator, 'credentials', { value: undefined, configurable: true });
     await expect(createRegistrationAttestation()).rejects.toThrow(ATTESTATION_UNSUPPORTED_DEVICE);
     expect(apiMock).not.toHaveBeenCalled();
   });
 
-  it('kebijakan platform tanpa authenticator platform → gagal sebelum upacara', async () => {
+  it('platform policy without a platform authenticator → fails before the ceremony', async () => {
     Object.defineProperty(globalThis, 'PublicKeyCredential', { value: undefined, configurable: true });
     apiMock.mockResolvedValueOnce({
       challenge: CHALLENGE,
@@ -91,7 +91,7 @@ describe('createRegistrationAttestation', () => {
     expect(startRegistrationMock).not.toHaveBeenCalled();
   });
 
-  it('isUserVerifyingPlatformAuthenticatorAvailable() false → gagal sebelum upacara', async () => {
+  it('isUserVerifyingPlatformAuthenticatorAvailable() false → fails before the ceremony', async () => {
     Object.defineProperty(globalThis, 'PublicKeyCredential', {
       value: { isUserVerifyingPlatformAuthenticatorAvailable: async () => false },
       configurable: true,
@@ -105,7 +105,7 @@ describe('createRegistrationAttestation', () => {
     expect(startRegistrationMock).not.toHaveBeenCalled();
   });
 
-  it('platform tersedia → upacara tetap dijalankan', async () => {
+  it('platform available → the ceremony still runs', async () => {
     Object.defineProperty(globalThis, 'PublicKeyCredential', {
       value: { isUserVerifyingPlatformAuthenticatorAvailable: async () => true },
       configurable: true,
@@ -124,7 +124,7 @@ describe('createRegistrationAttestation', () => {
 });
 
 describe('isDeviceUnattestableError', () => {
-  it('hanya kegagalan kapabilitas perangkat, bukan pembatalan user', () => {
+  it('only device capability failures, not user cancellation', () => {
     expect(isDeviceUnattestableError(new Error(ATTESTATION_NO_PLATFORM_AUTHENTICATOR))).toBe(true);
     expect(isDeviceUnattestableError(new Error(ATTESTATION_UNSUPPORTED_DEVICE))).toBe(true);
     expect(isDeviceUnattestableError(new Error('WebAuthn is not supported in this browser'))).toBe(true);
@@ -137,7 +137,7 @@ describe('isDeviceUnattestableError', () => {
 });
 
 describe('attestationErrorKey', () => {
-  it('memetakan penolakan server ke kunci i18n yang tepat', () => {
+  it('maps server rejection to the right i18n key', () => {
     expect(attestationErrorKey(new Error(ATTESTATION_UNSUPPORTED_DEVICE))).toBe('registration_attestation_unsupported');
     expect(attestationErrorKey(new Error('ATTESTATION_CHALLENGE_INVALID'))).toBe('registration_attestation_expired');
     expect(attestationErrorKey(new Error('ATTESTATION_INVALID'))).toBe('registration_attestation_invalid');
@@ -145,16 +145,16 @@ describe('attestationErrorKey', () => {
     expect(attestationErrorKey(new Error('ATTESTATION_REJECTED: SELF_ATTESTATION_NOT_ALLOWED'))).toBe('registration_attestation_hardware_required');
     expect(attestationErrorKey(new Error('ATTESTATION_REJECTED: SYNCED_AUTHENTICATOR_NOT_ALLOWED'))).toBe('registration_attestation_hardware_required');
     expect(attestationErrorKey(new Error('ATTESTATION_REJECTED: USER_VERIFICATION_REQUIRED'))).toBe('registration_attestation_user_verification');
-    expect(attestationErrorKey(new Error('sesuatu yang lain'))).toBe('registration_attestation_invalid');
+    expect(attestationErrorKey(new Error('something else'))).toBe('registration_attestation_invalid');
   });
 
-  it('perangkat tanpa platform authenticator punya pesan sendiri', () => {
+  it('a device without a platform authenticator has its own message', () => {
     expect(attestationErrorKey(new Error(ATTESTATION_NO_PLATFORM_AUTHENTICATOR))).toBe(
       'registration_attestation_no_platform',
     );
   });
 
-  it('NotAllowedError (dibatalkan/timeout) bukan "verifikasi gagal" generik', () => {
+  it('NotAllowedError (cancelled/timeout) is not a generic "verification failed" generic', () => {
     const cancelled = new Error('The request is not allowed by the user agent…');
     cancelled.name = 'NotAllowedError';
     expect(attestationErrorKey(cancelled)).toBe('registration_attestation_cancelled');

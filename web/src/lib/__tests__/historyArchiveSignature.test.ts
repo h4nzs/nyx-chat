@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, it } from 'vitest';
@@ -35,7 +35,7 @@ const PUBLIC_KEY_B64 = base64url(KEYPAIR.publicKey);
 const OTHER_PUBLIC_KEY_B64 = base64url(OTHER_KEYPAIR.publicKey);
 
 describe('encodeHistoryManifest', () => {
-  it('mengikat domain, versi, perangkat penerima, ukuran, jumlah, dan digest', () => {
+  it('binds domain, version, recipient device, size, count, and digest', () => {
     expect(new TextDecoder().decode(encodeHistoryManifest(MANIFEST))).toBe(
       ['nyx-history-archive-v1', '1', 'device-new-1', '4194304', '1234', DIGEST].join('\n')
     );
@@ -43,13 +43,13 @@ describe('encodeHistoryManifest', () => {
 });
 
 describe('signHistoryManifest / verifyHistoryManifest', () => {
-  it('menandatangani dan memverifikasi manifest yang sama', async () => {
+  it('signs and verifies the same manifest', async () => {
     const signature = await signHistoryManifest(MANIFEST, KEYPAIR.secretKey);
     expect(signature).toMatch(/^[A-Za-z0-9_-]{4412}$/);
     await expect(verifyHistoryManifest(MANIFEST, signature, PUBLIC_KEY_B64)).resolves.toBe(true);
   });
 
-  it('menolak manifest yang diubah: digest, size, records, atau deviceId', async () => {
+  it('rejects a modified manifest: digest, size, records, or deviceId', async () => {
     const signature = await signHistoryManifest(MANIFEST, KEYPAIR.secretKey);
     for (const tampered of [
       { ...MANIFEST, digest: 'b2'.repeat(32) },
@@ -61,14 +61,14 @@ describe('signHistoryManifest / verifyHistoryManifest', () => {
     }
   });
 
-  it('menolak kunci verifikasi yang berbeda (server mengganti penanda tangan)', async () => {
+  it('rejects a different verification key (the server swaps the signer)', async () => {
     const signature = await signHistoryManifest(MANIFEST, KEYPAIR.secretKey);
     await expect(
       verifyHistoryManifest(MANIFEST, signature, OTHER_PUBLIC_KEY_B64)
     ).resolves.toBe(false);
   });
 
-  it('menolak domain yang salah (tanda tangan dipakai ulang untuk konteks lain)', async () => {
+  it('rejects the wrong domain (a signature reused in another context)', async () => {
     const wrongDomain = mlDsaSign(
       encodeHistoryManifest(MANIFEST),
       KEYPAIR.secretKey,
@@ -79,7 +79,7 @@ describe('signHistoryManifest / verifyHistoryManifest', () => {
     ).resolves.toBe(false);
   });
 
-  it('pin kunci dari QR mengikat penanda tangan: kunci lain dengan pin berbeda ditolak', async () => {
+  it('the QR key pin binds the signer: another key with a different pin is rejected', async () => {
     const signature = await signHistoryManifest(MANIFEST, KEYPAIR.secretKey);
     const pin = await historySignerKeyPin(PUBLIC_KEY_B64);
     expect(pin).toMatch(/^[A-Za-z0-9_-]{43}$/);
@@ -93,9 +93,9 @@ describe('signHistoryManifest / verifyHistoryManifest', () => {
     ).resolves.toBe(false);
   });
 
-  it('menolak signature/kunci kosong atau panjangnya salah tanpa melempar', async () => {
+  it('rejects empty or wrong-length signatures/keys without throwing', async () => {
     const signature = await signHistoryManifest(MANIFEST, KEYPAIR.secretKey);
-    for (const bad of ['', 'A'.repeat(4411), 'A'.repeat(4413), 'bukan-base64!']) {
+    for (const bad of ['', 'A'.repeat(4411), 'A'.repeat(4413), 'not-base64!']) {
       await expect(verifyHistoryManifest(MANIFEST, bad, PUBLIC_KEY_B64)).resolves.toBe(false);
     }
     await expect(verifyHistoryManifest(MANIFEST, signature, 'A'.repeat(100))).resolves.toBe(false);

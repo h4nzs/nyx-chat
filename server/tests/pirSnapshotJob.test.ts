@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { test } from 'node:test';
@@ -81,7 +81,7 @@ function envFor(token = 'secret'): NodeJS.ProcessEnv {
   };
 }
 
-test('PIR refresh config: mati tanpa PIR aktif, null tanpa token admin', () => {
+test('PIR refresh config: off without active PIR, null without an admin token', () => {
   assert.equal(loadPirRefreshConfig({}), null);
   assert.equal(loadPirRefreshConfig({ PIR_ENABLED: '1' }), null);
   assert.equal(loadPirRefreshConfig(envFor('')), null);
@@ -97,19 +97,19 @@ test('PIR refresh config: mati tanpa PIR aktif, null tanpa token admin', () => {
   assert.equal(loaded.shardDir, '/tmp/pir-shards');
 });
 
-test('PIR dirty cron: default 3 menit, bisa ditimpa, ekspresi invalid ditolak', () => {
+test('PIR dirty cron: default 3 minutes, overridable, invalid expressions rejected', () => {
   assert.equal(pirDirtyRefreshCron({}), PIR_DIRTY_REFRESH_CRON);
   assert.equal(
     pirDirtyRefreshCron({ PIR_DIRTY_REFRESH_CRON: '*/5 * * * * *' }),
     '*/5 * * * * *',
   );
   assert.throws(
-    () => pirDirtyRefreshCron({ PIR_DIRTY_REFRESH_CRON: 'bukan cron' }),
-    /tidak valid/,
+    () => pirDirtyRefreshCron({ PIR_DIRTY_REFRESH_CRON: 'not-a-cron' }),
+    /invalid PIR_DIRTY_REFRESH_CRON/,
   );
 });
 
-test('PIR refresh: build per server, tulis berkas, lalu hot-swap kedua sidecar', async () => {
+test('PIR refresh: build per server, write files, then hot-swap both sidecars', async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'nyx-pir-refresh-'));
   try {
     const requests: { url: string; body: Record<string, unknown> }[] = [];
@@ -146,7 +146,7 @@ test('PIR refresh: build per server, tulis berkas, lalu hot-swap kedua sidecar',
     assert.equal(
       Buffer.from(a.body.slots, 'base64url').length,
       4096 * 256,
-      'slot biner harus slotCount*recordBytes',
+      'the binary slots must be slotCount*recordBytes',
     );
 
     for (const role of ['a', 'b']) {
@@ -166,12 +166,12 @@ test('PIR refresh: build per server, tulis berkas, lalu hot-swap kedua sidecar',
   }
 });
 
-test('PIR refresh: rebuild tanpa token admin ditolak sebelum menyentuh sidecar', async () => {
+test('PIR refresh: rebuild without an admin token rejected before touching sidecars', async () => {
   await assert.rejects(
     refreshPirSnapshot(config({ adminToken: null }), {
       collect: async () => [source('u1', 'a'.repeat(64))],
       fetchImpl: async () => {
-        throw new Error('tidak boleh dipanggil');
+        throw new Error('must not be called');
       },
       signingKeys: signingKeys(),
     }),
@@ -200,21 +200,21 @@ class FakeRedis implements PirDirtyRedis {
   }
 }
 
-test('PIR dirty: penanda hanya aktif saat PIR hidup dan tidak pernah melempar', async () => {
+test('PIR dirty: the marker is only active when PIR is on and never throws', async () => {
   const redis = new FakeRedis();
   assert.equal(await markPirSnapshotDirty('register', { redis, env: {} }), false);
-  assert.equal(redis.store.get(PIR_SNAPSHOT_GEN_KEY), undefined, 'fitur mati = nol tulisan Redis');
+  assert.equal(redis.store.get(PIR_SNAPSHOT_GEN_KEY), undefined, 'feature off = zero Redis writes');
 
   assert.equal(await markPirSnapshotDirty('register', { redis, env: { PIR_ENABLED: '1' } }), true);
   assert.equal(await markPirSnapshotDirty('profile', { redis, env: { PIR_ENABLED: '1' } }), true);
-  assert.equal(redis.store.get(PIR_SNAPSHOT_GEN_KEY), '2', 'generasi naik per perubahan');
+  assert.equal(redis.store.get(PIR_SNAPSHOT_GEN_KEY), '2', 'generation rises per change');
 
   const broken = new FakeRedis();
   broken.incr = async () => { throw new Error('redis down'); };
   assert.equal(await markPirSnapshotDirty('register', { redis: broken, env: { PIR_ENABLED: '1' } }), false);
 });
 
-test('PIR rebuild interval: bersih tanpa perubahan, sekali rebuild saat generasi naik', async () => {
+test('PIR rebuild interval: clean without changes, one rebuild when the generation rises', async () => {
   const redis = new FakeRedis();
   let builds = 0;
   const deps = {
@@ -235,14 +235,14 @@ test('PIR rebuild interval: bersih tanpa perubahan, sekali rebuild saat generasi
   const first = await refreshPirSnapshotIfDirty(config(), deps);
   assert.equal(first.status, 'rebuilt');
   assert.equal(first.entries, 1);
-  assert.equal(builds, 2, 'satu rebuild = satu request per server');
+  assert.equal(builds, 2, 'one rebuild = one request per server');
   assert.equal(redis.store.get(PIR_SNAPSHOT_BUILT_KEY), '1');
 
   assert.equal((await refreshPirSnapshotIfDirty(config(), deps)).status, 'clean');
   assert.equal(builds, 2);
 });
 
-test('PIR rebuild interval: perubahan saat rebuild berjalan tidak hilang', async () => {
+test('PIR rebuild interval: changes while a rebuild runs are not lost', async () => {
   const redis = new FakeRedis();
   let builds = 0;
   const deps = {
@@ -269,7 +269,7 @@ test('PIR rebuild interval: perubahan saat rebuild berjalan tidak hilang', async
   assert.equal(builds, 4);
 });
 
-test('PIR rebuild interval: Redis tidak terbaca = lewati, bukan rebuild buta', async () => {
+test('PIR rebuild interval: Redis unreadable = skip, not a blind rebuild', async () => {
   const redis = new FakeRedis();
   redis.failOnGet = true;
   let builds = 0;
@@ -286,7 +286,7 @@ test('PIR rebuild interval: Redis tidak terbaca = lewati, bukan rebuild buta', a
   assert.equal(builds, 0);
 });
 
-test('PIR refresh: sidecar menolak rebuild = job gagal terlihat', async () => {
+test('PIR refresh: sidecar rejects rebuild = job fails visibly', async () => {
   await assert.rejects(
     refreshPirSnapshot(config(), {
       collect: async () => [source('u1', 'c'.repeat(64))],
@@ -294,6 +294,6 @@ test('PIR refresh: sidecar menolak rebuild = job gagal terlihat', async () => {
       now: () => 7,
       signingKeys: signingKeys(),
     }),
-    /menolak shard 0 HTTP 409/,
+    /rejected shard 0 HTTP 409/,
   );
 });

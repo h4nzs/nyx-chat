@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -13,7 +13,7 @@ import {
 } from '../sendTiming';
 
 describe('planSendDelay', () => {
-  it('selalu dalam [200, 800] ms', () => {
+  it('always within [200, 800] ms', () => {
     for (const value of [0, 0.01, 0.5, 0.99, 1]) {
       const delay = planSendDelay(() => value);
       expect(delay).toBeGreaterThanOrEqual(MAXIMUM_SEND_JITTER_MIN_MS);
@@ -21,14 +21,14 @@ describe('planSendDelay', () => {
     }
   });
 
-  it('nilai rng di luar [0,1] tetap di-clamp', () => {
+  it('rng values outside [0,1] are still clamped', () => {
     expect(planSendDelay(() => -1)).toBe(MAXIMUM_SEND_JITTER_MIN_MS);
     expect(planSendDelay(() => 5)).toBe(MAXIMUM_SEND_JITTER_MAX_MS);
   });
 });
 
 describe('isMaximumSendConversation', () => {
-  it('burner selalu Maximum, grup biasa hanya bila terdaftar', () => {
+  it('burners are always Maximum, regular groups only when listed', () => {
     expect(isMaximumSendConversation('burner_abc', [])).toBe(true);
     expect(isMaximumSendConversation('conv-1', ['conv-1'])).toBe(true);
     expect(isMaximumSendConversation('conv-1', ['conv-2'])).toBe(false);
@@ -41,7 +41,7 @@ describe('MaximumSendGate', () => {
     _resetSendTimingForTests();
   });
 
-  it('menggabungkan pesan dalam satu jendela dan melepasnya berurutan', async () => {
+  it('batches messages in one window and releases them in order', async () => {
     vi.useFakeTimers();
     const gate = new MaximumSendGate();
     const order: string[] = [];
@@ -56,7 +56,7 @@ describe('MaximumSendGate', () => {
     expect(gate.pending('conv-1')).toBe(0);
   });
 
-  it('percakapan berbeda punya jendela sendiri', async () => {
+  it('different conversations have their own window', async () => {
     vi.useFakeTimers();
     const gate = new MaximumSendGate();
     const released: string[] = [];
@@ -67,7 +67,7 @@ describe('MaximumSendGate', () => {
     expect(released.sort()).toEqual(['a', 'b']);
   });
 
-  it('flushAll melepas penunggu segera (tab ditutup/test)', async () => {
+  it('flushAll releases waiters immediately (tab close/test)', async () => {
     vi.useFakeTimers();
     const gate = new MaximumSendGate();
     let done = false;
@@ -84,7 +84,7 @@ describe('applyMaximumSendDelay', () => {
     _resetSendTimingForTests();
   });
 
-  it('tidak menahan pesan silent', async () => {
+  it('does not hold silent messages', async () => {
     vi.useFakeTimers();
     let done = false;
     void applyMaximumSendDelay('conv-1', { silent: true, maximumGroups: ['conv-1'] })
@@ -93,7 +93,7 @@ describe('applyMaximumSendDelay', () => {
     expect(done).toBe(true);
   });
 
-  it('tidak menahan percakapan non-Maximum', async () => {
+  it('does not hold non-Maximum conversations', async () => {
     vi.useFakeTimers();
     let done = false;
     void applyMaximumSendDelay('conv-1', { maximumGroups: [] }).then(() => { done = true; });
@@ -101,7 +101,7 @@ describe('applyMaximumSendDelay', () => {
     expect(done).toBe(true);
   });
 
-  it('menahan pesan user pada percakapan Maximum sampai jendela tutup', async () => {
+  it('holds user messages in a Maximum conversation until the window closes', async () => {
     vi.useFakeTimers();
     let done = false;
     void applyMaximumSendDelay('conv-1', { maximumGroups: ['conv-1'] }).then(() => { done = true; });

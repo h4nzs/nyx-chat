@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import { test, expect } from '@playwright/test';
 import { registerUser } from './helpers/registration';
@@ -16,25 +16,25 @@ function parseClientTagCounters(text: string): Record<string, number> {
   return counters;
 }
 
-test.describe('OHTTP — pencarian lewat relay → gateway', () => {
+test.describe('OHTTP — search via relay → gateway', () => {
   test.setTimeout(420_000);
 
-  test('pencarian memakai amplop OHTTP, bukan request langsung', async ({ page, browser }) => {
+  test('search uses an OHTTP envelope, not a direct request', async ({ page, browser }) => {
     const config = await page.request.get('/api/ohttp/config');
     const stackSuite = Boolean(process.env.NYX_STACK_BASE_URL);
     test.skip(
       !stackSuite && config.status() === 404,
-      'OHTTP tidak aktif di server uji (jalankan test:e2e:ohttp untuk stack dengan OHTTP_ENABLED=1)'
+      'OHTTP is not enabled on the test server (run test:e2e:ohttp for a stack with OHTTP_ENABLED=1)'
     );
-    expect(config.ok(), `key config OHTTP harus tersedia: HTTP ${config.status()}`).toBe(true);
+    expect(config.ok(), `OHTTP config key must be available: HTTP ${config.status()}`).toBe(true);
 
     const metricsProbe = await page.request
       .get(OHTTP_METRICS_URL, { timeout: 2000 })
       .catch(() => null);
     expect(
       metricsProbe?.ok(),
-      `exporter metrik ${OHTTP_METRICS_URL} tidak terjangkau — publikasikan metrics API ` +
-        '(stack simulasi: deploy/sim/docker-compose.e2e.yml; stack khusus: test:e2e:ohttp)'
+      `metrics exporter ${OHTTP_METRICS_URL} is unreachable — expose the metrics API ` +
+        '(simulation stack: deploy/sim/docker-compose.e2e.yml; dedicated stack: test:e2e:ohttp)'
     ).toBe(true);
 
     const relayTypes: string[] = [];
@@ -66,7 +66,7 @@ test.describe('OHTTP — pencarian lewat relay → gateway', () => {
       void response
         .text()
         .then((text) => relayResponses.push({ status: response.status(), body: text.slice(0, 160) }))
-        .catch(() => relayResponses.push({ status: response.status(), body: '<body tidak terbaca>' }));
+        .catch(() => relayResponses.push({ status: response.status(), body: '<body unreadable>' }));
     });
     page.on('console', (message) => {
       if (message.type() === 'error') consoleErrors.push(message.text().slice(0, 200));
@@ -91,7 +91,7 @@ test.describe('OHTTP — pencarian lewat relay → gateway', () => {
       await expect(page.locator(`text=${peerUsername}`).first()).toBeVisible({ timeout: 40000 });
     } catch (error) {
       throw new Error(
-        `pencarian tidak menampilkan ${peerUsername} setelah 40 s. ` +
+        `search did not show ${peerUsername} after 40 s. ` +
           `relay=${JSON.stringify(relayResponses)} console=${JSON.stringify(consoleErrors)}\n${String(error)}`
       );
     }
@@ -100,7 +100,7 @@ test.describe('OHTTP — pencarian lewat relay → gateway', () => {
     const relayFailures = relayResponses.filter((entry) => entry.status !== 200);
     expect(
       relayFailures,
-      `relay tidak menjawab 200: ${JSON.stringify(relayFailures.length > 0 ? relayFailures : relayResponses)}`
+      `relay did not answer 200: ${JSON.stringify(relayFailures.length > 0 ? relayFailures : relayResponses)}`
     ).toHaveLength(0);
     expect(relayPaths.size, `relay terpakai: ${[...relayPaths].join(', ')}`).toBeGreaterThan(0);
     expect(relayTypes[0]).toContain('message/ohttp-req');
@@ -109,20 +109,20 @@ test.describe('OHTTP — pencarian lewat relay → gateway', () => {
     const tagCounters = parseClientTagCounters(metricsText);
     expect(
       tagCounters.tagged ?? 0,
-      `nyx_ohttp_client_tag_total tidak bertambah (status=${JSON.stringify(tagCounters)})`
+      `nyx_ohttp_client_tag_total did not increase (status=${JSON.stringify(tagCounters)})`
     ).toBeGreaterThan(0);
     expect(
       directSearches,
-      `pencarian keluar dari jalur OHTTP: ${directSearches.join(', ')}`
+      `search left the OHTTP path: ${directSearches.join(', ')}`
     ).toHaveLength(0);
 
     expect(
       configAccepts.some((accept) => accept.includes('application/ohttp-keys+xwing')),
-      `klien tidak meminta suite hybrid: ${JSON.stringify(configAccepts)}`
+      `client did not request the hybrid suite: ${JSON.stringify(configAccepts)}`
     ).toBe(true);
     const hybridPin = await page.evaluate(() => localStorage.getItem('nyx_ohttp_hybrid_pin_v1'));
-    expect(hybridPin, 'key config X-Wing harus dipin setelah pemakaian pertama').toBeTruthy();
+    expect(hybridPin, 'the X-Wing config key must be pinned after first use').toBeTruthy();
     const classicPin = await page.evaluate(() => localStorage.getItem('nyx_ohttp_config_pin_v2'));
-    expect(classicPin, 'klien hybrid tidak boleh jatuh ke pin P-256').toBeNull();
+    expect(classicPin, 'the hybrid client must not fall back to the P-256 pin').toBeNull();
   });
 });

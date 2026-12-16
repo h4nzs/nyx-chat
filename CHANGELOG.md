@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+> **Archive note.** The Archive section at the end of this file covers versions
+> released before the open-source cleanup. It is kept for history only. Paid
+> tiers, subscriptions, crypto payment rails and the hosted AI agent named
+> there were removed before launch. Messaging, groups and verification are free.
+
 ## 🔐 Device classic identity removed: one PQ identity (2026-12-04)
 
 **One device now has one identity: X-Wing for KEM and ML-DSA-65
@@ -183,7 +188,7 @@ green without relaxing the assertion, plus the case of the no-traffic era.
 
 **N11-03 — `docs/33` claims red test results.** Figures corrected: era
 no traffic results in zero slots (instead of one); the advanced era shifts to
-`[baru, lama]`. Paragraphs refer to files and test cases, not loose summaries.
+`[new, old]`. Paragraphs refer to files and test cases, not loose summaries.
 
 **N11-04 — relay start warning conflicting with selfhost.** Relay prints
 suggestion to set `OHTTP_TRUSTED_PROXIES` every boot, even though selfhost profile is mandatory
@@ -207,7 +212,7 @@ that compiling oracle doesn't make the suite appear red on a clean machine.
 and the limiter relay both use `req.ip` (loopback for gateway, address
 nginx for relay), so 140 different clients still get 429 on request #121.
 Both now use the client identity: gateway `clientRateLimitTag(req)`, relay
-`HMAC(OHTTP_INTERNAL_TOKEN, alamat klien)` — not even a key in the relay memory
+`HMAC(OHTTP_INTERNAL_TOKEN, client address)` — not even a key in the relay memory
 raw address. The 120/minute limit and per-client controls remain in effect.
 
 **N10-03 — `CF-Connecting-IP` unconditionally trusted.** The relay now takes the
@@ -241,7 +246,7 @@ accidentally without a token (N7-01), so the limiter falls to `req.ip` = `127.0.
 all OHTTP users: two reasonable clients is enough to spend 240/minute, and
 the effect (backoff + `unavailable`) stops verification for everyone.
 Now the relay — the only party that sees the client's address — sends
-`HMAC(OHTTP_INTERNAL_TOKEN, alamat)` in internal header; the gateway discards the claim
+`HMAC(OHTTP_INTERNAL_TOKEN, address)` in internal header; the gateway discards the claim
 header it from inside the envelope and set the relay value; The API uses that tag after
 peppered again. Tags without a valid internal token are not trusted, so they can't
 made up. The status is exposed as `nyx_ohttp_client_tag_total{status}`
@@ -490,7 +495,7 @@ The second path that deletes the bubble: `messageSweeper` deletes the server cop
 expired (including those whose deadline was only narrowed to +24 hours after
 READ) then broadcasts `message:deleted_batch`; the client handler blanks the row
 local for **every** id in that batch, so the bubble is gone from the UI though
-salinan lokal utuh.
+a local copy stays intact.
 
 Now the only source of truth of "this message deleted itself" is
 marker `autoDelete` (follows AEAD, only written when sender selects timer):
@@ -525,10 +530,10 @@ the client only prints `console.warn`), complete with the case of the drill turn
 
 The archive also carries `groupCachedParticipants` (group member id, not secret):
 without that the imported group appears without a member list until the server sends
-ulang cache-nya.
+its cache again.
 
 Benchmark 10k messages (fixture identical to `backupBench`, harness
-`linkHistoryBench`): arsip **3,46 MB / 17 frame**, ekspor 932 ms, impor 240 ms,
+`linkHistoryBench`): archive **3.46 MB / 17 frames**, export 932 ms, import 240 ms,
 peak heap 106 MB. IndexedDB reseal + write not included (author
 injected), so that number is the lower limit.
 
@@ -787,7 +792,7 @@ so that `status`/`details` reaches the caller.
 
 After registration, the `/chat` dashboard is stuck on the `ESTABLISHING_UPLINK` banner.
 From user network log: `WebTransport connection rejected` 2× → fallback
-`wss://api.nyx-app.my.id/socket.io` was answered **101**, then nothing more
+`wss://api.nyx.example/socket.io` was answered **101**, then nothing more
 (no `users/me/devices`, no `conversations`). Verified with
 probe socket.io-client: gateway rejected with `connect_error: unauthorized` and
 **doesn't** do `reconnect_attempt` — middleware failures are not
@@ -795,8 +800,8 @@ retried, so the symptom hangs instead of retrying.
 
 There are two reasons:
 
-- `at`/`rt` published `app.nyx-app.my.id` (REST relative `/api`) **without**
-  `Domain`, so the browser doesn't send it to `api.nyx-app.my.id` — the host
+- `at`/`rt` published `app.nyx.example` (REST relative `/api`) **without**
+  `Domain`, so the browser doesn't send it to `api.nyx.example` — the host
   used `resolveApiOrigin()`. The CSRF cookie has `domain`, the session cookie does not.
 - `deploy.yml` runs `pm2 start …` without `NODE_ENV`, so
   `env.nodeEnv = 'development'` on VPS: cookies lost `Secure`/`SameSite=None`
@@ -1060,8 +1065,7 @@ Pre-key bundle reading is separated from OTPK consumption. Previously **every** 
 profiles, failed attempts, or network retries also drain the victim's pre-keys.
 Now `?otpk=read` returns identity + signed pre-key without touching
 pool and without `oneTimePreKey` (OTPK sent without deletion can be used
-two initiators at once). Default remains `consume` for existing X3DH clients not to
-berubah.
+two initiators at once). Default remains `consume` for existing X3DH clients not to change.
 
 PIR is still research: requires library/service decisions (§35.11 #3), benchmarks, and
 audit before being allowed to enter default.
@@ -1144,7 +1148,7 @@ Locked by tests: `server/tests/ohttp.test.ts` (10 test — round-trip HPKE
 request/response, framing Binary HTTP, key config collection, allowlist
 includes query string, header sanitization, gate config default-off/fail-hard,
 403 encrypted without dispatch, and the modified envelope is rejected). Verification:
-`tsc` web + server bersih, `vite build` web sukses, `oxlint` 0 error.
+`tsc` web + server clean, `vite build` web succeeds, `oxlint` 0 error.
 
 ## 🕵️ Cover traffic can finally be used in 1:1 chats — without starting a new conversation (2026-10-20)
 
@@ -1199,7 +1203,7 @@ length-prefixed with `u32` BE (identity X25519, pqIdentity, signedPreKey,
 pqSignedPreKey, signingKeyV2) with context `NYX-PQ-BUNDLE-V2`, and server
 verify it **before touching the DB** on `POST /api/keys/prekey-bundle`:
 bundles that only carry some v2 fields are rejected `400`, not saved
-tanggung.
+at all.
 
 **1:1 X3DH v2 without classic DH.** `packages/shared/src/pqHandshake.ts` define wire `[magic 'N'][0x02][flags][pad][ctId][ctSpk][ctOtpk?][signature]` (5553 B without OTPK, 6673 B with
 OTPK) and long prefixed transcripts binds initiator `signingKeyV2` + identity X25519
@@ -1541,7 +1545,7 @@ Also fixed due to one root: deleting/unsending or opening view-once messages
 so it's blank) or leaves message text that has been deleted (stale preview).
 Now the preview is recalculated to the next visible message via a new action
 `forceConversationLastMessage`, and `null` are only used if there is a history
-habis.
+runs out.
 
 ## 🧷 "Internal server error" when verify biometric + cloud backup rejected (2026-10-18)
 
@@ -1588,7 +1592,7 @@ explicit column and `reactions` is not in that list (nor is it in
   every time the conversation reopens, so does `loadMessageContext`;
 - reloading can only restore it if the signal message `{"type":"reaction"}` happens to be
   it can also be refetched and can still be decrypted (there is no guarantee);
-- jalur kirim reaksi (`addLocalReaction`, `replaceOptimisticReaction`,
+- the reaction send path (`addLocalReaction`, `replaceOptimisticReaction`,
 `removeLocalReaction`) indeed only mutates the store, and the reaction delete signal too
   never wrote anything.
 
@@ -1894,7 +1898,7 @@ comes from the client, and that is precisely what makes ownership verification m
 **Server — `server/src/utils/ktIdentityLog.ts` (new).** `publishIdentityKeyChange`
 write rotation entries with explicit rules:
 
-- **Ownership verified:** `identifierLookupCandidates(kiriman)` should load
+- **Ownership verified:** `identifierLookupCandidates(submitted)` should load
   `User.usernameHash` caller. Without this, anyone who is already logged in can
   write entry to search key **other account** (log = public space, vector
   poisoning). Rejected → `nyx_kt_writes_total{result="identifier_mismatch"}`.
@@ -1924,7 +1928,7 @@ identifier (deny + metric), value actually written (keyVersion rotation,
 key matched, public material only), `no_identifier`, incomplete key,
 no-op without `KT_SERVER_URL`, filter `identityKeysChanged`, and source guard
 all three paths. Old guard updated to label constants. Web:
-`src/lib/__tests__/ktIdentifierStorage.test.ts` (7 test) — penyimpanan ter-seal
+`src/lib/__tests__/ktIdentifierStorage.test.ts` (7 test) — sealed storage
 (not plaintext), scoping between accounts, clear only the slot itself, and wiring store
 (`login`/`register` save, `logout` clear, body bundle attach).
 Suite: **server 445 test (444 lulus, 1 live opt-in skip)**, **web 684 test lulus**,
@@ -2170,7 +2174,7 @@ PQ-DR) is still plaintext. Both are read in raw rows, so "hours" per message —
 exactly what gate requires to be lost — it can still be recovered from the browser profile
 which was stolen, even though `createdAt` has been moved to the sealed layer. That precise timing
 it doesn't need to be on disk: it is only used in memory for display and tie-breaking
-urutan.
+ordering.
 
 **Repair** follows existing `seq`/`expiresAt` pattern (seal in place,
 without changing the wire format): writer seals (`upsertMessages`, `savePqDrSession`),
@@ -2508,7 +2512,7 @@ identity not userId — and Cloudflare entries are **filtered out** for proof
 relay cannot pass through a third party; (b) two `RTCPeerConnection` in the browser
 real with `iceTransportPolicy: 'relay'` really connected; (c) partner
 selected candidate `relay`↔`relay` from coturn. Real run:
-`kandidat terpilih: {localType:relay, remoteType:relay, localAddress:127.0.0.1}`.
+`selected candidate: {localType:relay, remoteType:relay, localAddress:127.0.0.1}`.
 Without coturn, spec **skip with written reasons** — not pass via public STUN.
 
 Two bugs on the **test** side were discovered when the spec was first run, both classes
@@ -2906,7 +2910,7 @@ without fork) serves three roles: read NYX proof (`GET /search`,
 `/api/keys/kt/*` (byte protobuf base64url as is; parser and verification fixed
 in WASM) with metric `nyx_kt_queries_total{result}` and visible degradation:
 without `KT_QUERY_URL`, the endpoint answers 503 `KT_QUERY_DISABLED` and not TOFU
-senyap.
+silently.
 
 Verification: 18 Go tests (including upstream `VerifySearch` **and** `VerifyMonitor`
 swallow proof for NYX value 1286 bytes), 13 test proxy servers (`ktQuery.test.ts`),
@@ -3117,7 +3121,7 @@ This machine does not have the role `nyx_user`/db `nyx_app` so `e2e/global.setup
 failed at the reset step before the spec ran (environmental conditions, not
 this change); Redis dev was turned on for the experiment.
 
-## 🛡️ WS-E(1) coturn + WS-I username links + WS-H guard registrasi (2026-10-12)
+## 🛡️ WS-E(1) coturn + WS-I username links + WS-H registration guard (2026-10-12)
 
 Follow up code audit against `docs/30` (items that have not yet been completed).
 
@@ -3181,8 +3185,8 @@ Closing phase 4 limitations: manual file path now has a UI, not only
 four languages ​​(en/id/es/pt-BR).
 - New test `src/components/__tests__/backupRestoreModal.test.tsx` (4 tests):
   foreign files are rejected without calling restore, the button is inactive until complete,
-  archive bytes & normalized phrase forwarded, wrong phrase → error without claim
-  sukses.
+  archive bytes & normalized phrase forwarded, wrong phrase → error without claiming
+  success.
 
 Verification: web `tsc --noEmit` 0 & `vitest` **380 tests** (49 files);
 `pnpm --filter nyx-web run build` exit 0; `oxlint` new files 0 errors/0 warnings.
@@ -3236,7 +3240,7 @@ adapter `readTablesFromDexie`/`writeTablesToDexie` (one transaction `rw`,
   expect base64) will never match.
 
 Verification: web `tsc --noEmit` 0 & `vitest` **373/373** (10 new tests
-`backupRestore.test.ts`, kripto sungguhan + Dexie palsu); `pnpm -r run build`
+`backupRestore.test.ts`, real crypto + fake Dexie); `pnpm -r run build`
 done (shared/server/web/marketing + postbuild). **Not yet run here:**
 E2E WebTransport (needs Postgres + Redis + sidecar + Chrome full build).
 
@@ -3398,7 +3402,7 @@ persistent now no longer contains the original userId: `utils/redisIdentity.ts` 
 `identityTag` (HMAC → SET membership `online_users` & key suffix `active_device:*`,
 `is_migrating:*`, `cache:keys:*`, `rate_limit:*`) and `sealIdentity` (seal deterministic
 → member SET routing `burner:room:*`, `migration:room:*`, `migration_owner:*`,
-`linking_token:*` values), with legacy row tolerance `[ter-seal, apa adanya]`. On the
+`linking_token:*` values), with legacy row tolerance `[sealed, as-is]`. On the
 product side, presence stopped broadcasting the roster global: the client requests
 `presence:subscribe` only for the current contact is displayed, the server validates via
 a **self-derived** list of peers from `UserHiddenConversation` (`collectPresencePeers`),
@@ -3544,7 +3548,7 @@ Tier 0/1.x fixes cannot regress silently. What is guarded: private key
 issuer does not return to DB (D1), original identity is not persisted in
 MessageStatus/UserHiddenConversation (D2), secret authority is hashed/sealed
 (D3/D4), no ipAddress/userAgent per session (D5), entropy identifier
-rendah ter-pepper (D6/D7), presence peer-scoped (D14).
+peppered low-entropy (D6/D7), presence peer-scoped (D14).
 
 Verified with **negative control**: added column `ipAddress` back
 to `RefreshToken` makes this suite FAIL (exit 1); once returned, PASS
@@ -3559,7 +3563,7 @@ Now the value is **sealed** (deterministic AEAD, lock from
 profile/presence, but the DB dump alone no longer reads membership.
 
 - new utils `utils/routingIdentity.ts`: `routingIdentity`, `routingCandidates`
-  `[sealed, apa adanya]`, `resolveRoutingUser` (sealed & legacy), and helper
+  `[sealed, as-is]`, `resolveRoutingUser` (sealed & legacy), and helper
   `upsertMembership` / `findMembership` / `deleteMembership`.
 - all four membership writing paths are now via `upsertMembership` (sealing +
   single source of truth); revocation uses `deleteMany` + candidate order
@@ -3626,13 +3630,13 @@ can be turned over from the dump without pepper.
 
 No client protocol changes: register stores indexed value;
 login / recovery-verify / check-duplicate register / user search using
-candidate `[ter-pepper, apa adanya]` so the legacy row and value are
-in-echo client still works. Nonce recovery is keyed by the ter-pepper index
+candidate `[peppered, as-is]` so the legacy row and value are
+in-echo client still works. Nonce recovery is keyed by the peppered index
 (Redis comes clean) with candidate fallback. `isExactHash` in user search
 now accepts both 43-char base64urls and 64-hex, so invitation links load
 Indexed values can still find contacts. B2B user (`engine.ts`) joins
 peppered. New test: `tests/usernameBlindIndex.test.ts` (privacy property +
-lokasi wiring).
+wiring location).
 
 ## 🔐 At-Rest Privacy — Tier 0 "Secret & Identifier" (2026-10-08)
 
@@ -3680,7 +3684,7 @@ relations, then analyze "what is the worst danger if the DB is dumped" per table
 stored plaintext in DB = group membership root of trust is also dumped;
 (2) **D2 CRITICAL** — anonymization `Message.senderId` has not removed the 1:1 edge,
 because `MessageStatus.userId` and `UserHiddenConversation.userId` are still filled
-userId asli; (3) **D3/D4** — `Conversation.authSecret`, `Message.deleteSecret`,
+the real userId; (3) **D3/D4** — `Conversation.authSecret`, `Message.deleteSecret`,
 and `Tenant.apiKey` plaintext (even though `adminSecretHash` has the correct pattern);
 (4) **D5/D6/D7 HIGH** — **keyless** hash of low-entropy input (IP
 8-byte, `Device.fingerprint`), and `usernameHash` Argon2id with static salt
@@ -3845,15 +3849,14 @@ semantics: an empty-string userId drops to the next candidate).
   STORY_KEY in ALL mode) + retry 1x per-target + toast number of failures.
 - Story picker reads contact store + blocklist filter; StoryTray no longer
   fetch blocked peer's story.
-- Server `GET /stories/user/:userId` & `GET /stories/:id`: cek blocklist
-  pengirim (403 STORY_BLOCKED) + rate limit per (requester,target) 120/jam
+- Server `GET /stories/user/:userId` & `GET /stories/:id`: check the sender
+  blocklist (403 STORY_BLOCKED) + rate limit per (requester,target) 120/hour
   (Lua atomik; redis down = fail-open).
 - Daily sweeper removes expired stories from DB (used to pile up forever).
 - new i18n key `story_keys_partial_fail` (en/id/es/pt-BR).
 
 Verification: tsc web+server exit 0; vitest web **215/215** (30 files, +20 tests
-contact store); node:test server 102/102. Primitives/crypto protocols do not
-berubah.
+contact store); node:test server 102/102. Primitives/crypto protocols do not change.
 
 **P4 — Picker group from contact store + trust level (2026-10-05):**
 - `web/src/lib/contactTrust.ts` (pure): `ContactTrustLevel` = verified
@@ -4102,7 +4105,7 @@ must be ≥ 2.7.0).
   derives from any later message. Re-derivation is deterministic, so it
 re-syncs to the same chain safely. A copy of the handshake is stored in state
   (`pendingHandshake`) and re-pasted each persist
-  (`attachClientProtocolFields` — serializeState worker me-strip field luar).
+  (`attachClientProtocolFields` — serializeState worker strips outer fields).
 * **Ratchet ack + omit-ct:** the sealed payload now carries `ackKem` (the
   sender's current `KEMr`), authenticated by the AEAD. Once the peer's ack
   matches the current chain, the sender **omits the 1120-byte KEM `ct`** from
@@ -4342,6 +4345,14 @@ This major update introduces a high-performance networking architecture using We
 * **VPS Migration:** Successfully migrated production services to a new VPS infrastructure.
 * **Deployment Pipeline:** Prepared new CI/CD workflows and enforced stricter git commit rules for codebase integrity.
 * **Cleanup:** Standardized `.gitignore` rules and removed legacy untracked artifacts.
+
+---
+
+## Archive — pre-open-source history
+
+Entries below this line describe versions released before the open-source
+cleanup and are kept for history only. Features named there (paid tiers,
+subscriptions, payment rails, hosted AI) no longer exist in this repository.
 
 ## 🔒 [2.6.3] - 2026-05-26
 

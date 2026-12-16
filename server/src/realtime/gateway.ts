@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { Server, type Socket } from 'socket.io';
@@ -208,7 +208,7 @@ export function createHandlerFailureReporter (
   userId: string
 ): (event: string, err: unknown, maybeCb: unknown) => void {
   return (event, err, maybeCb) => {
-    console.error(`[WS-Gateway] Handler ${event} gagal untuk user ${identityTag(userId)}:`, err);
+    console.error(`[WS-Gateway] Handler ${event} failed for user ${identityTag(userId)}:`, err);
     if (typeof maybeCb === 'function') {
       try {
         (maybeCb as (payload: unknown) => void)({ ok: false, error: 'INTERNAL_ERROR' });
@@ -252,7 +252,7 @@ export function attachWssGateway(httpServer: HttpServer): void {
     void evaluateTokenGate(payload, { redis: redisClient, db: prisma as unknown as TokenGateDb })
       .then((gate) => {
         if (!gate.ok) {
-          console.warn(`[WS-Gateway] Koneksi ditolak: ${gate.error}`);
+          console.warn(`[WS-Gateway] Connection rejected: ${gate.error}`);
           socket.disconnect(true);
           return next(new Error('unauthorized'));
         }
@@ -263,7 +263,7 @@ export function attachWssGateway(httpServer: HttpServer): void {
         next();
       })
       .catch((err) => {
-        console.error('[WS-Gateway] Gagal memeriksa status token:', err);
+        console.error('[WS-Gateway] Failed to check token status:', err);
         socket.disconnect(true);
         next(new Error('unauthorized'));
       });

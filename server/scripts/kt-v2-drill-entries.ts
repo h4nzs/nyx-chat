@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { buildKtLogEntry, publishKeyTransparencyEntry } from '../src/utils/keyTransparency.js';
@@ -22,11 +22,11 @@ const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString('hex');
 
 async function main(): Promise<void> {
   if (!Number.isInteger(ENTRY_COUNT) || ENTRY_COUNT < 1) {
-    throw new Error(`KT_DRILL_ENTRIES tidak sah: ${process.env.KT_DRILL_ENTRIES}`);
+    throw new Error(`invalid KT_DRILL_ENTRIES: ${process.env.KT_DRILL_ENTRIES}`);
   }
   if (!process.env.KT_V2_SERVER_URL) {
     // Fail hard: a drill that "passes" without writing proves nothing.
-    throw new Error('KT_V2_SERVER_URL wajib diisi (drill menulis lewat jalur produksi)');
+    throw new Error('KT_V2_SERVER_URL is required (the drill writes through the production path)');
   }
 
   let firstHash: string | null = null;
@@ -42,7 +42,7 @@ async function main(): Promise<void> {
       updatedAtDay: UPDATED_AT_DAY,
     });
     if (!result.ok) {
-      throw new Error(`penulisan entri ${index} gagal: ${result.skipped ?? result.reason ?? 'UNKNOWN'}`);
+      throw new Error(`writing entry ${index} failed: ${result.skipped ?? result.reason ?? 'UNKNOWN'}`);
     }
     if (result.treeSize != null) treeSize = Number(result.treeSize);
     // Index 0 is the comparison entry before and after the restore.
@@ -53,7 +53,7 @@ async function main(): Promise<void> {
     console.log(`DRILL_ENTRY index=${index} treeSize=${result.treeSize ?? '?'}`);
   }
 
-  if (!firstHash || !firstValueHex) throw new Error('tidak ada entri yang tertulis');
+  if (!firstHash || !firstValueHex) throw new Error('no entries were written');
   console.log(`DRILL_ENDPOINT=${KT_V2_SERVER_URL}`);
   console.log(`DRILL_FIRST_HASH=${firstHash}`);
   console.log(`DRILL_FIRST_VALUE=${firstValueHex}`);
@@ -72,6 +72,6 @@ function buildExpectedValue(index: number): Uint8Array {
 }
 
 main().catch((error: unknown) => {
-  console.error('[kt-v2-drill-entries] gagal:', error);
+  console.error('[kt-v2-drill-entries] failed:', error);
   process.exitCode = 1;
 });

@@ -22,7 +22,7 @@ v2 (PQ forward security **and** post-compromise security).
 ```bash
 cd packages/spqr-wasm
 ./build.sh                                  # crate ter-vendor (vendor/signal/spqr)
-SPQR_CRATE_PATH=~/signal/SparsePostQuantumRatchet ./build.sh   # another checkout (chase the pin)
+SPQR_CRATE_PATH=/path/to/SparsePostQuantumRatchet ./build.sh   # another checkout (chase the pin)
 # → dist/spqr.wasm
 ```
 

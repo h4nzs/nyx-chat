@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { workerXChaChaOpen, workerXChaChaSeal } from './crypto-worker-proxy';
@@ -121,7 +121,7 @@ export async function runWorkerPipelineBench(
       const opened = await workerXChaChaOpen(keyB64, envelope);
       decryptTimes.push(nowMs() - started);
       if (opened !== plaintext) {
-        throw new Error('pipeline bench: plaintext hasil dekripsi tidak cocok');
+        throw new Error('pipeline bench: decrypted plaintext does not match');
       }
     });
 

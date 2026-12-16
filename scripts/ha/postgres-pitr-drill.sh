@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copyright (c) 2026 [han]. All rights reserved.
+# Copyright (c) 2026 Dehan Amada. All rights reserved.
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # PITR drill: base backup and WAL archive restored to a point between two writes.
@@ -55,7 +55,7 @@ wait_ready() {
   started=$(date +%s)
   while ! pg_isready -h 127.0.0.1 -p "$port" -U postgres >/dev/null 2>&1; do
     now=$(date +%s)
-    (( now - started < 120 )) || fail "Postgres :$port tidak siap dalam 120s"
+    (( now - started < 120 )) || fail "Postgres :$port not ready within 120s"
     sleep 1
   done
 }
@@ -67,7 +67,7 @@ wait_archived() {
     after=$(find "$TMP/archive" -type f | wc -l)
     (( after > before )) && return 0
     now=$(date +%s)
-    (( now - started < 60 )) || fail "WAL tidak masuk arsip dalam 60s"
+    (( now - started < 60 )) || fail "WAL not archived within 60s"
     sleep 1
   done
 }
@@ -75,7 +75,7 @@ wait_archived() {
 mkdir -p "$TMP/archive" "$TMP/base" "$TMP/pgdata" "$TMP/restore"
 chmod 777 "$TMP" "$TMP/archive" "$TMP/base" "$TMP/pgdata" "$TMP/restore"
 
-log "menyalakan Postgres dengan arsip WAL"
+log "starting Postgres with a WAL archive"
 docker run -d --name "$C1" \
   -e POSTGRES_PASSWORD=drill -e POSTGRES_USER=postgres \
   -e PGDATA=/var/lib/postgresql/data \
@@ -103,14 +103,14 @@ wait_archived "$archived_before"
   # "after".
 sleep 2
 TARGET_TIME="$(date -u +%Y-%m-%dT%H:%M:%S+00:00)"
-log "waktu target: $TARGET_TIME"
+log "target time: $TARGET_TIME"
 
 sleep 2
 psql_port 15432 "insert into pitr_drill values (2, 'after-target');" >/dev/null
 psql_port 15432 "select pg_switch_wal();" >/dev/null
 sleep 3
 
-log "menghentikan sumber dan me-restore base + WAL"
+log "stopping the source and restoring base + WAL"
 docker stop "$C1" >/dev/null
 # The base backup files belong to root (pg_basebackup ran through docker exec), so
 # copy them through a container; the host user never needs to read them.
@@ -134,14 +134,14 @@ wait_ready 15433
 # Promotion finishes when recovery is false; give it a moment.
 started=$(date +%s)
 while [[ "$(psql_port 15433 'select pg_is_in_recovery();' | tr -d '[:space:]')" != "f" ]]; do
-  (( $(date +%s) - started < 60 )) || fail "restore tidak selesai/promote"
+  (( $(date +%s) - started < 60 )) || fail "restore did not finish/promote"
   sleep 1
 done
 
 before="$(psql_port 15433 "select count(*) from pitr_drill where note = 'before-target';" | tr -d '[:space:]')"
 after="$(psql_port 15433 "select count(*) from pitr_drill where note = 'after-target';" | tr -d '[:space:]')"
-[[ "$before" == "1" ]] || fail "baris sebelum target hilang (count=$before)"
-[[ "$after" == "0" ]] || fail "baris setelah target ikut ter-restore (count=$after)"
+[[ "$before" == "1" ]] || fail "row before target is missing (count=$before)"
+[[ "$after" == "0" ]] || fail "row after target was also restored (count=$after)"
 
 echo
-echo "🎉 Drill PITR lulus: 'before-target' ada, 'after-target' tidak ada."
+echo "🎉 PITR drill passed: 'before-target' present, 'after-target' absent."

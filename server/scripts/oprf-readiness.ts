@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import * as dotenv from 'dotenv';
 import path from 'node:path';
@@ -37,6 +37,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((error) => {
-  console.error('OPRF readiness gagal:', error instanceof Error ? error.message : error);
+  console.error('OPRF readiness failed:', error instanceof Error ? error.message : error);
   process.exitCode = 1;
 });

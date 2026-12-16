@@ -1,8 +1,8 @@
-# TEMPLATE — `build.sh` menyalin berkas ini ke `Cargo.toml` sambil mengganti
-# `__KEYTRANS_V2_PATH__` dengan path crate `libsignal-keytrans-v2` (fork NYX,
-# lihat docs/35 §35.7 Fase 7). Default = `packages/keytrans-v2`, jadi clone
-# bersih tidak butuh checkout di luar repo. Cargo.toml hasil generate tidak
-# di-commit karena memuat path tersebut.
+# TEMPLATE — `build.sh` copies this file to `Cargo.toml` and replaces
+# `__KEYTRANS_V2_PATH__` with the `libsignal-keytrans-v2` crate path (NYX fork,
+# see docs/35 §35.7 Phase 7). Default = `packages/keytrans-v2`, so a clean clone
+# needs no checkout outside the repo. The generated Cargo.toml is not
+# committed because it holds that path.
 [package]
 name = "nyx-keytrans-wasm-v2"
 version = "0.1.0"
@@ -14,8 +14,8 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-# Versi prost WAJIB sama dengan yang dipakai `libsignal-keytrans-v2` (trait
-# `Message` berbeda antar versi).
+# The prost version MUST match the one used by `libsignal-keytrans-v2` (the trait
+# `Message` differs between versions).
 libsignal-keytrans-v2 = { path = "__KEYTRANS_V2_PATH__" }
 prost = "0.14"
 

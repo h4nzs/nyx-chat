@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -88,8 +88,8 @@ const baseTombstone = (id: string, extra: Record<string, unknown> = {}) => ({
 
 beforeEach(() => fakeMessages._rows.clear());
 
-describe('ShadowVault — persistensi seq (B1)', () => {
-  it('menulis seq ke record dan mengembalikannya saat dibaca', async () => {
+describe('ShadowVault — seq persistence (B1)', () => {
+  it('writes seq to the record and returns it on read', async () => {
     await shadowVault.upsertMessages([baseTombstone('m1', { seq: 7 }) as never]);
 
     const rawSeq = fakeMessages._rows.get('m1')?.seq;
@@ -103,7 +103,7 @@ describe('ShadowVault — persistensi seq (B1)', () => {
     expect(restored[0]!.seq).toBe(7);
   });
 
-  it('mempertahankan seq lama saat update berikutnya tidak membawa seq', async () => {
+  it('keeps the old seq when the next update has no seq', async () => {
     await shadowVault.upsertMessages([baseTombstone('m1', { seq: 7 }) as never]);
     const firstRaw = fakeMessages._rows.get('m1')?.seq;
     await shadowVault.upsertMessages([baseTombstone('m1') as never]);
@@ -113,7 +113,7 @@ describe('ShadowVault — persistensi seq (B1)', () => {
     expect(restored[0]!.seq).toBe(7);
   });
 
-  it('seq 0 / tidak ada tetap undefined (baris legacy & pesan pending)', async () => {
+  it('seq 0 / missing stays undefined (legacy rows & pending messages)', async () => {
     await shadowVault.upsertMessages([
       baseTombstone('legacy', { seq: 0 }) as never,
       baseTombstone('pending') as never,
@@ -128,7 +128,7 @@ describe('ShadowVault — persistensi seq (B1)', () => {
     expect(byId.get('pending')?.seq).toBeUndefined();
   });
 
-  it('seq > 0 dari record mentah dipulihkan — envelope baru DAN baris lama plaintext', async () => {
+  it('seq > 0 is recovered from the raw record — new envelope AND old plaintext rows', async () => {
     fakeMessages._rows.set('m9', {
       id: 'm9',
       conversationId: 'c1',

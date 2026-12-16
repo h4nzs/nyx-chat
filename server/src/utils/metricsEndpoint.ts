@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Loopback listener, not an Express route: nginx proxies every path to the API.
@@ -23,7 +23,7 @@ export function metricsInstance(env: NodeJS.ProcessEnv = process.env): number {
   if (raw === undefined || raw === '') return 0;
   const instance = Number.parseInt(raw, 10);
   if (!Number.isInteger(instance) || instance < 0 || instance > 255) {
-    console.warn(`[Metrics] NODE_APP_INSTANCE tidak sah (${raw}); memakai port worker 0.`);
+    console.warn(`[Metrics] invalid NODE_APP_INSTANCE (${raw}); using worker 0 port.`);
     return 0;
   }
   return instance;
@@ -37,7 +37,7 @@ export function metricsPortFor(env: NodeJS.ProcessEnv = process.env): number {
   if (base === 0) return 0;
   const port = base + metricsInstance(env) * METRICS_WORKER_STRIDE;
   if (port > 65535) {
-    console.warn(`[Metrics] Port ${port} di luar batas; memakai ${base}.`);
+    console.warn(`[Metrics] Port ${port} is out of range; using ${base}.`);
     return base;
   }
   return port;
@@ -47,7 +47,7 @@ export function startMetricsServer(options: { env?: NodeJS.ProcessEnv } = {}): S
   const env = options.env ?? process.env;
   const port = metricsPortFor(env);
   if (port === 0) {
-    console.log('[Metrics] Exporter dimatikan (METRICS_PORT=0).');
+    console.log('[Metrics] Exporter disabled (METRICS_PORT=0).');
     return null;
   }
 
@@ -68,7 +68,7 @@ export function startMetricsServer(options: { env?: NodeJS.ProcessEnv } = {}): S
   });
 
   metricsServer.on('error', (err) => {
-    console.error('[Metrics] Exporter gagal jalan:', err);
+    console.error('[Metrics] Exporter failed to start:', err);
   });
 
   metricsServer.listen(port, host, () => {

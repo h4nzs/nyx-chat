@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import test from 'node:test';
@@ -18,7 +18,7 @@ import { verifyMlDsaSignature } from '../src/utils/mlDsa.js';
 const seed = new Uint8Array(32).fill(0x42);
 const message = new TextEncoder().encode('nyx pq v2 server verify');
 
-test('ml-dsa: keypair deterministik dari seed dengan panjang FIPS 204', () => {
+test('ml-dsa: deterministic keypair from seed with FIPS 204 lengths', () => {
   const a = mlDsaKeygen(seed);
   const b = mlDsaKeygen(seed);
 
@@ -28,7 +28,7 @@ test('ml-dsa: keypair deterministik dari seed dengan panjang FIPS 204', () => {
   assert.deepEqual(Array.from(mlDsaGetPublicKey(a.secretKey)), Array.from(a.publicKey));
 });
 
-test('ml-dsa: tanda tangan roundtrip dan context domain terpisah', () => {
+test('ml-dsa: signature round-trip and separate domain context', () => {
   const { publicKey, secretKey } = mlDsaKeygen(seed);
   const signature = mlDsaSign(message, secretKey, PQ_V2_DOMAINS.BUNDLE);
 
@@ -37,7 +37,7 @@ test('ml-dsa: tanda tangan roundtrip dan context domain terpisah', () => {
   assert.equal(mlDsaVerify(signature, message, publicKey, PQ_V2_DOMAINS.HANDSHAKE), false);
 });
 
-test('ml-dsa: verifier server menolak panjang salah dan tanda tangan palsu', () => {
+test('ml-dsa: the server verifier rejects wrong lengths and fake signatures', () => {
   const { publicKey, secretKey } = mlDsaKeygen(seed);
   const signature = mlDsaSign(message, secretKey, PQ_V2_DOMAINS.BUNDLE);
 
@@ -88,5 +88,5 @@ test('ml-dsa: KAT ACVP FIPS 204 ML-DSA-65 (keygen + deterministic siggen)', () =
     extraEntropy: false,
   });
   assert.equal(hex(signature), fixture.sigGen.signature.toLowerCase(), `ACVP tcId ${fixture.sigGen.tcId}: deterministic signature`);
-  assert.equal(ml_dsa65.verify(signature, message, bytes(fixture.sigGen.pk), { context }), true, 'signature ACVP terverifikasi');
+  assert.equal(ml_dsa65.verify(signature, message, bytes(fixture.sigGen.pk), { context }), true, 'ACVP signature verified');
 });

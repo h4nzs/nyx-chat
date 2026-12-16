@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import { test, expect, Page } from '@playwright/test';
 import { registerUser } from './helpers/registration';
@@ -20,10 +20,10 @@ async function waitForTransport(page: Page, timeoutMs = 60000): Promise<void> {
     .toBe(true);
 }
 
-test.describe('Tautan perangkat (QR)', () => {
+test.describe('Device linking (QR)', () => {
   test.setTimeout(480_000);
 
-  test('perangkat baru ditautkan lewat QR dan disetujui perangkat lama', async ({
+  test('new device is linked by QR and approved by the old device', async ({
     page,
     browser,
   }) => {
@@ -40,10 +40,10 @@ test.describe('Tautan perangkat (QR)', () => {
       return limits?.available !== false;
     });
     test.info().annotations.push({
-      type: historyAvailable ? 'arsip-riwayat' : 'arsip-riwayat-dilewati',
+      type: historyAvailable ? 'history-archive' : 'history-archive-skipped',
       description: historyAvailable
-        ? 'R2 tersedia: arsip riwayat diverifikasi penuh.'
-        : 'R2 tidak dikonfigurasi (LINK_HISTORY_UNAVAILABLE): asersi arsip riwayat dilewati, alur tautan tetap diuji.',
+        ? 'R2 available: history archive fully verified.'
+        : 'R2 not configured (LINK_HISTORY_UNAVAILABLE): history archive assertions skipped, linking flow still tested.',
     });
 
     const OLD_IDENTITY_BLOB = 'SEALED-WITH-OLD-IDENTITY';
@@ -66,7 +66,7 @@ test.describe('Tautan perangkat (QR)', () => {
       });
       const now = Date.now();
       await shadowVault.upsertMessages(
-        ['halo lama 1', 'halo lama 2', 'halo lama 3'].map((content, index) => ({
+        ['halo old 1', 'halo old 2', 'halo old 3'].map((content, index) => ({
           id: `${conversationId}-msg-${index}`,
           conversationId,
           content,
@@ -162,9 +162,9 @@ test.describe('Tautan perangkat (QR)', () => {
       expect(historyAfterLink.hasPeer).toBe(true);
       expect(historyAfterLink.historyState).toBe('none');
       expect(historyAfterLink.hasConversation).toBe(true);
-      expect(historyAfterLink.contents).toEqual(['halo lama 1', 'halo lama 2', 'halo lama 3']);
+      expect(historyAfterLink.contents).toEqual(['halo old 1', 'halo old 2', 'halo old 3']);
     } else {
-      console.warn('[deviceLinking] arsip riwayat dilewati: R2 tidak dikonfigurasi');
+      console.warn('[deviceLinking] history archive skipped: R2 not configured');
       expect(historyAfterLink.hasPeer).toBe(false);
       expect(historyAfterLink.hasConversation).toBe(false);
       expect(historyAfterLink.contents).toEqual([]);

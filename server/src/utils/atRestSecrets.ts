@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { createHash, createHmac, randomBytes } from 'node:crypto'
@@ -32,9 +32,9 @@ function warnUnknownKeyId (keyId: string): void {
   if (warnedUnknownKeyIds.has(keyId)) return
   warnedUnknownKeyIds.add(keyId)
   console.warn(
-    `[atRestSecrets] Ada nilai ter-seal dengan kunci "${keyId}" yang tidak ada di key ring — ` +
-      'nilai itu TIDAK bisa dibaca. Tambahkan kunci tersebut ke NYX_AT_REST_KEYRING ' +
-      '(tanpa itu nilai hanya bisa dipulihkan dari backup yang ditulis dengan kunci yang sama; docs/10 §10.17).'
+    `[atRestSecrets] There is a sealed value with key "${keyId}" that is not in the key ring — ` +
+      'that value can NOT be read. Add that key to NYX_AT_REST_KEYRING ' +
+      '(without it the value can only be restored from a backup written with the same key; docs/10 §10.17).'
   )
 }
 
@@ -61,14 +61,14 @@ export function getAtRestPepper(): string {
 
   if (env.nodeEnv === 'production') {
     throw new Error(
-      'NYX_AT_REST_PEPPER wajib diset di production: hash identifier & seal at-rest ' +
-      'harus memakai key yang tidak ikut ter-dump (lihat docs/28 §28.5 Tier 0).'
+      'NYX_AT_REST_PEPPER is required in production: identifier hash & at-rest seal ' +
+      'must use a key that is not in the dump (see docs/28 §28.5 Tier 0).'
     )
   }
 
   console.warn(
-    '[atRestSecrets] NYX_AT_REST_PEPPER tidak diset — memakai fallback dev turunan ' +
-    'JWT_SECRET. Set NYX_AT_REST_PEPPER di .env sebelum production.'
+    '[atRestSecrets] NYX_AT_REST_PEPPER is not set — using the dev fallback derived ' +
+    'from JWT_SECRET. Set NYX_AT_REST_PEPPER in .env before production.'
   )
   cachedPepper = `dev-pepper:${env.jwtSecret}`
   return cachedPepper

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { test } from 'node:test';
@@ -40,7 +40,7 @@ function header(major: number, length: number): Uint8Array {
   if (length < 24) return new Uint8Array([(major << 5) | length]);
   if (length < 0x100) return new Uint8Array([(major << 5) | 24, length]);
   if (length < 0x10000) return new Uint8Array([(major << 5) | 25, length >> 8, length & 0xff]);
-  throw new Error('panjang CBOR tidak didukung di test ini');
+  throw new Error('CBOR length not supported in this test');
 }
 
 const cborUint = (v: number): Uint8Array => header(0, v);
@@ -240,7 +240,7 @@ test('evaluateAttestationPolicy: matriks keputusan', () => {
   );
 });
 
-test('attestationPolicyFromEnv: default ketat, override eksplisit', () => {
+test('attestationPolicyFromEnv: strict default, explicit override', () => {
   const defaults = attestationPolicyFromEnv({} as NodeJS.ProcessEnv);
   assert.deepEqual(defaults, DEFAULT_ATTESTATION_POLICY);
 
@@ -270,7 +270,7 @@ test('attestationPolicyFromEnv: default ketat, override eksplisit', () => {
   assert.equal(relaxed.requireTpmAikEku, false);
 });
 
-test('attestationPolicyFromEnv: kombinasi passkey tersinkron (Android/iOS) diterima apa adanya', () => {
+test('attestationPolicyFromEnv: synced passkey combination (Android/iOS) accepted as-is', () => {
   const policy = attestationPolicyFromEnv({
     ABUSE_ATTESTATION_FORMATS: 'packed,tpm,android-key,apple,fido-u2f,none',
     ABUSE_ATTESTATION_ALLOW_NONE: 'on',
@@ -295,7 +295,7 @@ test('attestationPolicyFromEnv: kombinasi passkey tersinkron (Android/iOS) diter
   assert.equal(evaluateAttestationPolicy(passkey, formatsOnlyHardware).reason, 'ATTESTATION_FORMAT_NOT_ALLOWED');
 });
 
-test('verifyNewAccountAttestation: `none` sah secara kripto tapi ditolak kebijakan', async () => {
+test('verifyNewAccountAttestation: `none` is cryptographically valid but rejected by policy', async () => {
   const { response } = validNoneAttestation();
 
   const result = await verifyNewAccountAttestation({
@@ -315,7 +315,7 @@ test('verifyNewAccountAttestation: `none` sah secara kripto tapi ditolak kebijak
   assert.equal(result.aaguid, '00000000-0000-0000-0000-000000000000');
 });
 
-test('verifyNewAccountAttestation: challenge/origin/RP ID salah ditolak pustaka', async () => {
+test('verifyNewAccountAttestation: wrong challenge/origin/RP ID rejected by the library', async () => {
   const { response } = validNoneAttestation();
 
   await assert.rejects(() =>
@@ -336,12 +336,12 @@ test('verifyNewAccountAttestation: challenge/origin/RP ID salah ditolak pustaka'
   );
 });
 
-test('verifyNewAccountAttestation: struktur rusak ditolak (bukan lolos senyap)', async () => {
+test('verifyNewAccountAttestation: malformed structures rejected (not silently passed)', async () => {
   const { response } = validNoneAttestation();
 
   await assert.rejects(() =>
     verifyNewAccountAttestation({
-      response: { ...response, type: 'public-key' as const, id: 'tidak-base64url!', rawId: 'beda' },
+      response: { ...response, type: 'public-key' as const, id: 'not-base64url!', rawId: 'different' },
       expectedChallenge: CHALLENGE,
       expectedOrigin: ORIGIN,
       expectedRPID: RPID,
@@ -372,7 +372,7 @@ test('verifyNewAccountAttestation: struktur rusak ditolak (bukan lolos senyap)',
   );
 });
 
-test('hasCertificateChain: hanya true bila x5c benar-benar ada', () => {
+test('hasCertificateChain: true only when x5c really exists', () => {
   const { attestationObject } = validNoneAttestation();
   assert.equal(hasCertificateChain(attestationObject), false);
 
@@ -393,7 +393,7 @@ test('hasCertificateChain: hanya true bila x5c benar-benar ada', () => {
   assert.equal(hasCertificateChain(new Uint8Array([0xff, 0x00])), false);
 });
 
-test('challenge attestation: sekali pakai (store → consume → gagal)', async () => {
+test('attestation challenge: single use (store → consume → fail)', async () => {
   const store = new Map<string, { value: string; ttl: number }>();
   let evalCalls = 0;
   const redis = {
@@ -418,9 +418,9 @@ test('challenge attestation: sekali pakai (store → consume → gagal)', async 
   assert.equal(entry!.value, '1');
 
   assert.equal(await consumeAttestationChallenge(redis, CHALLENGE), true);
-  assert.equal(await consumeAttestationChallenge(redis, CHALLENGE), false, 'challenge tidak boleh dipakai dua kali');
-  assert.equal(await consumeAttestationChallenge(redis, 'tidak-pernah-ada'), false, 'challenge tak dikenal ditolak');
-  assert.equal(await consumeAttestationChallenge(redis, ''), false, 'challenge kosong ditolak tanpa menyentuh Redis');
+  assert.equal(await consumeAttestationChallenge(redis, CHALLENGE), false, 'a challenge must not be used twice');
+  assert.equal(await consumeAttestationChallenge(redis, 'never-existed'), false, 'unknown challenge rejected');
+  assert.equal(await consumeAttestationChallenge(redis, ''), false, 'empty challenge rejected without touching Redis');
   assert.equal(evalCalls, 3);
 });
 
@@ -457,7 +457,7 @@ function packedAttestation(opts: {
   return buildAttestationObject({ authData: opts.authData, fmt: opts.fmt ?? 'packed', attStmt });
 }
 
-test('verifyAttestationChain: rantai nyata lolos, pelanggarannya terdeteksi', () => {
+test('verifyAttestationChain: real chains pass, violations are detected', () => {
   const ok = verifyAttestationChain([aikLeafDer, rootCaDer]);
   assert.deepEqual(ok.failures, []);
   assert.equal(ok.length, 2);
@@ -465,7 +465,7 @@ test('verifyAttestationChain: rantai nyata lolos, pelanggarannya terdeteksi', ()
   assert.equal(ok.topSelfSigned, true);
   assert.equal(ok.withinValidity, true);
   assert.equal(ok.topFingerprint, ROOT_FINGERPRINT);
-  assert.ok(ok.leafExtendedKeyUsage.includes(TPM_AIK_EKU_OID), 'leaf AIK harus punya EKU TPM');
+  assert.ok(ok.leafExtendedKeyUsage.includes(TPM_AIK_EKU_OID), 'the AIK leaf must have the TPM EKU');
 
   const single = verifyAttestationChain([aikLeafDer]);
   assert.ok(single.failures.includes('CHAIN_TOO_SHORT'));
@@ -494,7 +494,7 @@ test('verifyAttestationChain: rantai nyata lolos, pelanggarannya terdeteksi', ()
   assert.deepEqual(verifyAttestationChain([new Uint8Array([1, 2, 3])]).failures, ['CHAIN_UNPARSEABLE']);
 });
 
-test('verifyNewAccountAttestation: packed + x5c nyata DITERIMA sebagai tier hardware', async () => {
+test('verifyNewAccountAttestation: real packed + x5c ACCEPTED as the hardware tier', async () => {
   const authData = buildAuthData({ rpId: RPID });
   const attestationObject = packedAttestation({
     authData,
@@ -511,14 +511,14 @@ test('verifyNewAccountAttestation: packed + x5c nyata DITERIMA sebagai tier hard
     expectedRPID: RPID,
   });
 
-  assert.equal(result.verified, true, `ditolak: ${result.reason}`);
+  assert.equal(result.verified, true, `rejected: ${result.reason}`);
   assert.equal(result.tier, 'hardware');
   assert.equal(result.reason, undefined);
   assert.equal(result.credentialId, b64url(CREDENTIAL_ID));
   assert.ok(result.credentialPublicKey && result.credentialPublicKey.length > 0);
 });
 
-test('verifyNewAccountAttestation: root dipin menerima root benar dan menolak root lain', async () => {
+test('verifyNewAccountAttestation: pinned root accepts the right root and rejects another root', async () => {
   const authData = buildAuthData({ rpId: RPID });
   const attestationObject = packedAttestation({
     authData,
@@ -536,7 +536,7 @@ test('verifyNewAccountAttestation: root dipin menerima root benar dan menolak ro
     expectedRPID: RPID,
     policy: { ...DEFAULT_ATTESTATION_POLICY, trustedAttestationRoots: [ROOT_FINGERPRINT] },
   });
-  assert.equal(trusted.verified, true, `ditolak: ${trusted.reason}`);
+  assert.equal(trusted.verified, true, `rejected: ${trusted.reason}`);
 
   const untrusted = await verifyNewAccountAttestation({
     response,
@@ -549,7 +549,7 @@ test('verifyNewAccountAttestation: root dipin menerima root benar dan menolak ro
   assert.equal(untrusted.reason, 'ROOT_NOT_TRUSTED');
 });
 
-test('verifyAttestationChain: x5c tanpa root diterima bila root-nya dipin (bentuk perangkat nyata)', () => {
+test('verifyAttestationChain: x5c without a root accepted when its root is pinned (real device shape)', () => {
   const leafOnly = verifyAttestationChain([aikLeafDer], { trustedRootCerts: [rootCaDer] });
   assert.deepEqual(leafOnly.failures, []);
   assert.equal(leafOnly.anchoredBy, 'pinned-root');
@@ -574,7 +574,7 @@ test('verifyAttestationChain: x5c tanpa root diterima bila root-nya dipin (bentu
   assert.deepEqual(singlePinned.failures, ['LEAF_IS_CA']);
 });
 
-test('verifyAttestationChain: jalur 3 tingkat (leaf→intermediate) dengan root dipin', () => {
+test('verifyAttestationChain: 3-level path (leaf→intermediate) with a pinned root', () => {
   const ok = verifyAttestationChain([chainedLeafDer, intermediateDer], {
     trustedRootCerts: [rootCaDer],
   });
@@ -599,7 +599,7 @@ test('verifyAttestationChain: jalur 3 tingkat (leaf→intermediate) dengan root 
   assert.equal(full.anchoredBy, 'pinned-root');
 });
 
-test('verifyNewAccountAttestation: rantai perangkat nyata (root tidak ikut x5c) diterima', async () => {
+test('verifyNewAccountAttestation: real device chains (root not in x5c) accepted', async () => {
   const authData = buildAuthData({ rpId: RPID });
   const attestationObject = packedAttestation({
     authData,
@@ -617,7 +617,7 @@ test('verifyNewAccountAttestation: rantai perangkat nyata (root tidak ikut x5c) 
     expectedRPID: RPID,
     policy: { ...DEFAULT_ATTESTATION_POLICY, trustedAttestationRootCerts: [rootCaDer] },
   });
-  assert.equal(accepted.verified, true, `ditolak: ${accepted.reason}`);
+  assert.equal(accepted.verified, true, `rejected: ${accepted.reason}`);
   assert.equal(accepted.tier, 'hardware');
 
   const rejected = await verifyNewAccountAttestation({
@@ -630,7 +630,7 @@ test('verifyNewAccountAttestation: rantai perangkat nyata (root tidak ikut x5c) 
   assert.equal(rejected.reason, 'TOP_NOT_SELF_SIGNED');
 });
 
-test('verifyNewAccountAttestation: root dipin menutup jalur walau x5c tanpa root', async () => {
+test('verifyNewAccountAttestation: a pinned root closes the path even when x5c has no root', async () => {
   const authData = buildAuthData({ rpId: RPID });
   const attestationObject = packedAttestation({
     authData,
@@ -648,7 +648,7 @@ test('verifyNewAccountAttestation: root dipin menutup jalur walau x5c tanpa root
     expectedRPID: RPID,
     policy: { ...DEFAULT_ATTESTATION_POLICY, trustedAttestationRootCerts: [rootCaDer] },
   });
-  assert.equal(accepted.verified, true, `ditolak: ${accepted.reason}`);
+  assert.equal(accepted.verified, true, `rejected: ${accepted.reason}`);
   assert.equal(accepted.tier, 'hardware');
 
   const rejected = await verifyNewAccountAttestation({
@@ -661,7 +661,7 @@ test('verifyNewAccountAttestation: root dipin menutup jalur walau x5c tanpa root
   assert.equal(rejected.reason, 'CHAIN_TOO_SHORT');
 });
 
-test('attestationPolicyFromEnv: ABUSE_ATTESTATION_ROOTS_FILE dibaca sebagai root DER', () => {
+test('attestationPolicyFromEnv: ABUSE_ATTESTATION_ROOTS_FILE read as DER roots', () => {
   const dir = mkdtempSync(join(tmpdir(), 'nyx-attest-roots-'));
   try {
     const pemPath = join(dir, 'roots.pem');
@@ -676,19 +676,19 @@ test('attestationPolicyFromEnv: ABUSE_ATTESTATION_ROOTS_FILE dibaca sebagai root
     assert.deepEqual(new Uint8Array(policy.trustedAttestationRootCerts[0]!), rootCaDer);
 
     assert.throws(
-      () => attestationPolicyFromEnv({ ABUSE_ATTESTATION_ROOTS_FILE: join(dir, 'tidak-ada.pem') }),
-      /ABUSE_ATTESTATION_ROOTS_FILE tidak bisa dibaca/
+      () => attestationPolicyFromEnv({ ABUSE_ATTESTATION_ROOTS_FILE: join(dir, 'missing.pem') }),
+      /ABUSE_ATTESTATION_ROOTS_FILE cannot be read/
     );
 
-    const emptyPath = join(dir, 'kosong.pem');
-    writeFileSync(emptyPath, '# bukan sertifikat\n');
-    assert.throws(() => loadAttestationRootCerts(emptyPath), /tidak memuat sertifikat PEM/);
+    const emptyPath = join(dir, 'empty.pem');
+    writeFileSync(emptyPath, '# not a certificate\n');
+    assert.throws(() => loadAttestationRootCerts(emptyPath), /has no PEM certificate/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test('verifyNewAccountAttestation: tanda tangan diubah / satu sertifikat / rantai tak tersambung ditolak', async () => {
+test('verifyNewAccountAttestation: modified signature / single certificate / unlinked chain rejected', async () => {
   const authData = buildAuthData({ rpId: RPID });
 
   const tampered = packedAttestation({
@@ -711,7 +711,7 @@ test('verifyNewAccountAttestation: tanda tangan diubah / satu sertifikat / ranta
   } catch {
     tamperedAccepted = false;
   }
-  assert.equal(tamperedAccepted, false, 'tanda tangan yang diubah diterima — ini kegagalan keamanan');
+  assert.equal(tamperedAccepted, false, 'a modified signature was accepted — this is a security failure');
 
   const singleCert = packedAttestation({
     authData,
@@ -747,7 +747,7 @@ test('verifyNewAccountAttestation: tanda tangan diubah / satu sertifikat / ranta
 
 });
 
-test('verifyNewAccountAttestation: packed self (tanpa x5c) ditolak kecuali operator mengizinkan', async () => {
+test('verifyNewAccountAttestation: packed self (no x5c) rejected unless the operator allows it', async () => {
   const credentialKey = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
   const jwk = credentialKey.publicKey.export({ format: 'jwk' }) as { x: string; y: string };
   const cose = coseEc2P256(
@@ -781,6 +781,6 @@ test('verifyNewAccountAttestation: packed self (tanpa x5c) ditolak kecuali opera
     expectedRPID: RPID,
     policy: { ...DEFAULT_ATTESTATION_POLICY, allowSelfAttestation: true },
   });
-  assert.equal(allowed.verified, true, `ditolak: ${allowed.reason}`);
+  assert.equal(allowed.verified, true, `rejected: ${allowed.reason}`);
   assert.equal(allowed.tier, 'self');
 });

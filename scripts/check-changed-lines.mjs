@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 //
 // Changed-lines coverage gate for web.
@@ -36,7 +36,7 @@ function arg(name, fallback) {
   if (index === -1) return fallback;
   const value = process.argv[index + 1];
   if (value === undefined || value.startsWith('--')) {
-    throw new Error(`--${name} membutuhkan nilai`);
+    throw new Error(`--${name} requires a value`);
   }
   return value;
 }
@@ -49,11 +49,11 @@ const minLines = Number(arg('min-lines', '1'));
 const diffFile = arg('diff-file', null);
 
 if (!Number.isFinite(threshold) || threshold < 0 || threshold > 100) {
-  console.error('check-changed-lines: --threshold harus angka 0–100');
+  console.error('check-changed-lines: --threshold must be a number 0–100');
   process.exit(2);
 }
 if (!Number.isFinite(minLines) || minLines < 0) {
-  console.error('check-changed-lines: --min-lines harus angka ≥ 0');
+  console.error('check-changed-lines: --min-lines must be a number ≥ 0');
   process.exit(2);
 }
 
@@ -123,7 +123,7 @@ let diffText;
 try {
   diffText = readDiff();
 } catch (error) {
-  console.error(`check-changed-lines: gagal membaca diff git — ${error.message}`);
+  console.error(`check-changed-lines: failed to read git diff — ${error.message}`);
   process.exit(2);
 }
 
@@ -155,8 +155,8 @@ for (const [file, lines] of changed) {
 
 if (totalMeasured < minLines) {
   console.log(
-    `check-changed-lines: tidak ada baris berubah yang terukur ` +
-      `(terukur ${totalMeasured}, minimum ${minLines}) — gate dilewati.`
+    `check-changed-lines: no measured changed lines ` +
+      `(measured ${totalMeasured}, minimum ${minLines}) — gate skipped.`
   );
   process.exit(0);
 }
@@ -168,7 +168,7 @@ for (const row of rows) {
 }
 
 const pct = Math.round((totalCovered / totalMeasured) * 1000) / 10;
-const summary = `changed-lines web: ${totalCovered}/${totalMeasured} baris tercakup (${pct}%), ambang ${threshold}%`;
+const summary = `changed-lines web: ${totalCovered}/${totalMeasured} lines covered (${pct}%), threshold ${threshold}%`;
 if (pct < threshold) {
   console.error(`✗ ${summary}`);
   process.exit(1);

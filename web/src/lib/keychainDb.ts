@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import type {
   GroupReceiverRow,
@@ -119,13 +119,13 @@ export async function deriveKtSearchIndexKey(): Promise<Uint8Array> {
   const masterSeed = await getMasterSeedOrUndefined();
   if (!masterSeed) {
     throw new AtRestSealUnavailableError(
-      'masterSeed belum tersedia — indeks pencarian KT tidak dapat diturunkan'
+      'masterSeed is not available yet — the KT search index cannot be derived'
     );
   }
   const sodium = await import('@lib/sodiumInitializer').then((m) => m.getSodium());
   const subkey = sodium.crypto_kdf_derive_from_key(32, 1, 'nyx-kt01', masterSeed);
   if (subkey.length !== 32) {
-    throw new AtRestSealUnavailableError('indeks pencarian KT berukuran salah');
+    throw new AtRestSealUnavailableError('wrong KT search index size');
   }
   return subkey;
 }
@@ -142,7 +142,7 @@ export async function encryptValueAtRest(value: string): Promise<string> {
   const masterSeed = await getMasterSeedOrUndefined();
   if (!masterSeed) {
     throw new AtRestSealUnavailableError(
-      'masterSeed belum tersedia — nilai tidak disegel dan tidak boleh ditulis plaintext'
+      'masterSeed is not available yet — the value is not sealed and must not be written in plaintext'
     );
   }
   const { worker_encrypt_session_key } = await import('@lib/crypto-worker-proxy');

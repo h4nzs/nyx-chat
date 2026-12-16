@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { Router } from 'express';
@@ -25,10 +25,10 @@ function encode(bytes: Uint8Array): string {
 
 function parseTreeSize(value: unknown, field: string): number | undefined {
   if (value === undefined || value === '') return undefined;
-  if (typeof value !== 'string') throw new KtQueryError('INVALID_ARGUMENT', `${field} harus angka`);
+  if (typeof value !== 'string') throw new KtQueryError('INVALID_ARGUMENT', `${field} must be a number`);
   const parsed = Number(value);
   if (!Number.isInteger(parsed) || parsed <= 0) {
-    throw new KtQueryError('INVALID_ARGUMENT', `${field} harus bilangan bulat > 0`);
+    throw new KtQueryError('INVALID_ARGUMENT', `${field} must be an integer > 0`);
   }
   return parsed;
 }
@@ -66,16 +66,16 @@ function searchInputFromQuery(query: Record<string, unknown>): {
   const key = typeof query.key === 'string' ? query.key : undefined;
 
   if (hash === undefined && key === undefined) {
-    throw new KtQueryError('INVALID_ARGUMENT', 'wajib salah satu: hash atau key');
+    throw new KtQueryError('INVALID_ARGUMENT', 'exactly one is required: hash or key');
   }
   if (hash !== undefined && key !== undefined) {
-    throw new KtQueryError('INVALID_ARGUMENT', 'hash dan key tidak boleh bersamaan');
+    throw new KtQueryError('INVALID_ARGUMENT', 'hash and key must not both be given');
   }
   if (hash !== undefined && !BASE64URL_32.test(hash)) {
-    throw new KtQueryError('INVALID_ARGUMENT', 'hash harus base64url dari 32 byte');
+    throw new KtQueryError('INVALID_ARGUMENT', 'hash must be base64url of 32 bytes');
   }
   if (key !== undefined && !BASE64URL_ANY.test(key)) {
-    throw new KtQueryError('INVALID_ARGUMENT', 'key harus base64url');
+    throw new KtQueryError('INVALID_ARGUMENT', 'key must be base64url');
   }
 
   return {
@@ -120,11 +120,11 @@ router.post('/monitor', generalLimiter, requireAuth, async (req, res) => {
   try {
     const encoded = (req.body as { monitorRequest?: unknown } | undefined)?.monitorRequest;
     if (typeof encoded !== 'string' || !BASE64URL_ANY.test(encoded)) {
-      throw new KtQueryError('INVALID_ARGUMENT', 'monitorRequest (base64url) wajib ada');
+      throw new KtQueryError('INVALID_ARGUMENT', 'monitorRequest (base64url) is required');
     }
     const bytes = Buffer.from(encoded, 'base64url');
     if (bytes.byteLength === 0 || bytes.byteLength > 1 << 20) {
-      throw new KtQueryError('INVALID_ARGUMENT', 'monitorRequest berukuran tidak wajar');
+      throw new KtQueryError('INVALID_ARGUMENT', 'monitorRequest has an unreasonable size');
     }
     const response = await fetchKtMonitor(new Uint8Array(bytes));
     res.json({ monitorResponse: encode(response) });
@@ -137,7 +137,7 @@ router.get('/config', generalLimiter, requireAuth, async (_req, res) => {
   if (!ktQueryConfigured()) {
     res.status(503).json({
       error: 'KT_QUERY_DISABLED',
-      message: 'KT_QUERY_URL tidak diatur — verifikasi kunci tidak tersedia',
+      message: 'KT_QUERY_URL is not set — key verification is unavailable',
     });
     return;
   }

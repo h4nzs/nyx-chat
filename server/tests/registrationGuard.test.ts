@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { test } from 'node:test';
@@ -24,7 +24,7 @@ import {
 
 const base = { sourceCount: 1, installationCount: 1, asnCount: 1, asnBurstCount: 1 };
 
-test('evaluateRegistrationBurst: batas sumber & instalasi', () => {
+test('evaluateRegistrationBurst: source & installation limits', () => {
   assert.deepEqual(
     evaluateRegistrationBurst({ sourceCount: REGISTRATION_MAX_PER_SOURCE, installationCount: REGISTRATION_MAX_PER_INSTALLATION }),
     { allowed: true, requireAttestation: false }
@@ -42,22 +42,22 @@ test('evaluateRegistrationBurst: batas sumber & instalasi', () => {
   assert.equal(evaluateRegistrationBurst({ sourceCount: 1, installationCount: null }).allowed, true);
 });
 
-test('evaluateRegistrationBurst: batas ASN inklusif (akun ke-100 ditahan)', () => {
+test('evaluateRegistrationBurst: ASN limit inclusive (account 100 is held)', () => {
   const below = evaluateRegistrationBurst({ ...base, asnCount: REGISTRATION_MAX_PER_ASN - 1 });
   assert.equal(below.allowed, true);
 
   const atLimit = evaluateRegistrationBurst({ ...base, asnCount: REGISTRATION_MAX_PER_ASN });
-  assert.equal(atLimit.allowed, false, 'akun ke-100 dari satu ASN dalam 1 jam harus tertahan');
+  assert.equal(atLimit.allowed, false, 'account 100 from one ASN in 1 hour must be held');
   assert.equal(atLimit.reason, 'ASN');
   assert.equal(atLimit.retryAfterSeconds, REGISTRATION_BURST_WINDOW_SECONDS);
 
   assert.equal(evaluateRegistrationBurst({ ...base, asnCount: null }).allowed, true);
 });
 
-test('sybil: burst 10 menit mewajibkan attestation, bukan blokir', () => {
+test('sybil: a 10-minute burst requires attestation, not a block', () => {
   const burst = evaluateRegistrationBurst({ ...base, asnCount: 40, asnBurstCount: REGISTRATION_SYBIL_BURST_MAX_PER_ASN });
   assert.deepEqual(burst, { allowed: true, requireAttestation: true });
-  assert.equal(burst.allowed, true, 'heuristik tidak pernah memblokir');
+  assert.equal(burst.allowed, true, 'heuristics never block');
 
   const calm = evaluateRegistrationBurst({ ...base, asnCount: 40, asnBurstCount: REGISTRATION_SYBIL_BURST_MAX_PER_ASN - 1 });
   assert.equal(calm.requireAttestation, false);
@@ -68,7 +68,7 @@ test('sybil: burst 10 menit mewajibkan attestation, bukan blokir', () => {
   assert.equal(blocked.requireAttestation, false);
 });
 
-test('NAT kantor besar: trafik tersebar tidak memicu blokir maupun attestation', () => {
+test('large office NAT: spread traffic triggers neither block nor attestation', () => {
   const officeSpread = evaluateRegistrationBurst({
     sourceCount: 20,
     installationCount: 1,
@@ -94,30 +94,30 @@ test('evaluateRegistrationBurst: NaN (Redis error) fail-open', () => {
   );
 });
 
-test('key counter tidak memuat IP / installation id / ASN mentah', () => {
+test('counter keys contain no raw IP / installation id / ASN', () => {
   const ip = '203.0.113.7';
   const iid = 'installation-raw-uuid-1234';
   const asn = '13335';
 
   const srcKey = registrationSourceKey(ip);
   assert.ok(srcKey.startsWith('regburst:src:'));
-  assert.ok(!srcKey.includes(ip), 'IP mentah tidak boleh ada di key');
+  assert.ok(!srcKey.includes(ip), 'raw IP must not be in the key');
 
   const instKey = registrationInstallationKey(iid);
   assert.ok(instKey.startsWith('regburst:inst:'));
-  assert.ok(!instKey.includes(iid), 'installation id mentah tidak boleh ada di key');
+  assert.ok(!instKey.includes(iid), 'raw installation id must not be in the key');
 
   const asnKey = registrationAsnKey(asn);
   const asnBurstKey = registrationAsnBurstKey(asn);
   assert.ok(asnKey.startsWith('regburst:asn:'));
   assert.ok(asnBurstKey.startsWith('regburst:asnfast:'));
-  assert.ok(!asnKey.includes(asn), 'nomor ASN mentah tidak boleh ada di key');
+  assert.ok(!asnKey.includes(asn), 'raw ASN number must not be in the key');
 
   assert.equal(registrationAsnKey(asn), asnKey);
   assert.notEqual(registrationSourceKey('203.0.113.8'), srcKey);
 });
 
-test('makeRegistrationGuard: menyentuh keempat counter dengan TTL jendelanya', async () => {
+test('makeRegistrationGuard: touches all four counters with their window TTLs', async () => {
   const calls: Array<{ key: string; ttl: number }> = [];
   const incr = async (key: string, ttl: number) => {
     calls.push({ key, ttl });
@@ -135,7 +135,7 @@ test('makeRegistrationGuard: menyentuh keempat counter dengan TTL jendelanya', a
   assert.equal(ttlOf('regburst:asnfast:'), REGISTRATION_SYBIL_WINDOW_SECONDS);
 });
 
-test('makeRegistrationGuard: melewati batas ASN → 429 dengan alasan jaringan', async () => {
+test('makeRegistrationGuard: passes the ASN limit → 429 with a network reason', async () => {
   const guard = makeRegistrationGuard(async (key) => (key.startsWith('regburst:asn:') ? REGISTRATION_MAX_PER_ASN : 1), true);
   await assert.rejects(
     () => guard({ ip: '198.51.100.1', installationId: 'iid-1', asn: '64500' }),
@@ -149,7 +149,7 @@ test('makeRegistrationGuard: melewati batas ASN → 429 dengan alasan jaringan',
   );
 });
 
-test('makeRegistrationGuard: tanpa ASN tidak menyentuh counter ASN', async () => {
+test('makeRegistrationGuard: without an ASN does not touch the ASN counter', async () => {
   const keys: string[] = [];
   const guard = makeRegistrationGuard(async (key) => {
     keys.push(key);
@@ -161,7 +161,7 @@ test('makeRegistrationGuard: tanpa ASN tidak menyentuh counter ASN', async () =>
   assert.ok(keys.every((k) => !k.startsWith('regburst:asn')));
 });
 
-test('makeRegistrationGuard: enabled=false tidak menyentuh counter sama sekali', async () => {
+test('makeRegistrationGuard: enabled=false touches no counters at all', async () => {
   let touched = 0;
   const guard = makeRegistrationGuard(async () => {
     touched++;
@@ -173,7 +173,7 @@ test('makeRegistrationGuard: enabled=false tidak menyentuh counter sama sekali',
 });
 
 
-test('parseRegistrationGuardMode: hanya nilai yang pasti dianggap menyala', () => {
+test('parseRegistrationGuardMode: only definite values count as on', () => {
   assert.equal(parseRegistrationGuardMode('on'), 'on');
   assert.equal(parseRegistrationGuardMode(' TRUE '), 'on');
   assert.equal(parseRegistrationGuardMode('1'), 'on');
@@ -191,7 +191,7 @@ test('parseRegistrationGuardMode: hanya nilai yang pasti dianggap menyala', () =
   assert.equal(isKnownRegistrationGuardModeValue('yes'), false);
 });
 
-test('mode shadow: menghitung semua lapisan TAPI tidak menahan siapa pun', async () => {
+test('shadow mode: counts all layers BUT holds no one', async () => {
   const keys: string[] = [];
   const observations: Array<{ blocked: boolean; reason: string; counts: Record<string, number | null> }> = [];
   const guard = makeRegistrationGuard(async (key) => {
@@ -211,9 +211,9 @@ test('mode shadow: menghitung semua lapisan TAPI tidak menahan siapa pun', async
       }),
   });
 
-  assert.deepEqual(verdict.requireAttestation, false, 'shadow tidak boleh menuntut attestation');
+  assert.deepEqual(verdict.requireAttestation, false, 'shadow must not require attestation');
   assert.equal(verdict.observation?.mode, 'shadow');
-  assert.equal(verdict.observation?.verdict.allowed, false, 'verdict hipotetis tetap dihitung');
+  assert.equal(verdict.observation?.verdict.allowed, false, 'the hypothetical verdict is still computed');
 
   assert.equal(keys.length, 4);
   assert.equal(observations.length, 1);
@@ -222,7 +222,7 @@ test('mode shadow: menghitung semua lapisan TAPI tidak menahan siapa pun', async
   assert.equal(observations[0]!.counts.asn, REGISTRATION_MAX_PER_ASN);
 });
 
-test('mode shadow: burst sybil → would_require_attestation, pengguna tetap lolos tanpa attestation', async () => {
+test('shadow mode: sybil burst → would_require_attestation, users still pass without attestation', async () => {
   const guard = makeRegistrationGuard(async (key) =>
     key.startsWith('regburst:asnfast:') ? REGISTRATION_SYBIL_BURST_MAX_PER_ASN : 1, 'shadow');
 
@@ -231,7 +231,7 @@ test('mode shadow: burst sybil → would_require_attestation, pengguna tetap lol
   assert.deepEqual(verdict.observation?.verdict, { allowed: true, requireAttestation: true });
 });
 
-test('mode shadow: NAT kantor besar (tersebar) → tidak ada yang akan tertahan', async () => {
+test('shadow mode: large office NAT (spread) → nothing would be held', async () => {
   const guard = makeRegistrationGuard(async (key) => {
     if (key.startsWith('regburst:asn:')) return 40;
     if (key.startsWith('regburst:asnfast:')) return 8;
@@ -243,7 +243,7 @@ test('mode shadow: NAT kantor besar (tersebar) → tidak ada yang akan tertahan'
   assert.equal(verdict.requireAttestation, false);
 });
 
-test('label metrik guard aman: tidak menyalakan alarm kebocoran identitas', async () => {
+test('safe guard metric labels: do not trip identity-leak alarms', async () => {
   const { renderMetricsText, resetMetricsForTests } = await import('../src/utils/metrics.js');
   resetMetricsForTests();
 
@@ -266,13 +266,13 @@ test('label metrik guard aman: tidak menyalakan alarm kebocoran identitas', asyn
     .split('\n')
     .filter((line) => line.startsWith('nyx_metrics_rejected_total{'))
     .join(' | ');
-  assert.equal(rejectedSample, '', `label metrik ditolak penjaga: ${rejectedSample}`);
+  assert.equal(rejectedSample, '', `metric label rejected by the guard: ${rejectedSample}`);
   assert.match(text, /nyx_registration_guard_observed_total\{action="would_block"/);
   assert.match(text, /nyx_registration_guard_observed_total\{action="would_attest"/);
   assert.match(text, /nyx_registration_guard_observed_total\{action="allowed"/);
 });
 
-test('mode off tidak diturunkan dari nilai tak dikenal (fail-open, bukan blokir)', async () => {
+test('off mode is not derived from unknown values (fail-open, not block)', async () => {
   const guard = makeRegistrationGuard(async () => REGISTRATION_MAX_PER_ASN + 1, parseRegistrationGuardMode('nyala-dong'));
   const verdict = await guard({ ip: '198.51.100.9', installationId: 'iid-x', asn: '64500' });
   assert.deepEqual(verdict, { requireAttestation: false });
@@ -281,7 +281,7 @@ test('mode off tidak diturunkan dari nilai tak dikenal (fail-open, bukan blokir)
   await assert.rejects(() => strict({ ip: '198.51.100.9', installationId: 'iid-x' }), /REGISTRATION_BURST_LIMIT/);
 });
 
-test('mayWaiveAttestation: hanya dengan env menyala DAN bukan permintaan dari burst sybil', () => {
+test('mayWaiveAttestation: only with env on AND not a request from a sybil burst', () => {
   const on = { ABUSE_ATTESTATION_ALLOW_UNATTESTED: 'on' };
   const onSpaced = { ABUSE_ATTESTATION_ALLOW_UNATTESTED: ' ON ' };
 
@@ -290,7 +290,7 @@ test('mayWaiveAttestation: hanya dengan env menyala DAN bukan permintaan dari bu
 
   assert.equal(mayWaiveAttestation({}, { requestedByBurst: false }), false);
   assert.equal(mayWaiveAttestation({ ABUSE_ATTESTATION_ALLOW_UNATTESTED: 'off' }, { requestedByBurst: false }), false);
-  assert.equal(mayWaiveAttestation({ ABUSE_ATTESTATION_ALLOW_UNATTESTED: 'aktif' }, { requestedByBurst: false }), false);
+  assert.equal(mayWaiveAttestation({ ABUSE_ATTESTATION_ALLOW_UNATTESTED: 'yes' }, { requestedByBurst: false }), false);
 
   assert.equal(mayWaiveAttestation(on, { requestedByBurst: true }), false);
 });

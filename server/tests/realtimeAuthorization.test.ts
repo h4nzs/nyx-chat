@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import test from 'node:test';
@@ -71,7 +71,7 @@ function makeGroupWriteCtx (opts: { member: boolean; adminToken?: string; isGrou
   return { ...built, creates: () => creates };
 }
 
-test('F-02: group:fulfilled_key dari non-anggota tanpa token admin ditolak', async () => {
+test('F-02: group:fulfilled_key from a non-member without an admin token is rejected', async () => {
   const { ctx, sent, creates } = makeGroupWriteCtx({ member: false });
   await handleKeySync(ctx, 'u-attacker', 'd1', {
     event: 'group:fulfilled_key',
@@ -79,15 +79,15 @@ test('F-02: group:fulfilled_key dari non-anggota tanpa token admin ditolak', asy
     data: { requesterId: 'u-victim', conversationId: 'c1', encryptedKey: 'opaque' },
   });
 
-  assert.equal(creates(), 0, 'tidak ada baris SYSTEM yang boleh ditulis');
+  assert.equal(creates(), 0, 'no SYSTEM row may be written');
   assert.equal(
     sent.filter((c) => (c.data as { event?: string }).event === 'session:new_key').length,
     0,
-    'amplop tidak boleh direlay'
+    'the envelope must not be relayed'
   );
 });
 
-test('F-02: pembuat grup (admin capability token) tetap bisa distribusi kunci pertama', async () => {
+test('F-02: the group creator (admin capability token) can still distribute the first key', async () => {
   const { ctx, sent, creates } = makeGroupWriteCtx({ member: false, adminToken: 'admin-token' });
   await handleKeySync(ctx, 'u-creator', 'd1', {
     event: 'group:fulfilled_key',
@@ -107,7 +107,7 @@ test('F-02: pembuat grup (admin capability token) tetap bisa distribusi kunci pe
   );
 });
 
-test('F-02: anggota grup boleh menulis envelove kunci', async () => {
+test('F-02: group members may write key envelopes', async () => {
   const { ctx, creates } = makeGroupWriteCtx({ member: true });
   await handleKeySync(ctx, 'u-member', 'd1', {
     event: 'group:fulfilled_key',
@@ -118,7 +118,7 @@ test('F-02: anggota grup boleh menulis envelove kunci', async () => {
 });
 
 
-test('REG-2: session:fulfill_response 1:1 direlay bila requester punya session key', async () => {
+test('REG-2: 1:1 session:fulfill_response is relayed when the requester has a session key', async () => {
   const { ctx, sent } = makeCtx({
     userHiddenConversation: { findMany: async () => [], findFirst: async () => null },
     receiptBatch: { findMany: async () => [] },
@@ -139,11 +139,11 @@ test('REG-2: session:fulfill_response 1:1 direlay bila requester punya session k
   });
 
   const relayed = sent.filter((c) => (c.data as { event?: string }).event === 'session:new_key');
-  assert.equal(relayed.length, 1, 'pemulihan kunci sesi 1:1 tidak boleh ditolak hening');
+  assert.equal(relayed.length, 1, '1:1 session key recovery must not be silently rejected');
   assert.equal(relayed[0]!.target, 'u-a');
 });
 
-test('F-11: session:fulfill_response ke non-peer ditolak', async () => {
+test('F-11: session:fulfill_response to a non-peer is rejected', async () => {
   const { ctx, sent } = makeCtx({
     userHiddenConversation: { findMany: async () => [], findFirst: async () => null },
     receiptBatch: { findMany: async () => [] },

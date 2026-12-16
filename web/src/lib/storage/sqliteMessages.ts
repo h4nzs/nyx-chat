@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { DecryptedMessageRecord } from './types';
@@ -35,7 +35,7 @@ export async function openSqliteKeyStore(): Promise<KeyStore> {
 
 export async function openSqliteKvStore(): Promise<KvStore> {
   await openStore();
-  if (!kv) throw new Error('Tabel kvStore SQLite tidak tersedia');
+  if (!kv) throw new Error('SQLite kvStore table is unavailable');
   return kv;
 }
 
@@ -47,7 +47,7 @@ export interface SqliteBackupDump {
 
 export async function readSqliteBackup(): Promise<SqliteBackupDump> {
   const active = await openStore();
-  if (!kv) throw new Error('Tabel kvStore SQLite tidak tersedia');
+  if (!kv) throw new Error('SQLite kvStore table is unavailable');
 
   const key = await getSqliteMessagesKey();
   const kvRows: Array<{ key: string; value: unknown }> = [];
@@ -59,7 +59,7 @@ export async function readSqliteBackup(): Promise<SqliteBackupDump> {
 
 async function opfsRoot(): Promise<FileSystemDirectoryHandle> {
   if (typeof navigator === 'undefined' || !navigator.storage?.getDirectory) {
-    throw new Error('OPFS tidak tersedia untuk restore SQLite');
+    throw new Error('OPFS is not available for SQLite restore');
   }
   return navigator.storage.getDirectory();
 }
@@ -110,19 +110,19 @@ export async function restoreSqliteBackup(
   messageRows: MessageRow[],
 ): Promise<void> {
   if (typeof Worker === 'undefined') {
-    throw new Error('Worker SQLite tidak tersedia; restore SQLite tidak bisa dijalankan');
+    throw new Error('SQLite worker is unavailable; SQLite restore cannot run');
   }
   if (!(key instanceof Uint8Array) || key.length !== 32) {
-    throw new Error('Kunci database SQLite di backup tidak sah');
+    throw new Error('SQLite database key in the backup is invalid');
   }
   for (const item of kvRows) {
     if (!item || typeof item.key !== 'string') {
-      throw new Error('Baris sqliteKv di backup tidak sah');
+      throw new Error('sqliteKv row in the backup is invalid');
     }
   }
   for (const row of messageRows) {
     if (!row || typeof row.id !== 'string' || typeof row.conversationId !== 'string') {
-      throw new Error('Baris sqliteMessages di backup tidak sah');
+      throw new Error('sqliteMessages row in the backup is invalid');
     }
   }
 
@@ -146,7 +146,7 @@ export async function restoreSqliteBackup(
     const [{ n: writtenKv } = { n: 0 }] = await active.all<{ n: number }>('SELECT COUNT(*) AS n FROM kvStore');
     const [{ n: writtenMessages } = { n: 0 }] = await active.all<{ n: number }>('SELECT COUNT(*) AS n FROM messages');
     if (Number(writtenKv) !== kvRows.length || Number(writtenMessages) !== messageRows.length) {
-      throw new Error('Verifikasi restore SQLite gagal: jumlah baris tidak cocok');
+      throw new Error('SQLite restore verification failed: row count does not match');
     }
     await active.close();
     active = null;
@@ -163,10 +163,10 @@ export async function restoreSqliteBackup(
     committed = true;
 
     await deleteSqliteOpfsDatabase(RESTORE_DB_NAME).catch((cleanupError) => {
-      console.warn('[storage] gagal menghapus database sementara setelah restore', cleanupError);
+      console.warn('[storage] failed to delete the temporary database after restore', cleanupError);
     });
     await deleteSqliteOpfsDatabase(PREVIOUS_DB_NAME).catch((cleanupError) => {
-      console.warn('[storage] gagal menghapus cadangan database setelah restore', cleanupError);
+      console.warn('[storage] failed to delete the database backup after restore', cleanupError);
     });
   } catch (error) {
     try {
@@ -180,7 +180,7 @@ export async function restoreSqliteBackup(
         if (oldBackedUp) await copySqliteOpfsDatabase(PREVIOUS_DB_NAME, DB_NAME);
       } catch (rollbackError) {
         rollbackFailed = true;
-        console.error('[storage] gagal mengembalikan database lama setelah restore gagal', rollbackError);
+        console.error('[storage] failed to restore the old database after a failed restore', rollbackError);
       }
     }
     await deleteSqliteOpfsDatabase(RESTORE_DB_NAME).catch(() => {});
@@ -283,7 +283,7 @@ export async function mirrorMessageRows(rows: DecryptedMessageRecord[]): Promise
   }
 
   if (pruned.length > 0) {
-    console.warn(`[storage] storage penuh: ${pruned.length} pesan lama dihapus`);
+    console.warn(`[storage] storage full: ${pruned.length} old messages deleted`);
     if (typeof window !== 'undefined' && typeof CustomEvent === 'function') {
       window.dispatchEvent(
         new CustomEvent('nyx:storage-pruned', { detail: { count: pruned.length } }),

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 package main
@@ -22,11 +22,11 @@ func TestNewCondensedLogTreeMengurutkanSimpul(t *testing.T) {
 
 	want := []uint64{3, 9, 12}
 	if len(tree.nodes) != len(want) {
-		t.Fatalf("jumlah simpul = %d, ingin %d", len(tree.nodes), len(want))
+		t.Fatalf("node count = %d, want %d", len(tree.nodes), len(want))
 	}
 	for index, id := range want {
 		if tree.nodes[index].id != id {
-			t.Fatalf("simpul ke-%d = %d, ingin %d", index, tree.nodes[index].id, id)
+			t.Fatalf("node %d = %d, want %d", index, tree.nodes[index].id, id)
 		}
 	}
 }
@@ -34,7 +34,7 @@ func TestNewCondensedLogTreeMengurutkanSimpul(t *testing.T) {
 func TestCondensedLogTreeRootHashKosongDitolak(t *testing.T) {
 	tree := &condensedLogTree{}
 	if _, err := tree.rootHash(); err == nil {
-		t.Fatal("root hash pohon log kosong diterima — seharusnya ditolak")
+		t.Fatal("empty log tree root hash accepted — should be rejected")
 	}
 }
 
@@ -45,7 +45,7 @@ func TestAddLeafNodeDanRootHash(t *testing.T) {
 	firstCommitment := bytes.Repeat([]byte{0x11}, 32)
 	firstRoot := bytes.Repeat([]byte{0x22}, 32)
 	if err := tree.addLeafNode(firstCommitment, firstRoot, 0); err != nil {
-		t.Fatalf("tambah daun 1: %v", err)
+		t.Fatalf("add leaf 1: %v", err)
 	}
 	digest.Reset()
 	digest.Write(firstRoot)
@@ -53,23 +53,23 @@ func TestAddLeafNodeDanRootHash(t *testing.T) {
 	expectedFirstLeaf := digest.Sum(nil)
 
 	if len(tree.nodes) != 1 || tree.nodes[0].id != 0 {
-		t.Fatalf("simpul setelah daun 1 = %+v, ingin satu simpul id=0", tree.nodes)
+		t.Fatalf("nodes after leaf 1 = %+v, want one node id=0", tree.nodes)
 	}
 	if !bytes.Equal(tree.nodes[0].hash, expectedFirstLeaf) {
-		t.Fatalf("hash simpul pertama tidak sesuai hitungan manual")
+		t.Fatalf("first node hash does not match the manual calculation")
 	}
 	root, err := tree.rootHash()
 	if err != nil {
 		t.Fatalf("rootHash: %v", err)
 	}
 	if !bytes.Equal(root, expectedFirstLeaf) {
-		t.Fatalf("root hash pohon satu daun harus sama dengan hash daunnya")
+		t.Fatalf("a one-leaf tree root hash must equal its leaf hash")
 	}
 
 	secondCommitment := bytes.Repeat([]byte{0x33}, 32)
 	secondRoot := bytes.Repeat([]byte{0x44}, 32)
 	if err := tree.addLeafNode(secondCommitment, secondRoot, 1); err != nil {
-		t.Fatalf("tambah daun 2: %v", err)
+		t.Fatalf("add leaf 2: %v", err)
 	}
 	digest.Reset()
 	digest.Write(secondRoot)
@@ -84,16 +84,16 @@ func TestAddLeafNodeDanRootHash(t *testing.T) {
 	expectedSecondRoot := digest.Sum(nil)
 
 	if len(tree.nodes) != 1 || tree.nodes[0].id != 1 {
-		t.Fatalf("simpul setelah daun 2 = %+v, ingin satu simpul id=1", tree.nodes)
+		t.Fatalf("nodes after leaf 2 = %+v, want one node id=1", tree.nodes)
 	}
 	if !bytes.Equal(tree.nodes[0].hash, expectedSecondRoot) {
-		t.Fatal("hash simpul setelah daun 2 tidak sesuai hitungan manual")
+		t.Fatal("node hash after leaf 2 does not match the manual count")
 	}
 
 	thirdCommitment := bytes.Repeat([]byte{0x55}, 32)
 	thirdRoot := bytes.Repeat([]byte{0x66}, 32)
 	if err := tree.addLeafNode(thirdCommitment, thirdRoot, 2); err != nil {
-		t.Fatalf("tambah daun 3: %v", err)
+		t.Fatalf("add leaf 3: %v", err)
 	}
 	digest.Reset()
 	digest.Write(thirdRoot)
@@ -108,29 +108,29 @@ func TestAddLeafNodeDanRootHash(t *testing.T) {
 	expectedThirdRoot := digest.Sum(nil)
 
 	if len(tree.nodes) != 2 || tree.nodes[0].id != 1 || tree.nodes[1].id != 4 {
-		t.Fatalf("simpul setelah daun 3 = %+v, ingin id 1 dan 4", tree.nodes)
+		t.Fatalf("nodes after leaf 3 = %+v, want ids 1 and 4", tree.nodes)
 	}
 	if !bytes.Equal(tree.nodes[0].hash, expectedSecondRoot) {
-		t.Fatal("hash simpul id=1 berubah setelah daun ketiga")
+		t.Fatal("node hash id=1 changed after the third leaf")
 	}
 	if !bytes.Equal(tree.nodes[1].hash, expectedThirdLeaf) {
-		t.Fatal("hash simpul id=4 bukan hash daun ketiga")
+		t.Fatal("node hash id=4 is not the third leaf hash")
 	}
 	root, err = tree.rootHash()
 	if err != nil {
 		t.Fatalf("rootHash: %v", err)
 	}
 	if !bytes.Equal(root, expectedThirdRoot) {
-		t.Fatal("root hash setelah tiga daun tidak sesuai hitungan manual")
+		t.Fatal("root hash after three leaves does not match the manual count")
 	}
 }
 
 func TestCondensedLogTreeBatasNolDitolak(t *testing.T) {
 	if _, err := logTreeMaxLeafNodeID(0); err == nil {
-		t.Fatal("jumlah entri 0 diterima — seharusnya ditolak")
+		t.Fatal("entry count 0 accepted — should be rejected")
 	}
 	if _, err := newCondensedLogTree([]logTreeNode{{id: 0, hash: make([]byte, 32)}}, 0); err == nil {
-		t.Fatal("state tanpa entri diterima — seharusnya ditolak")
+		t.Fatal("state without entries accepted — should be rejected")
 	}
 }
 
@@ -151,12 +151,12 @@ func TestIsFullSubtree(t *testing.T) {
 			t.Fatalf("isFullSubtree(%d, %d): %v", testCase.nodeID, testCase.maxLeafNodeID, err)
 		}
 		if got != testCase.expected {
-			t.Fatalf("isFullSubtree(%d, %d) = %v, ingin %v", testCase.nodeID, testCase.maxLeafNodeID, got, testCase.expected)
+			t.Fatalf("isFullSubtree(%d, %d) = %v, want %v", testCase.nodeID, testCase.maxLeafNodeID, got, testCase.expected)
 		}
 	}
 
 	if _, err := logTreeIsFullSubtree(5, 4); err == nil {
-		t.Fatal("simpul di luar pohon diterima — seharusnya ditolak")
+		t.Fatal("node outside the tree accepted — should be rejected")
 	}
 }
 
@@ -178,11 +178,11 @@ func TestFullSubtreeRootNodeIDs(t *testing.T) {
 			t.Fatalf("fullSubtreeRootNodeIDs(%d): %v", testCase.maxLeafNodeID, err)
 		}
 		if len(got) != len(testCase.expected) {
-			t.Fatalf("fullSubtreeRootNodeIDs(%d) = %v, ingin %v", testCase.maxLeafNodeID, got, testCase.expected)
+			t.Fatalf("fullSubtreeRootNodeIDs(%d) = %v, want %v", testCase.maxLeafNodeID, got, testCase.expected)
 		}
 		for index, id := range testCase.expected {
 			if got[index] != id {
-				t.Fatalf("fullSubtreeRootNodeIDs(%d) = %v, ingin %v", testCase.maxLeafNodeID, got, testCase.expected)
+				t.Fatalf("fullSubtreeRootNodeIDs(%d) = %v, want %v", testCase.maxLeafNodeID, got, testCase.expected)
 			}
 		}
 	}
@@ -204,7 +204,7 @@ func TestMaxLeafNodeID(t *testing.T) {
 			t.Fatalf("maxLeafNodeID(%d): %v", testCase.numLogEntries, err)
 		}
 		if got != testCase.expected {
-			t.Fatalf("maxLeafNodeID(%d) = %d, ingin %d", testCase.numLogEntries, got, testCase.expected)
+			t.Fatalf("maxLeafNodeID(%d) = %d, want %d", testCase.numLogEntries, got, testCase.expected)
 		}
 	}
 }
@@ -227,10 +227,10 @@ func TestVerifyLogTreeConsistentState(t *testing.T) {
 	for index, testCase := range cases {
 		err := verifyLogTreeConsistentState(testCase.nodes, testCase.maxLeafNodeID)
 		if testCase.consistent && err != nil {
-			t.Fatalf("kasus ke-%d: state konsisten ditolak: %v", index, err)
+			t.Fatalf("case %d: consistent state rejected: %v", index, err)
 		}
 		if !testCase.consistent && err == nil {
-			t.Fatalf("kasus ke-%d: state tidak konsisten diterima", index)
+			t.Fatalf("case %d: inconsistent state accepted", index)
 		}
 	}
 }
@@ -244,11 +244,11 @@ func TestNavigasiPohonLog(t *testing.T) {
 				t.Fatalf("leftChild(%d): %v", nodeID, err)
 			}
 			if got != expected {
-				t.Fatalf("leftChild(%d) = %d, ingin %d", nodeID, got, expected)
+				t.Fatalf("leftChild(%d) = %d, want %d", nodeID, got, expected)
 			}
 		}
 		if _, err := logTreeLeftChild(4); err == nil {
-			t.Fatal("daun diterima sebagai simpul dalam")
+			t.Fatal("leaf accepted as an inner node")
 		}
 	})
 
@@ -268,14 +268,14 @@ func TestNavigasiPohonLog(t *testing.T) {
 				t.Fatalf("rightChild(%d, %d): %v", testCase.nodeID, testCase.maxLeafNodeID, err)
 			}
 			if got != testCase.expected {
-				t.Fatalf("rightChild(%d, %d) = %d, ingin %d", testCase.nodeID, testCase.maxLeafNodeID, got, testCase.expected)
+				t.Fatalf("rightChild(%d, %d) = %d, want %d", testCase.nodeID, testCase.maxLeafNodeID, got, testCase.expected)
 			}
 		}
 		if _, err := logTreeRightChild(4, 4); err == nil {
-			t.Fatal("daun diterima sebagai simpul dalam")
+			t.Fatal("leaf accepted as an inner node")
 		}
 		if _, err := logTreeRightChild(5, 4); err == nil {
-			t.Fatal("simpul di luar pohon diterima")
+			t.Fatal("node outside the tree accepted")
 		}
 	})
 
@@ -294,14 +294,14 @@ func TestNavigasiPohonLog(t *testing.T) {
 				t.Fatalf("parent(%d, %d): %v", testCase.nodeID, testCase.maxLeafNodeID, err)
 			}
 			if got != testCase.expected {
-				t.Fatalf("parent(%d, %d) = %d, ingin %d", testCase.nodeID, testCase.maxLeafNodeID, got, testCase.expected)
+				t.Fatalf("parent(%d, %d) = %d, want %d", testCase.nodeID, testCase.maxLeafNodeID, got, testCase.expected)
 			}
 		}
 		if _, err := logTreeParent(3, 4); err == nil {
-			t.Fatal("akar diterima sebagai simpul yang punya induk")
+			t.Fatal("root accepted as a node with a parent")
 		}
 		if _, err := logTreeParent(11, 10); err == nil {
-			t.Fatal("simpul di luar pohon diterima")
+			t.Fatal("node outside the tree accepted")
 		}
 	})
 
@@ -309,7 +309,7 @@ func TestNavigasiPohonLog(t *testing.T) {
 		cases := map[uint64]uint64{0: 0, 2: 1, 4: 3, 6: 3, 10: 7}
 		for maxLeafNodeID, expected := range cases {
 			if got := logTreeRoot(maxLeafNodeID); got != expected {
-				t.Fatalf("root(%d) = %d, ingin %d", maxLeafNodeID, got, expected)
+				t.Fatalf("root(%d) = %d, want %d", maxLeafNodeID, got, expected)
 			}
 		}
 	})
@@ -318,7 +318,7 @@ func TestNavigasiPohonLog(t *testing.T) {
 		cases := map[uint64]uint64{0: 0, 2: 0, 1: 1, 5: 1, 3: 2, 11: 2, 7: 3}
 		for nodeID, expected := range cases {
 			if got := logTreeLevel(nodeID); got != expected {
-				t.Fatalf("level(%d) = %d, ingin %d", nodeID, got, expected)
+				t.Fatalf("level(%d) = %d, want %d", nodeID, got, expected)
 			}
 		}
 	})
@@ -327,7 +327,7 @@ func TestNavigasiPohonLog(t *testing.T) {
 		cases := map[uint64]bool{0: true, 16: true, 1: false, 15: false}
 		for nodeID, expected := range cases {
 			if got := logTreeIsLeafNode(nodeID); got != expected {
-				t.Fatalf("isLeafNode(%d) = %v, ingin %v", nodeID, got, expected)
+				t.Fatalf("isLeafNode(%d) = %v, want %v", nodeID, got, expected)
 			}
 		}
 	})
@@ -336,9 +336,9 @@ func TestNavigasiPohonLog(t *testing.T) {
 func TestAddLeafNodeMenolakHashPendek(t *testing.T) {
 	tree := &condensedLogTree{}
 	if err := tree.addLeafNode(make([]byte, 31), make([]byte, 32), 0); err == nil {
-		t.Fatal("commitment 31 byte diterima")
+		t.Fatal("31-byte commitment accepted")
 	}
 	if err := tree.addLeafNode(make([]byte, 32), make([]byte, 31), 0); err == nil {
-		t.Fatal("root prefix tree 31 byte diterima")
+		t.Fatal("31-byte prefix tree root accepted")
 	}
 }

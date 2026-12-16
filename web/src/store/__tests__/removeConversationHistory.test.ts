@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
@@ -58,7 +58,7 @@ async function flushAsync(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 0))
 }
 
-describe('removeConversation — riwayat bertahan saat dikeluarkan dari grup', () => {
+describe('removeConversation — history survives when removed from a group', () => {
   beforeEach(() => {
     clearMessagesForConversation.mockReset()
     deleteConversation.mockClear()
@@ -72,7 +72,7 @@ describe('removeConversation — riwayat bertahan saat dikeluarkan dari grup', (
     } as never)
   })
 
-  it("preserveHistory: hanya record percakapan dilepas, vault + kunci era TETAP", async () => {
+  it("preserveHistory: only the conversation record is detached, vault + era keys STAY", async () => {
     useConversationStore.getState().removeConversation('group-1', { preserveHistory: true })
     await flushAsync()
 
@@ -84,7 +84,7 @@ describe('removeConversation — riwayat bertahan saat dikeluarkan dari grup', (
     expect(ids).toEqual(['direct-1'])
   })
 
-  it('tanpa opsi: hapus lokal seperti biasa (pesan + kunci dibuang)', async () => {
+  it('no option: regular local delete (messages + keys dropped)', async () => {
     useConversationStore.getState().removeConversation('direct-1')
     await flushAsync()
 

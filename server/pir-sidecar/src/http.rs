@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Public routes are proxied by the Node API; /admin/rebuild is loopback-only and
@@ -125,14 +125,14 @@ struct ShardQuery {
 fn shard_param(query: &ShardQuery) -> Result<u32, ApiError> {
     query
         .shard
-        .ok_or_else(|| ApiError::bad_request("PIR_SHARD_REQUIRED", "parameter shard wajib"))
+        .ok_or_else(|| ApiError::bad_request("PIR_SHARD_REQUIRED", "shard parameter is required"))
 }
 
 fn load_shard(state: &AppState, shard: u32) -> Result<Arc<Shard>, ApiError> {
     state.shards.get(shard).ok_or_else(|| {
         ApiError::not_found(
             "PIR_SHARD_UNKNOWN",
-            format!("shard {shard} belum dimuat sidecar ini"),
+            format!("shard {shard} is not loaded by this sidecar"),
         )
     })
 }
@@ -155,7 +155,7 @@ async fn manifest(
     // Without `shard`: a summary, so the client knows shardCount first.
     let Some(shard_id) = query.shard else {
         let shard_count = state.shards.shard_count().ok_or_else(|| {
-            ApiError::not_found("PIR_SHARD_UNKNOWN", "belum ada shard yang dimuat")
+            ApiError::not_found("PIR_SHARD_UNKNOWN", "no shard loaded yet")
         })?;
         return Ok(Json(json!({
             "shardCount": shard_count,
@@ -187,11 +187,11 @@ async fn query(
     if body.len() != shard.share_len() {
         return Err(ApiError::bad_request(
             "PIR_SHARE_INVALID",
-            format!("share harus {} byte", shard.share_len()),
+            format!("share must be {} bytes", shard.share_len()),
         ));
     }
     if body.is_empty() {
-        return Err(ApiError::bad_request("PIR_SHARE_INVALID", "share kosong"));
+        return Err(ApiError::bad_request("PIR_SHARE_INVALID", "empty share"));
     }
     let share = body.to_vec();
     let response = tokio::task::spawn_blocking(move || shard.answer(&share))
@@ -230,7 +230,7 @@ async fn rebuild(
     let expected = state
         .admin_token
         .as_ref()
-        .ok_or_else(|| ApiError::forbidden("PIR_ADMIN_DISABLED", "PIR_ADMIN_TOKEN belum diset"))?;
+        .ok_or_else(|| ApiError::forbidden("PIR_ADMIN_DISABLED", "PIR_ADMIN_TOKEN is not set"))?;
     let provided = headers
         .get("x-nyx-pir-internal")
         .map(|value| value.as_bytes())
@@ -238,31 +238,31 @@ async fn rebuild(
     if !token_matches(provided, expected) {
         return Err(ApiError::forbidden(
             "PIR_ADMIN_FORBIDDEN",
-            "token admin PIR tidak valid",
+            "invalid PIR admin token",
         ));
     }
 
     let parsed: RebuildBody = serde_json::from_slice(&body)
-        .map_err(|_| ApiError::bad_request("PIR_SHARD_INVALID", "body rebuild bukan JSON valid"))?;
+        .map_err(|_| ApiError::bad_request("PIR_SHARD_INVALID", "rebuild body is not valid JSON"))?;
     let file: ShardFile = serde_json::from_value(json!({
         "manifest": parsed.manifest,
         "signature": parsed.signature,
     }))
     .map_err(|error| {
-        ApiError::bad_request("PIR_SHARD_INVALID", format!("manifest ditolak: {error}"))
+        ApiError::bad_request("PIR_SHARD_INVALID", format!("manifest rejected: {error}"))
     })?;
     let slots = BASE64URL_NOPAD
         .decode(parsed.slots.as_bytes())
-        .map_err(|_| ApiError::bad_request("PIR_SHARD_INVALID", "slots bukan base64url"))?;
+        .map_err(|_| ApiError::bad_request("PIR_SHARD_INVALID", "slots are not base64url"))?;
     if slots.len() > MAX_SLOTS_BYTES {
         return Err(ApiError::bad_request(
             "PIR_SHARD_INVALID",
-            "slots melebihi batas",
+            "slots exceed the limit",
         ));
     }
 
     let shard = Shard::from_parts(file, slots).map_err(|error| {
-        ApiError::bad_request("PIR_SHARD_INVALID", format!("shard ditolak: {error}"))
+        ApiError::bad_request("PIR_SHARD_INVALID", format!("shard rejected: {error}"))
     })?;
     let manifest = shard.manifest.clone();
     state
@@ -283,11 +283,11 @@ async fn rebuild(
 fn install_error(error: InstallError, shard: u32) -> ApiError {
     let message = match error {
         InstallError::ShardCountMismatch => {
-            format!("shard {shard} memakai shardCount yang berbeda dari index aktif")
+            format!("shard {shard} uses a shardCount different from the active index")
         }
-        InstallError::EpochStale => format!("epoch shard {shard} lebih kecil dari yang aktif"),
+        InstallError::EpochStale => format!("shard {shard} epoch is lower than the active one"),
         InstallError::EpochConflict => {
-            format!("epoch shard {shard} sama tetapi dbRoot berbeda")
+            format!("epoch shard {shard} is the same but dbRoot differs")
         }
     };
     ApiError::conflict(error.code(), message)

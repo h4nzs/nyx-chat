@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -46,7 +46,7 @@ describe('profileStore dual-write alias plain-id', () => {
         useProfileStore.setState({ profiles: {} });
     });
 
-    it('avatar terenkripsi: URL ciphertext + kunci disimpan, UI menerima object URL', async () => {
+    it('encrypted avatar: ciphertext URL + key stored, the UI receives an object URL', async () => {
         profileKeys.set('peerAva', 'pk');
         decryptProfileMock.mockResolvedValueOnce(JSON.stringify({
             name: 'Ava',
@@ -70,7 +70,7 @@ describe('profileStore dual-write alias plain-id', () => {
         expect(row?.avatarType).toBe('image/webp');
     });
 
-    it('dekripsi sukses menulis key komposit DAN alias plain-id', async () => {
+    it('successful decryption writes the composite key AND the plain-id alias', async () => {
         profileKeys.set('peer1', 'k1');
         const parsed = await useProfileStore.getState().decryptAndCache('peer1', EP);
         expect(parsed.name).toBe('Peer Name');
@@ -80,7 +80,7 @@ describe('profileStore dual-write alias plain-id', () => {
         expect(profiles['peer1']!.name).toBe('Peer Name');
     });
 
-    it('getCacheOnly TIDAK memakai alias plain-id untuk ep yang berbeda (profil basi)', async () => {
+    it('getCacheOnly does NOT use the plain-id alias for a different ep (stale profile)', async () => {
         const OLD_EP = 'ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ';
         useProfileStore.setState({
             profiles: {
@@ -99,21 +99,21 @@ describe('profileStore dual-write alias plain-id', () => {
         expect(decryptProfileMock).toHaveBeenCalledTimes(1);
     });
 
-    it('getCacheOnly memakai cache SQLite bila encryptedHash COCOK walau alias basi ada', async () => {
+    it('getCacheOnly uses the SQLite cache when encryptedHash MATCHES even if a stale alias exists', async () => {
         useProfileStore.setState({ profiles: { peer7: { name: 'Alias Basi', avatarUrl: null, description: null } } });
         persistedProfiles.set('peer7', { id: 'peer7', name: 'SQLite Fresh', avatarUrl: null, description: null, encryptedHash: EP, updatedAt: 1 });
         const res = await useProfileStore.getState().getCacheOnly('peer7', EP);
         expect(res?.name).toBe('SQLite Fresh');
     });
 
-    it('decryptAndCache TANPA ep mengembalikan cache RAM alias tanpa dekripsi', async () => {
+    it('decryptAndCache WITHOUT ep returns the alias RAM cache without decryption', async () => {
         useProfileStore.setState({ profiles: { peer3: { name: 'Cached', avatarUrl: null, description: null } } });
         const res = await useProfileStore.getState().decryptAndCache('peer3', null);
         expect(res?.name).toBe('Cached');
         expect(decryptProfileMock).not.toHaveBeenCalled();
     });
 
-    it('decryptAndCache DENGAN ep TIDAK short-circuit di alias — profil basi diperbarui', async () => {
+    it('decryptAndCache WITH ep does NOT short-circuit on the alias — stale profile is updated', async () => {
         useProfileStore.setState({ profiles: { peer3: { name: 'Old Name', avatarUrl: null, description: null } } });
         profileKeys.set('peer3', 'k3');
         const res = await useProfileStore.getState().decryptAndCache('peer3', EP);
@@ -124,7 +124,7 @@ describe('profileStore dual-write alias plain-id', () => {
         expect(profiles[`peer3_${EP.substring(0, 32)}`]).toBeDefined();
     });
 
-    it('tanpa profileKey → fallback "Encrypted User" (tanpa alias — jangan cache nama palsu)', async () => {
+    it('no profileKey → fallback "Encrypted User" (no alias — do not cache a fake name)', async () => {
         const res = await useProfileStore.getState().decryptAndCache('peer4', EP);
         expect(res?.name).toBe('Encrypted User');
         expect(useProfileStore.getState().profiles['peer4']).toBeUndefined();
@@ -140,13 +140,13 @@ describe('profileStore dual-write alias plain-id', () => {
         expect(decryptProfileMock).not.toHaveBeenCalled();
     });
 
-    it('cache SQLite hit dengan encryptedHash BEDA diabaikan (bukan profil yang sama)', async () => {
+    it('SQLite cache hit with a DIFFERENT encryptedHash is ignored (not the same profile)', async () => {
         persistedProfiles.set('peer6', { id: 'peer6', name: 'Stale', avatarUrl: null, description: null, encryptedHash: 'BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB', updatedAt: 1 });
         const res = await useProfileStore.getState().getCacheOnly('peer6', EP);
         expect(res).toBeNull();
     });
 
-    it('hydrateProfileForPlainId: RAM → cache SQLite → decrypt (dengan ep) → null', async () => {
+    it('hydrateProfileForPlainId: RAM → SQLite cache → decrypt (with ep) → null', async () => {
         expect(await hydrateProfileForPlainId('h1')).toBeNull();
 
         persistedProfiles.set('h2', { id: 'h2', name: 'From SQLite cache', avatarUrl: null, description: null, encryptedHash: EP, updatedAt: 1 });

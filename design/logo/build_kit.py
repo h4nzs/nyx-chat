@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Bangun kit logo NYX (wordmark Void Cross) dari font Fraunces.
+"""Build the NYX logo kit (Void Cross wordmark) from the Fraunces font.
 
-Jalankan dari mana saja:
+Run from any directory:
     python3 build_kit.py [--out DIR]
 
-Butuh: fontTools, dan binary `woff2_decompress` (paket woff2).
-Sumber font: marketing/public/fonts/fraunces-latin.woff2 di repo ini.
+Requires: fontTools and the `woff2_decompress` binary (woff2 package).
+Font source: marketing/public/fonts/fraunces-latin.woff2 in this repo.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ REPO = Path(os.environ.get("NYX_REPO") or HERE.parent.parent)
 FONT_WOFF2 = REPO / "marketing" / "public" / "fonts" / "fraunces-latin.woff2"
 
 TEXT = "NYX"
-FS = 200.0          # font-size pada kanvas SVG
+FS = 200.0          # font-size on the SVG canvas
 LS_EM = -0.02       # letter-spacing
 INK_HEX = "#000000"
 TILE = "#0a0a0a"
@@ -53,7 +53,7 @@ def load_font(tmp: Path) -> tuple[TTFont, float]:
 
 
 def glyph_path(font: TTFont, ch: str) -> tuple[str, tuple[float, float, float, float], float]:
-    """Kembalikan (path d, bbox tinta dalam unit font, advance) untuk satu glyph."""
+    """Return (path d, ink bbox in font units, advance) for one glyph."""
     gs = font.getGlyphSet()
     name = font.getBestCmap()[ord(ch)]
     glyph = gs[name]
@@ -62,7 +62,7 @@ def glyph_path(font: TTFont, ch: str) -> tuple[str, tuple[float, float, float, f
     bp = BoundsPen(gs)
     glyph.draw(bp)
     if bp.bounds is None:
-        raise SystemExit(f"glyph {ch!r} tidak punya tinta")
+        raise SystemExit(f"glyph {ch!r} has no ink")
     return pen.getCommands(), bp.bounds, glyph.width
 
 
@@ -76,7 +76,7 @@ class Composer:
         self.ls = LS_EM * upem
 
     def text(self, text: str) -> tuple[str, float, float, float]:
-        """Kembalikan (isi <g>, lebar ink, xmin, -ymax) untuk string penuh."""
+        """Return (the <g> content, ink width, xmin, -ymax) for a full string."""
         gs = self.font.getGlyphSet()
         cmap = self.font.getBestCmap()
         parts: list[str] = []
@@ -159,7 +159,7 @@ def write(path: Path, text: str) -> None:
 def icon_svg(size: int, radius_ratio: float, pad: float, hole_ratio: float | None,
              bg: str | None = TILE, fg: str = WHITE, label: str = "NYX",
              mark_svg: str = "", mark_w: float = 0, mark_h: float = 0) -> str:
-    """Tile + mark. `mark_svg` = isi <g> mark (sudah di ruang 0..mark_w/h)."""
+    """Tile + mark. `mark_svg` is the <g> content of the mark (already in the 0..mark_w/h space)."""
     inner_w = size * (1 - 2 * pad)
     k = inner_w / mark_w
     tx = (size - mark_w * k) / 2

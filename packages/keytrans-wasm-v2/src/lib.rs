@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 //! Client-side Key Transparency v2 verifier — a WASM wrapper around the crate
@@ -183,7 +183,7 @@ fn ok_frame(writer: &Writer) -> Vec<u8> {
     let mut out = Vec::with_capacity(writer.out.len() + 5);
     out.push(0);
     out.extend_from_slice(&writer.out);
-    out.extend_from_slice(&0u32.to_be_bytes()); // pesan error kosong
+    out.extend_from_slice(&0u32.to_be_bytes()); // empty error message
     out
 }
 
@@ -202,7 +202,7 @@ fn err_frame(message: &str) -> Vec<u8> {
 
 fn decoding_keys_from_stored(stored: &StoredMonitoringData) -> Result<MonitoringData, String> {
     MonitoringData::try_from(stored.clone())
-        .map_err(|e| format!("monitoring data tidak bisa dibaca: {e}"))
+        .map_err(|e| format!("cannot read monitoring data: {e}"))
 }
 
 fn stored_from_monitoring(
@@ -210,7 +210,7 @@ fn stored_from_monitoring(
     search_key: Vec<u8>,
 ) -> Result<StoredMonitoringData, String> {
     if data.index.len() != 32 {
-        return Err("monitoring data: index bukan 32 byte".to_string());
+        return Err("monitoring data: index is not 32 bytes".to_string());
     }
     Ok(StoredMonitoringData {
         index: data.index.to_vec(),
@@ -226,11 +226,11 @@ fn last_tree_head_from_stored(bytes: &[u8]) -> Result<Option<LastTreeHead>, Stri
     if bytes.is_empty() {
         return Ok(None);
     }
-    let stored = StoredTreeHead::decode(bytes).map_err(|e| format!("tree head tidak bisa dibaca: {e}"))?;
+    let stored = StoredTreeHead::decode(bytes).map_err(|e| format!("cannot read tree head: {e}"))?;
     stored
         .into_last_tree_head()
         .map(Some)
-        .ok_or_else(|| "tree head tidak lengkap (tree_head/root hilang)".to_string())
+        .ok_or_else(|| "tree head is incomplete (tree_head/root missing)".to_string())
 }
 
 /// Raw configuration material from the frame; validated only when used (ops 4/5 need
@@ -246,16 +246,16 @@ impl ConfigBytes {
         let mut auditor_keys = Vec::with_capacity(self.auditor_keys.len());
         for raw in &self.auditor_keys {
             let key = VerifyingKey::from_bytes(raw)
-                .map_err(|e| format!("kunci auditor tidak sah: {e}"))?;
+                .map_err(|e| format!("invalid auditor key: {e}"))?;
             auditor_keys.push(key);
         }
         let signature_key = VerifyingKey::from_bytes(&self.signature_key)
-            .map_err(|e| format!("kunci tanda tangan operator tidak sah: {e}"))?;
+            .map_err(|e| format!("invalid operator signing key: {e}"))?;
         let mode = match self.mode {
             1 => DeploymentMode::ContactMonitoring,
             2 => DeploymentMode::ThirdPartyManagement(auditor_keys.into()),
             3 => DeploymentMode::ThirdPartyAuditing(auditor_keys.into()),
-            other => return Err(format!("mode deployment tidak dikenal: {other}")),
+            other => return Err(format!("unknown deployment mode: {other}")),
         };
         Ok(PublicConfig {
             mode,
@@ -280,13 +280,13 @@ impl Request {
         let abi = reader.u8()?;
         if abi != ABI_VERSION {
             return Err(format!(
-                "frame ABI v{abi} ditolak: modul ini hanya menerima ABI v{ABI_VERSION}"
+                "ABI v{abi} frame rejected: this module only accepts ABI v{ABI_VERSION}"
             ));
         }
         let mode = reader.u8()?;
         let key_count = reader.u32()? as usize;
         if key_count > 64 {
-            return Err("konfigurasi: terlalu banyak kunci auditor".to_string());
+            return Err("config: too many auditor keys".to_string());
         }
         let mut auditor_keys = Vec::with_capacity(key_count);
         for _ in 0..key_count {
@@ -373,7 +373,7 @@ fn split_len_fields(bytes: &[u8]) -> Result<HashMap<u64, Vec<u8>>, String> {
     let mut index = 0usize;
     while index < bytes.len() {
         let Some((key, next)) = read_varint(bytes, index) else {
-            return Err("protobuf: varint kunci field rusak".to_string());
+            return Err("protobuf: corrupt field-key varint".to_string());
         };
         index = next;
         let field = key >> 3;
@@ -381,13 +381,13 @@ fn split_len_fields(bytes: &[u8]) -> Result<HashMap<u64, Vec<u8>>, String> {
         match wire {
             0 => {
                 let Some((_, next)) = read_varint(bytes, index) else {
-                    return Err("protobuf: varint nilai rusak".to_string());
+                    return Err("protobuf: corrupt value varint".to_string());
                 };
                 index = next;
             }
             2 => {
                 let Some((length, next)) = read_varint(bytes, index) else {
-                    return Err("protobuf: panjang field rusak".to_string());
+                    return Err("protobuf: corrupt field length".to_string());
                 };
                 index = next;
                 let end = index.checked_add(length as usize).ok_or("protobuf: panjang meluap")?;
@@ -399,10 +399,10 @@ fn split_len_fields(bytes: &[u8]) -> Result<HashMap<u64, Vec<u8>>, String> {
             }
             5 => index = index.checked_add(4).ok_or("protobuf: field 32-bit meluap")?,
             1 => index = index.checked_add(8).ok_or("protobuf: field 64-bit meluap")?,
-            other => return Err(format!("protobuf: wire-type tidak didukung: {other}")),
+            other => return Err(format!("protobuf: unsupported wire type: {other}")),
         }
         if index > bytes.len() {
-            return Err("protobuf: field melewati akhir pesan".to_string());
+            return Err("protobuf: field runs past the end of the message".to_string());
         }
     }
     Ok(out)
@@ -421,18 +421,18 @@ fn condense_update(req: &Request) -> Result<Writer, String> {
     let update = split_len_fields(&req.payload[0])?;
     let tree_head = update
         .get(&1)
-        .ok_or_else(|| "update response: tree_head hilang".to_string())?;
+        .ok_or_else(|| "update response: tree_head is missing".to_string())?;
     let empty = Vec::new();
     let vrf_proof = update.get(&2).unwrap_or(&empty);
     let search = update
         .get(&3)
-        .ok_or_else(|| "update response: search proof hilang".to_string())?;
+        .ok_or_else(|| "update response: search proof is missing".to_string())?;
     let opening = update
         .get(&4)
-        .ok_or_else(|| "update response: opening hilang".to_string())?;
+        .ok_or_else(|| "update response: opening is missing".to_string())?;
     let value = &req.payload[1];
     if value.is_empty() {
-        return Err("update response: nilai log kosong".to_string());
+        return Err("update response: empty log value".to_string());
     }
 
     let mut condensed = Vec::new();
@@ -453,12 +453,12 @@ fn condense_update(req: &Request) -> Result<Writer, String> {
 fn verify_search(req: &Request) -> Result<Writer, String> {
     let search_key = req.payload[0].clone();
     if search_key.is_empty() {
-        return Err("search key kosong".to_string());
+        return Err("search key is empty".to_string());
     }
     let condensed = CondensedTreeSearchResponse::decode(req.payload[1].as_slice())
-        .map_err(|e| format!("respons search tidak bisa dibaca: {e}"))?;
+        .map_err(|e| format!("cannot read search response: {e}"))?;
     let full_tree_head = FullTreeHead::decode(req.payload[2].as_slice())
-        .map_err(|e| format!("tree head tidak bisa dibaca: {e}"))?;
+        .map_err(|e| format!("cannot read tree head: {e}"))?;
 
     let mut context_reader = Reader::new(req.payload[3].as_slice());
     let version_code = context_reader.u32()?;
@@ -472,7 +472,7 @@ fn verify_search(req: &Request) -> Result<Writer, String> {
         None
     } else {
         let stored = StoredMonitoringData::decode(monitoring_bytes)
-            .map_err(|e| format!("monitoring data tidak bisa dibaca: {e}"))?;
+            .map_err(|e| format!("cannot read monitoring data: {e}"))?;
         Some(decoding_keys_from_stored(&stored)?)
     };
 
@@ -501,7 +501,7 @@ fn verify_search(req: &Request) -> Result<Writer, String> {
             req.force_monitor,
             req.now,
         )
-        .map_err(|e| format!("verifikasi search gagal: {e}"))?;
+        .map_err(|e| format!("search verification failed: {e}"))?;
 
     let state = &result.state_update;
     let stored_head = StoredTreeHead {
@@ -533,29 +533,29 @@ fn now_ms(req: &Request) -> u64 {
 
 fn verify_monitor(req: &Request) -> Result<Writer, String> {
     let request = MonitorRequest::decode(req.payload[0].as_slice())
-        .map_err(|e| format!("monitor request tidak bisa dibaca: {e}"))?;
+        .map_err(|e| format!("cannot read monitor request: {e}"))?;
     let response = MonitorResponse::decode(req.payload[1].as_slice())
-        .map_err(|e| format!("monitor response tidak bisa dibaca: {e}"))?;
+        .map_err(|e| format!("cannot read monitor response: {e}"))?;
 
     let mut context_reader = Reader::new(req.payload[2].as_slice());
     let last_tree_head_bytes = context_reader.bytes()?;
     let last_distinguished_bytes = context_reader.bytes()?;
     let entry_count = context_reader.u32()? as usize;
     if entry_count > 4096 {
-        return Err("konteks monitor: terlalu banyak kunci".to_string());
+        return Err("monitor context: too many keys".to_string());
     }
     let mut data: HashMap<Vec<u8>, MonitoringData> = HashMap::with_capacity(entry_count);
     for _ in 0..entry_count {
         let key = context_reader.bytes()?.to_vec();
         let stored_bytes = context_reader.bytes()?;
         let stored = StoredMonitoringData::decode(stored_bytes)
-            .map_err(|e| format!("monitoring data tidak bisa dibaca: {e}"))?;
+            .map_err(|e| format!("cannot read monitoring data: {e}"))?;
         data.insert(key, decoding_keys_from_stored(&stored)?);
     }
 
     let last_tree_head = last_tree_head_from_stored(last_tree_head_bytes)?;
     let last_distinguished = last_tree_head_from_stored(last_distinguished_bytes)?
-        .ok_or_else(|| "konteks monitor: distinguished tree head wajib ada".to_string())?;
+        .ok_or_else(|| "monitor context: distinguished tree head is required".to_string())?;
 
     let kt = KeyTransparency {
         config: req.public_config()?,
@@ -568,7 +568,7 @@ fn verify_monitor(req: &Request) -> Result<Writer, String> {
 
     let update = kt
         .verify_monitor(&request, &response, context, req.now)
-        .map_err(|e| format!("verifikasi monitor gagal: {e}"))?;
+        .map_err(|e| format!("monitor verification failed: {e}"))?;
 
     let stored_head = StoredTreeHead {
         tree_head: Some(update.tree_head.clone()),
@@ -594,16 +594,16 @@ fn verify_monitor(req: &Request) -> Result<Writer, String> {
 
 fn verify_distinguished(req: &Request) -> Result<Writer, String> {
     let full_tree_head = FullTreeHead::decode(req.payload[0].as_slice())
-        .map_err(|e| format!("tree head tidak bisa dibaca: {e}"))?;
+        .map_err(|e| format!("cannot read tree head: {e}"))?;
     let last_tree_head = last_tree_head_from_stored(&req.payload[1])?;
     let last_distinguished = last_tree_head_from_stored(&req.payload[2])?
-        .ok_or_else(|| "distinguished: tree head rujukan wajib ada".to_string())?;
+        .ok_or_else(|| "distinguished: reference tree head is required".to_string())?;
 
     let kt = KeyTransparency {
         config: req.public_config()?,
     };
     kt.verify_distinguished(&full_tree_head, last_tree_head.as_ref(), &last_distinguished)
-        .map_err(|e| format!("verifikasi distinguished gagal: {e}"))?;
+        .map_err(|e| format!("distinguished verification failed: {e}"))?;
     Ok(Writer::default())
 }
 
@@ -611,10 +611,10 @@ fn verify_distinguished(req: &Request) -> Result<Writer, String> {
 /// needs `next_monitor`, the entry list, the highest version, and the last position.
 fn monitor_next(req: &Request) -> Result<Writer, String> {
     if req.payload[0].is_empty() {
-        return Err("monitoring data kosong".to_string());
+        return Err("monitoring data is empty".to_string());
     }
     let stored = StoredMonitoringData::decode(req.payload[0].as_slice())
-        .map_err(|e| format!("monitoring data tidak bisa dibaca: {e}"))?;
+        .map_err(|e| format!("cannot read monitoring data: {e}"))?;
     let data = decoding_keys_from_stored(&stored)?;
     let entries = data.entries();
 
@@ -635,7 +635,7 @@ fn tree_size_from_stored(bytes: &[u8]) -> Result<Option<u64>, String> {
     if bytes.is_empty() {
         return Ok(None);
     }
-    let stored = StoredTreeHead::decode(bytes).map_err(|e| format!("tree head tidak bisa dibaca: {e}"))?;
+    let stored = StoredTreeHead::decode(bytes).map_err(|e| format!("cannot read tree head: {e}"))?;
     Ok(stored.tree_head.map(|head| head.tree_size))
 }
 
@@ -653,15 +653,15 @@ fn tree_size_from_stored(bytes: &[u8]) -> Result<Option<u64>, String> {
 fn monitor_build(req: &Request) -> Result<Writer, String> {
     let last = tree_size_from_stored(&req.payload[0])?;
     let distinguished = tree_size_from_stored(&req.payload[1])?
-        .ok_or_else(|| "monitor build: distinguished tree head wajib ada".to_string())?;
+        .ok_or_else(|| "monitor build: distinguished tree head is required".to_string())?;
 
     let mut reader = Reader::new(req.payload[2].as_slice());
     let count = reader.u32()? as usize;
     if count == 0 {
-        return Err("monitor build: tidak ada kunci untuk dimonitor".to_string());
+        return Err("monitor build: no key to monitor".to_string());
     }
     if count > 64 {
-        return Err("monitor build: terlalu banyak kunci (maks 64)".to_string());
+        return Err("monitor build: too many keys (max 64)".to_string());
     }
 
     // `MonitorRequest.keys` = repeated MonitorKey (field 1, length-delimited).
@@ -669,7 +669,7 @@ fn monitor_build(req: &Request) -> Result<Writer, String> {
     for _ in 0..count {
         let stored_bytes = reader.bytes()?;
         let stored = StoredMonitoringData::decode(stored_bytes)
-            .map_err(|e| format!("monitoring data tidak bisa dibaca: {e}"))?;
+            .map_err(|e| format!("cannot read monitoring data: {e}"))?;
         let data = decoding_keys_from_stored(&stored)?;
         let search_key = if data.search_key.is_empty() {
             stored.search_key.clone()
@@ -677,7 +677,7 @@ fn monitor_build(req: &Request) -> Result<Writer, String> {
             data.search_key.clone()
         };
         if search_key.is_empty() {
-            return Err("monitor build: search key kosong".to_string());
+            return Err("monitor build: search key is empty".to_string());
         }
         // MonitorKey { bytes search_key = 1; uint64 entry_position = 2; bytes commitment_index = 3 }
         let mut key = Vec::new();
@@ -707,7 +707,7 @@ fn monitor_build(req: &Request) -> Result<Writer, String> {
 #[no_mangle]
 pub extern "C" fn kt_run(input_len: u32) -> i32 {
     let Some(frame) = read_input(input_len as usize) else {
-        return write_output(&err_frame("frame masukan melebihi scratch"));
+        return write_output(&err_frame("input frame exceeds scratch"));
     };
 
     let result = match Request::parse(&frame) {
@@ -718,7 +718,7 @@ pub extern "C" fn kt_run(input_len: u32) -> i32 {
             OP_MONITOR_NEXT => monitor_next(&req),
             OP_CONDENSE_UPDATE => condense_update(&req),
             OP_MONITOR_BUILD => monitor_build(&req),
-            other => Err(format!("op tidak dikenal: {other}")),
+            other => Err(format!("unknown op: {other}")),
         },
         Err(message) => Err(message),
     };

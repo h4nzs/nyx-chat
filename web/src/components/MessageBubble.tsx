@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { useEffect, useState, memo, lazy, Suspense } from "react";
@@ -174,7 +174,7 @@ function MessageBubble({ message, isOwn, onImageClick, isLastInSequence = true }
                     {isPlaceholder ? (
                       <p className="text-base whitespace-pre-wrap break-words italic text-text-secondary">
                         {isDecryptionFailure 
-                            ? "Menunggu kunci pesan ini. Pesan akan muncul saat pengirim terhubung."
+                            ? "Waiting for the key of this message. The message will appear when the sender is online."
                             : content}
                       </p>
                     ) : (

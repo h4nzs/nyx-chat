@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import test from 'node:test';
@@ -68,19 +68,19 @@ async function makeDb (opts: FakeOptions): Promise<GroupRealtimeAuthDb> {
   } as unknown as GroupRealtimeAuthDb;
 }
 
-test('conversation tidak ada → not_found (tidak ada tulisan)', async () => {
+test('conversation missing → not_found (no writes)', async () => {
   const db = await makeDb({ missing: true, members: ['u1'] });
   const decision = await authorizeGroupSystemWrite(db, { userId: 'u1', conversationId: 'c1' });
   assert.deepEqual(decision, { ok: false, reason: 'not_found' });
 });
 
-test('percakapan 1:1 ditolak — event ini hanya untuk grup', async () => {
+test('1:1 conversation rejected — this event is for groups only', async () => {
   const db = await makeDb({ isGroup: false, members: ['u1'] });
   const decision = await authorizeGroupSystemWrite(db, { userId: 'u1', conversationId: 'c1' });
   assert.deepEqual(decision, { ok: false, reason: 'not_group' });
 });
 
-test('bukan anggota & tanpa admin token → unauthorized (skenario F-02)', async () => {
+test('not a member & no admin token → unauthorized (scenario F-02)', async () => {
   const db = await makeDb({ members: ['u-member'] });
   const decision = await authorizeGroupSystemWrite(db, {
     userId: 'u-attacker',
@@ -89,13 +89,13 @@ test('bukan anggota & tanpa admin token → unauthorized (skenario F-02)', async
   assert.deepEqual(decision, { ok: false, reason: 'unauthorized' });
 });
 
-test('anggota grup boleh menulis', async () => {
+test('group members may write', async () => {
   const db = await makeDb({ members: ['u1', 'u2'] });
   const decision = await authorizeGroupSystemWrite(db, { userId: 'u1', conversationId: 'c1' });
   assert.equal(decision.ok, true);
 });
 
-test('pembuat grup lolos lewat admin capability token (belum punya baris keanggotaan)', async () => {
+test('the group creator passes via admin capability token (no membership row yet)', async () => {
   const db = await makeDb({ members: ['u-member'], adminToken: 'admin-token' });
   const creator = await authorizeGroupSystemWrite(db, {
     userId: 'u-creator',
@@ -105,7 +105,7 @@ test('pembuat grup lolos lewat admin capability token (belum punya baris keanggo
   assert.equal(creator.ok, true);
 });
 
-test('token admin salah tidak memberi akses', async () => {
+test('a wrong admin token grants no access', async () => {
   const db = await makeDb({ members: ['u-member'], adminToken: 'admin-token' });
   const decision = await authorizeGroupSystemWrite(db, {
     userId: 'u-attacker',
@@ -115,7 +115,7 @@ test('token admin salah tidak memberi akses', async () => {
   assert.deepEqual(decision, { ok: false, reason: 'unauthorized' });
 });
 
-test('N-03: baris keanggotaan kedaluwarsa melewati grace → bukan anggota', async () => {
+test('N-03: an expired membership row past grace → not a member', async () => {
   const db = await makeDb({
     members: ['u-old'],
     memberExpiresAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000),
@@ -127,7 +127,7 @@ test('N-03: baris keanggotaan kedaluwarsa melewati grace → bukan anggota', asy
   assert.deepEqual(decision, { ok: false, reason: 'unauthorized' });
 });
 
-test('N-03: epoch token tidak cocok dengan grup (kick/rotasi) → bukan anggota', async () => {
+test('N-03: token epoch does not match the group (kick/rotation) → not a member', async () => {
   const db = await makeDb({ members: ['u-kicked'], groupEpoch: 2, memberEpoch: 1 });
   const decision = await authorizeGroupSystemWrite(db, {
     userId: 'u-kicked',
@@ -136,7 +136,7 @@ test('N-03: epoch token tidak cocok dengan grup (kick/rotasi) → bukan anggota'
   assert.deepEqual(decision, { ok: false, reason: 'unauthorized' });
 });
 
-test('target notifikasi disaring ke anggota asli, berlebih dipotong', async () => {
+test('notification targets are filtered to real members, excess is trimmed', async () => {
   const members = ['u1', 'u2', 'u3'];
   const db = await makeDb({ members });
   const strangers = Array.from({ length: MAX_METADATA_TARGETS + 50 }, (_, i) => `ghost-${i}`);

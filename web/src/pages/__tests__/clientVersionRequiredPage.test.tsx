@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect, beforeEach, beforeAll, vi } from 'vitest';
@@ -20,12 +20,12 @@ beforeEach(() => {
 });
 
 describe('ClientVersionRequiredPage', () => {
-  it('tidak merender apa pun selagi server belum menolak versi', () => {
+  it('renders nothing while the server has not rejected the version', () => {
     const { container } = render(<ClientVersionRequiredPage />);
     expect(container).toBeEmptyDOMElement();
   });
 
-  it('too-old: layar penuh, menyebut build & minimum, hanya bisa muat ulang', () => {
+  it('too-old: full screen, names build & minimum, can only reload', () => {
     useClientVersionGateStore.getState().report('too-old', {
       minimumVersion: '3.1.0',
       clientVersion: '2.4.0',
@@ -46,7 +46,7 @@ describe('ClientVersionRequiredPage', () => {
     expect(onReload).toHaveBeenCalledTimes(1);
   });
 
-  it('version-required: menjelaskan bedanya dan boleh ditutup untuk lanjut membaca', () => {
+  it('version-required: explains the difference and can be dismissed to keep reading', () => {
     useClientVersionGateStore.getState().report('version-required', {
       minimumVersion: '3.2.0',
     });
@@ -61,7 +61,7 @@ describe('ClientVersionRequiredPage', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('too-old tidak bisa ditutup meski tombol dismiss dipanggil', () => {
+  it('too-old cannot be dismissed even if the dismiss button is called', () => {
     useClientVersionGateStore.getState().report('too-old', { minimumVersion: '3.1.0' });
     useClientVersionGateStore.getState().dismiss();
 
@@ -69,7 +69,7 @@ describe('ClientVersionRequiredPage', () => {
     expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 
-  it('kode 426 di luar kontrak tidak memunculkan layar', () => {
+  it('a 426 code outside the contract does not show the screen', () => {
     useClientVersionGateStore.getState().report('version-required');
     render(<ClientVersionRequiredPage onReload={vi.fn()} />);
     expect(screen.getByText('the latest release')).toBeInTheDocument();

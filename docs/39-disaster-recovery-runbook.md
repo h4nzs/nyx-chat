@@ -1,4 +1,4 @@
-# 39 — Runbook pemulihan bencana
+# 39 — Disaster recovery runbook
 
 > **Honest status (2026-10-29):** KT log recovery drill **v2 is automatic again**
 > — `scripts/kt-v2-restore-drill.sh` (11 steps, CI job `kt-recovery-v2`), and
@@ -108,7 +108,7 @@ using a fake crypto store and backend, so all that is proven is the mapping logi
 
 ```bash
 bash scripts/client-restore-drill.sh          # ~20 sec, not touching live DB
-gh workflow run drills.yml                    # jalur otomatis: job `client-restore`
+gh workflow run drills.yml                    # automatic path: job `client-restore`
                                               # (mingguan, Senin 04:00 UTC)
 ```
 
@@ -116,18 +116,18 @@ What is executed (all steps ❌ fail script):
 
 | # | Step | Printed proof |
 |---|---|---|
-| 0 | **Scope guard**: drill table list must be equal to `BACKUP_TABLE_ORDER`, and each table has at least one row | `cakupan tabel lengkap: 23/23` |
-| 1 | Tools + `server/.env` source | `semua perkakas tersedia` |
+| 0 | **Scope guard**: drill table list must be equal to `BACKUP_TABLE_ORDER`, and each table has at least one row | `table coverage complete: 23/23` |
+| 1 | Tools + `server/.env` source | `all tools available` |
 | 2 | `pg_dump -Fc` from source database (same way as daily backup) | size + duration + `users\|conversations\|messages\|devices` |
 | 3 | The `initdb` cluster itself (port 15433), is **not** a live database | Postgres version + address |
 | 4 | `pg_restore --no-owner --no-privileges` to new DB | duration, exit 0 |
-| 5 | Contents: number of tables + number of rows = source | `tabel: 17 (sumber 17)` |
+| 5 | Contents: number of tables + number of rows = source | `tables: 17 (source 17)` |
 | 6 | Client fixtures are exported from the restore results (id, ciphertext, device public key) | fixture size |
 | 7 | Source device → archive → replacement device (production SQLite store on top of drivers `node:sqlite`, KDF argon2id, XChaCha20-Poly1305) | `header NYXB v1, N frame, M byte` |
 | 8 | Fill **23 tables** identical byte-for-byte (`Uint8Array`, `Date`, nested objects) + all `ENC1:` values ​​intact + public key equal to dump | one row `OK` per table |
-| 9 | Cross-check with dump: all message/conversation ids exist, ciphertext exactly matches | `semua N id pesan dump ada di klien` |
-| 10 | Re-export from replacement device: identical frame sequence + payload | `ekspor ulang: N frame, urutan + payload identik` |
-| 11 | Negative control: wrong phrase and corrupted archive 1 byte **rejected**, 0 lines written | two `GAGAL` that do not appear = pass |
+| 9 | Cross-check with dump: all message/conversation ids exist, ciphertext exactly matches | `all N dump message ids exist on the client` |
+| 10 | Re-export from replacement device: identical frame sequence + payload | `re-export: N frames, identical order + payload` |
+| 11 | Negative control: wrong phrase and corrupted archive 1 byte **rejected**, 0 lines written | two `FAILED` lines that do not appear = pass |
 
 **Revised 2026-11-23 — drill moved to SQLite.** Since B3 storage units
 The client is SQLite, not Dexie, so drill no longer fakes Dexie tables:
@@ -139,7 +139,7 @@ the `node:sqlite` driver (`web/scripts/lib/nodeSqliteDriver.ts`, database
 `readTablesFromDexie`/`writeTablesToDexie` removed from `backupRestore.ts`.
 Coverage also increases to **23 tables** due to `sqliteMeta`/`sqliteKv`/`sqliteMessages`
 now contains; dependency `dexie` is no longer present in the application.
-Diuji ulang 2026-11-23: `bash scripts/client-restore-drill.sh` exit 0.
+Retested 2026-11-23: `bash scripts/client-restore-drill.sh` exit 0.
 
 Client rows **not authored**: the form of each table is copied from its author in
 code — `keychainDb.ts` (identity, group state, missed DR lock, pending
@@ -234,7 +234,7 @@ device `cryptoVersion 2`, 2 conversations, 60 messages `ENC1:`), then the drill 
 - fixture from restore results = 2 conversations + 60 messages + 1 device →
   **20/20 table** identical byte-for-byte, **387 intact `ENC1:` values**, public key
   identical devices, entire message/conversation id + ciphertext match dump;
-- ekspor ulang **20 frame, urutan + payload identik (54 260 byte)**;
+- re-exported **20 frames, identical order + payload (54,260 bytes)**;
 - negative control remains red: incorrect phrase and 1 byte corrupted **rejected, 0 lines**;
 - exit 0. Seed row is deleted afterwards, DB dev returns `0|0|0|0`.
 
@@ -277,7 +277,7 @@ What is proven, sequentially (every step ❌ fails the script):
 Two things make "pass" mean: (a) the script was **deliberately tampered** (eg.
 `-expect-root` replaced false root) must be red — it is done, see §39.6;
 (b) no steps passed silently: steps that cannot be walked
-status ❌/`TIDAK DIJALANKAN` and script exit ≠ 0.
+status ❌/`NOT RUN` and script exit ≠ 0.
 
 CI: job **`kt-recovery-v2`** (`.github/workflows/ci.yml`) runs the drill
 the same without external services. Job `kt-recovery` v1 remains missing.
@@ -292,7 +292,7 @@ impossible followed as is:
 |---|---|---|
 | key + config log | `~/nyx-selfhost/kt/v2/etc/config.yaml` (+`auditor.key`) | `/etc/nyx/kt-v2/config.yaml` |
 | LevelDB | `~/nyx-selfhost/kt/v2/db/tree.db` | `/var/lib/nyx/kt-v2/` |
-| arsip snapshot | `~/nyx-selfhost/kt/v2/snapshots/` | `/var/lib/nyx/kt-v2-snapshots/` |
+| snapshot archive | `~/nyx-selfhost/kt/v2/snapshots/` | `/var/lib/nyx/kt-v2-snapshots/` |
 | state auditor | `~/nyx-selfhost/kt/v2/auditor-state.json` | `/var/lib/nyx/kt-auditor-v2/state.json` |
 | unit | `systemctl --user … nyx-kt-query-v2` | `systemctl … nyx-kt-query-v2` |
 
@@ -310,7 +310,7 @@ other sequences fail):
    reported the same figures.
 6. **Run auditor** (`systemctl start nyx-kt-auditor-v2`, or
    `nyx-kt-auditor-v2 … -once`). Without this step, mode 3 refuses to present
-   bukti (`auditor tree head not provided even though auditing is required`).
+   proof (`auditor tree head not provided even though auditing is required`).
 7. Just ask the client to verify the search evidence; `curl /config` should
    `abiVersion: 2`.
 
@@ -421,15 +421,15 @@ is a static contract + bash syntax, not end-to-end restore.
 
 | Drills | Last run | Evidence | Notes |
 |---|---|---|---|
-| **KT restore v2 (automatic, §39.5a)** | 2026-10-29 | commit `8b83369f` + `ee1de40b`: **two consecutive runs 11/11 ✅** (size 6 → 7, pre-disaster anchor still passes), 4 red negative controls, rollback recorded `klien DITOLAK / auditor DITOLAK` | run self-host machine; CI job `kt-recovery-v2` |
-| Test the drill script itself | 2026-10-29 | script copy with `-expect-root` forged: `❌ root=0e2dbf10…, ingin 0000…` → stop at step 5 (exit 1) | the "pass" proof does not come from the blind harness |
+| **KT restore v2 (automatic, §39.5a)** | 2026-10-29 | commit `8b83369f` + `ee1de40b`: **two consecutive runs 11/11 ✅** (size 6 → 7, pre-disaster anchor still passes), 4 red negative controls, rollback recorded `client REJECTED / auditor REJECTED` | ran on the self-host machine; CI job `kt-recovery-v2` |
+| Test the drill script itself | 2026-10-29 | script copy with `-expect-root` forged: `❌ root=0e2dbf10…, want 0000…` → stop at step 5 (exit 1) | the "pass" proof does not come from the blind harness |
 | Drill finds a bug in itself | 2026-10-29 | 4th run fails at step 9: `cp: cannot stat …kt-snapshot-…` because `-snapshot-keep 3` prunes pre-disaster archive | fixed `ee1de40b` (archive copied out of snapshot directory) |
 | KT restore v2 from bundle `.age` (§39.5c) | **never before** | — | need operator `age-identity` |
 | **Postgres restore (auto-guide, §39.4)** | 2026-10-29 | cluster `initdb` on `/tmp` (Postgres 18.6, port 15432), `pg_dump -Fc` 393 KB from DB 12 MB → `pg_restore` 0.44 s without errors; **17/17 tables**, `User` 4/4, `Device` 4/4, `Message` 1/1, `max(createdAt)` identical `2026-10-28T09:15:00Z`, column `Device.signingKeyV2` exists, Prisma client **application** reads `users=4 devices=4 signingKeyV2=null:1` | cluster deleted after drill; archive `.age` untested |
 | Postgres restore **from bundle `.age`** | **never before** | — | need `age-identity` operator (§39.4 end) |
 | **Restore client from `.nyxbak` (§39.4b)** | 2026-10-29 | `pg_dump` 396 KB from source DB `4\|1\|1\|4` → cluster `initdb` (Postgres 18.6, :15433) → `pg_restore` 442 ms, **17/17 tables** + number of identical rows; fixture from restore results = 1 conversation + 1 message + 4 devices → **51 rows in 20/20 tables** → archive **20 frames / 51 188 bytes** → restore **51 records in 20 tables**, `progress 20/20`; each table is byte-for-byte identical, **45 `ENC1:` values ​​intact**, device public key identical, all message/conversation ids + ciphertext match dump, re-export **20 sequence frames + payload identical**; negative control phrase incorrect & 1 byte corrupted **rejected, 0 lines**; total **39 OK checks**, exit 0 | not yet from a real browser profile (§39.4b) |
-| **Restore client + Postgres, rerun (§39.4d)** | 2026-10-30 | Dev DB empty → drill **red** `fixture kosong`; after seed 1 user/1 device/2 conversations/60 messages: `pg_dump` 172 KB → `pg_restore` 410 ms 17/17 tables → fixture 20/20 tables identical, **387 `ENC1:` values ​​intact**, re-export 20 frames/54 260 bytes identical, negative control still rejected, exit 0 | seed is removed after run; DB returns empty |
-| Test the client's own drill harness | 2026-10-29 | two sabotages: ciphertext shifted by 1 character → `GAGAL ciphertext pesan berbeda dari dump`; table `storyKeys` dumped from `SCHEMA` → `GAGAL cakupan tabel TIDAK lengkap — drill 19 vs backup 20: kurang storyKeys`; both exits 1 | coverage guard is also proven, not just a comment |
+| **Restore client + Postgres, rerun (§39.4d)** | 2026-10-30 | Dev DB empty → drill **red** `empty fixture`; after seed 1 user/1 device/2 conversations/60 messages: `pg_dump` 172 KB → `pg_restore` 410 ms 17/17 tables → fixture 20/20 tables identical, **387 `ENC1:` values ​​intact**, re-export 20 frames/54 260 bytes identical, negative control still rejected, exit 0 | seed is removed after run; DB returns empty |
+| Test the client's own drill harness | 2026-10-29 | two sabotages: ciphertext shifted by 1 character → `FAILED message ciphertext differs from the dump`; table `storyKeys` dumped from `SCHEMA` → `FAILED table coverage is incomplete — drill 19 vs backup 20: missing storyKeys`; both exits 1 | coverage guard is also proven, not just a comment |
 | Restore client **from UI** (Export button in real profile) | **never before** | — | need a browser session with a real account |
 | Anchor KT v2 in self-hosted bundle (§39.5f) | 2026-10-30 | `server/tests/selfhostScripts.test.ts` 3/3: meta `ktV2TreeSize`/`ktV2Root`, `-expect-size`/`-expect-root` used, old bundle warning, mismatch → `exit 1`, `bash -n` OK | **not yet** run against real `.age` bundle |
 | Rotate `JWT_SECRET` without losing backup R2 | **never before** | — | §39.3 |

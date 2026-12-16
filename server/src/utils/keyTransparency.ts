@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import http2 from 'node:http2';
@@ -375,7 +375,7 @@ async function writeEntry(
     const reason = error instanceof Error ? error.message : 'UNKNOWN';
     incCounter(KT_WRITES, { result: 'error' });
     console.error(
-      `[KT] Penulisan log gagal (entry ${entry.entryTag}, keyVersion ${entry.keyVersion}): ${reason}`
+      `[KT] Log append failed (entry ${entry.entryTag}, keyVersion ${entry.keyVersion}): ${reason}`
     );
     return { ok: false, reason };
   }
@@ -407,7 +407,7 @@ export async function publishKeyTransparencyEntry(
       ? 'unsupported_identifier'
       : 'invalid';
     incCounter(KT_WRITES, { result });
-    console.warn(`[KT] Entri log dilewati (keyVersion ${input.keyVersion}, ${result}): ${reason}`);
+    console.warn(`[KT] Log entry skipped (keyVersion ${input.keyVersion}, ${result}): ${reason}`);
     return { ok: false, reason };
   }
 

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 
@@ -144,7 +144,7 @@ export async function upsertContact(input: {
             updatedAt: (await sealLocalNumber(now)) ?? 0,
         });
     } catch (e) {
-        console.warn('[ContactStore] Kontak tidak disimpan (at-rest seal tidak tersedia):', e);
+        console.warn('[ContactStore] Contact not saved (at-rest seal unavailable):', e);
         return;
     }
 
@@ -175,7 +175,7 @@ export async function saveContactRecord(record: ContactRecord): Promise<void> {
             updatedAt: (await sealLocalNumber(record.lastSeenAt || now)) ?? 0,
         });
     } catch (e) {
-        console.warn('[ContactStore] Kontak hasil impor tidak disimpan (at-rest seal tidak tersedia):', e);
+        console.warn('[ContactStore] Imported contact not saved (at-rest seal unavailable):', e);
         return;
     }
     void scheduleContactBundlePush();
@@ -298,7 +298,7 @@ export async function pushContactBundle(options: ContactBundlePushOptions = {}):
             });
             lastPushedVersion = version;
         } catch (e) {
-            console.warn('[ContactStore] Bundle push gagal (akan diulang saat perubahan berikutnya):', e);
+            console.warn('[ContactStore] Push bundle failed (will retry on the next change):', e);
         } finally {
             pushInFlight = null;
         }
@@ -336,14 +336,14 @@ export async function restoreContactsFromBundle(): Promise<number> {
         const bundleJson = await decryptVaultText(res.encryptedBundle);
         if (!bundleJson) {
             console.warn(
-                '[ContactStore] Bundle server tidak bisa dibuka identitas ini (kemungkinan disegel identitas sebelum link)' +
-                ' — kontak lokal dipertahankan; blob diganti saat push berikutnya'
+                '[ContactStore] Server bundle cannot be opened by this identity (probably sealed to the identity before linking)' +
+                ' — local contacts kept; the blob is replaced on the next push'
             );
             return 0;
         }
         const bundle = parseContactBundle(bundleJson);
         if (!bundle) {
-            console.warn('[ContactStore] Bundle korup/tak dikenal — kontak lokal dipertahankan');
+            console.warn('[ContactStore] Corrupt or unknown bundle — local contacts kept');
             return 0;
         }
 
@@ -363,7 +363,7 @@ export async function restoreContactsFromBundle(): Promise<number> {
         if (added > 0) notifyContactsChanged();
         return added;
     } catch (e) {
-        console.warn('[ContactStore] Bundle restore gagal:', e);
+        console.warn('[ContactStore] Bundle restore failed:', e);
         return 0;
     }
 }

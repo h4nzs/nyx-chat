@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { test } from 'node:test';
@@ -106,11 +106,11 @@ function makeCtx(state: FakeState = { keys: new Map(), sets: new Map(), acks: []
 
 function ackData(state: FakeState, msgId: string): Record<string, unknown> {
   const ack = state.acks.find((a) => a.data.msgId === msgId);
-  assert.ok(ack, `ACK untuk ${msgId} harus terkirim`);
+  assert.ok(ack, `ACK for ${msgId} must be sent`);
   return ack!.data.data ?? {};
 }
 
-test('isValidBurnerRoomId: hanya bentuk room yang dibuat klien yang diterima', () => {
+test('isValidBurnerRoomId: only room shapes created by the client are accepted', () => {
   assert.equal(isValidBurnerRoomId('burner_0123456789abcdef'), true);
   assert.equal(isValidBurnerRoomId(ROOM), true);
   assert.equal(isValidBurnerRoomId('burner_'), false);
@@ -122,7 +122,7 @@ test('isValidBurnerRoomId: hanya bentuk room yang dibuat klien yang diterima', (
   assert.equal(isValidBurnerRoomId(42), false);
 });
 
-test('status host membawa userId dari bundle server (bukan dari link/payload)', () => {
+test('host status carries userId from the server bundle (not from the link/payload)', () => {
   assert.deepEqual(
     toBurnerHostStatus({ userId: 'host_1', deviceId: HOST_DEVICE, pqPk: HOST_PQ_PK }),
     { userId: 'host_1', deviceId: HOST_DEVICE, pqPk: HOST_PQ_PK },
@@ -130,13 +130,13 @@ test('status host membawa userId dari bundle server (bukan dari link/payload)', 
   assert.equal(toBurnerHostStatus(null), null);
 });
 
-test('route status di-mount di app (/api/burner) dan memakai key terminated yang sama dengan handler', () => {
+test('the status route is mounted in the app (/api/burner) and uses the same terminated key as the handler', () => {
   const app = readSrc('../src/app.ts');
   assert.match(app, /app\.use\("\/api\/burner", burnerRouter\)/);
   assert.equal(burnerTerminatedKey(ROOM), `burner:terminated:${ROOM}`);
 });
 
-test('burner:join di room TERMINATED → ACK terminated tanpa mendaftarkan anggota', async () => {
+test('burner:join on a TERMINATED room → ACK terminated without registering members', async () => {
   const { ctx, state } = makeCtx();
   await ctx.redisClient.set(burnerTerminatedKey(ROOM), '1');
 
@@ -145,10 +145,10 @@ test('burner:join di room TERMINATED → ACK terminated tanpa mendaftarkan anggo
   const data = ackData(state, 'j1');
   assert.equal(data.ok, true);
   assert.equal(data.terminated, true);
-  assert.equal(state.sets.get(`burner:room:${ROOM}`)?.size ?? 0, 0, 'room mati tidak boleh diisi lagi');
+  assert.equal(state.sets.get(`burner:room:${ROOM}`)?.size ?? 0, 0, 'a dead room must not be filled again');
 });
 
-test('burner:join di room HIDUP → ACK terminated:false dan anggota terdaftar (ter-seal)', async () => {
+test('burner:join on a LIVE room → ACK terminated:false and the member is registered (sealed)', async () => {
   const { ctx, state } = makeCtx();
   await handleKeySync(ctx, 'guest_2', 'dev_2', { event: 'burner:join', msgId: 'j2', data: { roomId: ROOM } });
 
@@ -157,11 +157,11 @@ test('burner:join di room HIDUP → ACK terminated:false dan anggota terdaftar (
 
   const members = state.sets.get(`burner:room:${ROOM}`);
   assert.equal(members?.size, 1);
-  assert.equal(members!.has('guest_2'), false, 'member harus ter-seal, bukan userId mentah');
+  assert.equal(members!.has('guest_2'), false, 'members must be sealed, not raw userIds');
   assert.equal(members!.has(await sealIdentity('guest_2')), true);
 });
 
-test('burner:send di room TERMINATED → ACK {ok:false, ROOM_TERMINATED}, tidak meneruskan pesan ke host', async () => {
+test('burner:send on a TERMINATED room → ACK {ok:false, ROOM_TERMINATED}, does not forward the message to the host', async () => {
   const { ctx, state } = makeCtx();
   await ctx.redisClient.set(burnerTerminatedKey(ROOM), '1');
 
@@ -177,7 +177,7 @@ test('burner:send di room TERMINATED → ACK {ok:false, ROOM_TERMINATED}, tidak 
   assert.equal(state.relays.length, 0);
 });
 
-test('burner:send di room hidup → pesan diteruskan ke host, pengirim di-self-heal ke room, ACK ok', async () => {
+test('burner:send on a live room → message forwarded to the host, sender self-heals into the room, ACK ok', async () => {
   const { ctx, state } = makeCtx();
   await seedHost(state);
   await handleKeySync(ctx, 'guest_1', 'dev_1', {
@@ -194,7 +194,7 @@ test('burner:send di room hidup → pesan diteruskan ke host, pengirim di-self-h
   assert.equal(ackData(state, 's2').ok, true);
 });
 
-test('PASS-16: hostUserId/targetDeviceId dari payload guest DIABAIKAN (routing pakai bundle server)', async () => {
+test('PASS-16: hostUserId/targetDeviceId from the guest payload are IGNORED (routing uses the server bundle)', async () => {
   const { ctx, state } = makeCtx();
   await seedHost(state);
 
@@ -205,12 +205,12 @@ test('PASS-16: hostUserId/targetDeviceId dari payload guest DIABAIKAN (routing p
   });
 
   assert.equal(state.relays.length, 1);
-  assert.equal(state.relays[0]!.target, 'host_1', 'tujuan harus host dari bundle, bukan payload');
-  assert.equal(state.relays[0]!.device, HOST_DEVICE, 'perangkat harus perangkat host yang tercatat');
+  assert.equal(state.relays[0]!.target, 'host_1', 'the target must be the host from the bundle, not the payload');
+  assert.equal(state.relays[0]!.device, HOST_DEVICE, 'the device must be the recorded host device');
   assert.equal(ackData(state, 's3').ok, true);
 });
 
-test('PASS-16: room tanpa bundle host → ACK ROOM_UNKNOWN, ciphertext tidak diteruskan', async () => {
+test('PASS-16: room without a host bundle → ACK ROOM_UNKNOWN, ciphertext is not forwarded', async () => {
   const { ctx, state } = makeCtx();
 
   await handleKeySync(ctx, 'guest_1', 'dev_1', {
@@ -221,10 +221,10 @@ test('PASS-16: room tanpa bundle host → ACK ROOM_UNKNOWN, ciphertext tidak dit
 
   assert.equal(ackData(state, 's4').error, 'ROOM_UNKNOWN');
   assert.equal(state.relays.length, 0);
-  assert.equal(state.sets.has(`burner:room:${ROOM}`), false, 'room tak dikenal tidak boleh didaftari anggota');
+  assert.equal(state.sets.has(`burner:room:${ROOM}`), false, 'an unknown room must not be given members');
 });
 
-test('burner:reply di room TERMINATED → ACK error (host tidak lagi menganggap terkirim)', async () => {
+test('burner:reply on a TERMINATED room → ACK error (the host no longer considers it sent)', async () => {
   const { ctx, state } = makeCtx();
   await ctx.redisClient.set(burnerTerminatedKey(ROOM), '1');
 
@@ -238,7 +238,7 @@ test('burner:reply di room TERMINATED → ACK error (host tidak lagi menganggap 
   assert.equal(state.relays.length, 0);
 });
 
-test('burner:destroy → status disimpan, semua anggota diberi burner:terminated, set dibersihkan, host dapat ACK notified', async () => {
+test('burner:destroy → status stored, all members get burner:terminated, the set is cleared, the host gets ACK notified', async () => {
   const { ctx, state } = makeCtx();
   const guestA = await sealIdentity('guest_a');
   const guestB = await sealIdentity('guest_b');
@@ -250,14 +250,14 @@ test('burner:destroy → status disimpan, semua anggota diberi burner:terminated
   assert.equal(state.keys.get(burnerTerminatedKey(ROOM)), '1');
   const terminatedTargets = state.relays.filter((r) => r.event === 'burner:terminated').map((r) => r.target).sort();
   assert.deepEqual(terminatedTargets, ['guest_a', 'guest_b']);
-  assert.equal(state.sets.has(`burner:room:${ROOM}`), false, 'set room dibersihkan');
+  assert.equal(state.sets.has(`burner:room:${ROOM}`), false, 'the room set is cleared');
 
   const ack = ackData(state, 'd1');
   assert.equal(ack.ok, true);
   assert.equal(ack.notified, 2);
 });
 
-test('burner:destroy untuk room tanpa anggota tetap ACK (status tetap tersimpan untuk gerbang REST)', async () => {
+test('burner:destroy for a room without members still ACKs (status stays stored for the REST gate)', async () => {
   const { ctx, state } = makeCtx();
   await seedHost(state);
   await handleKeySync(ctx, 'host_1', 'hdev', { event: 'burner:destroy', msgId: 'd2', data: { roomId: ROOM } });
@@ -266,19 +266,19 @@ test('burner:destroy untuk room tanpa anggota tetap ACK (status tetap tersimpan 
   assert.equal(ackData(state, 'd2').notified, 0);
 });
 
-test('PASS-16: guest tidak bisa destroy room milik host', async () => {
+test('PASS-16: a guest cannot destroy the host\'s room', async () => {
   const { ctx, state } = makeCtx();
   await seedHost(state);
   state.sets.set(`burner:room:${ROOM}`, new Set([await sealIdentity('guest_a')]));
 
   await handleKeySync(ctx, 'guest_a', 'gdev', { event: 'burner:destroy', msgId: 'd3', data: { roomId: ROOM } });
 
-  assert.equal(state.keys.get(burnerTerminatedKey(ROOM)), undefined, 'room tidak boleh ditandai terminated');
+  assert.equal(state.keys.get(burnerTerminatedKey(ROOM)), undefined, 'the room must not be marked terminated');
   assert.equal(state.relays.filter((r) => r.event === 'burner:terminated').length, 0);
   assert.equal(ackData(state, 'd3').error, 'NOT_HOST');
 });
 
-test('PASS-16: room tanpa baris host (dibuat klien lama) menolak destroy', async () => {
+test('PASS-16: a room without a host row (created by an old client) rejects destroy', async () => {
   const { ctx, state } = makeCtx();
   await handleKeySync(ctx, 'host_1', 'hdev', { event: 'burner:destroy', msgId: 'd4', data: { roomId: ROOM } });
 

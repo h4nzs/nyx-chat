@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { safeEqualStrings } from './validate.js'
@@ -74,14 +74,14 @@ export function adminCleanupConfigWarnings(env: AdminCleanupAuthEnv & { nodeEnv?
   const isProd = env.nodeEnv === 'production'
 
   if (secret === null) {
-    warnings.push('ADMIN_CLEANUP_SECRET/CHAT_SECRET kosong — POST /api/admin/cleanup akan SELALU menolak (fail-closed).')
+    warnings.push('ADMIN_CLEANUP_SECRET/CHAT_SECRET is empty — POST /api/admin/cleanup will ALWAYS reject (fail-closed).')
     return warnings
   }
   if (!dedicated && isProd) {
-    warnings.push('ADMIN_CLEANUP_SECRET tidak diset — /api/admin/cleanup memakai CHAT_SECRET. Sebaiknya pakai rahasia terpisah: CHAT_SECRET juga dipakai fitur lain, jadi membocorkannya berarti bisa menghancurkan akun dorman.')
+    warnings.push('ADMIN_CLEANUP_SECRET is not set — /api/admin/cleanup uses CHAT_SECRET. Prefer a separate secret: CHAT_SECRET is also used by other features, so leaking it means dormant accounts can be destroyed.')
   }
   if (isProd && parseAdminCleanupAllowlist(env.ipAllowlist).length === 0) {
-    warnings.push('ADMIN_CLEANUP_IP_ALLOWLIST kosong — /api/admin/cleanup bisa dipanggil dari IP mana pun yang punya kunci (docs/10 §10.13).')
+    warnings.push('ADMIN_CLEANUP_IP_ALLOWLIST is empty — /api/admin/cleanup can be called from any IP that has the key (docs/10 §10.13).')
   }
   return warnings
 }

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -41,7 +41,7 @@ afterEach(() => {
 })
 
 describe('api() timeout (ROBUSTNESS)', () => {
-  it('melempar ApiError(0) berisi pesan timeout saat fetch menggantung', async () => {
+  it('throws ApiError(0) with a timeout message when fetch hangs', async () => {
     fetchMock.mockImplementation(hangingFetch())
 
     await expect(api('/api/slow', { timeoutMs: 20 })).rejects.toMatchObject({
@@ -51,7 +51,7 @@ describe('api() timeout (ROBUSTNESS)', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
-  it('rejection timeout tetap instanceof ApiError (konsisten jalur error jaringan)', async () => {
+  it('timeout rejection is still instanceof ApiError (consistent with the network error path)', async () => {
     fetchMock.mockImplementation(hangingFetch())
 
     const err: unknown = await api('/api/slow', { timeoutMs: 20 }).catch((e) => e)
@@ -59,24 +59,24 @@ describe('api() timeout (ROBUSTNESS)', () => {
     expect((err as ApiError).status).toBe(0)
   })
 
-  it('berhasil ketika fetch merespons sebelum timeout', async () => {
+  it('succeeds when fetch responds before the timeout', async () => {
     fetchMock.mockResolvedValue(okResponse({ ok: true }))
 
     const data = await api<{ ok: boolean }>('/api/fast', { timeoutMs: 1000 })
     expect(data).toEqual({ ok: true })
   })
 
-  it('abort eksternal diteruskan apa adanya (bukan diubah jadi ApiError timeout)', async () => {
+  it('external abort passed through unchanged (not turned into an ApiError timeout)', async () => {
     fetchMock.mockImplementation(hangingFetch())
 
     const controller = new AbortController()
     const p = api('/api/external-abort', { signal: controller.signal, timeoutMs: 5000 })
-    controller.abort(new DOMException('dibatalkan pemanggil', 'AbortError'))
+    controller.abort(new DOMException('aborted by the caller', 'AbortError'))
 
     await expect(p).rejects.toMatchObject({ name: 'AbortError' })
   })
 
-  it('timeoutMs 0 menonaktifkan timer (request lama tetap selesai tanpa ApiError)', async () => {
+  it('timeoutMs 0 disables the timer (a long request still completes without ApiError)', async () => {
     let release: ((v: Response) => void) | null = null
     fetchMock.mockImplementation(
       () =>

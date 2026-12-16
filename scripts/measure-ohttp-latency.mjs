@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 // Measure the extra round trip that OHTTP adds, against a running stack.
 //

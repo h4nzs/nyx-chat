@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { beforeAll, describe, expect, it, vi } from 'vitest';
@@ -19,10 +19,10 @@ beforeAll(() => {
 });
 
 describe('FullScreenDialog (native dialog)', () => {
-  it('membuka sebagai modal tanpa role/aria-modal manual', () => {
+  it('opens as a modal without a manual role/aria-modal', () => {
     render(
       <FullScreenDialog label="Media" onClose={() => {}}>
-        <p>isi</p>
+        <p>content</p>
       </FullScreenDialog>
     );
 
@@ -32,16 +32,16 @@ describe('FullScreenDialog (native dialog)', () => {
     expect(dialog).not.toHaveAttribute('aria-modal');
   });
 
-  it('memakai show() non-modal untuk PiP tanpa mengganti isi', () => {
+  it('uses non-modal show() for PiP without replacing the content', () => {
     const { rerender } = render(
-      <FullScreenDialog label="Panggilan" modal>
-        <p data-testid="call-body">isi</p>
+      <FullScreenDialog label="Call" modal>
+        <p data-testid="call-body">content</p>
       </FullScreenDialog>
     );
 
     rerender(
-      <FullScreenDialog label="Panggilan" modal={false}>
-        <p data-testid="call-body">isi</p>
+      <FullScreenDialog label="Call" modal={false}>
+        <p data-testid="call-body">content</p>
       </FullScreenDialog>
     );
 
@@ -49,11 +49,11 @@ describe('FullScreenDialog (native dialog)', () => {
     expect((screen.getByRole('dialog') as HTMLDialogElement).open).toBe(true);
   });
 
-  it('meneruskan Escape ke onClose', () => {
+  it('forwards Escape to onClose', () => {
     const onClose = vi.fn();
     render(
       <FullScreenDialog label="Media" onClose={onClose}>
-        <p>isi</p>
+        <p>content</p>
       </FullScreenDialog>
     );
 

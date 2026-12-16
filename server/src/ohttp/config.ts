@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { createHmac } from 'node:crypto';
@@ -33,10 +33,10 @@ export interface OhttpConfig {
 }
 
 function decodeKey(name: string, value: string | undefined, expected: number): Uint8Array {
-  if (!value) throw new Error(`OHTTP: ${name} wajib diisi saat OHTTP_ENABLED=1`);
+  if (!value) throw new Error(`OHTTP: ${name} is required when OHTTP_ENABLED=1`);
   const bytes = new Uint8Array(Buffer.from(value, 'base64url'));
   if (bytes.length !== expected) {
-    throw new Error(`OHTTP: ${name} harus ${expected} byte (didapat ${bytes.length})`);
+    throw new Error(`OHTTP: ${name} must be ${expected} bytes (got ${bytes.length})`);
   }
   return bytes;
 }
@@ -44,7 +44,7 @@ function decodeKey(name: string, value: string | undefined, expected: number): U
 function parseTokenMode(value: string | undefined): OhttpTokenMode {
   if (value === undefined || value === '' || value === 'on') return 'on';
   if (value === 'off') return 'off';
-  throw new Error('OHTTP: OHTTP_TOKEN_MODE harus on atau off');
+  throw new Error('OHTTP: OHTTP_TOKEN_MODE must be on or off');
 }
 
 function assertLoopbackRelayTarget(target: string): void {
@@ -52,10 +52,10 @@ function assertLoopbackRelayTarget(target: string): void {
   try {
     hostname = new URL(target).hostname;
   } catch {
-    throw new Error('OHTTP: OHTTP_RELAY_TARGET bukan URL yang valid');
+    throw new Error('OHTTP: OHTTP_RELAY_TARGET is not a valid URL');
   }
   if (hostname !== '127.0.0.1' && hostname !== 'localhost' && hostname !== '::1' && hostname !== '[::1]') {
-    throw new Error('OHTTP: OHTTP_TOKEN_MODE=off hanya mengizinkan relay loopback');
+    throw new Error('OHTTP: OHTTP_TOKEN_MODE=off only allows a loopback relay');
   }
 }
 
@@ -77,7 +77,7 @@ function resolveInternalToken (env: NodeJS.ProcessEnv, required: boolean): strin
   const explicit = (env.OHTTP_INTERNAL_TOKEN ?? '').trim();
   if (explicit) {
     if (explicit.length < 32) {
-      throw new Error('OHTTP: OHTTP_INTERNAL_TOKEN minimal 32 karakter');
+      throw new Error('OHTTP: OHTTP_INTERNAL_TOKEN must be at least 32 characters');
     }
     return explicit;
   }
@@ -85,8 +85,8 @@ function resolveInternalToken (env: NodeJS.ProcessEnv, required: boolean): strin
   const secret = (env.JWT_SECRET ?? '').trim();
   if (!secret) {
     throw new Error(
-      'OHTTP: OHTTP_TOKEN_MODE=off butuh OHTTP_INTERNAL_TOKEN atau JWT_SECRET ' +
-        'yang sama di semua worker (kalau tidak, relay acak ditolak gateway)'
+      'OHTTP: OHTTP_TOKEN_MODE=off needs OHTTP_INTERNAL_TOKEN or JWT_SECRET ' +
+        'to be the same on all workers (otherwise the gateway rejects random relays)'
     );
   }
   return createHmac('sha256', secret).update('nyx-ohttp-internal-token-v1').digest('base64url');
@@ -126,7 +126,7 @@ export function loadOhttpConfig(env: NodeJS.ProcessEnv = process.env): OhttpConf
   const nextPriv = env.OHTTP_NEXT_PRIVATE_KEY;
   const nextPub = env.OHTTP_NEXT_PUBLIC_KEY;
   if (Boolean(nextPriv) !== Boolean(nextPub)) {
-    throw new Error('OHTTP: OHTTP_NEXT_PRIVATE_KEY dan OHTTP_NEXT_PUBLIC_KEY harus diisi bersama');
+    throw new Error('OHTTP: OHTTP_NEXT_PRIVATE_KEY and OHTTP_NEXT_PUBLIC_KEY must be set together');
   }
   if (nextPriv && nextPub) {
     addSlot(
@@ -138,14 +138,14 @@ export function loadOhttpConfig(env: NodeJS.ProcessEnv = process.env): OhttpConf
     );
     const [first, second] = publicConfigs;
     if (first && second && Buffer.from(first.publicKey).equals(Buffer.from(second.publicKey))) {
-      throw new Error('OHTTP: kunci rotasi tidak boleh sama dengan kunci aktif');
+      throw new Error('OHTTP: the rotation key must not equal the active key');
     }
   }
 
   const xwingPriv = env.OHTTP_XWING_PRIVATE_KEY;
   const xwingPub = env.OHTTP_XWING_PUBLIC_KEY;
   if (Boolean(xwingPriv) !== Boolean(xwingPub)) {
-    throw new Error('OHTTP: OHTTP_XWING_PRIVATE_KEY dan OHTTP_XWING_PUBLIC_KEY harus diisi bersama');
+    throw new Error('OHTTP: OHTTP_XWING_PRIVATE_KEY and OHTTP_XWING_PUBLIC_KEY must be set together');
   }
   if (xwingPriv && xwingPub) {
     addSlot(
@@ -159,7 +159,7 @@ export function loadOhttpConfig(env: NodeJS.ProcessEnv = process.env): OhttpConf
     const nextXPub = env.OHTTP_XWING_NEXT_PUBLIC_KEY;
     if (Boolean(nextXPriv) !== Boolean(nextXPub)) {
       throw new Error(
-        'OHTTP: OHTTP_XWING_NEXT_PRIVATE_KEY dan OHTTP_XWING_NEXT_PUBLIC_KEY harus diisi bersama',
+        'OHTTP: OHTTP_XWING_NEXT_PRIVATE_KEY and OHTTP_XWING_NEXT_PUBLIC_KEY must be set together',
       );
     }
     if (nextXPriv && nextXPub) {
@@ -172,11 +172,11 @@ export function loadOhttpConfig(env: NodeJS.ProcessEnv = process.env): OhttpConf
       );
       const [first, second] = pqPublicConfigs;
       if (first && second && Buffer.from(first.publicKey).equals(Buffer.from(second.publicKey))) {
-        throw new Error('OHTTP: kunci hybrid rotasi tidak boleh sama dengan kunci aktif');
+        throw new Error('OHTTP: the hybrid rotation key must not equal the active key');
       }
     }
   } else if (env.OHTTP_XWING_NEXT_PRIVATE_KEY || env.OHTTP_XWING_NEXT_PUBLIC_KEY) {
-    throw new Error('OHTTP: isi OHTTP_XWING_PRIVATE_KEY/PUBLIC_KEY sebelum slot hybrid berikutnya');
+    throw new Error('OHTTP: set OHTTP_XWING_PRIVATE_KEY/PUBLIC_KEY before the next hybrid slot');
   }
 
   const ids = slots.map((slot) => slot.keyId);

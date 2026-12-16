@@ -36,7 +36,7 @@ may appear at intersection point X — if used elsewhere, the idea is lost.
 - Hole: circle centered at the midpoint of glyph X's ink bbox (remeasured
   to the actual intersection center: the difference is only 0.18 × 1.45 px, so
   bbox is quite accurate).
-  - wordmark and icon are both `r = 0,24 × lebar X` (≈ 34.4 px)
+  - wordmark and icon are both `r = 0.24 × X width` (≈ 34.4 px)
   - this number is not an aesthetic choice: component labeling on 600 px render
     shows that the breaking threshold for the four arms of X is at a ratio of 0.17 (0.16 still
     leaving three parts). 0.24 keeps the distance from that threshold altogether
@@ -54,7 +54,7 @@ punch a hole in the connection.
 | Shape | Minimum | Below that |
 |---|---|---|
 | wordmark + hole | 120 px wide | use `nyx-wordmark.svg` (without hole) |
-| mark | 40 px | pakai `nyx-mark-small.svg` |
+| mark | 40 px | use `nyx-mark-small.svg` |
 | horizontal lockup | 160 px wide | just use mark |
 | favicon | 16px | use `icons/favicon.ico` |
 
@@ -105,7 +105,7 @@ python3 $R design/logo/icons/icon-maskable.svg -o design/logo/icons/pwa-maskable
 python3 $R design/logo/icons/icon-maskable.svg -o design/logo/icons/apple-touch-180.png --size 180
 ```
 
-Font sumber: `marketing/public/fonts/fraunces-latin.woff2`.
+Source font: `marketing/public/fonts/fraunces-latin.woff2`.
 
 ## Notes
 

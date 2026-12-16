@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import type _sodium from 'libsodium-wrappers';
 import { entropyToMnemonic, mnemonicToEntropy } from '@scure/bip39';
@@ -40,7 +40,7 @@ async function loadSpqrWasmBytes(): Promise<Uint8Array<ArrayBuffer>> {
   if (spqrWasmBytes) return spqrWasmBytes;
   const response = await fetch(spqrWasmUrl);
   if (!response.ok) {
-    throw new Error(`spqr: gagal memuat modul WASM (HTTP ${response.status})`);
+    throw new Error(`spqr: failed to load the WASM module (HTTP ${response.status})`);
   }
   spqrWasmBytes = new Uint8Array(await response.arrayBuffer());
   return spqrWasmBytes;
@@ -781,7 +781,7 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
         const signatureValid = mlDsaVerify(parsed.signature, transcript, theirSigningKeyV2Bytes, PQ_V2_DOMAINS.HANDSHAKE);
         sodium.memzero(transcript);
         if (!signatureValid) {
-          throw new Error('x3dh v2: tanda tangan inisiator tidak sah');
+          throw new Error('x3dh v2: invalid initiator signature');
         }
 
         const secrets: Uint8Array[] = [];
@@ -789,7 +789,7 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
         secrets.push(sodium.crypto_kem_xwing_dec(parsed.ctSpk, new Uint8Array(myPqSignedPreKey.privateKey)));
         if (parsed.ctOtpk) {
           if (!myPqOneTimePreKey) {
-            throw new Error('x3dh v2: pengirim memakai OTPK tetapi device tidak memilikinya');
+            throw new Error('x3dh v2: sender uses an OTPK but the device does not have it');
           }
           secrets.push(sodium.crypto_kem_xwing_dec(parsed.ctOtpk, new Uint8Array(myPqOneTimePreKey)));
         }
@@ -833,10 +833,10 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
           const signatureValid = mlDsaVerify(parsed.signature, transcript, theirSigningKeyV2Bytes, PQ_V2_DOMAINS.HANDSHAKE);
           sodium.memzero(transcript);
           if (!signatureValid) {
-            throw new Error('x3dh v2: tanda tangan inisiator tidak sah');
+            throw new Error('x3dh v2: invalid initiator signature');
           }
           if (!parsed.ctOtpk) {
-            throw new Error('x3dh v2: handshake regenerate tidak memuat OTPK');
+            throw new Error('x3dh v2: regenerate handshake has no OTPK');
           }
 
           const secrets: Uint8Array[] = [
@@ -1631,7 +1631,7 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
         const { authKey, direction } = payload as { authKey: CryptoBuffer; direction: SpqrDirection };
         const authKeyBytes = new Uint8Array(authKey);
         try {
-          if (authKeyBytes.length === 0) throw new Error('spqr: authKey kosong');
+          if (authKeyBytes.length === 0) throw new Error('spqr: authKey is empty');
           const ratchet = await getSpqrRatchet();
           result = { state: initSpqrSession(ratchet, { authKey: authKeyBytes, direction }).slice() };
         } finally {
@@ -1702,7 +1702,7 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
             break;
           }
 
-          if (ciphertextBytes.length <= 24 + 16) throw new Error('spqr: ciphertext terlalu pendek');
+          if (ciphertextBytes.length <= 24 + 16) throw new Error('spqr: ciphertext is too short');
           const nonce = ciphertextBytes.slice(0, 24);
           const ctext = ciphertextBytes.slice(24);
           const decrypted = sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(null, ctext, null, nonce, mk);

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import test from 'node:test';
@@ -52,7 +52,7 @@ function makeDb(rows: Row[]) {
   return { db, created, deleted, order };
 }
 
-test('registerUploadedObject menyimpan tag ter-seal, bukan userId', async () => {
+test('registerUploadedObject stores a sealed tag, not userId', async () => {
   const { db, created } = makeDb([]);
   await registerUploadedObject(db, {
     ownerId: 'u-han',
@@ -61,11 +61,11 @@ test('registerUploadedObject menyimpan tag ter-seal, bukan userId', async () => 
   });
 
   assert.equal(created.length, 1);
-  assert.notEqual(created[0]!.ownerTag, 'u-han', 'dump DB tidak boleh memuat userId');
-  assert.equal(created[0]!.ownerTag, await routingIdentity('u-han'), 'deterministik agar lookup tetap satu nilai');
+  assert.notEqual(created[0]!.ownerTag, 'u-han', 'the DB dump must not contain userId');
+  assert.equal(created[0]!.ownerTag, await routingIdentity('u-han'), 'deterministic so lookup stays a single value');
 });
 
-test('registerUploadedObject menyimpan deleteAt untuk objek yang kedaluwarsa', async () => {
+test('registerUploadedObject stores deleteAt for expired objects', async () => {
   const { db, created } = makeDb([]);
   const deleteAt = new Date('2026-12-13T00:00:00.000Z');
   await registerUploadedObject(db, {
@@ -78,7 +78,7 @@ test('registerUploadedObject menyimpan deleteAt untuk objek yang kedaluwarsa', a
   assert.equal(created[0]!.deleteAt, deleteAt);
 });
 
-test('registerTransientObject memakai tag burner tanpa userId dan menyimpan expiry', async () => {
+test('registerTransientObject uses a burner tag without userId and stores expiry', async () => {
   const { db, created } = makeDb([]);
   const deleteAt = new Date('2026-12-13T00:00:00.000Z');
   await registerTransientObject(db, {
@@ -89,10 +89,10 @@ test('registerTransientObject memakai tag burner tanpa userId dan menyimpan expi
 
   assert.equal(created[0]!.ownerTag, TRANSIENT_OBJECT_OWNER_TAG);
   assert.equal(created[0]!.deleteAt, deleteAt);
-  assert.doesNotMatch(created[0]!.ownerTag, /^ENC2:/, 'bukan tag akun');
+  assert.doesNotMatch(created[0]!.ownerTag, /^ENC2:/, 'not an account tag');
 });
 
-test('purgeUserObjects menghapus objek dalam batch ≤1000 lalu baris ledger', async () => {
+test('purgeUserObjects deletes objects in batches ≤1000 then ledger rows', async () => {
   const ownerTag = await routingIdentity('u-han');
   const rows: Row[] = Array.from({ length: DELETE_OBJECT_BATCH + 1 }, (_, i) => ({
     ownerTag,
@@ -110,13 +110,13 @@ test('purgeUserObjects menghapus objek dalam batch ≤1000 lalu baris ledger', a
   });
 
   assert.equal(count, DELETE_OBJECT_BATCH + 1);
-  assert.deepEqual(batches.map((b) => b.length), [DELETE_OBJECT_BATCH, 1], 'batch S3/R2 dibatasi 1000');
-  assert.ok(!batches.flat().includes('attachments/foreign'), 'objek user lain tidak ikut');
+  assert.deepEqual(batches.map((b) => b.length), [DELETE_OBJECT_BATCH, 1], 'S3/R2 batch capped at 1000');
+  assert.ok(!batches.flat().includes('attachments/foreign'), "other users' objects are excluded");
   assert.deepEqual(callOrder, ['objects', 'objects']);
-  assert.equal(rows.length, 1, 'hanya baris user lain yang tersisa');
+  assert.equal(rows.length, 1, 'only the other user\'s rows remain');
 });
 
-test('purgeUserObjects menangkap baris yang disisipkan setelah fetch (tanpa blob yatim)', async () => {
+test('purgeUserObjects catches rows inserted after the fetch (no orphan blob)', async () => {
   const ownerTag = await routingIdentity('u-han');
   const rows: Row[] = [{ ownerTag, objectKey: 'attachments/old', folder: 'attachments' }];
   const { db } = makeDb(rows);
@@ -136,12 +136,12 @@ test('purgeUserObjects menangkap baris yang disisipkan setelah fetch (tanpa blob
     objectBatches.push(keys);
   });
 
-  assert.equal(count, 2, 'baris yang muncul di tengah purge tetap ikut dihitung');
+  assert.equal(count, 2, 'rows appearing mid-purge are still counted');
   assert.deepEqual(objectBatches, [['attachments/old'], ['attachments/late']]);
-  assert.equal(rows.length, 0, 'tidak ada baris ledger yang tertinggal setelah baris barunya dihapus');
+  assert.equal(rows.length, 0, 'no ledger rows remain after the new rows are deleted');
 });
 
-test('kegagalan R2 tidak menghapus baris ledger (retry masih menemukan objek)', async () => {
+test('an R2 failure does not delete ledger rows (retry still finds the objects)', async () => {
   const ownerTag = await routingIdentity('u-han');
   const rows: Row[] = [{ ownerTag, objectKey: 'attachments/a', folder: 'attachments' }];
   const { db } = makeDb(rows);
@@ -150,10 +150,10 @@ test('kegagalan R2 tidak menghapus baris ledger (retry masih menemukan objek)', 
     purgeUserObjects(db, 'u-han', async () => { throw new Error('R2 down'); }),
     /R2 down/
   );
-  assert.equal(rows.length, 1, 'baris ledger dipertahankan untuk percobaan berikutnya');
+  assert.equal(rows.length, 1, 'ledger rows are kept for the next attempt');
 });
 
-test('deleteObjectsAndForget: unik, bentuk key divalidasi, ledger ikut dibersihkan', async () => {
+test('deleteObjectsAndForget: unique, key shape validated, ledger cleared too', async () => {
   const ownerTag = await routingIdentity('u-han');
   const rows: Row[] = [
     { ownerTag, objectKey: 'attachments/a', folder: 'attachments' },
@@ -168,7 +168,7 @@ test('deleteObjectsAndForget: unik, bentuk key divalidasi, ledger ikut dibersihk
     async (keys) => { batches.push(keys); order.push('objects'); }
   );
 
-  assert.deepEqual(batches, [['attachments/a']], 'duplikat & key tidak valid dibuang');
+  assert.deepEqual(batches, [['attachments/a']], 'duplicates & invalid keys dropped');
   assert.equal(rows.length, 1);
-  assert.deepEqual(order, ['objects', 'ledger'], 'objek dulu, ledger kemudian');
+  assert.deepEqual(order, ['objects', 'ledger'], 'objects first, ledger after');
 });

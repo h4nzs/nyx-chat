@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 export const USERNAME_HASH_BASE64URL_LENGTH = 43;
@@ -75,7 +75,7 @@ export function parseProfileShareLink(raw: string): string | null {
 }
 
 export function buildUsernameLink(origin: string, hashId: string): string {
-  if (!isValidShareHandle(hashId)) throw new Error('Hash ID tidak sah');
+  if (!isValidShareHandle(hashId)) throw new Error('Invalid hash ID');
   const base = origin.replace(/\/+$/, '');
   return `${base}/u/${encodeURIComponent(hashId)}`;
 }

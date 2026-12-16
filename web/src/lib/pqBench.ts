@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import {
@@ -105,7 +105,7 @@ export async function runPqBenchmark(input: { iterations?: number } = {}): Promi
     }),
     verify: measure(iterations, () => {
       if (!mlDsaVerify(signature, message, mlDsaKp.publicKey, PQ_V2_DOMAINS.GROUP)) {
-        throw new Error('pq bench: verifikasi ML-DSA gagal');
+        throw new Error('pq bench: ML-DSA verification failed');
       }
     }),
   };
@@ -120,7 +120,7 @@ export async function runPqBenchmark(input: { iterations?: number } = {}): Promi
     decaps: measure(iterations, () => {
       const shared = sodium.crypto_kem_xwing_dec(encapsulated.ciphertext, xwingKp.privateKey);
       if (sodium.to_hex(shared) !== sodium.to_hex(encapsulated.sharedSecret)) {
-        throw new Error('pq bench: shared secret X-Wing tidak cocok');
+        throw new Error('pq bench: X-Wing shared secret does not match');
       }
     }),
   };
@@ -148,14 +148,14 @@ export function formatPqBenchmark(result: PqBenchResult): string {
   const t = (label: string, timing: PqTiming) =>
     `${label} mean=${timing.meanMs.toFixed(2)}ms p50=${timing.p50Ms.toFixed(2)}ms p95=${timing.p95Ms.toFixed(2)}ms`;
   return [
-    `PQ bench: ${result.iterations} iterasi`,
+    `PQ bench: ${result.iterations} iterations`,
     t('ML-DSA-65 keygen', result.mlDsa.keygen),
     t('ML-DSA-65 sign  ', result.mlDsa.sign),
     t('ML-DSA-65 verify', result.mlDsa.verify),
     t('X-Wing keypair   ', result.xwing.keypair),
     t('X-Wing encaps    ', result.xwing.encaps),
     t('X-Wing decaps    ', result.xwing.decaps),
-    `Ukuran ML-DSA-65: pk=${result.sizes.mlDsa.publicKey} sk=${result.sizes.mlDsa.secretKey} sig=${result.sizes.mlDsa.signature} byte`,
-    `Ukuran X-Wing: pk=${result.sizes.xwing.publicKey} ct=${result.sizes.xwing.ciphertext} ss=${result.sizes.xwing.sharedSecret} byte`,
+    `ML-DSA-65 sizes: pk=${result.sizes.mlDsa.publicKey} sk=${result.sizes.mlDsa.secretKey} sig=${result.sizes.mlDsa.signature} bytes`,
+    `X-Wing sizes: pk=${result.sizes.xwing.publicKey} ct=${result.sizes.xwing.ciphertext} ss=${result.sizes.xwing.sharedSecret} bytes`,
   ].join('\n');
 }

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
@@ -7,10 +7,10 @@ import { registerUserWithPhrase } from './helpers/registration';
 test.describe('Backup & restore .nyxbak', () => {
   test.setTimeout(600000);
 
-  test('ekspor dari Settings lalu restore dengan phrase yang sama', async ({ page }) => {
+  test('export from Settings then restore with the same phrase', async ({ page }) => {
     const username = `backup_${Date.now()}`;
     const phrase = await registerUserWithPhrase(page, 'Backup User', username);
-    expect(phrase.split(/\s+/).length, 'recovery phrase harus 12 kata').toBeGreaterThanOrEqual(12);
+    expect(phrase.split(/\s+/).length, 'recovery phrase must have 12 words').toBeGreaterThanOrEqual(12);
 
     await page.getByRole('link', { name: /settings/i }).first().click();
     await expect(page).toHaveURL(/\/settings/, { timeout: 60000 });
@@ -28,8 +28,8 @@ test.describe('Backup & restore .nyxbak', () => {
     await download.saveAs(filePath);
 
     const bytes = await readFile(filePath);
-    expect(bytes.subarray(0, 4).toString('latin1'), 'magic arsip').toBe('NYXB');
-    expect(bytes.length, 'arsip harus melebihi header 32 byte').toBeGreaterThan(32);
+    expect(bytes.subarray(0, 4).toString('latin1'), 'archive magic').toBe('NYXB');
+    expect(bytes.length, 'archive must exceed the 32-byte header').toBeGreaterThan(32);
 
     await expect(page.getByTestId('backup-export-result')).toBeVisible({ timeout: 60000 });
 

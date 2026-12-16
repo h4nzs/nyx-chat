@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 declare let self: ServiceWorkerGlobalScope;
@@ -23,7 +23,7 @@ try {
     }),
   );
 } catch (err) {
-  console.warn('[sw] navigation fallback dinonaktifkan:', err);
+  console.warn('[sw] navigation fallback disabled:', err);
 }
 
 const mutexRegistry = createMutexRegistry();

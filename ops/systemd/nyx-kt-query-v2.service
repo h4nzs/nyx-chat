@@ -11,7 +11,7 @@
 # `nyx-api` on the same host may read or write.
 
 [Unit]
-Description=NYX Key Transparency log v2 (nyx-kt-query-v2, ML-DSA, pemilik LevelDB v2)
+Description=NYX Key Transparency log v2 (nyx-kt-query-v2, ML-DSA, owner of the v2 LevelDB)
 Documentation=file:///root/nyx-app/server/kt-query/README.md
 Documentation=file:///root/nyx-app/ops/systemd/README.md
 After=network-online.target

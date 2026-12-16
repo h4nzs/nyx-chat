@@ -1,5 +1,5 @@
 {
   "version": 1,
-  "note": "Karantina flake E2E (docs/41 §7.4). Setiap entri WAJIB punya owner, reason, dan expires (YYYY-MM-DD). Tes yang dikarantina harus di-skip di spec dengan alasan 'karantina: <owner> — <reason>'. Entri kedaluwarsa atau menunjuk tes yang tidak ada/ masih dijalankan menggagalkan gate verify-required-tests.mjs. Jangan menambah entri tanpa issue/perbaikan yang jelas.",
+  "note": "E2E flake quarantine (docs/41 §7.4). Every entry MUST have an owner, reason, and expires (YYYY-MM-DD). A quarantined test must be skipped in the spec with the reason 'quarantine: <owner> — <reason>'. An expired entry or one that points at a missing or still-running test fails the verify-required-tests.mjs gate. Do not add entries without a clear issue/fix.",
   "entries": []
 }

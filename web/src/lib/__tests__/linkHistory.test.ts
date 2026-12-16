@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { beforeEach, describe, it, expect, vi } from 'vitest';
@@ -31,7 +31,7 @@ vi.mock('../contactStore', () => ({
 const HISTORY_MESSAGES = Array.from({ length: 5 }, (_, i) => ({
   id: `msg-${i}`,
   conversationId: 'conv-a',
-  content: `pesan ${i}`,
+  content: `message ${i}`,
   senderId: 'peer-a',
   sender: { id: 'peer-a', name: 'Peer' },
   createdAt: new Date(1_700_000_000_000 + i * 1000).toISOString(),
@@ -134,13 +134,13 @@ function memoryStore(tables: Record<string, unknown[]>): BackupStore {
   return {
     readTables: async () => tables,
     writeTables: async () => {
-      throw new Error('writeTables tidak boleh dipanggil di tes ini');
+      throw new Error('writeTables must not be called in this test');
     },
   };
 }
 
-describe('arsip riwayat: ekspor', () => {
-  it('membaca objek domain, bukan baris Dexie', async () => {
+describe('history archive: export', () => {
+  it('reads domain objects, not Dexie rows', async () => {
     const tables = await readHistoryTables();
     expect(tables.contacts).toHaveLength(1);
     expect(tables.contacts[0]!.userId).toBe('peer-a');
@@ -153,7 +153,7 @@ describe('arsip riwayat: ekspor', () => {
     expect(countHistoryRecords(tables)).toBe(8);
   });
 
-  it('setiap chunk membawa penanda history dan tabel yang diharapkan', async () => {
+  it('each chunk carries the history marker and the expected tables', async () => {
     const sodium = await getSodium();
     const { crypto, codec } = await adapters();
     const key = sodium.randombytes_buf(32);
@@ -179,8 +179,8 @@ describe('arsip riwayat: ekspor', () => {
   });
 });
 
-describe('arsip riwayat: impor', () => {
-  it('mengembalikan catatan per tabel lewat penulis yang disuntik', async () => {
+describe('history archive: import', () => {
+  it('returns per-table records through the injected writer', async () => {
     const sodium = await getSodium();
     const key = sodium.randombytes_buf(32);
     const tables = await readHistoryTables();
@@ -228,7 +228,7 @@ describe('arsip riwayat: impor', () => {
     expect(written.messages.map((m) => m.seq)).toEqual([100, 101, 102, 103, 104]);
   });
 
-  it('menulis pesan per batch dan melaporkan progres', async () => {
+  it('writes messages per batch and reports progress', async () => {
     const sodium = await getSodium();
     const key = sodium.randombytes_buf(32);
     const tables = await readHistoryTables();
@@ -258,7 +258,7 @@ describe('arsip riwayat: impor', () => {
     expect(progress[progress.length - 1]!.messages).toBe(5);
   });
 
-  it('menolak arsip tanpa penanda (.nyxbak biasa)', async () => {
+  it('rejects an archive without the marker (a regular .nyxbak)', async () => {
     const { crypto, codec } = await adapters();
     const sodium = await getSodium();
     const key = sodium.randombytes_buf(32);
@@ -276,7 +276,7 @@ describe('arsip riwayat: impor', () => {
     );
   });
 
-  it('tidak menulis apa pun bila frame terakhir bermarker salah', async () => {
+  it('writes nothing when the last frame has the wrong marker', async () => {
     const { crypto, codec } = await adapters();
     const sodium = await getSodium();
     const key = sodium.randombytes_buf(32);
@@ -326,7 +326,7 @@ describe('arsip riwayat: impor', () => {
     expect(writeContacts).not.toHaveBeenCalled();
   });
 
-  it('menolak tabel di luar proyeksi riwayat walau penandanya benar', async () => {
+  it('rejects tables outside the history projection even with the right marker', async () => {
     const { crypto, codec } = await adapters();
     const sodium = await getSodium();
     const key = sodium.randombytes_buf(32);
@@ -359,14 +359,14 @@ const transcriptFor = (pqPublicKey: string): DeviceLinkTranscript => ({
 });
 const tagFor = (pqPublicKey: string) => computeLinkTag(LINK_SECRET, transcriptFor(pqPublicKey));
 
-describe('arsip riwayat: kuota', () => {
+describe('history archive: quota', () => {
   beforeEach(() => {
     vi.mocked(abortHistoryUpload).mockClear();
     vi.mocked(presignHistoryUpload).mockClear();
     vi.mocked(uploadHistoryArchive).mockClear();
   });
 
-  it('membatalkan unggah sebelum presign bila arsip melebihi kuota', async () => {
+  it('cancels the upload before presign when the archive exceeds the quota', async () => {
     vi.mocked(getHistoryLimits).mockResolvedValueOnce({ maxBytes: 64, verified: false, available: true });
 
     await expect(
@@ -384,7 +384,7 @@ describe('arsip riwayat: kuota', () => {
     expect(uploadHistoryArchive).not.toHaveBeenCalled();
   });
 
-  it('menolak menyegel ke kunci yang berbeda dari kode yang dikonfirmasi', async () => {
+  it('refuses to seal to a key other than the confirmed code', async () => {
     const genuineKey = TEST_PQ_KEY;
     const swappedKey = Buffer.from(new Uint8Array(1216).fill(9)).toString('base64')
       .replace(/\+/g, '-')
@@ -407,7 +407,7 @@ describe('arsip riwayat: kuota', () => {
     expect(abortHistoryUpload).not.toHaveBeenCalled();
   });
 
-  it('menolak unggah tanpa kode konfirmasi (fail-closed)', async () => {
+  it('rejects an upload without a confirmation code (fail-closed)', async () => {
     await expect(
       sendHistoryArchive({
         deviceId: 'device-nos-tag',
@@ -420,7 +420,7 @@ describe('arsip riwayat: kuota', () => {
     expect(presignHistoryUpload).not.toHaveBeenCalled();
   });
 
-  it('mengirim tanda tangan ML-DSA manifest bersama ready', async () => {
+  it('sends the ML-DSA manifest signature with ready', async () => {
     vi.mocked(presignHistoryUpload).mockResolvedValueOnce({
       uploadUrl: 'https://r2.example/object',
       size: 1,
@@ -442,7 +442,7 @@ describe('arsip riwayat: kuota', () => {
     expect(payload?.signingKeyV2).toMatch(/^[A-Za-z0-9_-]{2603}$/);
   });
 
-  it('parseHistoryTooLarge hanya mengenali error kuota dan mengembalikan angkanya', () => {
+  it('parseHistoryTooLarge recognizes only the quota error and returns its number', () => {
     expect(parseHistoryTooLarge(new HistoryArchiveTooLargeError(640 * 1024 * 1024, 500 * 1024 * 1024))).toEqual({
       size: 640 * 1024 * 1024,
       limit: 500 * 1024 * 1024,
@@ -452,8 +452,8 @@ describe('arsip riwayat: kuota', () => {
   });
 });
 
-describe('pagar dua arah: arsip riwayat ≠ .nyxbak', () => {
-  it('restore .nyxbak menolak arsip riwayat sebelum menulis apa pun', async () => {
+describe('two-way guard: history archive ≠ .nyxbak', () => {
+  it('restore .nyxbak rejects a history archive before writing anything', async () => {
     const { crypto, codec } = await adapters();
     const sodium = await getSodium();
     const key = sodium.randombytes_buf(32);
@@ -469,7 +469,7 @@ describe('pagar dua arah: arsip riwayat ≠ .nyxbak', () => {
         crypto,
         codec,
       })
-    ).rejects.toThrow(/arsip riwayat perangkat/);
+    ).rejects.toThrow(/device history archive/);
     expect(writeTables).not.toHaveBeenCalled();
   });
 });

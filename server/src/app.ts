@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import express, { Express, Request, Response, NextFunction } from "express";
 import compression from "compression";
@@ -116,20 +116,20 @@ app.use(helmet({
         "blob:",
         "https://cdn.jsdelivr.net",
         "https://*.cloudflarestorage.com",
-        "https://nyx-app.my.id",
-	"https://api.nyx-app.my.id",
-	"https://storage.nyx-app.my.id",
-        "https://app.nyx-app.my.id"
+        "https://nyx.example",
+	"https://api.nyx.example",
+	"https://storage.nyx.example",
+        "https://app.nyx.example"
       ],
       mediaSrc: [
         "'self'",
         "data:",
         "blob:",
         "https://*.cloudflarestorage.com",
-        "https://nyx-app.my.id",
-        "https://api.nyx-app.my.id",
-        "https://storage.nyx-app.my.id",
-        "https://app.nyx-app.my.id"
+        "https://nyx.example",
+        "https://api.nyx.example",
+        "https://storage.nyx.example",
+        "https://app.nyx.example"
       ],
       workerSrc: [
         "'self'",
@@ -138,11 +138,11 @@ app.use(helmet({
       connectSrc: [
         "'self'",
         wsOrigin,
-        "https://api.nyx-app.my.id",
-        "wss://api.nyx-app.my.id",
-        "https://nyx-app.my.id",
-	"https://app.nyx-app.my.id",
-	"https://rt.nyx-app.my.id",
+        "https://api.nyx.example",
+        "wss://api.nyx.example",
+        "https://nyx.example",
+	"https://app.nyx.example",
+	"https://rt.nyx.example",
         "https://*.cloudflareinsights.com",
         "https://cloudflareinsights.com",
         "https://*.cloudflarestorage.com"

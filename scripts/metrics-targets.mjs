@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 // Generate the Prometheus file_sd for the per-worker `nyx-api` exporters.
 // Deploy runs it after pm2 start; the worker count follows the host CPU count (pm2
@@ -29,15 +29,15 @@ if (!out) {
   process.exit(1);
 }
 if (!Number.isInteger(base) || base < 0 || base > 65535) {
-  console.error(`METRICS_PORT tidak sah: ${arg('base', '9464')}`);
+  console.error(`invalid METRICS_PORT: ${arg('base', '9464')}`);
   process.exit(1);
 }
 if (!Number.isInteger(workers) || workers < 1 || workers > 256) {
-  console.error(`jumlah worker tidak sah: ${arg('workers', '')}`);
+  console.error(`invalid worker count: ${arg('workers', '')}`);
   process.exit(1);
 }
 if (base !== 0 && base + (workers - 1) * 10 > 65535) {
-  console.error(`port ${base}..${base + (workers - 1) * 10} di luar batas`);
+  console.error(`port ${base}..${base + (workers - 1) * 10} out of range`);
   process.exit(1);
 }
 

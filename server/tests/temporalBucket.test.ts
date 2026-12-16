@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { test } from 'node:test';
@@ -22,7 +22,7 @@ const readSchema = () => readFileSync(path.join(here, '../prisma/schema.prisma')
 
 function modelBody(schema: string, model: string): string {
   const match = schema.match(new RegExp(`model ${model} \\{([\\s\\S]*?)\\n\\}`));
-  assert.ok(match, `model ${model} harus ada`);
+  assert.ok(match, `model ${model} must exist`);
   return match[1]!;
 }
 
@@ -36,7 +36,7 @@ test('B4: truncateToBucket — floor deterministik', () => {
   );
 });
 
-test('B4: deviceActivityBucket — kelipatan 15 menit & tidak lebih presisi', () => {
+test('B4: deviceActivityBucket — multiples of 15 minutes & no more precision', () => {
   const t = new Date('2026-10-08T12:34:56.789Z');
   const b = deviceActivityBucket(t);
   assert.equal(b.getTime() % DEVICE_ACTIVITY_BUCKET_MS, 0, 'kelipatan bucket');
@@ -44,34 +44,34 @@ test('B4: deviceActivityBucket — kelipatan 15 menit & tidak lebih presisi', ()
   assert.ok(t.getTime() - b.getTime() < DEVICE_ACTIVITY_BUCKET_MS);
 });
 
-test('B4: dayBucket — tengah malam UTC', () => {
+test('B4: dayBucket — UTC midnight', () => {
   const b = dayBucket(new Date('2026-10-08T23:59:59.999Z'));
   assert.equal(b.toISOString(), '2026-10-08T00:00:00.000Z');
   assert.equal(b.getTime() % DAY_BUCKET_MS, 0);
 });
 
-test('B4 skema: User punya lastActiveDay (bucket harian), bukan lastActiveAt presisi', () => {
+test('B4 schema: User has lastActiveDay (daily bucket), not a precise lastActiveAt', () => {
   const user = modelBody(readSchema(), 'User');
-  assert.match(user, /lastActiveDay\s+DateTime/, 'kolom bucket harian ada');
-  assert.doesNotMatch(user, /^\s*lastActiveAt\s+\S/m, 'kolom presisi lama dihapus');
-  assert.match(user, /@@index\(\[autoDestructDays, lastActiveDay\]\)/, 'index disesuaikan');
+  assert.match(user, /lastActiveDay\s+DateTime/, 'the daily bucket column exists');
+  assert.doesNotMatch(user, /^\s*lastActiveAt\s+\S/m, 'old precision column removed');
+  assert.match(user, /@@index\(\[autoDestructDays, lastActiveDay\]\)/, 'the index is adjusted');
 });
 
-test('B4 wiring: sweepers & auth memakai kolom/utility bucket', () => {
+test('B4 wiring: sweepers & auth use bucket columns/utilities', () => {
   const cleanup = readFileSync(path.join(here, '../src/jobs/cleanup.ts'), 'utf8');
-  assert.match(cleanup, /lastActiveDay/, 'dead man\'s switch memakai bucket harian');
-  assert.doesNotMatch(cleanup, /lastActiveAt/, 'tidak lagi menyentuh kolom presisi');
+  assert.match(cleanup, /lastActiveDay/, 'the dead man\'s switch uses a daily bucket');
+  assert.doesNotMatch(cleanup, /lastActiveAt/, 'no longer touches the precision column');
 
   const sweeper = readFileSync(path.join(here, '../src/jobs/systemSweeper.ts'), 'utf8');
-  assert.match(sweeper, /runCleanup\(/, 'sweeper memakai kebijakan bersama, bukan salinan');
+  assert.match(sweeper, /runCleanup\(/, 'the sweeper uses the shared policy, not a copy');
 
   const auth = readFileSync(path.join(here, '../src/routes/auth.ts'), 'utf8');
-  assert.doesNotMatch(auth, /lastActiveAt:\s*new Date\(\)/, 'write device memakai bucket, bukan new Date()');
+  assert.doesNotMatch(auth, /lastActiveAt:\s*new Date\(\)/, 'device writes use a bucket, not new Date()');
   assert.match(auth, /lastActiveAt:\s*deviceActivityBucket\(\)/, 'device activity di-bucket');
-  assert.match(auth, /lastActiveDay:\s*dayBucket\(\)/, 'user activity di-bucket harian');
+  assert.match(auth, /lastActiveDay:\s*dayBucket\(\)/, 'user activity bucketed daily');
 });
 
-test('B3: messageTimeBucket — kelipatan 15 menit & expiresAt turunan konsisten', () => {
+test('B3: messageTimeBucket — 15-minute multiple & derived expiresAt is consistent', () => {
   const t = new Date('2026-10-08T12:47:33.000Z');
   const b = messageTimeBucket(t);
   assert.equal(b.getTime() % MESSAGE_TIME_BUCKET_MS, 0);
@@ -81,19 +81,19 @@ test('B3: messageTimeBucket — kelipatan 15 menit & expiresAt turunan konsisten
   assert.equal(expiresAt.getTime() - ttlMs, b.getTime());
 });
 
-test('B3 wiring: jalur pesan memakai messageTimeBucket, bukan new Date() untuk createdAt', () => {
+test('B3 wiring: the message path uses messageTimeBucket, not new Date() for createdAt', () => {
   const rest = readFileSync(path.join(here, '../src/routes/messages.ts'), 'utf8');
-  assert.match(rest, /createdAt: messageAt/, 'REST memakai createdAt kasar');
+  assert.match(rest, /createdAt: messageAt/, 'REST uses coarse createdAt');
 });
 
-test('B5 skema: SEMUA id NON-time-ordered (uuid, tak ada cuid tersisa)', () => {
+test('B5 schema: ALL ids NON-time-ordered (uuid, no cuid left)', () => {
   const schema = readSchema();
   const message = modelBody(schema, 'Message');
   assert.match(message, /id\s+String\s+@id\s+@default\(uuid\(\)\)/, 'Message.id uuid');
   for (const model of ['User', 'Conversation', 'Device', 'ReceiptBatch', 'SessionKey', 'RefreshToken', 'PushSubscription', 'PreKeyPage', 'UserHiddenConversation', 'BlockedUser']) {
     assert.match(modelBody(schema, model), /@default\(uuid\(\)\)/, `${model}.id uuid`);
   }
-  assert.doesNotMatch(schema, /@default\(cuid\(\)\)/, 'tidak boleh ada cuid time-ordered tersisa (D11)');
+  assert.doesNotMatch(schema, /@default\(cuid\(\)\)/, 'no time-ordered cuid may remain (D11)');
 });
 
 test('[docs/44 A] ReceiptBatch.createdAt is bucketed, expiresAt is derived', () => {
@@ -123,8 +123,8 @@ test('[43.16.3] Story keeps a coarse createdAt; view-once state has no timestamp
   assert.doesNotMatch(viewOnce, /openedAt|createdAt/, 'no arrival timestamp survives the move');
 });
 
-test('B5 wiring: id SYSTEM metadata tidak lagi memakai Date.now()', () => {
+test('B5 wiring: SYSTEM metadata ids no longer use Date.now()', () => {
   const wt = readFileSync(path.join(here, '../src/network/realtimeHandlers.ts'), 'utf8');
-  assert.doesNotMatch(wt, /msg_sys_meta_\$\{Date\.now\(\)\}/, 'id time-ordered lama dihapus');
-  assert.match(wt, /sys_meta_\$\{crypto\.randomUUID\(\)\}/, 'id acak (non-time-ordered)');
+  assert.doesNotMatch(wt, /msg_sys_meta_\$\{Date\.now\(\)\}/, 'old time-ordered ids removed');
+  assert.match(wt, /sys_meta_\$\{crypto\.randomUUID\(\)\}/, 'random id (non-time-ordered)');
 });

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import sqlite3InitModule, { type Sqlite3Static } from '@aztec-labs/sqlite3mc-wasm';
@@ -53,11 +53,11 @@ async function getSqlite(): Promise<Sqlite3Static> {
       sqlite3mc_vfs_create?: (name: string, makeDefault: number) => number;
     };
     if (typeof capi.sqlite3mc_vfs_create !== 'function') {
-      throw new Error('sqlite3mc_vfs_create tidak tersedia di build ini');
+      throw new Error('sqlite3mc_vfs_create is not available in this build');
     }
     const rc = capi.sqlite3mc_vfs_create(OPFS_VFS, 0);
     if (rc !== 0) {
-      throw new Error(`sqlite3mc_vfs_create('${OPFS_VFS}') gagal: rc ${rc}`);
+      throw new Error(`sqlite3mc_vfs_create('${OPFS_VFS}') failed: rc ${rc}`);
     }
     vfsReady = true;
   }
@@ -66,7 +66,7 @@ async function getSqlite(): Promise<Sqlite3Static> {
 }
 
 function requireDatabase(): SqliteConnection {
-  if (!database) throw new Error('database SQLite belum dibuka');
+  if (!database) throw new Error('SQLite database is not open yet');
   return database;
 }
 
@@ -86,7 +86,7 @@ function runStatement(
 
 async function openDatabase(key: Uint8Array, dbName?: string): Promise<void> {
   if (!(key instanceof Uint8Array) || key.length !== 32) {
-    throw new Error('kunci database harus 32 byte');
+    throw new Error('database key must be 32 bytes');
   }
   const hex = Array.from(key, (byte) => byte.toString(16).padStart(2, '0')).join('');
   key.fill(0);

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // oxlint is the only linter: ESLint cannot run on TypeScript 7 and must not
@@ -67,7 +67,7 @@ test('oxlint is the only linter: ESLint configs stay deleted, every `lint` scrip
     }
   }
 
-  // Each package's lint must be oxlint, not tsc disguised as lint.
+  // Each package\'s lint must be oxlint, not tsc disguised as lint.
   for (const [dir, expected] of Object.entries(LINT_SCRIPTS)) {
     const pkg = readJson(`${dir}/package.json`);
     const scripts = (pkg.scripts ?? {}) as Record<string, string>;

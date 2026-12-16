@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import express, { type Express, type Request } from 'express';
@@ -34,23 +34,23 @@ export function assertLoopbackGateway(
   try {
     url = new URL(gatewayTarget);
   } catch {
-    throw new Error('OHTTP relay: OHTTP_GATEWAY_TARGET bukan URL yang valid');
+    throw new Error('OHTTP relay: OHTTP_GATEWAY_TARGET is not a valid URL');
   }
   if (LOOPBACK_HOSTS.has(url.hostname)) return url;
 
   const trusted = trustedHosts.map((host) => host.trim().toLowerCase()).filter(Boolean);
   if (trusted.includes(url.hostname.toLowerCase())) {
     console.warn(
-      `[ohttp-relay] gateway non-loopback dipercaya: ${url.hostname} ` +
-        '(dari OHTTP_GATEWAY_TRUSTED_HOSTS — pastikan ini jaringan internal, bukan host publik).'
+      `[ohttp-relay] trusting a non-loopback gateway: ${url.hostname} ` +
+        '(from OHTTP_GATEWAY_TRUSTED_HOSTS — make sure this is an internal network, not a public host).'
     );
     return url;
   }
 
   throw new Error(
-    `OHTTP relay: OHTTP_GATEWAY_TARGET harus loopback (didapat ${url.hostname}). ` +
-      'Relay yang meneruskan ke host lain = open proxy; tambahkan host ke ' +
-      'OHTTP_GATEWAY_TRUSTED_HOSTS hanya bila itu jaringan internal tepercaya.'
+    `OHTTP relay: OHTTP_GATEWAY_TARGET must be loopback (got ${url.hostname}). ` +
+      'A relay that forwards to another host is an open proxy; add the host to ' +
+      'OHTTP_GATEWAY_TRUSTED_HOSTS only if it is a trusted internal network.'
   );
 }
 

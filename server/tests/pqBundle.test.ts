@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -23,7 +23,7 @@ function fields() {
   };
 }
 
-test('bundle v2: pesan kanonik deterministik dan terpengaruh setiap field', () => {
+test('bundle v2: canonical message is deterministic and every field matters', () => {
   const a = buildBundleV2Message(fields());
   const b = buildBundleV2Message(fields());
   assert.deepEqual(a, b);
@@ -33,7 +33,7 @@ test('bundle v2: pesan kanonik deterministik dan terpengaruh setiap field', () =
   assert.notDeepEqual(buildBundleV2Message(changed), a);
 });
 
-test('bundle v2: tanda tangan ML-DSA-65 terverifikasi dengan domain yang benar', () => {
+test('bundle v2: ML-DSA-65 signature verifies with the right domain', () => {
   const message = buildBundleV2Message(fields());
   const signature = mlDsaSign(message, secretKey, PQ_V2_DOMAINS.BUNDLE);
   assert.equal(signature.length, ML_DSA_65_LENGTHS.signature);
@@ -43,7 +43,7 @@ test('bundle v2: tanda tangan ML-DSA-65 terverifikasi dengan domain yang benar',
   );
 });
 
-test('bundle v2: domain lain / pesan lain / kunci lain ditolak', () => {
+test('bundle v2: other domain / message / key rejected', () => {
   const message = buildBundleV2Message(fields());
   const signature = mlDsaSign(message, secretKey, PQ_V2_DOMAINS.BUNDLE);
   assert.equal(
@@ -62,7 +62,7 @@ test('bundle v2: domain lain / pesan lain / kunci lain ditolak', () => {
   );
 });
 
-test('bundle v2: panjang tanda tangan salah langsung ditolak', () => {
+test('bundle v2: wrong signature length rejected immediately', () => {
   const message = buildBundleV2Message(fields());
   const signature = mlDsaSign(message, secretKey, PQ_V2_DOMAINS.BUNDLE);
   assert.equal(

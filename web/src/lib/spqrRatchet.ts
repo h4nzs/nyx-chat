@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 export const SPQR_OK = 0;
@@ -27,13 +27,13 @@ export class SpqrError extends Error {
 const describeCode = (code: number): string => {
   switch (code) {
     case SPQR_ERR_CRATE:
-      return 'spqr: state/pesan tidak bisa diproses (StateDecode/ChainNotAvailable/dll)';
+      return 'spqr: state/message cannot be processed (StateDecode/ChainNotAvailable/etc.)';
     case SPQR_ERR_ARGS:
-      return 'spqr: argumen tidak sah (panjang di luar batas)';
+      return 'spqr: invalid argument (length out of range)';
     case SPQR_ERR_ENTROPY:
-      return 'spqr: entropi host habis/tidak disuntik';
+      return 'spqr: host entropy exhausted/not injected';
     default:
-      return `spqr: kode hasil tak dikenal (${code})`;
+      return `spqr: unknown result code (${code})`;
   }
 };
 
@@ -70,7 +70,7 @@ const VERSION_CODE: Record<SpqrVersion, number> = { V0: 0, V1: 1 };
 function defaultRandomBytes(length: number): Uint8Array {
   const globalCrypto = globalThis.crypto as Crypto | undefined;
   if (!globalCrypto || typeof globalCrypto.getRandomValues !== 'function') {
-    throw new SpqrError(SPQR_ERR_ENTROPY, 'spqr: crypto.getRandomValues tidak tersedia');
+    throw new SpqrError(SPQR_ERR_ENTROPY, 'spqr: crypto.getRandomValues is unavailable');
   }
   return globalCrypto.getRandomValues(new Uint8Array(length));
 }
@@ -80,7 +80,7 @@ function readFramed(buffer: Uint8Array, offset: number): { bytes: Uint8Array; ne
   const length = view.getUint32(0, false);
   const start = offset + 4;
   const end = start + length;
-  if (end > buffer.length) throw new SpqrError(SPQR_ERR_CRATE, 'spqr: framing output rusak');
+  if (end > buffer.length) throw new SpqrError(SPQR_ERR_CRATE, 'spqr: output framing is corrupt');
   return { bytes: buffer.slice(start, end), next: end };
 }
 
@@ -97,13 +97,13 @@ export function instantiateSpqrRatchet(
   const module = new WebAssembly.Module(bytes);
   const imports = WebAssembly.Module.imports(module);
   if (imports.length > 0) {
-    throw new SpqrError(SPQR_ERR_ARGS, `spqr: modul WASM punya ${imports.length} import (diharapkan 0)`);
+    throw new SpqrError(SPQR_ERR_ARGS, `spqr: WASM module has ${imports.length} imports (expected 0)`);
   }
 
   const instance = new WebAssembly.Instance(module, {});
   const wasm = instance.exports as unknown as SpqrExports;
   const memory = wasm.memory;
-  if (!memory) throw new SpqrError(SPQR_ERR_ARGS, 'spqr: modul tidak mengekspor memory');
+  if (!memory) throw new SpqrError(SPQR_ERR_ARGS, 'spqr: module does not export memory');
 
   const entropyBytes = options.entropyBytes ?? 128;
   const randomBytes = options.randomBytes ?? defaultRandomBytes;
@@ -120,17 +120,17 @@ export function instantiateSpqrRatchet(
 
   const writeInput = (bytes: Uint8Array, offset = 0) => {
     if (bytes.length + offset > SPQR_SCRATCH_BYTES) {
-      throw new SpqrError(SPQR_ERR_ARGS, 'spqr: input melebihi scratch buffer');
+      throw new SpqrError(SPQR_ERR_ARGS, 'spqr: input exceeds the scratch buffer');
     }
     inputView().set(bytes, offset);
   };
 
   const seedEntropy = (length: number) => {
     if (length <= 0 || length > SPQR_MAX_ENTROPY_BYTES) {
-      throw new SpqrError(SPQR_ERR_ARGS, 'spqr: panjang entropi di luar batas');
+      throw new SpqrError(SPQR_ERR_ARGS, 'spqr: entropy length out of range');
     }
     const seed = randomBytes(length);
-    if (seed.length !== length) throw new SpqrError(SPQR_ERR_ENTROPY, 'spqr: sumber entropi mengembalikan panjang salah');
+    if (seed.length !== length) throw new SpqrError(SPQR_ERR_ENTROPY, 'spqr: entropy source returned the wrong length');
     writeInput(seed);
     const code = wasm.spqr_seed_entropy(length);
     if (code !== SPQR_OK) throw new SpqrError(code, describeCode(code));

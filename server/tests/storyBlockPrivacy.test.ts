@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { test } from 'node:test';
@@ -23,33 +23,33 @@ const read = (p: string) => readFileSync(path.join(here, p), 'utf8');
 
 function modelBody(schema: string, model: string): string {
   const match = schema.match(new RegExp(`model ${model} \\{([\\s\\S]*?)\\n\\}`));
-  assert.ok(match, `model ${model} harus ada`);
+  assert.ok(match, `model ${model} must exist`);
   return match[1]!;
 }
 
-test('D8: storyAuthorTag deterministik, ter-seal, dan bisa dibuka server', async () => {
+test('D8: storyAuthorTag is deterministic, sealed, and openable by the server', async () => {
   const tag = await storyAuthorTag('u-han');
-  assert.equal(tag, await routingIdentity('u-han'), 'Tag = primitive identity ter-seal yang sama');
-  assert.notEqual(tag, 'u-han', 'bukan userId asli (D8)');
-  assert.equal(await resolveRoutingUser(tag), 'u-han', 'server masih bisa menurunkan penulis untuk request');
+  assert.equal(tag, await routingIdentity('u-han'), 'Tag = the same sealed identity primitive');
+  assert.notEqual(tag, 'u-han', 'not the real userId (D8)');
+  assert.equal(await resolveRoutingUser(tag), 'u-han', 'the server can still derive the author for a request');
   assert.notEqual(await storyAuthorTag('u-ken'), tag);
 });
 
-test('D9: blockedUserTag dipakai untuk kedua sisi relasi (blokir/unblock/gating)', async () => {
+test('D9: blockedUserTag is used for both sides of the relation (block/unblock/gating)', async () => {
   const blocker = await blockedUserTag('u-han');
   const blocked = await blockedUserTag('u-ken');
-  assert.notEqual(blocker, blocked, 'dua sisi relasi tidak boleh bertabrakan');
+  assert.notEqual(blocker, blocked, 'the two sides of the relation must not collide');
   assert.equal(await resolveRoutingUser(blocker), 'u-han');
   assert.equal(await resolveRoutingUser(blocked), 'u-ken');
 
   const rows = [{ blockerTag: blocker, blockedTag: blocked, createdAt: new Date() }];
   const isBlocked = rows.some(r => r.blockerTag === blocker && r.blockedTag === blocked);
   const isBlockedReverse = rows.some(r => r.blockerTag === blocked && r.blockedTag === blocker);
-  assert.equal(isBlocked, true, 'arah blokir terdeteksi');
-  assert.equal(isBlockedReverse, false, 'arah sebaliknya bukan relasi yang sama');
+  assert.equal(isBlocked, true, 'block direction detected');
+  assert.equal(isBlockedReverse, false, 'the reverse direction is not the same relation');
 });
 
-test('D2/D8/D9: purgeSealedUserRows membersihkan keanggotaan, Story & BlockedUser tanpa FK cascade', async () => {
+test('D2/D8/D9: purgeSealedUserRows cleans membership, Story & BlockedUser without FK cascade', async () => {
   const calls: Array<{ model: string; where: Record<string, unknown> }> = [];
   const fake: SealedOwnedRowsPrisma = {
     userHiddenConversation: {
@@ -90,22 +90,22 @@ test('D2/D8/D9: purgeSealedUserRows membersihkan keanggotaan, Story & BlockedUse
   assert.deepEqual(
     calls[0],
     { model: 'userHiddenConversation', where: { userId: { in: candidates } } },
-    'keanggotaan grup dihapus via kandidat sealed + legacy'
+    'group membership deleted via sealed + legacy candidates'
   );
   assert.deepEqual(
     calls[1],
     { model: 'story', where: { authorTag: { in: candidates } } },
-    'story dihapus berdasarkan seluruh tag penulis yang mungkin'
+    'stories deleted by all possible author tags'
   );
   assert.deepEqual(
     calls[2],
     { model: 'blockedUser', where: { OR: [{ blockerTag: { in: candidates } }, { blockedTag: { in: candidates } }] } },
-    'block dihapus di KEDUA arah relasi'
+    'blocks deleted in BOTH directions of the relation'
   );
   assert.deepEqual(
     calls[3],
     { model: 'report', where: { OR: [{ reporterSealed: { in: candidates } }, { reportedSealed: { in: candidates } }] } },
-    'laporan (pelapor ATAU terlapor) ikut dihapus'
+    'reports (reporter OR reported) are also deleted'
   );
   assert.deepEqual(
     calls[4],
@@ -114,98 +114,98 @@ test('D2/D8/D9: purgeSealedUserRows membersihkan keanggotaan, Story & BlockedUse
   );
 });
 
-test('D8/D9 schema: kolom identitas asli hilang, tag ter-seal menggantikan', () => {
+test('D8/D9 schema: raw identity columns gone, replaced by sealed tags', () => {
   const schema = read('../prisma/schema.prisma');
   const story = modelBody(schema, 'Story');
   const blocked = modelBody(schema, 'BlockedUser');
 
-  assert.doesNotMatch(story, /^\s*senderId\s+\S/m, 'Story tidak lagi punya kolom senderId');
-  assert.doesNotMatch(story, /sender\s+User/, 'relasi FK ke User dihapus');
-  assert.match(story, /authorTag\s+String\s/, 'penulis disimpan sebagai tag ter-seal (NOT NULL)');
+  assert.doesNotMatch(story, /^\s*senderId\s+\S/m, 'Story no longer has a senderId column');
+  assert.doesNotMatch(story, /sender\s+User/, 'FK relation to User removed');
+  assert.match(story, /authorTag\s+String\s/, 'author stored as a sealed tag (NOT NULL)');
 
-  assert.doesNotMatch(blocked, /^\s*blockerId\s+\S/m, 'tidak ada kolom blockerId');
-  assert.doesNotMatch(blocked, /^\s*blockedId\s+\S/m, 'tidak ada kolom blockedId');
-  assert.doesNotMatch(blocked, /User\s+@relation/, 'tidak ada relasi FK ke User');
-  assert.match(blocked, /blockerTag\s+String\s[\s\S]*blockedTag\s+String\s/, 'pasangan tag ter-seal (NOT NULL)');
+  assert.doesNotMatch(blocked, /^\s*blockerId\s+\S/m, 'no blockerId column');
+  assert.doesNotMatch(blocked, /^\s*blockedId\s+\S/m, 'no blockedId column');
+  assert.doesNotMatch(blocked, /User\s+@relation/, 'no FK relation to User');
+  assert.match(blocked, /blockerTag\s+String\s[\s\S]*blockedTag\s+String\s/, 'sealed tag pair (NOT NULL)');
   assert.match(blocked, /@@unique\(\[blockerTag, blockedTag\]\)/, 'uniqueness dipertahankan (idempoten)');
 
   const user = modelBody(schema, 'User');
-  assert.doesNotMatch(user, /stories\s+Story\[\]/, 'relasi User.stories dihapus');
-  assert.doesNotMatch(user, /blockedUsers\s+BlockedUser\[\]/, 'relasi User.blockedUsers dihapus');
+  assert.doesNotMatch(user, /stories\s+Story\[\]/, 'User.stories relation removed');
+  assert.doesNotMatch(user, /blockedUsers\s+BlockedUser\[\]/, 'User.blockedUsers relation removed');
 });
 
-test('D8: tag ter-seal TIDAK pernah dikirim ke klien (whitelist respons)', () => {
+test('D8: sealed tags are NEVER sent to the client (response whitelist)', () => {
   const stories = read('../src/routes/stories.ts');
 
-  assert.doesNotMatch(stories, /json\(\{ \.\.\.story/, 'dilarang menyebar record mentah (akan membocorkan authorTag)');
+  assert.doesNotMatch(stories, /json\(\{ \.\.\.story/, 'spreading raw records is forbidden (it would leak authorTag)');
   assert.doesNotMatch(
     stories,
     /stories\.map\(s => \(\{ \.\.\.s/,
-    'list story juga harus lewat whitelist'
+    'the story list must also go through the whitelist'
   );
   assert.match(stories, /function toClientStory\(/, 'mapper whitelist ada');
-  assert.match(stories, /res\.json\(stories\.map\(s => toClientStory\(s, userId\)\)\)/, 'list memakai mapper');
-  assert.match(stories, /res\.json\(toClientStory\(story, authorId\)\)/, 'by-id memakai mapper');
+  assert.match(stories, /res\.json\(stories\.map\(s => toClientStory\(s, userId\)\)\)/, 'list uses the mapper');
+  assert.match(stories, /res\.json\(toClientStory\(story, authorId\)\)/, 'by-id uses the mapper');
 
   const mapper = stories.slice(stories.indexOf('function toClientStory'));
   const mapperBody = mapper.slice(0, mapper.indexOf('\n}'));
-  assert.doesNotMatch(mapperBody, /authorTag/, 'authorTag tidak boleh ada di respons');
-  assert.match(mapperBody, /senderId/, 'senderId (identitas asli, di-resolve server) tetap dikirim → kontrak klien utuh');
+  assert.doesNotMatch(mapperBody, /authorTag/, 'authorTag must not be in the response');
+  assert.match(mapperBody, /senderId/, 'senderId (real identity, resolved by the server) is still sent → client contract intact');
 });
 
-test('D9: endpoint block memakai pasangan tag & tetap mengembalikan identitas untuk UI', () => {
+test('D9: the block endpoint uses tag pairs & still returns identity for the UI', () => {
   const users = read('../src/routes/users.ts');
 
-  assert.match(users, /blockedUser\.findFirst\(\{/, 'block = cek pasangan tag lebih dulu (dua format kunci)');
+  assert.match(users, /blockedUser\.findFirst\(\{/, 'block = check tag pairs first (two key formats)');
   assert.match(
     users,
     /data: \{ blockerTag: blockerCandidates\[0\]!, blockedTag: blockedCandidates\[0\]! \}/,
-    'baris baru memakai tag kunci aktif'
+    'new rows use the active key tag'
   );
-  assert.doesNotMatch(users, /blockerId_blockedId/, 'regresi D9: compound key lama berbasis identitas');
-  assert.match(users, /where: \{ blockerTag: \{ in: await tagCandidates\(userId\) \} \}/, 'list blocked memakai kandidat tag');
-  assert.match(users, /resolveRoutingUser\(r\.blockedTag\)/, 'identitas diblokir dibuka untuk respons (kontrak klien)');
-  assert.match(users, /purgeSealedUserRows\(prisma as unknown as SealedOwnedRowsPrisma, userId\)/, 'hapus akun membersihkan baris tanpa FK');
+  assert.doesNotMatch(users, /blockerId_blockedId/, 'D9 regression: the old identity-based compound key');
+  assert.match(users, /where: \{ blockerTag: \{ in: await tagCandidates\(userId\) \} \}/, 'blocked list uses tag candidates');
+  assert.match(users, /resolveRoutingUser\(r\.blockedTag\)/, 'the blocked identity is opened for the response (client contract)');
+  assert.match(users, /purgeSealedUserRows\(prisma as unknown as SealedOwnedRowsPrisma, userId\)/, 'account deletion cleans rows without FK');
 
-  assert.match(users, /blockedUser\.deleteMany\(\{[\s\S]*?tagCandidates\(blockerId\)/, 'unblock menghapus kedua format');
+  assert.match(users, /blockedUser\.deleteMany\(\{[\s\S]*?tagCandidates\(blockerId\)/, 'unblock deletes both formats');
   const stories = read('../src/routes/stories.ts');
   assert.match(stories, /blockerTag: \{ in: await tagCandidates\(targetId\) \}/, 'gating story = kandidat tag');
 });
 
-test('D8/D9: dead man’s switch juga membersihkan baris milik user', () => {
+test('D8/D9: the dead man switch also cleans up the user rows', () => {
   const cleanup = read('../src/jobs/cleanup.ts');
-  assert.match(cleanup, /await purgeUser\(user\.id\)/, 'auto-destruct membersihkan baris ter-seal sebelum akun dihapus');
+  assert.match(cleanup, /await purgeUser\(user\.id\)/, 'auto-destruct cleans sealed rows before the account is deleted');
   assert.ok(
     cleanup.indexOf('await purgeUser(user.id)') < cleanup.indexOf('await db.user.deleteMany({ where: { id: user.id } })'),
-    'urutan benar: bersihkan dulu, baru hapus akun'
+    'right order: clean first, then delete the account'
   );
 
   const sweeper = read('../src/jobs/systemSweeper.ts');
-  assert.match(sweeper, /purgeUser: \(userId\) => purgeSealedUserRows\(prisma, userId\)/, 'sweeper menyuntik pembersih nyata');
+  assert.match(sweeper, /purgeUser: \(userId\) => purgeSealedUserRows\(prisma, userId\)/, 'the sweeper injects the real cleaner');
 });
 
-test('story: payload/kuota dibatasi dan media terikat ke ledger R2', () => {
+test('story: payload/quota is limited and media is bound to the R2 ledger', () => {
   const stories = read('../src/routes/stories.ts');
 
-  assert.match(stories, /STORY_MAX_PAYLOAD_BYTES = 256 \* 1024/, 'payload maksimum 256 KB');
+  assert.match(stories, /STORY_MAX_PAYLOAD_BYTES = 256 \* 1024/, '256 KB maximum payload');
   assert.match(
     stories,
     /encryptedPayload: z\.string\(\)\.min\(1\)\.max\(STORY_MAX_PAYLOAD_BYTES\)/,
-    'batas payload ditegakkan lewat Zod, bukan typeof saja'
+    'payload limits enforced via Zod, not just typeof'
   );
-  assert.match(stories, /STORY_CREATE_DAILY_LIMIT = 20/, 'kuota 20 story/24 jam');
-  assert.match(stories, /rl:story-create:\$\{identityTag\(userId\)\}/, 'bucket per akun (tag, bukan userId)');
-  assert.match(stories, /count > STORY_CREATE_DAILY_LIMIT/, 'kuota diperiksa sebelum insert');
-  assert.match(stories, /uploadedObject\.findFirst\(/, 'media story harus dimiliki user (ledger)');
+  assert.match(stories, /STORY_CREATE_DAILY_LIMIT = 20/, 'quota of 20 stories/24h');
+  assert.match(stories, /rl:story-create:\$\{identityTag\(userId\)\}/, 'per-account bucket (tag, not userId)');
+  assert.match(stories, /count > STORY_CREATE_DAILY_LIMIT/, 'quota checked before insert');
+  assert.match(stories, /uploadedObject\.findFirst\(/, 'story media must be owned by the user (ledger)');
   assert.match(
     stories,
     /deleteObjectsAndForget\(prisma as unknown as UploadLedgerDb, \[story\.mediaObjectKey\]\)/,
-    'hapus story menghapus blob R2, bukan hanya baris DB'
+    'deleting a story deletes the R2 blob, not only the DB row'
   );
 });
 
-test('D8/D9: nilai NULL/plaintext tidak melempar, tapi juga tidak dikenali', async () => {
-  assert.equal(await resolveRoutingUser(null), null, 'NULL → null, bukan crash');
-  assert.equal(await resolveRoutingUser('u-lama'), null, 'identitas plaintext tidak lagi terbaca');
-  assert.equal(await openAtRest('u-lama'), null, 'plaintext memang bukan ciphertext');
+test('D8/D9: NULL/plaintext values do not throw, but are not recognized either', async () => {
+  assert.equal(await resolveRoutingUser(null), null, 'NULL → null, not a crash');
+  assert.equal(await resolveRoutingUser('u-old'), null, 'plaintext identities are no longer readable');
+  assert.equal(await openAtRest('u-old'), null, 'plaintext is not ciphertext');
 });

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -13,7 +13,7 @@ import {
   deleteObjectsFailure
 } from '../src/utils/r2.js';
 
-test('tanpa R2_ENDPOINT: endpoint Cloudflare R2 dari account id', () => {
+test('no R2_ENDPOINT: Cloudflare R2 endpoint from the account id', () => {
   assert.equal(
     resolveR2Endpoint({ r2Endpoint: '', r2AccountId: 'abc123' }),
     'https://abc123.r2.cloudflarestorage.com'
@@ -34,14 +34,14 @@ test('trailing slash is dropped so path-style does not yield //bucket', () => {
   );
 });
 
-test('spasi di sekitar nilai tidak ikut jadi endpoint', () => {
+test('spaces around values do not enter the endpoint', () => {
   assert.equal(
     resolveR2Endpoint({ r2Endpoint: '  http://minio:9000  ', r2AccountId: '' }),
     'http://minio:9000'
   );
 });
 
-test('DeleteObjects parsial harus terlihat sebagai error, bukan sukses', () => {
+test('a partial DeleteObjects must be visible as an error, not success', () => {
   assert.equal(deleteObjectsFailure(undefined), null);
   assert.equal(deleteObjectsFailure([]), null);
   const error = deleteObjectsFailure([
@@ -49,14 +49,14 @@ test('DeleteObjects parsial harus terlihat sebagai error, bukan sukses', () => {
     { Key: 'attachments/b', Code: 'InternalError' },
   ]);
   assert.ok(error instanceof Error);
-  assert.match(error.message, /2 objek/);
+  assert.match(error.message, /2 objects/);
   assert.match(error.message, /attachments\/a/);
 });
 
 const minioSmoke = process.env.NYX_R2_SMOKE === '1';
 
-test('S3-compatible (MinIO/rclone): presign PUT/GET, HEAD, dan DELETE benar-benar bekerja', {
-  skip: minioSmoke ? false : 'set NYX_R2_SMOKE=1 + R2_ENDPOINT/kredensial untuk menjalankan'
+test('S3-compatible (MinIO/rclone): presign PUT/GET, HEAD, and DELETE really work', {
+  skip: minioSmoke ? false : 'set NYX_R2_SMOKE=1 + R2_ENDPOINT/credentials to run'
 }, async () => {
   const key = `smoke/${randomUUID()}.txt`;
   const presignedKey = `smoke/${randomUUID()}-presigned.txt`;

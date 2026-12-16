@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { createHash } from 'node:crypto';
@@ -44,11 +44,11 @@ export interface PirBuildOptions {
 export function parsePirSlotTarget(raw: string | undefined): number {
   if (raw === undefined || raw.trim() === '') return PIR_SLOT_TARGET_DEFAULT;
   if (!/^[0-9]+$/.test(raw.trim())) {
-    throw new Error('PIR: PIR_SLOT_TARGET harus bilangan bulat');
+    throw new Error('PIR: PIR_SLOT_TARGET must be an integer');
   }
   const value = Number(raw.trim());
   if (!Number.isSafeInteger(value) || value < 4) {
-    throw new Error('PIR: PIR_SLOT_TARGET minimal 4');
+    throw new Error('PIR: PIR_SLOT_TARGET must be at least 4');
   }
   return nextPowerOfTwo(value);
 }
@@ -69,7 +69,7 @@ function capacity(slotCount: number): number {
 
 export function planPirShards(entryCount: number, slotTarget = PIR_SLOT_TARGET_DEFAULT): PirShardPlan {
   if (!Number.isSafeInteger(entryCount) || entryCount <= 0) {
-    throw new Error('PIR: snapshot kosong; minimal satu user dengan oprfIndex');
+    throw new Error('PIR: empty snapshot; at least one user with an oprfIndex is required');
   }
   const slotCount = nextPowerOfTwo(slotTarget);
   const perShard = capacity(slotCount);
@@ -94,7 +94,7 @@ function placeKeys(
     if (placed) return { slots: placed.slots, slotOf: placed.slotOf };
     slotCount *= 2;
   }
-  throw new Error(`PIR: penempatan shard ${shard} gagal; naikkan PIR_SLOT_TARGET`);
+  throw new Error(`PIR: shard placement ${shard} failed; increase PIR_SLOT_TARGET`);
 }
 
 function tryPlace(
@@ -161,23 +161,23 @@ export function buildPirShards(
 ): PirShardArtifact[] {
   const { recordBytes, epoch, operator, signingKey } = options;
   if (!Number.isSafeInteger(epoch) || epoch <= 0) {
-    throw new Error('PIR: epoch harus bilangan bulat positif');
+    throw new Error('PIR: epoch must be a positive integer');
   }
   if (recordBytes < PIR_MIN_RECORD_BYTES || recordBytes > PIR_MAX_RECORD_BYTES) {
-    throw new Error(`PIR: recordBytes harus ${PIR_MIN_RECORD_BYTES}..${PIR_MAX_RECORD_BYTES}`);
+    throw new Error(`PIR: recordBytes must be ${PIR_MIN_RECORD_BYTES}..${PIR_MAX_RECORD_BYTES}`);
   }
   if (operator.length === 0 || operator.length > 64) {
-    throw new Error('PIR: operator harus 1..64 karakter');
+    throw new Error('PIR: operator must be 1..64 characters');
   }
 
   const entries: { index: Uint8Array; body: Uint8Array }[] = [];
   const seen = new Set<string>();
   for (const source of sources) {
     if (!source.oprfIndex || !/^[0-9a-f]{64}$/.test(source.oprfIndex)) {
-      throw new Error(`PIR: oprfIndex user ${source.id} bukan 32 byte hex huruf kecil`);
+      throw new Error(`PIR: oprfIndex of user ${source.id} is not 32 bytes of lowercase hex`);
     }
     if (seen.has(source.oprfIndex)) {
-      throw new Error(`PIR: oprfIndex duplikat untuk user ${source.id}`);
+      throw new Error(`PIR: duplicate oprfIndex for user ${source.id}`);
     }
     seen.add(source.oprfIndex);
     entries.push({

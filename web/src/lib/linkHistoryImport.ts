@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { libsodiumBackupCrypto } from './backupFormat';
@@ -192,13 +192,13 @@ export async function receiveLinkedHistory(opts?: {
     const { useConversationStore } = await import('@store/conversation');
     await useConversationStore.getState().loadConversations();
   } catch (e) {
-    console.warn('[Link] Gagal memuat ulang daftar chat setelah impor riwayat:', e);
+    console.warn('[Link] Failed to reload the chat list after history import:', e);
   }
 
   try {
     await consumeHistoryArchive(digest);
   } catch (e) {
-    console.warn('[Link] Gagal menghapus arsip riwayat setelah impor:', e);
+    console.warn('[Link] Failed to delete the history archive after import:', e);
   }
   await clearHistorySignerPin();
 

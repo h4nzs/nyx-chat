@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import test from 'node:test';
@@ -50,7 +50,7 @@ function fakeClient(index: string[] = []): { client: RoomRedisClient; calls: Cal
   return { client, calls };
 }
 
-test('join mencatat member ter-seal + index per-user berbasis TAG', async () => {
+test('join records the sealed member + per-user TAG-based index', async () => {
   const { client, calls } = fakeClient();
 
   await joinRoom(client, {
@@ -66,7 +66,7 @@ test('join mencatat member ter-seal + index per-user berbasis TAG', async () => 
   assert.equal(calls[2].key, 'room:member:tag-u1');
 });
 
-test('leave mengeluarkan user dari setiap room yang tercatat, lalu hapus index', async () => {
+test('leave removes the user from every recorded room, then deletes the index', async () => {
   const { client, calls } = fakeClient([
     'burner:room-a',
     'burner:room-b',
@@ -83,7 +83,7 @@ test('leave mengeluarkan user dari setiap room yang tercatat, lalu hapus index',
   assert.equal(calls.at(-1)?.op, 'del');
 });
 
-test('tanpa index: tidak ada operasi tulis dan hasilnya 0', async () => {
+test('no index: no write operation and the result is 0', async () => {
   const { client, calls } = fakeClient();
 
   const removed = await leaveAllRooms(client, { sealedMember: 'SEALED', memberTag: 'tag-u1' });
@@ -92,7 +92,7 @@ test('tanpa index: tidak ada operasi tulis dan hasilnya 0', async () => {
   assert.deepEqual(calls.map((c) => c.op), ['sMembers']);
 });
 
-test('key room dan index memakai bentuk yang sama dengan handler', () => {
+test('room and index keys use the same shape as the handler', () => {
   assert.equal(roomKey('burner', 'x'), 'burner:room:x');
   assert.equal(roomIndexKey('tag'), 'room:member:tag');
 });

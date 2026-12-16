@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
@@ -52,7 +52,7 @@ beforeEach(() => {
 })
 
 describe('shadowVault.deleteConversation', () => {
-  it('menghapus pesan, state kripto, dan baris conversations (regresi: percakapan muncul lagi setelah reload)', async () => {
+  it('deletes messages, crypto state, and conversation rows (regression: the conversation reappears after reload)', async () => {
     fakeMessages.set('m1', { id: 'm1', conversationId: 'conv_1' })
     fakeMessages.set('m2', { id: 'm2', conversationId: 'conv_1' })
     fakeMessages.set('m3', { id: 'm3', conversationId: 'conv_2' })
@@ -88,7 +88,7 @@ describe('shadowVault.deleteConversation', () => {
     expect(fakeConversations.has('conv_2')).toBe(true)
   })
 
-  it('tidak melempar saat percakapan tidak dikenal', async () => {
+  it('does not throw for an unknown conversation', async () => {
     await expect(shadowVault.deleteConversation('ghost_conv')).resolves.toBeUndefined()
   })
 })

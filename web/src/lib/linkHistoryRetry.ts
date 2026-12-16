@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { getKvStore } from './storage/appKv';
@@ -17,7 +17,7 @@ export async function markHistoryImportPending(): Promise<void> {
   try {
     await (await getKvStore()).put({ key: HISTORY_RETRY_KEY, value: true });
   } catch (error) {
-    console.warn('[Link] Gagal menandai impor riwayat yang tertunda:', error);
+    console.warn('[Link] Failed to mark the pending history import:', error);
   }
 }
 
@@ -25,7 +25,7 @@ export async function clearHistoryImportPending(): Promise<void> {
   try {
     await (await getKvStore()).delete(HISTORY_RETRY_KEY);
   } catch (error) {
-    console.warn('[Link] Gagal menghapus penanda impor riwayat:', error);
+    console.warn('[Link] Failed to delete the history import marker:', error);
   }
 }
 
@@ -56,7 +56,7 @@ async function runRetry(opts?: {
     await clearHistorySignerPin();
     return { status: 'imported', records: result.records, messages: result.messages };
   } catch (error) {
-    console.warn('[Link] Percobaan ulang impor riwayat gagal:', error);
+    console.warn('[Link] History import retry failed:', error);
     return { status: 'failed', error };
   }
 }

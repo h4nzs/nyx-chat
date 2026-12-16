@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // The TURN username carries identityTag, not userId.
@@ -46,8 +46,8 @@ export function mintTurnCredential(opts: {
   ttlSeconds?: number;
   nowSeconds?: number;
 }): TurnCredential {
-  if (!opts.secret) throw new Error('TURN static auth secret kosong');
-  if (!opts.identityTag) throw new Error('TURN identity tag kosong');
+  if (!opts.secret) throw new Error('TURN static auth secret is empty');
+  if (!opts.identityTag) throw new Error('TURN identity tag is empty');
 
   const ttlSeconds = clampTurnTtl(opts.ttlSeconds);
   const now = opts.nowSeconds ?? Math.floor(Date.now() / 1000);

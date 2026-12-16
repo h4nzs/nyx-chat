@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { createHmac, timingSafeEqual } from 'node:crypto';
@@ -127,20 +127,20 @@ function proxyMatches(peer: string, entry: string): boolean {
 
 export function invalidTrustedProxyReason(entry: string): string | null {
   const parts = entry.split('/');
-  if (parts.length > 2) return 'lebih dari satu tanda garis miring';
+  if (parts.length > 2) return 'more than one slash';
   const base = normalizeAddress(parts[0] ?? '');
-  if (base === '') return 'entri kosong';
+  if (base === '') return 'empty entry';
   const isV4 = ipv4ToInt(base) !== null;
   const isV6 = !isV4 && ipv6ToBigInt(base) !== null;
-  if (!isV4 && !isV6) return 'bukan alamat IP';
+  if (!isV4 && !isV6) return 'not an IP address';
   if (parts.length === 1) return null;
   const max = isV4 ? 32 : 128;
   const bitsRaw = parts[1] ?? '';
-  if (bitsRaw === '') return `prefix kosong setelah garis miring (0–${max})`;
-  if (!/^\d+$/.test(bitsRaw)) return `prefix /${bitsRaw} bukan angka (0–${max})`;
+  if (bitsRaw === '') return `empty prefix after the slash (0–${max})`;
+  if (!/^\d+$/.test(bitsRaw)) return `prefix /${bitsRaw} is not a number (0–${max})`;
   const bits = Number(bitsRaw);
   if (bits > max) {
-    return `prefix /${bitsRaw} tidak sah untuk ${isV4 ? 'IPv4' : 'IPv6'} (0–${max})`;
+    return `prefix /${bitsRaw} is invalid for ${isV4 ? 'IPv4' : 'IPv6'} (0–${max})`;
   }
   return null;
 }

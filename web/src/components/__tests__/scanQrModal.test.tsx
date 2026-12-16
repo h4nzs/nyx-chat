@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest';
@@ -69,42 +69,42 @@ beforeEach(() => {
 });
 
 describe('ScanQRModal', () => {
-  it('QR link pendek `/u/<hashId>` → meneruskan hashId saja dan menghentikan kamera', async () => {
+  it('short-link QR `/u/<hashId>` → forwards only hashId and stops the camera', async () => {
     const onScanSuccess = renderScanner();
     const onDecoded = await decodedCallback();
 
-    await onDecoded(`https://nyx-app.my.id/u/${HASH_43}`);
+    await onDecoded(`https://nyx.example/u/${HASH_43}`);
 
     await waitFor(() => expect(onScanSuccess).toHaveBeenCalledWith(`?u=${HASH_43}`));
     expect(scannerCalls.stop).toHaveBeenCalledTimes(1);
   });
 
-  it('QR blind index 64 hex (echo server) juga diterima', async () => {
+  it('64-hex blind-index QR (server echo) is also accepted', async () => {
     const onScanSuccess = renderScanner();
     const onDecoded = await decodedCallback();
 
-    await onDecoded(`https://app.nyx-app.my.id/u/${HASH_64}`);
+    await onDecoded(`https://app.nyx.example/u/${HASH_64}`);
 
     await waitFor(() => expect(onScanSuccess).toHaveBeenCalledWith(`?u=${HASH_64}`));
   });
 
-  it('QR lama `/connect?u=…&i=…&p=…` diteruskan apa adanya', async () => {
+  it('legacy QR `/connect?u=…&i=…&p=…` passed through unchanged', async () => {
     const onScanSuccess = renderScanner();
     const onDecoded = await decodedCallback();
 
-    const legacy = `https://nyx-app.my.id/connect?u=${HASH_43}&i=user-1&p=blob`;
+    const legacy = `https://nyx.example/connect?u=${HASH_43}&i=user-1&p=blob`;
     await onDecoded(legacy);
 
     await waitFor(() => expect(onScanSuccess).toHaveBeenCalledWith(`?u=${HASH_43}&i=user-1&p=blob`));
   });
 
-  it('QR non-NYX / segmen hash tak sah diabaikan tanpa menghentikan pemindaian', async () => {
+  it('non-NYX QRs / invalid hash segments are ignored without stopping the scan', async () => {
     const onScanSuccess = renderScanner();
     const onDecoded = await decodedCallback();
 
     await onDecoded('https://example.com/');
-    await onDecoded('teks biasa bukan url');
-    await onDecoded('https://nyx-app.my.id/u/rusak');
+    await onDecoded('plain text, not a url');
+    await onDecoded('https://nyx.example/u/broken');
 
     expect(onScanSuccess).not.toHaveBeenCalled();
     expect(scannerCalls.stop).not.toHaveBeenCalled();

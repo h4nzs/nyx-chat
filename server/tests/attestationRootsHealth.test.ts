@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { test } from 'node:test';
@@ -38,12 +38,12 @@ const healthyMeta = (nextUpdate: string) => ({
   bundle: { sha256: ROOT_SHA256, certs: 1 },
 });
 
-test('readAttestationRootsHealth: null bila operator tidak memakai berkas root', () => {
+test('readAttestationRootsHealth: null when the operator does not use a root file', () => {
   assert.equal(readAttestationRootsHealth({}), null);
   assert.equal(readAttestationRootsHealth({ ABUSE_ATTESTATION_ROOTS: 'AA:BB' }), null);
 });
 
-test('readAttestationRootsHealth: bundle + metadata sehat menghasilkan nol peringatan', () => {
+test('readAttestationRootsHealth: a healthy bundle + metadata yields zero warnings', () => {
   const nextUpdate = new Date(Date.now() + 180 * 86_400_000).toISOString();
   withBundle(healthyMeta(nextUpdate), ({ bundle, meta }) => {
     const health = readAttestationRootsHealth({ ABUSE_ATTESTATION_ROOTS_FILE: bundle });
@@ -61,7 +61,7 @@ test('readAttestationRootsHealth: bundle + metadata sehat menghasilkan nol perin
   });
 });
 
-test('readAttestationRootsHealth: metadata di jalur lain lewat ABUSE_ATTESTATION_ROOTS_META', () => {
+test('readAttestationRootsHealth: metadata at another path via ABUSE_ATTESTATION_ROOTS_META', () => {
   const nextUpdate = new Date(Date.now() + 90 * 86_400_000).toISOString();
   withBundle(healthyMeta(nextUpdate), ({ bundle, meta }) => {
     const renamed = `${meta}.custom`;
@@ -76,51 +76,51 @@ test('readAttestationRootsHealth: metadata di jalur lain lewat ABUSE_ATTESTATION
   });
 });
 
-test('peringatan: nextUpdate MDS sudah lewat', () => {
+test('warning: MDS nextUpdate has passed', () => {
   const past = new Date(Date.now() - 21 * 86_400_000).toISOString();
   withBundle(healthyMeta(past), ({ bundle }) => {
     const health = readAttestationRootsHealth({ ABUSE_ATTESTATION_ROOTS_FILE: bundle });
     assert.ok(health);
     const warnings = attestationRootsWarnings(health);
-    const warning = warnings.find((w) => w.includes('melewati nextUpdate MDS'));
-    assert.ok(warning, `peringatan nextUpdate tidak ada: ${warnings.join(' | ')}`);
+    const warning = warnings.find((w) => w.includes('passed the MDS nextUpdate'));
+    assert.ok(warning, `nextUpdate warning missing: ${warnings.join(' | ')}`);
     assert.match(warning, /attestation-roots\.mjs refresh/);
-    assert.match(warning, /21 hari lalu/);
+    assert.match(warning, /21 days ago/);
   });
 });
 
-test('peringatan: nextUpdate tinggal beberapa hari', () => {
+test('warning: nextUpdate is a few days away', () => {
   const soon = new Date(Date.now() + 5 * 86_400_000).toISOString();
   withBundle(healthyMeta(soon), ({ bundle }) => {
     const health = readAttestationRootsHealth({ ABUSE_ATTESTATION_ROOTS_FILE: bundle });
     assert.ok(health);
-    assert.ok(attestationRootsWarnings(health).some((w) => w.includes('nextUpdate MDS tinggal 5 hari')));
+    assert.ok(attestationRootsWarnings(health).some((w) => w.includes('MDS nextUpdate is 5 days away')));
   });
 });
 
-test('peringatan: metadata tidak ada', () => {
+test('warning: metadata missing', () => {
   withBundle(null, ({ bundle }) => {
     const health = readAttestationRootsHealth({ ABUSE_ATTESTATION_ROOTS_FILE: bundle });
     assert.ok(health);
     assert.equal(health.metadataPresent, false);
     assert.equal(health.certs, 1);
-    assert.ok(attestationRootsWarnings(health).some((w) => w.includes('Metadata bundle root tidak ada')));
+    assert.ok(attestationRootsWarnings(health).some((w) => w.includes('Root bundle metadata is missing')));
   });
 });
 
-test('peringatan: bundle diganti manual (sha256 tidak cocok dengan metadata)', () => {
+test('warning: bundle replaced by hand (sha256 does not match metadata)', () => {
   withBundle(
     { schema: 'nyx-attestation-roots/1', nextUpdate: new Date(Date.now() + 60 * 86_400_000).toISOString(), bundle: { sha256: 'deadbeef' } },
     ({ bundle }) => {
       const health = readAttestationRootsHealth({ ABUSE_ATTESTATION_ROOTS_FILE: bundle });
       assert.ok(health);
       assert.equal(health.bundleMatchesMetadata, false);
-      assert.ok(attestationRootsWarnings(health).some((w) => w.includes('berbeda dari sha256 di metadata')));
+      assert.ok(attestationRootsWarnings(health).some((w) => w.includes('differs from the sha256 in the metadata')));
     }
   );
 });
 
-test('peringatan: root kedaluwarsa dan yang akan kedaluwarsa', () => {
+test('warning: expired and soon-to-expire roots', () => {
   const health: AttestationRootsHealth = {
     bundlePath: '/srv/nyx/roots.pem',
     metadataPath: '/srv/nyx/roots.pem.meta.json',
@@ -135,31 +135,31 @@ test('peringatan: root kedaluwarsa dan yang akan kedaluwarsa', () => {
     errors: [],
   };
   const warnings = attestationRootsWarnings(health);
-  assert.ok(warnings.some((w) => w.includes('1 sertifikat KEDALUWARSA')), warnings.join(' | '));
-  assert.ok(warnings.some((w) => w.includes('kedaluwarsa dalam 30 hari')), warnings.join(' | '));
+  assert.ok(warnings.some((w) => w.includes('1 EXPIRED certificates')), warnings.join(' | '));
+  assert.ok(warnings.some((w) => w.includes('expire within 30 days')), warnings.join(' | '));
 });
 
-test('readAttestationRootsHealth: berkas tidak ada dilaporkan sebagai error, bukan lempar', () => {
+test('readAttestationRootsHealth: a missing file is reported as an error, not thrown', () => {
   const health = readAttestationRootsHealth({
-    ABUSE_ATTESTATION_ROOTS_FILE: join(tmpdir(), 'nyx-roots-tidak-ada.pem'),
+    ABUSE_ATTESTATION_ROOTS_FILE: join(tmpdir(), 'nyx-roots-missing.pem'),
   });
   assert.ok(health);
   assert.equal(health.certs, 0);
-  assert.ok(health.errors[0]?.includes('tidak bisa dibaca'));
+  assert.ok(health.errors[0]?.includes('cannot be read'));
   assert.ok(attestationRootsWarnings(health).length > 0);
 });
 
-test('readAttestationRootsHealth: metadata rusak dilaporkan, bundle tetap dibaca', () => {
+test('readAttestationRootsHealth: broken metadata is reported, bundle is still read', () => {
   const dir = mkdtempSync(join(tmpdir(), 'nyx-roots-health-'));
   try {
     const bundle = join(dir, 'roots.pem');
     writeFileSync(bundle, ROOT_PEM);
-    writeFileSync(`${bundle}.meta.json`, '{bukan json');
+    writeFileSync(`${bundle}.meta.json`, '{not json');
     const health = readAttestationRootsHealth({ ABUSE_ATTESTATION_ROOTS_FILE: bundle });
     assert.ok(health);
     assert.equal(health.certs, 1);
     assert.equal(health.metadataPresent, true);
-    assert.ok(health.errors.some((error) => error.includes('bukan JSON yang sah')));
+    assert.ok(health.errors.some((error) => error.includes('not valid JSON')));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

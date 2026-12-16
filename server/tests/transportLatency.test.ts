@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 
@@ -21,7 +21,7 @@ const bucket = (bound: string): number | null => {
   return line ? Number(line.slice(line.lastIndexOf(' ') + 1)) : null;
 };
 
-test('histogram ingress WSS tanpa observasi dirender sebagai 0, bukan hilang', () => {
+test('the WSS ingress histogram with no observations renders as 0, not missing', () => {
   resetMetricsForTests();
   const text = renderMetricsText();
   assert.match(text, /^nyx_wss_ingress_seconds_bucket\{le="0\.001"\} 0$/m);
@@ -30,18 +30,18 @@ test('histogram ingress WSS tanpa observasi dirender sebagai 0, bukan hilang', (
   assert.match(text, /^nyx_wss_ingress_seconds_count 0$/m);
 });
 
-test('pengerjaan yang berhasil mencatat tepat satu observasi', async () => {
+test('successful work records exactly one observation', async () => {
   resetMetricsForTests();
-  const result = await measureWssIngress(async () => 'nilai');
-  assert.equal(result, 'nilai');
+  const result = await measureWssIngress(async () => 'value');
+  assert.equal(result, 'value');
   assert.equal(sample('nyx_wss_ingress_seconds_count'), 1);
   assert.equal(bucket('+Inf'), 1);
   assert.ok((sample('nyx_wss_ingress_seconds_sum') ?? -1) >= 0);
 });
 
-test('pengerjaan yang melempar TIDAK dicatat, dan error diteruskan apa adanya', async () => {
+test('throwing work is NOT recorded, and the error propagates as-is', async () => {
   resetMetricsForTests();
-  const boom = new Error('gagal di tengah');
+  const boom = new Error('failed midway');
   await assert.rejects(
     measureWssIngress(async () => {
       throw boom;
@@ -52,14 +52,14 @@ test('pengerjaan yang melempar TIDAK dicatat, dan error diteruskan apa adanya', 
   assert.equal(bucket('+Inf'), 0);
 });
 
-test('satuannya detik: pengerjaan 30 ms tidak jatuh di luar semua bucket', async () => {
+test('units are seconds: 30 ms work does not fall outside all buckets', async () => {
   resetMetricsForTests();
   await measureWssIngress(() => new Promise((resolve) => setTimeout(resolve, 30)));
 
-  assert.equal(bucket('0.025'), 0, 'tidak boleh tercatat di bawah 25 ms');
-  assert.equal(bucket('2.5'), 1, 'durasi harus di dalam rentang bucket detik');
+  assert.equal(bucket('0.025'), 0, 'must not be recorded below 25 ms');
+  assert.equal(bucket('2.5'), 1, 'duration must be within the seconds bucket range');
   assert.equal(bucket('+Inf'), 1);
 
   const sum = sample('nyx_wss_ingress_seconds_sum') ?? -1;
-  assert.ok(sum >= 0.02 && sum < 2.5, `sum di luar rentang wajar: ${sum}`);
+  assert.ok(sum >= 0.02 && sum < 2.5, `sum outside a sensible range: ${sum}`);
 });

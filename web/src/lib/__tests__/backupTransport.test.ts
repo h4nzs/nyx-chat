@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -51,31 +51,31 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('backupTransport: berkas manual', () => {
-  it('nama berkas memakai waktu UTC dan ekstensi .nyxbak', () => {
+describe('backupTransport: manual file', () => {
+  it('file name uses UTC time and the .nyxbak extension', () => {
     const name = buildBackupFileName(new Date('2026-10-11T01:30:05Z'));
     expect(name).toBe(`nyx-backup-20261011-013005.${BACKUP_FILE_EXTENSION}`);
     expect(name.endsWith('.nyxbak')).toBe(true);
   });
 
-  it('menerima berkas dengan header sah', async () => {
+  it('accepts a file with a valid header', async () => {
     const bytes = await readBackupFile(blobOf(validHeaderBytes()));
     expect(Array.from(bytes.slice(0, 4))).toEqual([0x4e, 0x59, 0x58, 0x42]);
   });
 
-  it('menolak berkas dengan magic salah sebelum menyentuh kunci', async () => {
+  it('rejects a file with the wrong magic before touching the key', async () => {
     const bad = validHeaderBytes();
     bad[0] = 0x00;
-    await expect(readBackupFile(blobOf(bad))).rejects.toThrow(/bukan berkas backup/i);
+    await expect(readBackupFile(blobOf(bad))).rejects.toThrow(/Not a NYX backup file/);
   });
 
-  it('menolak berkas terlalu pendek', async () => {
-    await expect(readBackupFile(blobOf(new Uint8Array(8)))).rejects.toThrow(/terlalu pendek/i);
+  it('rejects a too-short file', async () => {
+    await expect(readBackupFile(blobOf(new Uint8Array(8)))).rejects.toThrow(/too short/i);
   });
 });
 
 describe('backupTransport: endpoint R2', () => {
-  it('presign unggah mengirim size dan urlTtl ke endpoint yang benar', async () => {
+  it('upload presign sends size and urlTtl to the right endpoint', async () => {
     apiMock.mockResolvedValue({ uploadUrl: 'https://r2/put', key: 'backups/x.nyxbak', size: 2048, urlTtl: 300, contentType: BACKUP_MIME });
     const res = await presignBackupUpload(2048, 300);
 
@@ -86,7 +86,7 @@ describe('backupTransport: endpoint R2', () => {
     expect(res.key).toBe('backups/x.nyxbak');
   });
 
-  it('minta URL unduh dan hapus memakai endpoint yang benar', async () => {
+  it('requesting download and delete URLs uses the right endpoint', async () => {
     apiMock.mockResolvedValue({ downloadUrl: 'https://r2/get', key: 'k', urlTtl: 60 });
     await requestBackupDownloadUrl(60);
     expect(apiMock).toHaveBeenCalledWith('/api/backup/download-url', {
@@ -100,7 +100,7 @@ describe('backupTransport: endpoint R2', () => {
     expect(apiMock).toHaveBeenCalledWith('/api/backup', { method: 'DELETE' });
   });
 
-  it('unggah ke awan: presign lalu PUT byte yang sama, progres diteruskan', async () => {
+  it('upload to cloud: presign then PUT the same bytes, progress is forwarded', async () => {
     const bytes = validHeaderBytes();
     apiMock.mockResolvedValue({ uploadUrl: 'https://r2/put', key: 'backups/y.nyxbak', size: bytes.length, urlTtl: 300, contentType: BACKUP_MIME });
     const put = vi.fn(async (_url: string, _body: Uint8Array, onProgress?: (p: number) => void) => {
@@ -122,7 +122,7 @@ describe('backupTransport: endpoint R2', () => {
     expect(result).toEqual({ key: 'backups/y.nyxbak', size: bytes.length });
   });
 
-  it('unggah ke awan tidak memanggil PUT bila presign ditolak', async () => {
+  it('upload to cloud does not call PUT when presign is rejected', async () => {
     apiMock.mockRejectedValue(new ApiError(400, 'Backup too large. Maximum size for your plan is 100 MB.'));
     const put = vi.fn(async () => {});
 
@@ -130,7 +130,7 @@ describe('backupTransport: endpoint R2', () => {
     expect(put).not.toHaveBeenCalled();
   });
 
-  it('unduh memvalidasi header arsip sebelum dipakai', async () => {
+  it('download validates the archive header before use', async () => {
     apiMock.mockResolvedValue({ downloadUrl: 'https://r2/get', key: 'k', urlTtl: 60 });
     const bytes = validHeaderBytes();
     const fetchMock = vi.fn(async () => ({
@@ -145,14 +145,14 @@ describe('backupTransport: endpoint R2', () => {
     expect(fetchMock).toHaveBeenCalledWith('https://r2/get', expect.objectContaining({ cache: 'no-store' }));
   });
 
-  it('unduh 404 → ApiError 404 (UI bisa bilang "tidak ada backup")', async () => {
+  it('download 404 → ApiError 404 (the UI can say "no backup")', async () => {
     apiMock.mockResolvedValue({ downloadUrl: 'https://r2/get', key: 'k', urlTtl: 60 });
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 404 })));
 
     await expect(downloadCloudBackup()).rejects.toMatchObject({ status: 404, message: 'No cloud backup found' });
   });
 
-  it('unduh menolak blob yang bukan arsip NYX', async () => {
+  it('download rejects a blob that is not a NYX archive', async () => {
     apiMock.mockResolvedValue({ downloadUrl: 'https://r2/get', key: 'k', urlTtl: 60 });
     const junk = new Uint8Array(32).fill(3);
     vi.stubGlobal('fetch', vi.fn(async () => ({
@@ -161,6 +161,6 @@ describe('backupTransport: endpoint R2', () => {
       arrayBuffer: async () => junk.buffer.slice(junk.byteOffset, junk.byteOffset + junk.byteLength),
     })));
 
-    await expect(downloadCloudBackup()).rejects.toThrow(/bukan berkas backup/i);
+    await expect(downloadCloudBackup()).rejects.toThrow(/Not a NYX backup file/);
   });
 });

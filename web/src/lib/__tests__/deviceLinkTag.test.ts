@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, it } from 'vitest';
@@ -21,7 +21,7 @@ const TRANSCRIPT: DeviceLinkTranscript = {
 };
 
 describe('encodeLinkTranscript', () => {
-  it('memakai bentuk kanonik: domain, versi, token, lalu identitas PQ', () => {
+  it('uses the canonical form: domain, version, token, then PQ identity', () => {
     expect(encodeLinkTranscript(TRANSCRIPT)).toBe(
       [
         'nyx-link-tag-v1',
@@ -35,7 +35,7 @@ describe('encodeLinkTranscript', () => {
 });
 
 describe('createLinkSecret', () => {
-  it('32 byte base64url dan selalu berbeda', async () => {
+  it('32 bytes base64url and always different', async () => {
     const a = await createLinkSecret();
     const b = await createLinkSecret();
     expect(a).toMatch(LINK_SECRET_PATTERN);
@@ -45,14 +45,14 @@ describe('createLinkSecret', () => {
 });
 
 describe('computeLinkTag / verifyLinkTag', () => {
-  it('deterministik dan cocok dengan tag yang dihitung ulang', async () => {
+  it('deterministic and matches the recomputed tag', async () => {
     const tag = await computeLinkTag(SECRET, TRANSCRIPT);
     expect(tag).toMatch(LINK_SECRET_PATTERN);
     await expect(computeLinkTag(SECRET, TRANSCRIPT)).resolves.toBe(tag);
     await expect(verifyLinkTag(SECRET, TRANSCRIPT, tag)).resolves.toBe(true);
   });
 
-  it('rahasia, token, atau kunci yang berbeda menghasilkan tag berbeda', async () => {
+  it('different secrets, tokens, or keys produce different tags', async () => {
     const tag = await computeLinkTag(SECRET, TRANSCRIPT);
     expect(await computeLinkTag(OTHER_SECRET, TRANSCRIPT)).not.toBe(tag);
     expect(await computeLinkTag(SECRET, { ...TRANSCRIPT, token: 'b'.repeat(64) })).not.toBe(tag);
@@ -61,7 +61,7 @@ describe('computeLinkTag / verifyLinkTag', () => {
     ).not.toBe(tag);
   });
 
-  it('menolak tag rahasia lain, tag kosong, dan tag cacat', async () => {
+  it('rejects another secret tag, an empty tag, and a malformed tag', async () => {
     const tag = await computeLinkTag(SECRET, TRANSCRIPT);
     await expect(verifyLinkTag(OTHER_SECRET, TRANSCRIPT, tag)).resolves.toBe(false);
     await expect(verifyLinkTag(SECRET, TRANSCRIPT, '')).resolves.toBe(false);
@@ -71,7 +71,7 @@ describe('computeLinkTag / verifyLinkTag', () => {
     ).resolves.toBe(false);
   });
 
-  it('rahasia cacat tidak pernah dianggap cocok', async () => {
+  it('a malformed secret is never considered a match', async () => {
     const tag = await computeLinkTag(SECRET, TRANSCRIPT);
     for (const bad of ['', 'short', '!'.repeat(43), 'A'.repeat(42)]) {
       await expect(verifyLinkTag(bad, TRANSCRIPT, tag)).resolves.toBe(false);

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect, vi } from 'vitest';
@@ -45,7 +45,7 @@ const rows: Row[] = [
   {
     id: 'm-plain-expired-deadline',
     conversationId: 'conv-1',
-    content: 'VAULT:' + Buffer.from('bukan disappearing', 'utf8').toString('base64'),
+    content: 'VAULT:' + Buffer.from('not disappearing', 'utf8').toString('base64'),
     createdAt: new Date(NOW - 130_000).toISOString(),
     senderId: 'peer-a',
     expiresAt: NOW - 1_000,
@@ -201,8 +201,8 @@ vi.mock('../localOrderKey', () => ({
 
 import { shadowVault } from '../shadowVaultDb';
 
-describe('arsip riwayat: proyeksi pesan', () => {
-  it('membawa pesan yang bisa ditampilkan sebagai objek domain terdekripsi', async () => {
+describe('history archive: message projection', () => {
+  it('carries displayable messages as decrypted domain objects', async () => {
     const messages = await shadowVault.getMessagesForExport();
     const plain = messages.find((m) => m.id === 'm-plain');
 
@@ -213,14 +213,14 @@ describe('arsip riwayat: proyeksi pesan', () => {
     expect(plain?.receipt).toBeUndefined();
   });
 
-  it('membuang pesan timer kedaluwarsa, view-once, dan waiting_for_key', async () => {
+  it('drops expired timer messages, view-once, and waiting_for_key', async () => {
     const messages = await shadowVault.getMessagesForExport();
     const ids = messages.map((m) => m.id);
 
     expect(ids).toEqual(['m-plain', 'm-plain-expired-deadline', 'm-tombstone']);
   });
 
-  it('mempertahankan tombstone supaya pesan terhapus tidak hidup lagi', async () => {
+  it('keeps tombstones so deleted messages do not come back', async () => {
     const messages = await shadowVault.getMessagesForExport();
     const tombstone = messages.find((m) => m.id === 'm-tombstone');
 

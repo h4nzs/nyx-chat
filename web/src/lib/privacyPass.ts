@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { api } from '@lib/api';
@@ -123,7 +123,7 @@ export async function takePrivacyPassProof (conversationId: string): Promise<str
   if (!issuing.has(conversationId)) {
     issuing.add(conversationId);
     void issuePrivacyPassTokens(conversationId)
-      .catch((error) => console.warn('[PP] Issuance latar gagal:', error))
+      .catch((error) => console.warn('[PP] Background issuance failed:', error))
       .finally(() => issuing.delete(conversationId));
   }
   return undefined;
@@ -136,7 +136,7 @@ export async function ensurePrivacyPassProof (conversationId: string): Promise<s
   try {
     await issuePrivacyPassTokens(conversationId);
   } catch (error) {
-    console.warn('[PP] Issuance sinkron gagal:', error);
+    console.warn('[PP] Synchronous issuance failed:', error);
     return undefined;
   }
   return freshTokens(await readGrant(conversationId))[0];

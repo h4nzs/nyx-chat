@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { createHash } from 'node:crypto';
@@ -34,7 +34,7 @@ export function loadPirSigningKeyBytes(bytes: Uint8Array): PirSigningKey {
     return { secretKey: bytes, publicKey, keyId: pirKeyId(publicKey) };
   }
   throw new Error(
-    `PIR: kunci penanda tangan harus 32 byte (seed) atau ${ML_DSA_65_SECRET_KEY_BYTES} byte (secret key)`,
+    `PIR: signing key must be 32 bytes (seed) or ${ML_DSA_65_SECRET_KEY_BYTES} bytes (secret key)`,
   );
 }
 
@@ -56,7 +56,7 @@ function decodeKeyFile(text: string): Uint8Array | null {
 
 export function signPirManifest(manifest: PirManifest, key: PirSigningKey): string {
   if (manifest.keyId !== key.keyId) {
-    throw new Error('PIR: keyId manifest tidak cocok dengan kunci penanda tangan');
+    throw new Error('PIR: manifest keyId does not match the signing key');
   }
   const signature = mlDsaSign(pirManifestMessage(manifest), key.secretKey, PIR_MANIFEST_DOMAIN);
   return Buffer.from(signature).toString('base64url');

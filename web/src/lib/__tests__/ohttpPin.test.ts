@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, it } from 'vitest';
@@ -21,7 +21,7 @@ function keyConfig(keyId: number, fill: number): OhttpKeyConfig {
 }
 
 describe('evaluateOhttpConfigPin', () => {
-  it('tanpa pin: memilih key id tertinggi dan menulis pin', async () => {
+  it('no pin: selects the highest key id and writes the pin', async () => {
     const decision = await evaluateOhttpConfigPin(
       [keyConfig(1, 1), keyConfig(2, 2)],
       null,
@@ -31,7 +31,7 @@ describe('evaluateOhttpConfigPin', () => {
     expect(JSON.parse(decision.pinJson)).toEqual({ '2': expect.any(String) });
   });
 
-  it('config identik: pin tidak berubah', async () => {
+  it('identical config: the pin does not change', async () => {
     const configs = [keyConfig(1, 1), keyConfig(2, 2)];
     const first = await evaluateOhttpConfigPin(configs, null);
     const second = await evaluateOhttpConfigPin(configs, first.pinJson);
@@ -40,7 +40,7 @@ describe('evaluateOhttpConfigPin', () => {
     expect(second.pinJson).toBe(first.pinJson);
   });
 
-  it('server menambah kunci baru sementara kunci lama ada: klien TETAP memakai kunci yang dipin', async () => {
+  it('server adds a new key while the old key exists: the client STILL uses the pinned key', async () => {
     const pinned = await evaluateOhttpConfigPin([keyConfig(1, 1)], null);
     const decision = await evaluateOhttpConfigPin(
       [keyConfig(1, 1), keyConfig(2, 2)],
@@ -50,7 +50,7 @@ describe('evaluateOhttpConfigPin', () => {
     expect(decision.changed).toBe(false);
   });
 
-  it('public key untuk key id yang dipin berubah: fail-closed', async () => {
+  it('the public key for the pinned key id changes: fail-closed', async () => {
     const pinned = await evaluateOhttpConfigPin([keyConfig(1, 1)], null);
     await expect(
       evaluateOhttpConfigPin([keyConfig(1, 9)], pinned.pinJson),
@@ -60,7 +60,7 @@ describe('evaluateOhttpConfigPin', () => {
     ).rejects.toThrow('OHTTP_CONFIG_CHANGED');
   });
 
-  it('rotasi selesai (kunci lama pensiun): kunci baru diadopsi dan pin diganti', async () => {
+  it('rotation done (old key retired): the new key is adopted and the pin replaced', async () => {
     const pinned = await evaluateOhttpConfigPin([keyConfig(1, 1)], null);
     const decision = await evaluateOhttpConfigPin([keyConfig(2, 2)], pinned.pinJson);
     expect(decision.keyId).toBe(2);
@@ -68,7 +68,7 @@ describe('evaluateOhttpConfigPin', () => {
     expect(JSON.parse(decision.pinJson)).toEqual({ '2': expect.any(String) });
   });
 
-  it('collection kosong ditolak', async () => {
+  it('empty collection is rejected', async () => {
     await expect(evaluateOhttpConfigPin([], null)).rejects.toThrow('OHTTP_CONFIG_EMPTY');
   });
 });

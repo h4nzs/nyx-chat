@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
@@ -227,7 +227,7 @@ describe('doSyncMessages failure retry (FIX 3)', () => {
 })
 
 describe('socketListeners robustness (ROBUSTNESS 2026-10-06)', () => {
-  it('mematikan poll chain koneksi lama saat disconnect, dan sync jalan lagi saat reconnect', async () => {
+  it('stops polling the old connection chain on disconnect, and sync runs again on reconnect', async () => {
     const socketListeners = await loadModule()
     socketListeners.initSocketListeners()
     connectHandlers.forEach((h) => h())
@@ -242,7 +242,7 @@ describe('socketListeners robustness (ROBUSTNESS 2026-10-06)', () => {
     expect(loadMessagesForConversation).toHaveBeenCalledWith('c1')
   })
 
-  it('membatasi failure retry 5s maksimal 3× per siklus koneksi (tidak loop selamanya)', async () => {
+  it('limits the 5s retry failure to at most 3× per connection cycle (no infinite loop)', async () => {
     const socketListeners = await loadModule()
     socketListeners.initSocketListeners()
     connectHandlers.forEach((h) => h())
@@ -263,22 +263,22 @@ describe('socketListeners robustness (ROBUSTNESS 2026-10-06)', () => {
   })
 })
 
-describe('conversation:deleted — kick vs hapus lokal (BUGFIX 2026-10-18)', () => {
-  it("reason 'removed' mempertahankan riwayat (pesan + kunci era)", async () => {
+describe('conversation:deleted — kick vs local delete (BUGFIX 2026-10-18)', () => {
+  it("reason 'removed' keeps history (messages + era keys)", async () => {
     const socketListeners = await loadModule()
     socketListeners.initSocketListeners()
     conversationDeletedHandlers[0]!({ id: 'g1', reason: 'removed' })
     expect(removeConversation).toHaveBeenCalledWith('g1', { preserveHistory: true })
   })
 
-  it("reason 'hidden' menghapus riwayat seperti biasa", async () => {
+  it("reason 'hidden' deletes history as usual", async () => {
     const socketListeners = await loadModule()
     socketListeners.initSocketListeners()
     conversationDeletedHandlers[0]!({ id: 'c2', reason: 'hidden' })
     expect(removeConversation).toHaveBeenCalledWith('c2', { preserveHistory: false })
   })
 
-  it('server lama tanpa reason = perilaku lama (hapus riwayat)', async () => {
+  it('old server without reason = old behaviour (delete history)', async () => {
     const socketListeners = await loadModule()
     socketListeners.initSocketListeners()
     conversationDeletedHandlers[0]!({ id: 'c3' })
@@ -286,19 +286,19 @@ describe('conversation:deleted — kick vs hapus lokal (BUGFIX 2026-10-18)', () 
   })
 })
 
-describe('event server yang sebelumnya tanpa listener (GAP 2026-10-18)', () => {
+describe('server events that previously had no listener (GAP 2026-10-18)', () => {
   async function initHandlers() {
     const socketListeners = await loadModule()
     socketListeners.initSocketListeners()
   }
 
-  it('message:deleted_remotely menandai pesan peer yang di-unsend sebagai terhapus', async () => {
+  it('message:deleted_remotely marks an unsent peer message as deleted', async () => {
     await initHandlers()
     deletedRemotelyHandlers[0]!({ conversationId: 'c1', messageId: 'm1', deletedBy: 'u2' })
     expect(updateMessage).toHaveBeenCalledWith('c1', 'm1', { isDeletedLocal: true, content: null })
   })
 
-  it('message:deleted_batch menghapus pesan timer yang kedaluwarsa (dan mengabaikan id non-string)', async () => {
+  it('message:deleted_batch deletes expired timer messages (and ignores non-string ids)', async () => {
     messageState = {
       c1: [
         { id: 'm1', autoDelete: true },
@@ -312,32 +312,32 @@ describe('event server yang sebelumnya tanpa listener (GAP 2026-10-18)', () => {
     expect(updateMessage).toHaveBeenNthCalledWith(2, 'c1', 'm2', { isDeletedLocal: true, content: null })
   })
 
-  it('message:deleted_batch TIDAK mem-blank pesan biasa yang salinan servernya dibuang (retensi/READ grace)', async () => {
+  it('message:deleted_batch does NOT blank regular messages whose server copy was dropped (retention/READ grace)', async () => {
     messageState = {
       c1: [
-        { id: 'biasa-lama', content: 'halo' },
+        { id: 'regular-old', content: 'halo' },
         { id: 'timer', autoDelete: true },
       ],
     }
     await initHandlers()
-    deletedBatchHandlers[0]!({ conversationId: 'c1', messageIds: ['biasa-lama', 'timer', 'tidak-dimuat'] })
+    deletedBatchHandlers[0]!({ conversationId: 'c1', messageIds: ['regular-old', 'timer', 'not-loaded'] })
     expect(updateMessage).toHaveBeenCalledTimes(1)
     expect(updateMessage).toHaveBeenCalledWith('c1', 'timer', { isDeletedLocal: true, content: null })
   })
 
-  it('message:deleted_batch mengabaikan payload cacat tanpa melempar', async () => {
+  it('message:deleted_batch ignores malformed payloads without throwing', async () => {
     await initHandlers()
     expect(() => deletedBatchHandlers[0]!({ conversationId: '', messageIds: undefined as unknown as string[] })).not.toThrow()
     expect(updateMessage).not.toHaveBeenCalled()
   })
 
-  it('message:viewed menandai view-once yang sudah dibuka peer sebagai hilang', async () => {
+  it('message:viewed marks a view-once already opened by the peer as gone', async () => {
     await initHandlers()
     viewedHandlers[0]!({ conversationId: 'c1', messageId: 'm9' })
     expect(updateMessage).toHaveBeenCalledWith('c1', 'm9', { isDeletedLocal: true, content: null })
   })
 
-  it('session:request_key dari server (PQ-only) memicu fulfillKeyRequest', async () => {
+  it('session:request_key from the server (PQ-only) triggers fulfillKeyRequest', async () => {
     vi.useRealTimers()
     await initHandlers()
     sessionKeyRequestHandlers[0]!({
@@ -356,7 +356,7 @@ describe('event server yang sebelumnya tanpa listener (GAP 2026-10-18)', () => {
     })
   })
 
-  it('session:request_key tanpa PQ public key peminta dilewati (bukan error)', async () => {
+  it('session:request_key without the requester\'s PQ public key is skipped (not an error)', async () => {
     await initHandlers()
     sessionKeyRequestHandlers[0]!({ conversationId: 'c1', sessionId: 's1', requesterId: 'u2', requesterDeviceId: 'd2' })
     for (let i = 0; i < 10; i++) await Promise.resolve()
@@ -371,7 +371,7 @@ describe('burner:receive routing (ROBUSTNESS 2026-10-06)', () => {
     return burnerHandlers[0]!
   }
 
-  it('memakai roomId dari payload kapan pun tersedia', async () => {
+  it('uses roomId from the payload whenever available', async () => {
     const handler = await initAndGetHandler()
     burnerActiveSessions = { a: {}, b: {} }
 
@@ -380,7 +380,7 @@ describe('burner:receive routing (ROBUSTNESS 2026-10-06)', () => {
     expect(burnerReceiveMessage).toHaveBeenCalledWith('b', 'x')
   })
 
-  it('fallback ke sesi pertama hanya bila tepat satu sesi aktif', async () => {
+  it('falls back to the first session only when exactly one session is active', async () => {
     const handler = await initAndGetHandler()
     burnerActiveSessions = { only: {} }
 
@@ -389,7 +389,7 @@ describe('burner:receive routing (ROBUSTNESS 2026-10-06)', () => {
     expect(burnerReceiveMessage).toHaveBeenCalledWith('only', 'x')
   })
 
-  it('drop pesan tanpa roomId saat routing ambigu (>1 sesi)', async () => {
+  it('drops a message without roomId when routing is ambiguous (>1 session)', async () => {
     const handler = await initAndGetHandler()
     burnerActiveSessions = { a: {}, b: {} }
 
@@ -398,7 +398,7 @@ describe('burner:receive routing (ROBUSTNESS 2026-10-06)', () => {
     expect(burnerReceiveMessage).not.toHaveBeenCalled()
   })
 
-  it('drop pesan tanpa roomId saat tidak ada sesi aktif', async () => {
+  it('drops a message without roomId when no session is active', async () => {
     const handler = await initAndGetHandler()
 
     await handler({ ciphertext: 'x' })

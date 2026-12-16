@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, it } from 'vitest';
@@ -13,7 +13,7 @@ function recoveryMessage(identifier = 'userhash', timestamp = 1_700_000_000_000)
 }
 
 describe('recovery v2 (ML-DSA-65) signature contract', () => {
-  it('menandatangani dan memverifikasi messageString pemulihan', () => {
+  it('signs and verifies the recovery messageString', () => {
     const { publicKey, secretKey } = mlDsaKeygen(SEED);
     const message = recoveryMessage();
     const signature = mlDsaSign(message, secretKey, PQ_V2_DOMAINS.RECOVERY);
@@ -21,7 +21,7 @@ describe('recovery v2 (ML-DSA-65) signature contract', () => {
     expect(mlDsaVerify(signature, message, publicKey, PQ_V2_DOMAINS.RECOVERY)).toBe(true);
   });
 
-  it('menolak tanda tangan bila satu field payload berubah', () => {
+  it('rejects the signature when one payload field changes', () => {
     const { publicKey, secretKey } = mlDsaKeygen(SEED);
     const signature = mlDsaSign(recoveryMessage(), secretKey, PQ_V2_DOMAINS.RECOVERY);
 
@@ -29,7 +29,7 @@ describe('recovery v2 (ML-DSA-65) signature contract', () => {
     expect(mlDsaVerify(signature, recoveryMessage('userhash', 1_700_000_000_001), publicKey, PQ_V2_DOMAINS.RECOVERY)).toBe(false);
   });
 
-  it('domain separation: context lain tidak memverifikasi tanda tangan pemulihan', () => {
+  it('domain separation: another context does not verify the recovery signature', () => {
     const { publicKey, secretKey } = mlDsaKeygen(SEED);
     const message = recoveryMessage();
     const signature = mlDsaSign(message, secretKey, PQ_V2_DOMAINS.RECOVERY);
@@ -38,7 +38,7 @@ describe('recovery v2 (ML-DSA-65) signature contract', () => {
     expect(mlDsaVerify(signature, message, publicKey)).toBe(false);
   });
 
-  it('kunci pemulihan deterministik: seed yang sama menghasilkan kunci verifikasi yang sama', () => {
+  it('deterministic recovery key: the same seed produces the same verification key', () => {
     const first = mlDsaKeygen(SEED);
     const second = mlDsaKeygen(SEED);
     expect(Buffer.from(first.publicKey).equals(Buffer.from(second.publicKey))).toBe(true);

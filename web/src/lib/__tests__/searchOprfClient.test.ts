@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -38,7 +38,7 @@ afterEach(() => {
 });
 
 describe('searchOprfClient', () => {
-  it('gate hanya menerima 1/true', () => {
+  it('the gate only accepts 1/true', () => {
     vi.stubEnv('VITE_PIR_OPRF_ENABLED', '1');
     expect(oprfSearchEnabled()).toBe(true);
     vi.stubEnv('VITE_PIR_OPRF_ENABLED', 'true');
@@ -47,7 +47,7 @@ describe('searchOprfClient', () => {
     expect(oprfSearchEnabled()).toBe(false);
   });
 
-  it('blind -> server evaluate -> finalize menghasilkan index yang sama', async () => {
+  it('blind -> server evaluate -> finalize produces the same index', async () => {
     const keys = deriveSearchOprfServerKeys(new Uint8Array(32).fill(1));
     mockedApi.mockImplementation(async (_path, options) => {
       const body = JSON.parse(String(options?.body)) as { blinded: string };
@@ -71,12 +71,12 @@ describe('searchOprfClient', () => {
     }));
   });
 
-  it('gagal server tidak fallback', async () => {
+  it('server failure does not fall back', async () => {
     mockedApi.mockRejectedValue(new Error('PIR_OPRF_DISABLED'));
     await expect(oprfSearchIndex(rawB64)).rejects.toThrow('PIR_OPRF_DISABLED');
   });
 
-  it('menolak identifier bukan 32 byte', async () => {
+  it('rejects an identifier that is not 32 bytes', async () => {
     await expect(oprfSearchIndex(toBase64Url(new Uint8Array([1, 2])))).rejects.toThrow();
   });
 });

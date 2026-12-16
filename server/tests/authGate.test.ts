@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { test } from 'node:test';
@@ -50,7 +50,7 @@ function fakeDb(
   return db;
 }
 
-test('jti yang sudah di-revoke ditolak 401 tanpa menyentuh DB', async () => {
+test('a revoked jti is rejected 401 without touching the DB', async () => {
   const redis = fakeRedis({ store: { 'revoked_jti:j1': '1' } });
   const db = fakeDb(null);
 
@@ -58,10 +58,10 @@ test('jti yang sudah di-revoke ditolak 401 tanpa menyentuh DB', async () => {
 
   assert.equal(gate.ok, false);
   assert.equal(gate.ok === false && gate.status, 401);
-  assert.equal(db.calls, 0, 'blacklist saja sudah cukup');
+  assert.equal(db.calls, 0, 'the blacklist alone is enough');
 });
 
-test('access token yang terbit sebelum recovery ditolak lewat watermark', async () => {
+test('an access token issued before recovery is rejected through the watermark', async () => {
   const key = identityKey('tokens_revoked_after', 'u1');
   const redis = fakeRedis({ store: { [key]: '1700000100' } });
   const db = fakeDb(null);
@@ -71,23 +71,23 @@ test('access token yang terbit sebelum recovery ditolak lewat watermark', async 
   assert.equal(old.ok === false && old.status, 401);
 
   const fresh = await evaluateTokenGate({ id: 'u1', iat: 1_700_000_100 }, { redis, db });
-  assert.equal(fresh.ok, true, 'token yang terbit pada detik recovery tidak ikut mati');
+  assert.equal(fresh.ok, true, 'a token issued in the recovery second does not die');
 });
 
-test('wiring recovery: cache bundle lama dan snapshot PIR dibuang', () => {
+test('recovery wiring: the old bundle cache and PIR snapshot are dropped', () => {
   const here = path.dirname(fileURLToPath(import.meta.url));
   const src = readFileSync(path.join(here, '../src/routes/auth.ts'), 'utf8');
   const start = src.indexOf("router.post('/recover'");
   const end = src.indexOf("router.post('/link/claim'", start);
   const route = src.slice(start, end);
 
-  assert.ok(start >= 0 && end > start, 'route recovery harus ada');
-  assert.match(route, /cache:keys:bundle/, 'bundle cache lama harus dihapus');
-  assert.match(route, /cache:keys:public/, 'public key cache lama harus dihapus');
-  assert.match(route, /markPirSnapshotDirty\('recovery'\)/, 'PIR harus ditandai basi');
+  assert.ok(start >= 0 && end > start, 'the recovery route must exist');
+  assert.match(route, /cache:keys:bundle/, 'the old bundle cache must be deleted');
+  assert.match(route, /cache:keys:public/, 'the old public key cache must be deleted');
+  assert.match(route, /markPirSnapshotDirty\('recovery'\)/, 'PIR must be marked stale');
 });
 
-test('status ban dari cache ditolak 403 tanpa query DB', async () => {
+test('ban status from cache is rejected 403 without a DB query', async () => {
   const redis = fakeRedis({ store: { 'ban_status:u1': 'BANNED' } });
   const db = fakeDb(null);
 
@@ -99,7 +99,7 @@ test('status ban dari cache ditolak 403 tanpa query DB', async () => {
   assert.equal(db.calls, 0);
 });
 
-test('cache miss: ban dari DB ditolak 403 beserta alasannya, lalu di-cache', async () => {
+test('cache miss: ban from the DB is rejected 403 with its reason, then cached', async () => {
   const redis = fakeRedis();
   const db = fakeDb({ bannedAt: new Date(), banReason: 'spam' });
 
@@ -110,7 +110,7 @@ test('cache miss: ban dari DB ditolak 403 beserta alasannya, lalu di-cache', asy
   assert.equal(redis.store.get('ban_status:u1'), 'BANNED');
 });
 
-test('user bersih: lolos dan status OK di-cache', async () => {
+test('clean user: passes and the OK status is cached', async () => {
   const redis = fakeRedis();
   const db = fakeDb({ bannedAt: null, banReason: null });
 
@@ -121,7 +121,7 @@ test('user bersih: lolos dan status OK di-cache', async () => {
   assert.equal(redis.store.get('ban_status:u1'), 'OK');
 });
 
-test('Redis mati: blacklist dilewati, ban tetap diperiksa lewat DB', async () => {
+test('Redis down: the blacklist is skipped, bans are still checked via the DB', async () => {
   const redis = fakeRedis({ getThrows: true });
   const db = fakeDb({ bannedAt: new Date(), banReason: null });
 
@@ -132,7 +132,7 @@ test('Redis mati: blacklist dilewati, ban tetap diperiksa lewat DB', async () =>
   assert.equal(gate.ok === false && gate.reason, undefined);
 });
 
-test('Redis DAN DB mati: lolos (fail-open), bukan pemadaman total', async () => {
+test('Redis AND DB down: passes (fail-open), not a total outage', async () => {
   const redis = fakeRedis({ getThrows: true });
   const db = fakeDb(null, { throws: true });
 

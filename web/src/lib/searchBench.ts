@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { MessageSearchIndex } from './searchIndex';
@@ -16,9 +16,9 @@ export interface SearchFixtureMessage {
 }
 
 const WORDS = [
-  'harga', 'proyek', 'jadwal', 'besok', 'laporan', 'kantor', 'keluarga', 'jalan',
-  'kirim', 'terima', 'kunci', 'rahasia', 'grup', 'panggilan', 'berkas', 'foto',
-  'catatan', 'rencana', 'sekolah', 'pasar', 'makan', 'siang', 'malam', 'pagi',
+  'price', 'project', 'schedule', 'tomorrow', 'report', 'office', 'family', 'road',
+  'send', 'receive', 'key', 'secret', 'group', 'call', 'file', 'photo',
+  'note', 'plan', 'school', 'market', 'lunch', 'noon', 'night', 'morning',
 ];
 
 function makeRng(seed = 0x2f6e2b1): () => number {
@@ -38,7 +38,7 @@ export function generateSearchFixture(opts: SearchFixtureOptions): SearchFixture
     const wordCount = 6 + Math.floor(rng() * 12);
     const words: string[] = [];
     for (let w = 0; w < wordCount; w++) {
-      words.push(WORDS[Math.floor(rng() * WORDS.length)] ?? 'kata');
+      words.push(WORDS[Math.floor(rng() * WORDS.length)] ?? 'word');
     }
     if (i % 97 === 0) words.splice(Math.floor(rng() * words.length), 0, rareTerm);
     messages.push({
@@ -119,7 +119,7 @@ export function runSearchBenchmark(opts: SearchBenchOptions): SearchBenchResult 
     conversationCount = 20,
     rareTerm = 'needle',
     warmIterations = 20,
-    commonQuery = 'kirim',
+    commonQuery = 'send',
     fixture,
   } = opts;
 
@@ -168,10 +168,10 @@ export function runSearchBenchmark(opts: SearchBenchOptions): SearchBenchResult 
 export function formatSearchBenchmark(result: SearchBenchResult): string {
   const mb = (bytes: number) => (bytes / (1024 * 1024)).toFixed(1);
   return [
-    `search-index bench — ${result.messageCount} pesan / ${result.conversationCount} percakapan`,
-    `  build       : ${result.build.ms.toFixed(1)} ms (puncak heap ${mb(result.build.peakHeapBytes)} MB)`,
-    `  cari (dingin): ${result.coldSearch.ms.toFixed(1)} ms — kandidat selektif ${result.selectiveCandidates}`,
-    `  cari (hangat): ${result.warmSearchMsPerQuery.toFixed(2)} ms/query — kandidat umum ${result.commonCandidates}`,
-    `  memori cari : puncak heap ${mb(result.warmSearch.peakHeapBytes)} MB / rss ${mb(result.warmSearch.peakRssBytes)} MB`,
+    `search-index bench — ${result.messageCount} messages / ${result.conversationCount} conversations`,
+    `  build       : ${result.build.ms.toFixed(1)} ms (peak heap ${mb(result.build.peakHeapBytes)} MB)`,
+    `  search (cold): ${result.coldSearch.ms.toFixed(1)} ms — selective candidates ${result.selectiveCandidates}`,
+    `  search (warm): ${result.warmSearchMsPerQuery.toFixed(2)} ms/query — common candidates ${result.commonCandidates}`,
+    `  search memory: peak heap ${mb(result.warmSearch.peakHeapBytes)} MB / rss ${mb(result.warmSearch.peakRssBytes)} MB`,
   ].join('\n');
 }

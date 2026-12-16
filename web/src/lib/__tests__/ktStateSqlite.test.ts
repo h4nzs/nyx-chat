@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -72,7 +72,7 @@ describe('state KT di KvStore SQLite', () => {
     resetKtGossipForTests();
   });
 
-  it('monitoring: save/load membaca baris SQLite, bukan Dexie', async () => {
+  it('monitoring: save/load reads SQLite rows, not Dexie', async () => {
     const searchKey = Uint8Array.from([1, 2, 3]);
     await saveKtState({ searchKey, keyVersion: 7, treeSize: 123 });
 
@@ -84,7 +84,7 @@ describe('state KT di KvStore SQLite', () => {
     expect(states[0]?.treeSize).toBe(123);
   });
 
-  it('config pin: save/load memakai prefix per akun di SQLite', async () => {
+  it('config pin: save/load use a per-account prefix in SQLite', async () => {
     await saveKtConfigPin(installPin);
 
     expect(kvRows.has('kt:config:kt-config:user-kt-sqlite')).toBe(true);
@@ -92,7 +92,7 @@ describe('state KT di KvStore SQLite', () => {
     expect(loaded).toEqual(installPin);
   });
 
-  it('gossip: jangkar bertahan di SQLite tanpa menyentuh Dexie', async () => {
+  it('gossip: the anchor persists in SQLite without touching Dexie', async () => {
     const anchor = { root: 'a'.repeat(64), treeSize: 42 };
     await storeAnchor(anchor);
 

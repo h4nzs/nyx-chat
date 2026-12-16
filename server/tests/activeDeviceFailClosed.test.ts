@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import test from 'node:test';
@@ -15,51 +15,51 @@ function freshUser (): string {
   return `user-fail-closed-${seq}`;
 }
 
-test('pembacaan perangkat aktif gagal → tolak (fail-closed)', async () => {
+test('active device read fails → reject (fail-closed)', async () => {
   const userId = freshUser();
   clearLocalActiveDeviceCache();
 
   const allowed = await isActiveDeviceAllowedWith(async () => {
     throw new Error('redis down');
-  }, userId, 'device-lama');
+  }, userId, 'device-old');
 
-  assert.equal(allowed, false, 'kegagalan baca bukan izin');
+  assert.equal(allowed, false, 'a read failure is not a permit');
 });
 
-test('kegagalan baca TIDAK di-cache: pembacaan berikutnya memakai nilai asli', async () => {
+test('a read failure is NOT cached: the next read uses the real value', async () => {
   const userId = freshUser();
   clearLocalActiveDeviceCache();
 
   await isActiveDeviceAllowedWith(async () => {
     throw new Error('redis down');
-  }, userId, 'device-lama');
+  }, userId, 'device-old');
 
-  const allowed = await isActiveDeviceAllowedWith(async () => 'device-baru', userId, 'device-lama');
-  assert.equal(allowed, false, 'nilai error tidak boleh bertahan sebagai izin');
+  const allowed = await isActiveDeviceAllowedWith(async () => 'device-new', userId, 'device-old');
+  assert.equal(allowed, false, 'an error value must not persist as a permit');
 
-  const activeAllowed = await isActiveDeviceAllowedWith(async () => 'device-baru', userId, 'device-baru');
+  const activeAllowed = await isActiveDeviceAllowedWith(async () => 'device-new', userId, 'device-new');
   assert.equal(activeAllowed, true);
 });
 
-test('tidak ada perangkat aktif (null yang benar-benar terbaca) tetap diloloskan', async () => {
+test('no active device (a truly read null) is still allowed', async () => {
   const userId = freshUser();
   clearLocalActiveDeviceCache();
 
-  const allowed = await isActiveDeviceAllowedWith(async () => null, userId, 'device-apa-saja');
-  assert.equal(allowed, true, 'akun tanpa baris active_device tidak punya batasan untuk dilanggar');
+  const allowed = await isActiveDeviceAllowedWith(async () => null, userId, 'any-device');
+  assert.equal(allowed, true, 'an account with no active_device row has no limit to violate');
 });
 
-test('cache 60 detik tetap bekerja untuk hasil yang berhasil dibaca', async () => {
+test('the 60-second cache still works for successfully read results', async () => {
   const userId = freshUser();
   clearLocalActiveDeviceCache();
   let reads = 0;
 
   const read = async () => {
     reads += 1;
-    return 'device-baru';
+    return 'device-new';
   };
 
-  assert.equal(await isActiveDeviceAllowedWith(read, userId, 'device-baru'), true);
-  assert.equal(await isActiveDeviceAllowedWith(read, userId, 'device-lama'), false);
-  assert.equal(reads, 1, 'pembacaan kedua memakai cache, bukan Redis');
+  assert.equal(await isActiveDeviceAllowedWith(read, userId, 'device-new'), true);
+  assert.equal(await isActiveDeviceAllowedWith(read, userId, 'device-old'), false);
+  assert.equal(reads, 1, 'the second read uses the cache, not Redis');
 });

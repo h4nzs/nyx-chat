@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { test, expect, Page } from '@playwright/test';
@@ -40,7 +40,7 @@ test.describe('Chat Functionality', () => {
 
   test('Start a new conversation and send a message', async ({ page, browser }) => {
     const supported = await supportsWebTransport(page, { navigateToAppOrigin: true });
-    test.skip(!supported, 'WebTransport tidak tersedia di environment ini');
+    test.skip(!supported, 'WebTransport is not available in this environment');
 
     const usernameA = `alice_${Date.now()}`;
     await registerUser(page, 'Alice', usernameA);

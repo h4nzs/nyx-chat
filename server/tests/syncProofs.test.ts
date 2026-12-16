@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import assert from 'node:assert/strict'
@@ -18,7 +18,7 @@ function fakeRedeem (table: Record<string, Record<string, SyncProofOutcome>>) {
   }
 }
 
-test('bukti hanya sah untuk percakapan yang mengeluarkannya', async () => {
+test('a proof is valid only for the conversation that issued it', async () => {
   const { calls, redeem } = fakeRedeem({ 'proof-a': { 'conv-a': 'ok' } })
 
   const denied = await evaluateSyncProofs({
@@ -39,7 +39,7 @@ test('bukti hanya sah untuk percakapan yang mengeluarkannya', async () => {
   assert.deepEqual(allowed, { ok: true, accepted: 1 })
 })
 
-test('berhenti pada bukti pertama yang sah (satu token = satu sync)', async () => {
+test('stops at the first valid proof (one token = one sync)', async () => {
   const { calls, redeem } = fakeRedeem({
     'proof-1': { 'conv-a': 'spent' },
     'proof-2': { 'conv-a': 'ok' },
@@ -57,7 +57,7 @@ test('berhenti pada bukti pertama yang sah (satu token = satu sync)', async () =
   assert.deepEqual(calls, [['conv-a', 'proof-1'], ['conv-a', 'proof-2']])
 })
 
-test('tanpa bukti: ditolak bila wajib, diloloskan bila tidak', async () => {
+test('no proof: rejected when required, allowed when not', async () => {
   const { redeem } = fakeRedeem({})
 
   assert.deepEqual(
@@ -70,7 +70,7 @@ test('tanpa bukti: ditolak bila wajib, diloloskan bila tidak', async () => {
   )
 })
 
-test('bukti tidak sah tidak memblokir sync saat tidak wajib', async () => {
+test('an invalid proof does not block sync when not required', async () => {
   const { redeem } = fakeRedeem({ 'proof-a': { 'conv-a': 'invalid' } })
   assert.deepEqual(
     await evaluateSyncProofs({ proofs: ['proof-a'], conversationIds: ['conv-a'], required: false, redeem }),
@@ -78,7 +78,7 @@ test('bukti tidak sah tidak memblokir sync saat tidak wajib', async () => {
   )
 })
 
-test('percakapan yang dicoba dibatasi 10 dan duplikat dibuang', async () => {
+test('tried conversations are limited to 10 and duplicates dropped', async () => {
   const { calls, redeem } = fakeRedeem({})
   const conversations = Array.from({ length: 15 }, (_, index) => `conv-${index}`)
 

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -62,7 +62,7 @@ describe('contactStore di KvStore SQLite', () => {
     kvRows.clear();
   });
 
-  it('upsert, baca, daftar, dan hapus tanpa menyentuh Dexie', async () => {
+  it('upsert, read, list, and delete without touching Dexie', async () => {
     await upsertContact({ userId: 'peer-sqlite', conversationId: 'conv-1', encryptedProfile: 'ep' });
 
     expect(kvRows.has('contacts:peer-sqlite')).toBe(true);

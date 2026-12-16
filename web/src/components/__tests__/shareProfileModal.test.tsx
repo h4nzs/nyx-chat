@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -62,8 +62,8 @@ beforeEach(() => {
   });
 });
 
-describe('ShareProfileModal — tautan berbagi WS-I', () => {
-  it('QR memakai `/u/<hashId>` dan tidak lagi memuat userId / profil terenkripsi', () => {
+describe('ShareProfileModal — WS-I share link', () => {
+  it('QR uses `/u/<hashId>` and no longer includes userId / an encrypted profile', () => {
     render(<ShareProfileModal onClose={() => {}} />);
 
     const qr = screen.getByTestId('share-qr');
@@ -76,7 +76,7 @@ describe('ShareProfileModal — tautan berbagi WS-I', () => {
     expect(value).not.toMatch(/[?&]p=/);
   });
 
-  it('tombol salin menulis URL yang sama dengan QR (satu sumber kebenaran)', async () => {
+  it('copy button writes the same URL as the QR (single source of truth)', async () => {
     render(<ShareProfileModal onClose={() => {}} />);
     const qrValue = screen.getByTestId('share-qr').getAttribute('data-value');
 
@@ -87,8 +87,8 @@ describe('ShareProfileModal — tautan berbagi WS-I', () => {
     expect(toastSuccess).toHaveBeenCalled();
   });
 
-  it('usernameHash tak berbentuk sah → tidak merender QR yang menyesatkan', () => {
-    authState.user = { id: USER_ID, shareId: 'rusak', encryptedProfile: null };
+  it('malformed usernameHash → does not render a misleading QR', () => {
+    authState.user = { id: USER_ID, shareId: 'broken', encryptedProfile: null };
     const { container } = render(<ShareProfileModal onClose={() => {}} />);
     expect(screen.queryByTestId('share-qr')).toBeNull();
     expect(container.firstChild).toBeNull();

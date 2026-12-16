@@ -16,11 +16,11 @@ REPO_ROOT="$(cd ../.. && pwd)"
 KEYTRANS_V2_PATH="${KEYTRANS_V2_PATH:-$REPO_ROOT/packages/keytrans-v2}"
 
 if [[ ! -f "$KEYTRANS_V2_PATH/Cargo.toml" ]]; then
-  echo "❌ Crate libsignal-keytrans-v2 tidak ditemukan di: $KEYTRANS_V2_PATH" >&2
+  echo "❌ libsignal-keytrans-v2 crate not found at: $KEYTRANS_V2_PATH" >&2
   exit 1
 fi
 
-command -v protoc >/dev/null || { echo "❌ protoc tidak ada di PATH (dibutuhkan prost-build)." >&2; exit 1; }
+command -v protoc >/dev/null || { echo "❌ protoc is not on PATH (needed by prost-build)." >&2; exit 1; }
 
 rustup target add wasm32-unknown-unknown >/dev/null 2>&1 || true
 

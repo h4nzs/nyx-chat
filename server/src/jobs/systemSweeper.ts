@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import cron from 'node-cron';
@@ -43,12 +43,12 @@ export async function sweepOnce(now: Date = new Date()): Promise<{ result: 'ok' 
 
     if (report.errors.length > 0) {
       result = 'error';
-      console.error('[Cron] Pembersihan selesai dengan kegagalan sebagian:', report.errors.join(' | '));
+      console.error('[Cron] Cleanup finished with partial failures:', report.errors.join(' | '));
     }
     return { result };
   } catch (error) {
     result = 'error';
-    console.error('[Cron] Gagal melakukan pembersihan database:', error);
+    console.error('[Cron] Failed to clean up the database:', error);
     return { result };
   } finally {
     // Recorded in finally so a failed round still shows up.
@@ -61,7 +61,7 @@ export const startSystemSweeper = () => {
   console.log('🧹 System Sweeper Job scheduled (Daily at 00:00)...');
 
   cron.schedule('0 0 * * *', () => runWithJobLock('system-sweeper', 3600, async () => {
-    console.log('[Cron] Memulai pembersihan database harian...');
+    console.log('[Cron] Starting the daily database cleanup...');
     await sweepOnce();
   }));
 };

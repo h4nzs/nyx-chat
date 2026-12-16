@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import test from 'node:test';
@@ -31,7 +31,7 @@ function registrationArgs(excludeCredentials: unknown[]) {
   };
 }
 
-test('bentuk LAMA (Buffer) memang penyebab 500 — dikunci sebagai bukti akar masalah', async () => {
+test('the OLD shape (Buffer) really causes the 500 — locked in as root-cause evidence', async () => {
   await assert.rejects(
     () => generateRegistrationOptions(registrationArgs([{ id: Buffer.from(CREDENTIAL_ID) }])),
     (err: unknown) => {
@@ -42,7 +42,7 @@ test('bentuk LAMA (Buffer) memang penyebab 500 — dikunci sebagai bukti akar ma
   );
 });
 
-test('bentuk BARU (Base64URLString + transports) diterima library dan id-nya utuh', async () => {
+test('the NEW shape (Base64URLString + transports) is accepted by the library and its id intact', async () => {
   const options = await generateRegistrationOptions(
     registrationArgs([
       {
@@ -64,14 +64,14 @@ test('bentuk BARU (Base64URLString + transports) diterima library dan id-nya utu
   assert.ok(options.challenge.length > 0);
 });
 
-test('credentialID base64 standar (baris lama) dinormalkan ke base64url', () => {
+test('standard base64 credentialID (old row) is normalized to base64url', () => {
   const standard = Buffer.from(CREDENTIAL_ID).toString('base64');
   const normalized = toBase64UrlCredentialId(standard);
   assert.equal(normalized, CREDENTIAL_ID_B64URL);
   assert.equal(toBase64UrlCredentialId(`  ${standard}  `), CREDENTIAL_ID_B64URL);
 });
 
-test('nilai tak terpakai tidak menjatuhkan seluruh daftar exclude', () => {
+test('an unused value does not bring down the whole exclude list', () => {
   assert.equal(toBase64UrlCredentialId(null), null);
   assert.equal(toBase64UrlCredentialId(undefined), null);
   assert.equal(toBase64UrlCredentialId(''), null);
@@ -84,7 +84,7 @@ test('nilai tak terpakai tidak menjatuhkan seluruh daftar exclude', () => {
   assert.deepEqual(parseCredentialTransports(' usb , nfc '), ['usb', 'nfc']);
 });
 
-test('WebAuthn: RP ID mengikuti domain deployment, bukan domain resmi', () => {
+test('WebAuthn: RP ID follows the deployment domain, not the official domain', () => {
   const config = resolveWebAuthnConfig({
     CORS_ORIGIN: 'https://chat.example.com',
   });
@@ -92,7 +92,7 @@ test('WebAuthn: RP ID mengikuti domain deployment, bukan domain resmi', () => {
   assert.deepEqual(config.origins, ['https://chat.example.com']);
 });
 
-test('WebAuthn: fallback CORS production memilih domain publik, bukan localhost', () => {
+test('WebAuthn: production CORS fallback picks the public domain, not localhost', () => {
   const config = resolveWebAuthnConfig({
     NODE_ENV: 'production',
     CORS_ORIGIN: 'https://app.example.com,https://example.com,http://localhost:5173',
@@ -101,7 +101,7 @@ test('WebAuthn: fallback CORS production memilih domain publik, bukan localhost'
   assert.deepEqual(config.origins, ['https://app.example.com', 'https://example.com']);
 });
 
-test('WebAuthn: fallback CORS development memakai loopback agar passkey lokal jalan', () => {
+test('WebAuthn: the development CORS fallback uses loopback so local passkeys work', () => {
   const config = resolveWebAuthnConfig({
     CORS_ORIGIN: 'https://app.example.com,https://example.com,http://localhost:5173',
   });
@@ -109,7 +109,7 @@ test('WebAuthn: fallback CORS development memakai loopback agar passkey lokal ja
   assert.deepEqual(config.origins, ['http://localhost:5173']);
 });
 
-test('WebAuthn: origin dan RP ID eksplisit divalidasi saat boot', () => {
+test('WebAuthn: explicit origin and RP ID are validated at boot', () => {
   const config = resolveWebAuthnConfig({
     WEBAUTHN_ORIGIN: 'https://app.example.com, https://api.example.com',
     WEBAUTHN_RP_ID: 'example.com',
@@ -119,15 +119,15 @@ test('WebAuthn: origin dan RP ID eksplisit divalidasi saat boot', () => {
 
   assert.throws(
     () => resolveWebAuthnConfig({ CORS_ORIGIN: 'https://chat.example.com', WEBAUTHN_RP_ID: 'other.example' }),
-    /tidak mencakup/,
+    /covers none/,
   );
   assert.throws(
     () => resolveWebAuthnConfig({ WEBAUTHN_ORIGIN: 'http://chat.example.com' }),
-    /harus https/,
+    /must be https/,
   );
 });
 
-test('dua credential tersimpan → keduanya ikut di exclude (tanpa melempar)', async () => {
+test('two stored credentials → both enter exclude (without throwing)', async () => {
   const second = isoBase64URL.fromBuffer(randomBytes(32));
   const options = await generateRegistrationOptions(
     registrationArgs([

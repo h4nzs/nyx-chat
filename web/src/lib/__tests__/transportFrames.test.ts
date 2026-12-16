@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, it } from 'vitest';
@@ -57,6 +57,6 @@ describe('transportFrames', () => {
     const bad = new Uint8Array(5);
     bad[0] = 0x01;
     new DataView(bad.buffer).setUint32(1, MAX_TRANSPORT_FRAME_BYTES + 1, false);
-    expect(() => takeTransportFrame(bad)).toThrow(/terlalu besar/);
+    expect(() => takeTransportFrame(bad)).toThrow(/too large/);
   });
 });

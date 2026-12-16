@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
@@ -91,7 +91,7 @@ export default function LinkDevicePage() {
         toast.success(t('auth:link.import_done', { count: imported.records }));
       }
     } catch (e) {
-      console.error('[Link] Impor riwayat gagal:', e);
+      console.error('[Link] History import failed:', e);
       await markHistoryImportPending();
       toast.error(t('auth:link.import_failed'));
     }

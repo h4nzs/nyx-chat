@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -60,18 +60,18 @@ const pinFor = (mode: number): KtConfigPin => ({
   auditorKeys: [],
 });
 
-describe('pin konfigurasi KT per akun', () => {
+describe('per-account KT config pin', () => {
   beforeEach(() => {
     state.rows.clear();
     state.userId = undefined;
   });
 
-  it('PK memuat id akun, bukan baris global', () => {
+  it('PK includes the account id, not a global row', () => {
     expect(ktConfigPinRowId('user-a')).toBe(`${KT_CONFIG_ROW_ID}:user-a`);
     expect(ktConfigPinRowId('user-a')).not.toBe(ktConfigPinRowId('user-b'));
   });
 
-  it('pin bertahan setelah logout (akun yang sama memakai pin yang sama)', async () => {
+  it('pin survives logout (the same account uses the same pin)', async () => {
     state.userId = 'user-a';
     await saveKtConfigPin(pinFor(1));
     expect(state.rows.has(storedKey(ktConfigPinRowId('user-a')))).toBe(true);
@@ -86,7 +86,7 @@ describe('pin konfigurasi KT per akun', () => {
     expect(restored?.abiVersion).toBe(2);
   });
 
-  it('akun lain tidak membaca pin akun pertama', async () => {
+  it('another account does not read the first account\'s pin', async () => {
     state.userId = 'user-a';
     await saveKtConfigPin(pinFor(1));
 
@@ -100,7 +100,7 @@ describe('pin konfigurasi KT per akun', () => {
     expect((await loadKtConfigPin())?.mode).toBe(1);
   });
 
-  it('tanpa id akun tidak membaca dan tidak menulis apa pun', async () => {
+  it('without an account id it reads and writes nothing', async () => {
     state.userId = 'user-a';
     await saveKtConfigPin(pinFor(1));
 
@@ -111,7 +111,7 @@ describe('pin konfigurasi KT per akun', () => {
     expect(state.rows.has(storedKey(ktConfigPinRowId('user-a')))).toBe(true);
   });
 
-  it('membedakan belum-di-pin, akun tidak diketahui, dan baris tidak terbaca', async () => {
+  it('distinguishes unpinned, unknown account, and unreadable row', async () => {
     state.userId = 'user-a';
     expect(await resolveKtConfigPin()).toEqual({ status: 'empty' });
 
@@ -124,18 +124,18 @@ describe('pin konfigurasi KT per akun', () => {
     state.userId = 'user-a';
     state.rows.set(storedKey(ktConfigPinRowId('user-a')), {
       id: ktConfigPinRowId('user-a'),
-      blob: 'bukan-json',
+      blob: 'not-json',
     });
     expect((await resolveKtConfigPin()).status).toBe('unreadable');
 
     state.rows.set(storedKey(ktConfigPinRowId('user-a')), {
       id: ktConfigPinRowId('user-a'),
-      blob: 'ENC1:' + JSON.stringify({ abiVersion: 2, mode: 1, signatureKey: 'pendek' }),
+      blob: 'ENC1:' + JSON.stringify({ abiVersion: 2, mode: 1, signatureKey: 'short' }),
     });
     expect((await resolveKtConfigPin()).status).toBe('unreadable');
   });
 
-  it('clearKtConfigPin menghapus SEMUA pin (rotasi yang disengaja), bukan satu akun', async () => {
+  it('clearKtConfigPin deletes ALL pins (deliberate rotation), not one account', async () => {
     state.userId = 'user-a';
     await saveKtConfigPin(pinFor(1));
     state.userId = 'user-b';

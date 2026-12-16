@@ -207,7 +207,7 @@ rescheduled after the metadata is decrypted.
 
 Spec enters `mustPass` for `chromium` and `chrome` (`minTotal` 25 → 26), and
 proven green in CI: run `43700149030` (head `5e470d43`) 12/12 successful job,
-`E2E (Playwright, Chromium)` 20.9 minutes and `E2E (Chrome penuh)` 19.7 minutes.
+`E2E (Playwright, Chromium)` 20.9 minutes and `E2E (full Chrome)` 19.7 minutes.
 
 ### 6.5 Required-tests gate — complete
 
@@ -586,7 +586,7 @@ stable runs.
 cd web && npx tsc --noEmit && npx oxlint src e2e && npx vitest run --coverage
 npx playwright test --project=chromium          # per spec during iteration:
 npx playwright test e2e/auth.spec.ts --project=chromium
-node e2e/verify-required-tests.mjs --self-test        # 18 skenario (gate + karantina + snapshot)
+node e2e/verify-required-tests.mjs --self-test        # 18 scenarios (gate + quarantine + snapshot)
 npx playwright test e2e/a11y.spec.ts --config=playwright.a11y.config.ts --project=chrome
 npx playwright test e2e/ktLive.spec.ts --project=chrome      # need KT v2 on
 npx playwright test e2e/backupRestore.spec.ts --project=chrome

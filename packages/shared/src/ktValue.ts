@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { ML_DSA_65_PUBLIC_KEY_BYTES, XWING_PUBLIC_KEY_BYTES } from './cryptoSuite.js';
@@ -36,12 +36,12 @@ const OFFSET_DAY = OFFSET_SIGN + ML_DSA_65_PUBLIC_KEY_BYTES;
 export function parseKtValueBytes(value: Uint8Array): ParsedKtValue {
   if (value.length !== KT_VALUE_V2_BYTES) {
     throw new Error(
-      `kt: panjang nilai log v2 tidak sah (${value.length}, harus ${KT_VALUE_V2_BYTES})`
+      `kt: invalid v2 log value length (${value.length}, must be ${KT_VALUE_V2_BYTES})`
     );
   }
   const version = value[0]!;
   if (version !== KT_VALUE_VERSION_V2) {
-    throw new Error(`kt: versi nilai log tidak dikenal (${version}) — hanya v2`);
+    throw new Error(`kt: unknown log value version (${version}) — v2 only`);
   }
   const keyVersion = value[1]!;
   const view = new DataView(value.buffer, value.byteOffset, value.byteLength);
@@ -61,8 +61,8 @@ export function encodeKtValueV2(entry: {
   keyVersion: number;
   updatedAtDay: number;
 }): Uint8Array {
-  if (entry.pqIdentityKey.length !== XWING_PUBLIC_KEY_BYTES) throw new Error('kt: pqIdentityKey tidak sah');
-  if (entry.signingKeyV2.length !== ML_DSA_65_PUBLIC_KEY_BYTES) throw new Error('kt: signingKeyV2 tidak sah');
+  if (entry.pqIdentityKey.length !== XWING_PUBLIC_KEY_BYTES) throw new Error('kt: invalid pqIdentityKey');
+  if (entry.signingKeyV2.length !== ML_DSA_65_PUBLIC_KEY_BYTES) throw new Error('kt: invalid signingKeyV2');
 
   const value = new Uint8Array(KT_VALUE_V2_BYTES);
   let offset = 0;

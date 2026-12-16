@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -14,37 +14,37 @@ vi.mock('@store/auth', () => ({
 import { deriveKtSearchIndexKey } from '../keychainDb';
 import { ktSearchKeyRowId } from '../ktMonitoring';
 
-describe('deriveKtSearchIndexKey (KDF libsodium asli)', () => {
+describe('deriveKtSearchIndexKey (real libsodium KDF)', () => {
   beforeEach(() => {
     authState.seed = new Uint8Array(32).fill(1);
   });
 
-  it('menurunkan 32 byte tanpa melempar', async () => {
+  it('derives 32 bytes without throwing', async () => {
     const key = await deriveKtSearchIndexKey();
     expect(key).toBeInstanceOf(Uint8Array);
     expect(key.length).toBe(32);
     expect(key.some((byte) => byte !== 0)).toBe(true);
   });
 
-  it('deterministik untuk masterSeed yang sama', async () => {
+  it('deterministic for the same masterSeed', async () => {
     const first = await deriveKtSearchIndexKey();
     const second = await deriveKtSearchIndexKey();
     expect(Array.from(first)).toEqual(Array.from(second));
   });
 
-  it('berbeda untuk masterSeed berbeda', async () => {
+  it('different for a different masterSeed', async () => {
     const first = await deriveKtSearchIndexKey();
     authState.seed = new Uint8Array(32).fill(2);
     const second = await deriveKtSearchIndexKey();
     expect(Array.from(first)).not.toEqual(Array.from(second));
   });
 
-  it('melempar (bukan menulis diam-diam) saat vault terkunci', async () => {
+  it('throws (does not silently write) when the vault is locked', async () => {
     authState.seed = undefined;
     await expect(deriveKtSearchIndexKey()).rejects.toThrow(/masterSeed/);
   });
 
-  it('PK baris KT = HMAC 32 byte dari kunci turunan, bukan search key mentah', async () => {
+  it('KT row PK = 32-byte HMAC from the derived key, not the raw search key', async () => {
     const searchKey = new Uint8Array(32).fill(9);
     const rowId = await ktSearchKeyRowId(searchKey);
     expect(rowId).toMatch(/^[0-9a-f]{64}$/);

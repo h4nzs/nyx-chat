@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, it } from 'vitest';
@@ -19,7 +19,7 @@ const FRAME_B64 = 'AQID-vv8';
 const V1_HEADER = { kemPk: 'AAAA', ct: 'BBBB', n: 0, pn: 0 };
 
 describe('header v2', () => {
-  it('build → parse → decode round-trip utuh (termasuk byte non-ASCII)', () => {
+  it('build → parse → decode round-trip intact (including non-ASCII bytes)', () => {
     const header = buildSpqrHeader({ frames: [FRAME, FRAME] });
     expect(header.v).toBe(SPQR_RATCHET_WIRE_VERSION);
 
@@ -30,7 +30,7 @@ describe('header v2', () => {
     expect(decodeSpqrFrames(parsed!)).toEqual([FRAME, FRAME]);
   });
 
-  it('header v1 TIDAK pernah dikenali sebagai v2 (dan sebaliknya)', () => {
+  it('a v1 header is NEVER recognized as v2 (and vice versa)', () => {
     expect(isSpqrHeader(V1_HEADER)).toBe(false);
     expect(parseSpqrHeader(V1_HEADER)).toBeNull();
     expect(isSpqrHeader({ v: SPQR_RATCHET_WIRE_VERSION, b: [FRAME_B64] })).toBe(true);
@@ -40,7 +40,7 @@ describe('header v2', () => {
     expect(isSpqrHeader({ v: '2', b: [FRAME_B64] })).toBe(false);
   });
 
-  it('menolak header v2 yang cacat (payload jaringan)', () => {
+  it('rejects malformed v2 headers (network payload)', () => {
     const bad: unknown[] = [
       { v: 2 },
       { v: 2, b: [] },
@@ -48,7 +48,7 @@ describe('header v2', () => {
       { v: 2, b: [''] },
       { v: 2, b: [null] },
       { v: 2, b: [123] },
-      { v: 2, b: ['punya spasi'] },
+      { v: 2, b: ['has spaces'] },
       { v: 2, b: ['plus+slash/'] },
       { v: 2, b: ['a'.repeat(SPQR_MAX_FRAME_B64_CHARS + 1)] },
       { v: 2, b: Array(SPQR_MAX_FRAMES_PER_MESSAGE + 1).fill(FRAME_B64) },
@@ -58,17 +58,17 @@ describe('header v2', () => {
     }
   });
 
-  it('bidang tambahan yang tidak dikenal diabaikan (forward-compatible)', () => {
+  it('unknown extra fields are ignored (forward-compatible)', () => {
     const parsed = parseSpqrHeader({ v: 2, b: [FRAME_B64], n: 7, pn: 3, future: { x: 1 } });
     expect(parsed).toEqual({ v: 2, b: [FRAME_B64] });
   });
 
-  it('pengirim tidak pernah menghasilkan header tanpa frame', () => {
-    expect(() => buildSpqrHeader({ frames: [] })).toThrow(/tidak ada frame/);
-    expect(() => buildSpqrHeader({ frames: [new Uint8Array()] })).toThrow(/frame kosong/);
+  it('the sender never produces a header without frames', () => {
+    expect(() => buildSpqrHeader({ frames: [] })).toThrow(/no braid frame/);
+    expect(() => buildSpqrHeader({ frames: [new Uint8Array()] })).toThrow(/frame is empty/);
     expect(() =>
       buildSpqrHeader({ frames: Array(SPQR_MAX_FRAMES_PER_MESSAGE + 1).fill(FRAME) })
-    ).toThrow(/terlalu banyak frame/);
+    ).toThrow(/too many frames/);
   });
 });
 

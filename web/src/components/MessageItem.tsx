@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import {memo, useEffect, useRef} from "react";
@@ -139,7 +139,7 @@ const MessageItem = ({ message, isGroup, participants, isHighlighted, onImageCli
                 targetSenderId,
                 isGroup,
               ))
-              .catch((error: unknown) => console.warn('[Receipt] READ gagal dikirim:', error));
+              .catch((error: unknown) => console.warn('[Receipt] READ failed to send:', error));
           };
           if (receiptCfg.isEphemeral) receiptCfg.jitter(message.conversationId, receiptCfg.maxJitter, sendRead);
           else sendRead();

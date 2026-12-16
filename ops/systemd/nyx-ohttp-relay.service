@@ -19,7 +19,7 @@
 # state, not physical separation.
 
 [Unit]
-Description=NYX OHTTP relay (process terpisah dari API)
+Description=NYX OHTTP relay (separate process from the API)
 Documentation=file:///root/nyx-app/docs/37-privacy-closure-plan.md
 Documentation=file:///root/nyx-app/docs/10-deployment-ops.md
 After=network-online.target nyx-api.service

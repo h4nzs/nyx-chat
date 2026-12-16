@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import { createHmac } from 'node:crypto';
 
@@ -17,8 +17,8 @@ export const LINK_HISTORY_SANDBOX_MAX_BYTES = 25 * 1024 * 1024;
 
 // HMAC(secret, deviceId) key: deterministic, no deviceId in the name, not derivable without the secret.
 export function deriveLinkHistoryObjectKey(secret: string, deviceId: string): string {
-  if (!secret) throw new Error('Rahasia kunci arsip riwayat kosong (BACKUP_KEY_SECRET/JWT_SECRET)');
-  if (!deviceId) throw new Error('deviceId kosong');
+  if (!secret) throw new Error('History archive key secret is empty (BACKUP_KEY_SECRET/JWT_SECRET)');
+  if (!deviceId) throw new Error('deviceId is empty');
   const digest = createHmac('sha256', secret).update(`${LINK_HISTORY_KEY_LABEL}${deviceId}`).digest('hex');
   return `${LINK_HISTORY_OBJECT_PREFIX}${digest}.${LINK_HISTORY_FILE_EXTENSION}`;
 }

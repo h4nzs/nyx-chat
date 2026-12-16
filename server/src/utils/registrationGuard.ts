@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // No PII: IP, installation and ASN are HMAC-tagged; raw IPs are never stored.
@@ -159,7 +159,7 @@ export async function enforceRegistrationBurst(opts: {
 }): Promise<{ requireAttestation: boolean }> {
   if (!isKnownRegistrationGuardModeValue(process.env.ABUSE_REGISTRATION_GUARD)) {
     console.warn(
-      `[RegistrationGuard] ABUSE_REGISTRATION_GUARD="${process.env.ABUSE_REGISTRATION_GUARD}" tak dikenal → diperlakukan "off". Nilai sah: on | shadow | off.`
+      `[RegistrationGuard] ABUSE_REGISTRATION_GUARD="${process.env.ABUSE_REGISTRATION_GUARD}" is unknown → treated as "off". Valid values: on | shadow | off.`
     );
   }
 

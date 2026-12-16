@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -50,11 +50,11 @@ import { instantiateSpqrRatchet, type SpqrRatchet } from '../spqrRatchet';
 
 const WASM_PATH = resolve(process.cwd(), '../packages/spqr-wasm/dist/spqr.wasm');
 const HAS_WASM = existsSync(WASM_PATH);
-const SESSION = 'conv-dua-era';
+const SESSION = 'conv-two-era';
 
 if (!HAS_WASM) {
-  describe('artefak spqr.wasm (arsip era)', () => {
-    it('dist/spqr.wasm harus ada — jalankan build spqr-wasm', () => {
+  describe('spqr.wasm artifact (era archive)', () => {
+    it('dist/spqr.wasm must exist — run the spqr-wasm build', () => {
       expect(HAS_WASM).toBe(true);
     });
   });
@@ -105,8 +105,8 @@ afterEach(() => {
   discardPendingSpqrState();
 });
 
-withSkip('arsip era braid SPQR (dua sesi X3DH)', () => {
-  it('frame era lama ditolak state aktif, tetapi terbuka dari arsip era', async () => {
+withSkip('SPQR braid era archive (two X3DH sessions)', () => {
+  it('an old-era frame is rejected by the active state, but opens from the era archive', async () => {
     const era1 = makeEra(0x11, 0xa1, 0xb1);
     const send1 = spqrSendStep(era1.ratchet, era1.alice);
 
@@ -145,7 +145,7 @@ withSkip('arsip era braid SPQR (dua sesi X3DH)', () => {
     expect((await loadSpqrState(SESSION))?.state).toEqual(era2.bob);
   });
 
-  it('arsip dibatasi FIFO: hanya tiga era terakhir, terbaru lebih dulu', async () => {
+  it('archive is FIFO-limited: only the last three eras, newest first', async () => {
     const states: Uint8Array[] = [];
     for (let era = 0; era <= SPQR_STATE_ARCHIVE_SLOTS; era++) {
       const state = new Uint8Array(64).fill(era);
@@ -165,7 +165,7 @@ withSkip('arsip era braid SPQR (dua sesi X3DH)', () => {
     expect(archived[0]?.state).toEqual(states[SPQR_STATE_ARCHIVE_SLOTS]);
   });
 
-  it('era baru tanpa lalu lintas tidak menggeser arsip (advanced: false)', async () => {
+  it('a new era without traffic does not shift the archive (advanced: false)', async () => {
     const era1 = makeEra(0x11, 0xa1, 0xb1);
     await saveSpqrState({ sessionId: SESSION, state: era1.bob, advanced: true });
     await flushSpqrState(SESSION);

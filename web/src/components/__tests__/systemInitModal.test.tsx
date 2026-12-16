@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import {beforeAll, beforeEach, describe, expect, it} from 'vitest';
@@ -35,21 +35,21 @@ describe('SystemInitModal', () => {
     useAuthStore.setState({ user: null });
   });
 
-  it('membuka dialog izin untuk user biasa di rute dalam aplikasi', () => {
+  it('opens the permission dialog for a regular user on an in-app route', () => {
     useAuthStore.setState({ user: makeUser({}) });
     renderAt('/chat');
 
     expect(screen.getByRole('dialog')).toBeTruthy();
   });
 
-  it('tidak pernah menutupi percakapan burner di /drop', () => {
+  it('never covers a burner chat on /drop', () => {
     useAuthStore.setState({ user: makeUser({}) });
     renderAt('/drop/#burner_abc:host:device:pq:classic:2');
 
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('tidak muncul untuk identitas guest walau rutenya bukan /drop', () => {
+  it('does not appear for a guest identity even when the route is not /drop', () => {
     useAuthStore.setState({ user: makeUser({ id: 'guest_123' as User['id'], role: 'GUEST' }) });
     renderAt('/chat');
 

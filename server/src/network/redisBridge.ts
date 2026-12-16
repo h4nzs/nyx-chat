@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { createClient, type RedisClientType } from 'redis';
@@ -76,7 +76,7 @@ export async function initializeRedisBridge() {
       await handleUpstreamMessage(data.user_id, data.device_id, opCode, data.payload);
     } catch {
       incCounter(RELAY_OPS, { op: relayOpLabel(channel), result: 'error' });
-      console.error(`[RedisBridge] Upstream message gagal diproses (op ${relayOpLabel(channel)})`);
+      console.error(`[RedisBridge] Failed to process upstream message (op ${relayOpLabel(channel)})`);
     }
   });
 }
@@ -165,7 +165,7 @@ export async function isActiveDeviceAllowedWith(
     // A failed read is a rejection and is never cached: this is a security
     // control, so a kicked device must not pass once Redis recovers.
     console.warn(
-      '[Security] Active-device lookup gagal — menolak perangkat (fail-closed, tanpa cache):',
+      '[Security] Active-device lookup failed — rejecting the device (fail-closed, no cache):',
       identityTag(userId)
     );
     return false;

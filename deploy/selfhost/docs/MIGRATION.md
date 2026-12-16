@@ -7,7 +7,7 @@
 ```bash
 cd ~/nyx-chat
 git status                      # must be clean
-git rev-parse HEAD              # catat SHA
+git rev-parse HEAD              # record the SHA
 bash deploy/selfhost/scripts/backup.sh
 sha256sum ~/nyx-backups/*.age
 ```
@@ -45,7 +45,7 @@ Restore order: stop `nyx.target` → Postgres → env/certificate → KT v2
 
 1. Make sure `verify-boot.sh` passes and KT v2 mode 3 returns head.
 2. Point the tunnel/DNS to the new host (same tunnel token or create a new one).
-3. Cek `https://api.nyx-app.my.id/health`, app, marketing, upload, login.
+3. Cek `https://api.nyx.example/health`, app, marketing, upload, login.
 4. Short-term credential rotation (Grafana, ntfy, exporter).
 5. Keep old host 7 days for rollback; do not delete data before that.
 

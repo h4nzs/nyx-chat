@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { test } from 'node:test';
@@ -19,20 +19,20 @@ import {
 } from '../src/utils/asnLookup.js';
 
 const FIXTURE = `
-# tabel uji
+# test table
 network,autonomous_system_number,autonomous_system_organization
 1.0.0.0/8,100,"Operator Delapan"
-1.0.0.0/24,200,"Operator Dua Ratus"
+1.0.0.0/24,200,"Operator Two Hundred"
 1.1.0.0/16,13335,"Cloudflare"
 203.0.113.0/24,64500,"Test Net"
 2001:db8::/32,64501,"Test Net v6"
-baris-rusak-tanpa-koma
-9.9.9.9/33,999,"Prefix Tidak Sah"
-10.0.0.0/8,bukan-angka,"Header palsu"
+broken-row-without-comma
+9.9.9.9/33,999,"Invalid Prefix"
+10.0.0.0/8,not-a-number,"Fake header"
 
 `;
 
-test('parseAsnTable: header/kutip/komentar/baris rusak dilewati', () => {
+test('parseAsnTable: header/quotes/comments/broken lines skipped', () => {
   const ranges = parseAsnTable(FIXTURE);
   assert.equal(ranges.length, 5);
   assert.deepEqual(
@@ -56,7 +56,7 @@ test('parseAsnPrefix: host bits di-mask', () => {
 
   assert.equal(parseAsnPrefix('1.1.1.0', '1'), null);
   assert.equal(parseAsnPrefix('1.1.1.0/33', '1'), null);
-  assert.equal(parseAsnPrefix('bukan-ip/24', '1'), null);
+  assert.equal(parseAsnPrefix('not-ip/24', '1'), null);
   assert.equal(parseAsnPrefix('2001:db8::/129', '1'), null);
 });
 
@@ -67,7 +67,7 @@ test('lookupAsn: longest prefix menang', () => {
   assert.equal(lookupAsn(index, '1.0.0.255'), '200');
   assert.equal(lookupAsn(index, '1.0.1.5'), '100');
   assert.equal(lookupAsn(index, '1.1.200.7'), '13335');
-  assert.equal(lookupAsn(index, '1.2.3.4'), '100', 'di luar /24 dan /16 hanya lapisan /8 yang cocok');
+  assert.equal(lookupAsn(index, '1.2.3.4'), '100', 'outside /24 and /16 only the /8 layer matches');
   assert.equal(lookupAsn(index, '203.0.113.55'), '64500');
   assert.equal(lookupAsn(index, '2001:db8:1::5'), '64501');
 
@@ -76,15 +76,15 @@ test('lookupAsn: longest prefix menang', () => {
   assert.equal(lookupAsn(null, '1.0.0.5'), null);
 });
 
-test('lookupAsn: IP tidak sah → null (bukan salah klasifikasi)', () => {
+test('lookupAsn: invalid IP → null (not misclassified)', () => {
   const index = buildAsnIndex(parseAsnTable(FIXTURE));
   for (const bad of ['', 'banana', '999.1.1.1', '1.2.3', '1.2.3.4.5', '::gg', '1.2.3.4:80', 'unknown']) {
-    assert.equal(lookupAsn(index, bad), null, `"${bad}" harus null`);
+    assert.equal(lookupAsn(index, bad), null, `"${bad}" must be null`);
     assert.equal(parseIp(bad), null);
   }
 });
 
-test('lookupAsn: tumpang tindih pada panjang prefix yang sama tetap cocok', () => {
+test('lookupAsn: overlap at the same prefix length still matches', () => {
   const index = buildAsnIndex([
     { family: 4, bits: 24, start: parseIp('10.0.0.0')!.value, end: parseIp('10.0.0.255')!.value, asn: '1' },
     { family: 4, bits: 24, start: parseIp('10.0.1.0')!.value, end: parseIp('10.0.1.255')!.value, asn: '2' },
@@ -93,15 +93,15 @@ test('lookupAsn: tumpang tindih pada panjang prefix yang sama tetap cocok', () =
   assert.equal(lookupAsn(index, '10.0.0.42'), '1');
 });
 
-test('loadAsnIndex: berkas hilang → null, berkas sah → indeks', () => {
+test('loadAsnIndex: missing file → null, valid file → index', () => {
   assert.equal(loadAsnIndex(undefined), null);
-  assert.equal(loadAsnIndex('/tidak/ada/berkas-asn.csv'), null);
+  assert.equal(loadAsnIndex('/no/such/asn-file.csv'), null);
 
   const dir = mkdtempSync(join(tmpdir(), 'nyx-asn-'));
   try {
-    const empty = join(dir, 'kosong.csv');
-    writeFileSync(empty, '# hanya komentar\n');
-    assert.equal(loadAsnIndex(empty), null, 'tabel kosong = lapisan nonaktif');
+    const empty = join(dir, 'empty.csv');
+    writeFileSync(empty, '# comments only\n');
+    assert.equal(loadAsnIndex(empty), null, 'empty table = layer disabled');
 
     const file = join(dir, 'asn.csv');
     writeFileSync(file, '198.51.100.0/24,64496\n');
@@ -127,7 +127,7 @@ test('asnIndexFromEnv: cache mengikuti ASN_DB_FILE', () => {
     const first = asnIndexFromEnv();
     assert.equal(asnIndexFromEnv(), first);
 
-    process.env.ASN_DB_FILE = join(dir, 'tidak-ada.csv');
+    process.env.ASN_DB_FILE = join(dir, 'missing.csv');
     assert.equal(asnIndexFromEnv(), null);
 
     delete process.env.ASN_DB_FILE;

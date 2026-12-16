@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { readFileSync, readdirSync, statSync, writeFileSync, existsSync } from 'node:fs';
@@ -87,21 +87,21 @@ function validateExceptions(baseline, exceptions) {
   for (const file of Object.keys(baseline)) {
     const entry = exceptions[file];
     if (!entry) {
-      problems.push(`${file}: belum punya entri di pq-only-exceptions.json`);
+      problems.push(`${file}: has no entry in pq-only-exceptions.json`);
       continue;
     }
     if (!EXCEPTION_TIERS.has(entry.tier)) {
-      problems.push(`${file}: tier tidak dikenal (${entry.tier})`);
+      problems.push(`${file}: unknown tier (${entry.tier})`);
     }
     if (!entry.rationale || entry.rationale.trim() === '') {
-      problems.push(`${file}: rationale kosong`);
+      problems.push(`${file}: empty rationale`);
     }
     if (!entry.removalGate || entry.removalGate.trim() === '') {
-      problems.push(`${file}: removalGate kosong`);
+      problems.push(`${file}: empty removalGate`);
     }
   }
   for (const file of Object.keys(exceptions)) {
-    if (!baseline[file]) problems.push(`${file}: entri exception usang (tidak ada di baseline)`);
+    if (!baseline[file]) problems.push(`${file}: stale exception entry (not in the baseline)`);
   }
   return problems;
 }
@@ -117,9 +117,9 @@ function diff(expected, actual) {
       const before = exp[symbol] ?? 0;
       const after = act[symbol] ?? 0;
       if (after > before) {
-        problems.push(`${file}: ${symbol} ${before} -> ${after} (klasik-only baru)`);
+        problems.push(`${file}: ${symbol} ${before} -> ${after} (new classic-only)`);
       } else if (after < before) {
-        problems.push(`${file}: ${symbol} ${before} -> ${after} (baseline usang, jalankan --write)`);
+        problems.push(`${file}: ${symbol} ${before} -> ${after} (stale baseline, run --write)`);
       }
     }
   }
@@ -131,33 +131,33 @@ const actual = scan();
 
 if (mode === 'write') {
   writeFileSync(baselinePath, `${JSON.stringify(actual, null, 2)}\n`);
-  console.log(`Baseline PQ-only ditulis: ${path.relative(repo, baselinePath)} (${Object.keys(actual).length} berkas)`);
+  console.log(`PQ-only baseline written: ${path.relative(repo, baselinePath)} (${Object.keys(actual).length} files)`);
   process.exit(0);
 }
 
 if (!existsSync(baselinePath)) {
-  console.error('Baseline PQ-only tidak ada. Jalankan: node scripts/check-pq-only.mjs --write');
+  console.error('PQ-only baseline is missing. Run: node scripts/check-pq-only.mjs --write');
   process.exit(1);
 }
 
 const baseline = readBaseline();
 const problems = diff(baseline, actual);
 if (problems.length > 0) {
-  console.error('Guard PQ-only gagal:');
+  console.error('PQ-only guard failed:');
   for (const problem of problems) console.error(`  - ${problem}`);
-  console.error('Tambahkan implementasi PQ pengganti, bukan baseline baru tanpa alasan.');
+  console.error('Add a replacement PQ implementation, not a new baseline without a reason.');
   process.exit(1);
 }
 
 if (!existsSync(exceptionsPath)) {
-  console.error(`Manifest exception tidak ada: ${path.relative(repo, exceptionsPath)}`);
+  console.error(`Exception manifest is missing: ${path.relative(repo, exceptionsPath)}`);
   process.exit(1);
 }
 
 const exceptions = readExceptions();
 const exceptionProblems = validateExceptions(baseline, exceptions);
 if (exceptionProblems.length > 0) {
-  console.error('Guard PQ-only gagal (manifest exception):');
+  console.error('PQ-only guard failed (exception manifest):');
   for (const problem of exceptionProblems) console.error(`  - ${problem}`);
   process.exit(1);
 }
@@ -167,6 +167,6 @@ const tiers = Object.values(exceptions).reduce((counts, entry) => {
   return counts;
 }, {});
 console.log(
-  `Guard PQ-only lulus (${Object.keys(actual).length} berkas legacy/exception; ` +
-    `Tier A baru: 0; Tier B: ${tiers['tier-b'] ?? 0}; legacy v1: ${tiers['legacy-v1-fallback'] ?? 0}).`
+  `PQ-only guard passed (${Object.keys(actual).length} legacy/exception files; ` +
+    `New Tier A: 0; Tier B: ${tiers['tier-b'] ?? 0}; legacy v1: ${tiers['legacy-v1-fallback'] ?? 0}).`
 );

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { test } from 'node:test';
@@ -81,28 +81,28 @@ function seededTokenStore(): ReturnType<typeof makeStore> {
   });
 }
 
-test('token QR: bentuk salah atau tidak dikenal ditolak tanpa menyentuh store', async () => {
+test('QR token: wrong or unknown shapes rejected without touching the store', async () => {
   const store = seededTokenStore();
-  assert.equal(await readLinkToken(store, sealer, 'bukan-hex'), null);
-  assert.equal(await readLinkToken(store, sealer, 'A'.repeat(64)), null, 'heks huruf besar bukan format token');
-  assert.equal(await readLinkToken(store, sealer, 'b'.repeat(64)), null, 'token tak dikenal');
+  assert.equal(await readLinkToken(store, sealer, 'not-hex'), null);
+  assert.equal(await readLinkToken(store, sealer, 'A'.repeat(64)), null, 'uppercase hex is not a token format');
+  assert.equal(await readLinkToken(store, sealer, 'b'.repeat(64)), null, 'unknown token');
   assert.equal(await consumeLinkToken(store, sealer, 'b'.repeat(64)), null);
   assert.equal(store.data.has(linkTokenKey('b'.repeat(64))), false);
 });
 
-test('token QR: read tidak membakar, consume membakar (sekali pakai)', async () => {
+test('QR token: read does not burn, consume burns (single use)', async () => {
   const store = seededTokenStore();
   const first = await readLinkToken(store, sealer, TOKEN);
   assert.deepEqual(first, { userId: 'user-1', deviceId: 'device-old' });
-  assert.equal(store.data.has(linkTokenKey(TOKEN)), true, 'read tidak boleh membakar token');
+  assert.equal(store.data.has(linkTokenKey(TOKEN)), true, 'read must not burn the token');
 
   const consumed = await consumeLinkToken(store, sealer, TOKEN);
   assert.deepEqual(consumed, { userId: 'user-1', deviceId: 'device-old' });
-  assert.equal(store.data.has(linkTokenKey(TOKEN)), false, 'consume wajib membakar token');
-  assert.equal(await consumeLinkToken(store, sealer, TOKEN), null, 'token yang sudah dipakai tidak sah');
+  assert.equal(store.data.has(linkTokenKey(TOKEN)), false, 'consume must burn the token');
+  assert.equal(await consumeLinkToken(store, sealer, TOKEN), null, 'a used token is invalid');
 });
 
-test('token QR: dua claim berbarengan — hanya satu yang mendapat token (GETDEL)', async () => {
+test('QR token: two concurrent claims — only one gets the token (GETDEL)', async () => {
   const store = seededTokenStore();
 
   const results = await Promise.all([
@@ -110,11 +110,11 @@ test('token QR: dua claim berbarengan — hanya satu yang mendapat token (GETDEL
     consumeLinkToken(store, sealer, TOKEN),
   ]);
   const accepted = results.filter((owner) => owner !== null);
-  assert.equal(accepted.length, 1, 'satu token QR = satu claim');
+  assert.equal(accepted.length, 1, 'one QR token = one claim');
   assert.equal(store.data.has(linkTokenKey(TOKEN)), false);
 });
 
-test('nilai di Redis ter-seal: userId & nama perangkat tidak terbaca dari store', async () => {
+test('Redis values are sealed: userId & device name are not readable from the store', async () => {
   const store = makeStore();
   const pendingId = await createPendingLink(store, sealer, pending);
 
@@ -124,28 +124,28 @@ test('nilai di Redis ter-seal: userId & nama perangkat tidak terbaca dari store'
   assert.equal(rawPending.includes('Pixel 9'), false);
 
   const rawState = store.data.get(linkStateKey(pendingId)) ?? '';
-  assert.equal(rawState, 'pending', 'state bukan identitas — boleh plaintext');
+  assert.equal(rawState, 'pending', 'state is not identity — may be plaintext');
   assert.equal(store.ttl.get(pendingLinkKey(pendingId)), LINK_PENDING_TTL_SECONDS);
 });
 
-test('pending yang sudah dibuat bisa dibaca utuh dan state-nya pending', async () => {
+test('a created pending can be read whole and its state is pending', async () => {
   const store = makeStore();
   const pendingId = await createPendingLink(store, sealer, pending);
   assert.deepEqual(await readPendingLink(store, sealer, pendingId), pending);
   assert.equal(await getLinkState(store, pendingId), 'pending');
-  assert.equal(await getLinkState(store, 'tidak-ada'), 'expired');
+  assert.equal(await getLinkState(store, 'missing'), 'expired');
 });
 
-test('perangkat baru tidak bisa complete sebelum approve', async () => {
+test('a new device cannot complete before approval', async () => {
   const store = makeStore();
   const pendingId = await createPendingLink(store, sealer, pending);
 
   const beforeApproval = await takeApprovedLink(store, sealer, pendingId);
   assert.equal(beforeApproval, null);
-  assert.equal(await getLinkState(store, pendingId), 'pending', 'state tetap pending setelah percobaan gagal');
+  assert.equal(await getLinkState(store, pendingId), 'pending', 'state stays pending after a failed attempt');
 });
 
-test('approve oleh user lain ditolak; approve benar menyimpan deviceId', async () => {
+test('approval by another user rejected; correct approval stores deviceId', async () => {
   const store = makeStore();
   const pendingId = await createPendingLink(store, sealer, pending);
 
@@ -157,7 +157,7 @@ test('approve oleh user lain ditolak; approve benar menyimpan deviceId', async (
   assert.equal(await getLinkState(store, pendingId), 'approved');
 });
 
-test('kunci PQ perangkat baru ikut tersimpan di pending dan terbaca kembali', async () => {
+test('the new device\'s PQ key is stored in pending and read back', async () => {
   const store = makeStore();
   const withV2: PendingDeviceLink = { ...pending, pqPublicKey: 'pq-lain' };
   const pendingId = await createPendingLink(store, sealer, withV2);
@@ -165,7 +165,7 @@ test('kunci PQ perangkat baru ikut tersimpan di pending dan terbaca kembali', as
   assert.deepEqual(await approvePendingLink(store, sealer, pendingId, 'user-1', 'dev-new'), { pending: withV2, deviceId: 'dev-new' });
 });
 
-test('approve kedua tidak boleh membuat device kedua', async () => {
+test('a second approval must not create a second device', async () => {
   const store = makeStore();
   const pendingId = await createPendingLink(store, sealer, pending);
 
@@ -173,7 +173,7 @@ test('approve kedua tidak boleh membuat device kedua', async () => {
   assert.equal(await approvePendingLink(store, sealer, pendingId, 'user-1', 'dev-lain'), null);
 });
 
-test('complete setelah approve mengembalikan deviceId dan membersihkan semua state', async () => {
+test('complete after approval returns deviceId and clears all state', async () => {
   const store = makeStore();
   const pendingId = await createPendingLink(store, sealer, pending);
   await approvePendingLink(store, sealer, pendingId, 'user-1', 'dev-new');
@@ -183,10 +183,10 @@ test('complete setelah approve mengembalikan deviceId dan membersihkan semua sta
   assert.equal(store.data.has(pendingLinkKey(pendingId)), false);
   assert.equal(store.data.has(linkStateKey(pendingId)), false);
   assert.equal(await getLinkState(store, pendingId), 'expired');
-  assert.equal(await takeApprovedLink(store, sealer, pendingId), null, 'complete hanya sekali');
+  assert.equal(await takeApprovedLink(store, sealer, pendingId), null, 'complete only once');
 });
 
-test('deny menghapus pending sehingga tidak bisa di-approve/complete', async () => {
+test('deny deletes pending so it cannot be approved/completed', async () => {
   const store = makeStore();
   const pendingId = await createPendingLink(store, sealer, pending);
 
@@ -196,7 +196,7 @@ test('deny menghapus pending sehingga tidak bisa di-approve/complete', async () 
   assert.equal(await takeApprovedLink(store, sealer, pendingId), null);
 });
 
-test('pending tanpa linkTag ditolak (klien baru wajib membawa MAC rahasia QR)', async () => {
+test('pending without linkTag rejected (new clients must carry the QR secret MAC)', async () => {
   const store = makeStore();
   const pendingId = await createPendingLink(store, sealer, pending);
   const key = pendingLinkKey(pendingId);
@@ -208,14 +208,14 @@ test('pending tanpa linkTag ditolak (klien baru wajib membawa MAC rahasia QR)', 
   assert.equal(await approvePendingLink(store, sealer, pendingId, 'user-1', 'dev-new'), null);
 });
 
-test('pending rusak/tidak lengkap dianggap tidak ada (fail-closed)', async () => {
+test('broken/incomplete pending is treated as absent (fail-closed)', async () => {
   const store = makeStore({
-    [pendingLinkKey('rusak')]: `sealed:${Buffer.from(JSON.stringify({ userId: 'user-1' })).toString('base64')}`,
+    [pendingLinkKey('broken')]: `sealed:${Buffer.from(JSON.stringify({ userId: 'user-1' })).toString('base64')}`,
   });
-  assert.equal(await readPendingLink(store, sealer, 'rusak'), null);
+  assert.equal(await readPendingLink(store, sealer, 'broken'), null);
   assert.equal(
-    await approvePendingLink(store, sealer, 'rusak', 'user-1', 'dev-new'),
+    await approvePendingLink(store, sealer, 'broken', 'user-1', 'dev-new'),
     null,
-    'pending tanpa kunci wajib tidak bisa disetujui',
+    'pending without required keys cannot be approved',
   );
 });

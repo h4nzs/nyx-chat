@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { libsodiumBackupCrypto } from './backupFormat';
@@ -250,10 +250,10 @@ export async function runBackupBenchmark(opts: BackupBenchmarkOptions): Promise<
 export function formatBackupBenchmark(result: BackupBenchmarkResult): string {
   const num = (n: number) => n.toLocaleString('en-US');
   return [
-    `Backup benchmark — ${num(result.messageCount)} pesan (${num(result.totalRecords)} catatan)`,
-    `  arsip      : ${formatBackupSize(result.archiveBytes)} · ${num(result.frameCount)} frame`,
-    `  export     : ${result.export.ms.toFixed(0)} ms · puncak heap ${formatBackupSize(result.export.peakHeapBytes)} · rss ${formatBackupSize(result.export.peakRssBytes)}`,
-    `  restore    : ${result.restore.ms.toFixed(0)} ms · puncak heap ${formatBackupSize(result.restore.peakHeapBytes)} · rss ${formatBackupSize(result.restore.peakRssBytes)}`,
-    `  integritas : ${result.integrity.matches ? 'OK' : 'GAGAL'} (${num(result.integrity.restoredRecords)} catatan)`,
+    `Backup benchmark — ${num(result.messageCount)} messages (${num(result.totalRecords)} records)`,
+    `  archive    : ${formatBackupSize(result.archiveBytes)} · ${num(result.frameCount)} frames`,
+    `  export     : ${result.export.ms.toFixed(0)} ms · peak heap ${formatBackupSize(result.export.peakHeapBytes)} · rss ${formatBackupSize(result.export.peakRssBytes)}`,
+    `  restore    : ${result.restore.ms.toFixed(0)} ms · peak heap ${formatBackupSize(result.restore.peakHeapBytes)} · rss ${formatBackupSize(result.restore.peakRssBytes)}`,
+    `  integrity  : ${result.integrity.matches ? 'OK' : 'FAILED'} (${num(result.integrity.restoredRecords)} records)`,
   ].join('\n');
 }

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { test } from 'node:test';
@@ -72,21 +72,21 @@ function findSlot(artifact: { slots: Uint8Array[] }, hex: string): Uint8Array | 
   return null;
 }
 
-test('PIR shard: rencana membagi berdasarkan kapasitas 50%', () => {
+test('PIR shard: the plan splits by 50% capacity', () => {
   assert.deepEqual(planPirShards(1), { shardCount: 1, slotCount: 4096 });
   assert.deepEqual(planPirShards(2048), { shardCount: 1, slotCount: 4096 });
   assert.deepEqual(planPirShards(2049), { shardCount: 2, slotCount: 4096 });
   assert.equal(planPirShards(10, 5).slotCount, 8);
 });
 
-test('PIR shard: parsePirSlotTarget membulatkan ke pangkat dua', () => {
+test('PIR shard: parsePirSlotTarget rounds up to a power of two', () => {
   assert.equal(parsePirSlotTarget(undefined), 4096);
   assert.equal(parsePirSlotTarget('1000'), 1024);
   assert.throws(() => parsePirSlotTarget('3'));
   assert.throws(() => parsePirSlotTarget('abc'));
 });
 
-test('PIR shard: setiap kunci bisa ditemukan lewat 3 kandidat', () => {
+test('PIR shard: every key can be found through 3 candidates', () => {
   const artifacts = build(40);
   assert.equal(artifacts.length, 1);
   const artifact = artifacts[0]!;
@@ -98,11 +98,11 @@ test('PIR shard: setiap kunci bisa ditemukan lewat 3 kandidat', () => {
 
   for (let n = 0; n < 40; n += 1) {
     const record = findSlot(artifact, indexFor(n));
-    assert.ok(record, `user-${n} tidak ditemukan di slot kandidatnya`);
+    assert.ok(record, `user-${n} not found in its candidate slots`);
   }
 });
 
-test('PIR shard: slot kosong nol dan jumlah record sama dengan entryCount', () => {
+test('PIR shard: empty slots are zero and the record count equals entryCount', () => {
   const artifact = build(40)[0]!;
   let filled = 0;
   for (const slot of artifact.slots) {
@@ -111,7 +111,7 @@ test('PIR shard: slot kosong nol dan jumlah record sama dengan entryCount', () =
   assert.equal(filled, artifact.manifest.entryCount);
 });
 
-test('PIR shard: manifest bertanda tangan bisa diverifikasi', () => {
+test('PIR shard: a signed manifest can be verified', () => {
   const artifact = build(5)[0]!;
   assert.equal(verifyPirManifest(artifact.manifest, artifact.signature, KEY.publicKey), true);
   const other = mlDsaKeygen(new Uint8Array(32).fill(4));
@@ -119,7 +119,7 @@ test('PIR shard: manifest bertanda tangan bisa diverifikasi', () => {
   assert.equal(verifyPirManifest(artifact.manifest, 'AAAA', KEY.publicKey), false);
 });
 
-test('PIR shard: tanda tangan menolak manifest yang diubah', () => {
+test('PIR shard: the signature rejects a modified manifest', () => {
   const artifact = build(5)[0]!;
   const tampered: PirManifest = { ...artifact.manifest, epoch: artifact.manifest.epoch + 1 };
   assert.equal(verifyPirManifest(tampered, artifact.signature, KEY.publicKey), false);
@@ -135,9 +135,9 @@ test('PIR shard: build deterministik', () => {
   );
 });
 
-test('PIR shard: multi-shard konsisten dengan shardOf klien', () => {
+test('PIR shard: multi-shard is consistent with the client shardOf', () => {
   const artifacts = build(20, { slotTarget: 4 });
-  assert.ok(artifacts.length > 1, 'slotTarget kecil harus memaksa banyak shard');
+  assert.ok(artifacts.length > 1, 'a small slotTarget must force many shards');
   const shardCount = artifacts[0]!.manifest.shardCount;
   assert.equal(artifacts.length, shardCount);
 
@@ -148,12 +148,12 @@ test('PIR shard: multi-shard konsisten dengan shardOf klien', () => {
   for (let n = 0; n < 20; n += 1) {
     const shard = shardOf(indexFor(n), shardCount);
     const artifact = artifacts.find((item) => item.manifest.shard === shard);
-    assert.ok(artifact, `user-${n} menunjuk shard ${shard} yang tidak ada`);
-    assert.ok(findSlot(artifact, indexFor(n)), `user-${n} tidak ditemukan di shard ${shard}`);
+    assert.ok(artifact, `user-${n} points to shard ${shard} which does not exist`);
+    assert.ok(findSlot(artifact, indexFor(n)), `user-${n} not found in shard ${shard}`);
   }
 });
 
-test('PIR shard: record tidak bisa dipalsukan setelah build', () => {
+test('PIR shard: records cannot be forged after build', () => {
   const artifact = build(5)[0]!;
   const index = new Uint8Array(Buffer.from(indexFor(2), 'hex'));
   const slot = pirRecordCandidates(index, artifact.slots.length)[0]!;
@@ -162,7 +162,7 @@ test('PIR shard: record tidak bisa dipalsukan setelah build', () => {
   assert.throws(() => decodePirRecord(record, index));
 });
 
-test('PIR shard: masukan cacat ditolak', () => {
+test('PIR shard: malformed inputs rejected', () => {
   assert.throws(() => buildPirShards([source(1), source(1)], {
     recordBytes: 256,
     epoch: 1,
@@ -186,7 +186,7 @@ test('PIR shard: masukan cacat ditolak', () => {
   assert.throws(() => build(2, { operator: 'x'.repeat(65) }));
 });
 
-test('PIR shard: serialisasi biner sesuai ukuran manifest', () => {
+test('PIR shard: binary serialization matches the manifest size', () => {
   const artifact = build(10)[0]!;
   const { bin, json } = serializePirShard(artifact);
   assert.equal(bin.length, artifact.manifest.slotCount * artifact.manifest.recordBytes);
@@ -195,7 +195,7 @@ test('PIR shard: serialisasi biner sesuai ukuran manifest', () => {
   assert.equal(verifyPirManifest(parsed.manifest, parsed.signature, KEY.publicKey), true);
 });
 
-test('PIR manifest: kunci penanda tangan divalidasi', () => {
+test('PIR manifest: the signing key is validated', () => {
   assert.equal(KEY.keyId, pirKeyId(KEY.publicKey));
   assert.throws(() => loadPirSigningKeyBytes(new Uint8Array(31)));
   const artifact = build(2)[0]!;

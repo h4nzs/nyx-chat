@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { getKvStore } from './storage/appKv';
@@ -29,7 +29,7 @@ const stateKey = (sessionId: string): string => `${SPQR_STATE_KEY_PREFIX}${sessi
 
 function assertSessionId(sessionId: string): void {
   if (!sessionId || sessionId.length > 200 || sessionId.includes('\u0000')) {
-    throw new SpqrStateError('spqr: sessionId tidak sah');
+    throw new SpqrStateError('spqr: invalid sessionId');
   }
 }
 
@@ -46,10 +46,10 @@ async function writeSealedRow(
   key: string,
   input: { state: Uint8Array; now: number; advanced: boolean },
 ): Promise<void> {
-  if (input.state.length === 0) throw new SpqrStateError('spqr: state kosong');
+  if (input.state.length === 0) throw new SpqrStateError('spqr: state is empty');
   if (input.state.length > SPQR_MAX_STATE_BYTES) {
     throw new SpqrStateError(
-      `spqr: state terlalu besar (${input.state.length} > ${SPQR_MAX_STATE_BYTES} byte)`
+      `spqr: state is too large (${input.state.length} > ${SPQR_MAX_STATE_BYTES} bytes)`
     );
   }
   await (await getKvStore()).put({
@@ -77,17 +77,17 @@ function decodeStoredRow(
 ): { state: Uint8Array; updatedAt: number; advanced: boolean } | undefined {
   try {
     const parsed = JSON.parse(plain) as { v?: unknown; s?: unknown; t?: unknown; a?: unknown };
-    if (parsed.v !== 2) throw new Error('versi state tidak dikenal');
-    if (typeof parsed.s !== 'string') throw new Error('state bukan base64');
+    if (parsed.v !== 2) throw new Error('unknown state version');
+    if (typeof parsed.s !== 'string') throw new Error('state is not base64');
     const state = bytesFromBase64(parsed.s);
-    if (state.length === 0) throw new Error('state kosong');
+    if (state.length === 0) throw new Error('state is empty');
     return {
       state,
       updatedAt: typeof parsed.t === 'number' ? parsed.t : 0,
       advanced: parsed.a === undefined ? true : parsed.a === 1,
     };
   } catch (error) {
-    console.error('[SPQR] State ratchet rusak:', label, error);
+    console.error('[SPQR] Ratchet state is corrupt:', label, error);
     return undefined;
   }
 }
@@ -99,10 +99,10 @@ export async function saveSpqrState(input: {
   advanced?: boolean;
 }): Promise<void> {
   assertSessionId(input.sessionId);
-  if (input.state.length === 0) throw new SpqrStateError('spqr: state kosong');
+  if (input.state.length === 0) throw new SpqrStateError('spqr: state is empty');
   if (input.state.length > SPQR_MAX_STATE_BYTES) {
     throw new SpqrStateError(
-      `spqr: state terlalu besar (${input.state.length} > ${SPQR_MAX_STATE_BYTES} byte)`
+      `spqr: state is too large (${input.state.length} > ${SPQR_MAX_STATE_BYTES} bytes)`
     );
   }
 
@@ -132,7 +132,7 @@ export async function flushSpqrState(sessionId?: string): Promise<void> {
     try {
       await writeState(entry, Date.now());
     } catch (error) {
-      console.error('[SPQR] Gagal menyimpan state ratchet:', entry.sessionId, error);
+      console.error('[SPQR] Failed to save the ratchet state:', entry.sessionId, error);
     }
   }
 }
@@ -162,7 +162,7 @@ export async function loadSpqrState(sessionId: string): Promise<SpqrStateRecord 
 
   const plain = await decryptValueAtRest(stored);
   if (!plain) {
-    console.warn('[SPQR] State ratchet tidak bisa dibuka (vault terkunci?) — sesi dianggap baru.');
+    console.warn('[SPQR] Ratchet state cannot be opened (vault locked?) — session treated as new.');
     return undefined;
   }
 
@@ -242,7 +242,7 @@ export async function clearSpqrStates(): Promise<void> {
   try {
     await (await getKvStore()).deleteByPrefix(SPQR_STATE_KEY_PREFIX);
   } catch (error) {
-    console.warn('[SPQR] Gagal menghapus state braid:', error);
+    console.warn('[SPQR] Failed to delete the braid state:', error);
   }
 }
 

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import { Router } from 'express'
 import { prisma } from '../lib/prisma.js'
@@ -98,7 +98,7 @@ router.post(
         signingKeyV2Buf.length !== BUNDLE_V2_FIELD_LENGTHS.signingKeyV2 ||
         signatureV2Buf.length !== ML_DSA_65_SIGNATURE_BYTES
       ) {
-        throw new ApiError(400, 'Ukuran material bundle v2 tidak valid.');
+        throw new ApiError(400, 'Invalid v2 bundle material size.');
       }
       const message = buildBundleV2Message({
         pqIdentityKey: pqIdentityBuf,
@@ -113,7 +113,7 @@ router.post(
           domain: PQ_V2_DOMAINS.BUNDLE,
         })
       ) {
-        throw new ApiError(400, 'Tanda tangan bundle v2 tidak valid.');
+        throw new ApiError(400, 'Invalid v2 bundle signature.');
       }
 
       const previousIdentity = await prisma.device.findUnique({
@@ -566,10 +566,10 @@ router.get('/turn', requireAuth, async (req, res): Promise<unknown> => {
     const { env } = await import('../config.js');
     if (!env.cfAccountId || !env.cfTurnKeyId || !env.cfTurnApiToken) {
       if (stun.length > 0) {
-        console.warn('[TURN] Cloudflare TURN tidak dikonfigurasi — memakai STUN operator (ICE_STUN_URLS) saja.');
+        console.warn('[TURN] Cloudflare TURN is not configured — using only the operator STUN (ICE_STUN_URLS).');
         return res.json(withOperatorStun(stun));
       }
-      console.error('[TURN] Tidak ada TURN (Cloudflare) maupun STUN operator (ICE_STUN_URLS) — menolak dengan 503, tanpa fallback ke STUN pihak ketiga.');
+      console.error('[TURN] No TURN (Cloudflare) and no operator STUN (ICE_STUN_URLS) — rejecting with 503, with no fallback to third-party STUN.');
       return res.status(503).json({ error: 'TURN_NOT_CONFIGURED', iceServers: [] });
     }
 
@@ -585,7 +585,7 @@ router.get('/turn', requireAuth, async (req, res): Promise<unknown> => {
     });
 
     if (!response.ok) {
-      console.error(`[TURN] Cloudflare credentials API gagal: HTTP ${response.status}`);
+      console.error(`[TURN] Cloudflare credentials API failed: HTTP ${response.status}`);
       if (stun.length > 0) return res.json(withOperatorStun(stun));
       return res.status(502).json({ error: 'TURN_UNAVAILABLE', iceServers: [] });
     }
@@ -595,7 +595,7 @@ router.get('/turn', requireAuth, async (req, res): Promise<unknown> => {
       return res.json({ iceServers: data.iceServers });
     }
 
-    console.error('[TURN] Cloudflare tidak mengembalikan iceServers — menolak (tanpa fallback STUN pihak ketiga).');
+    console.error('[TURN] Cloudflare returned no iceServers — rejecting (no third-party STUN fallback).');
     if (stun.length > 0) return res.json(withOperatorStun(stun));
     return res.status(502).json({ error: 'TURN_UNAVAILABLE', iceServers: [] });
   } catch (error) {

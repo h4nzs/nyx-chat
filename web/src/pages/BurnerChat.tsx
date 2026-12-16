@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import React, { useEffect, useState, useRef } from 'react';
@@ -108,14 +108,14 @@ export default function BurnerChat() {
       }
 
       if (result.error === 'ROOM_TERMINATED') {
-        toast.error(t('chat:burner.session_terminated', 'Sesi ini sudah dihancurkan oleh host.'), { id: 'burner-send' });
+        toast.error(t('chat:burner.session_terminated', 'This session was destroyed by the host.'), { id: 'burner-send' });
         return;
       }
       if (result.error === 'OFFLINE') {
-        toast.error(t('chat:burner.offline', 'Tidak bisa terhubung ke server. Periksa koneksi Anda.'), { id: 'burner-send' });
+        toast.error(t('chat:burner.offline', 'Cannot connect to the server. Check your connection.'), { id: 'burner-send' });
         return;
       }
-      toast.error(t('chat:burner.send_failed', 'Pesan gagal dikirim. Coba lagi.'), { id: 'burner-send' });
+      toast.error(t('chat:burner.send_failed', 'Message failed to send. Try again.'), { id: 'burner-send' });
     } finally {
       setIsSending(false);
     }

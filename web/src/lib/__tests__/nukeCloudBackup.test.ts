@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -38,8 +38,8 @@ beforeEach(() => {
   } as unknown as Location);
 });
 
-describe('executeLocalWipe → hapus backup awan', () => {
-  it('memanggil deleteCloudBackup SEBELUM logout-all', async () => {
+describe('executeLocalWipe → delete cloud backup', () => {
+  it('calls deleteCloudBackup BEFORE logout-all', async () => {
     await executeLocalWipe('/login');
 
     expect(deleteCloudBackup).toHaveBeenCalledTimes(1);
@@ -50,7 +50,7 @@ describe('executeLocalWipe → hapus backup awan', () => {
     expect(deleteIndex).toBeLessThan(logoutIndex);
   });
 
-  it('kegagalan hapus backup awan tidak menghentikan wipe lokal', async () => {
+  it('cloud backup deletion failure does not stop the local wipe', async () => {
     deleteCloudBackup.mockRejectedValue(new Error('No cloud backup found'));
 
     await executeLocalWipe('/login');

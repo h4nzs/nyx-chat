@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import { useAuthStore } from '@store/auth';
 import { useConversationStore } from '@store/conversation';
@@ -159,7 +159,7 @@ export async function decryptMessageObject(
                     const profileKeyToSave = String(parsed.profileKey);
                     const canonicalId = await resolveCanonicalProfileIdentity(String(finalMessage.conversationId), String(finalMessage.senderId || ''));
                     await saveProfileKey(canonicalId, profileKeyToSave).catch((e: unknown) =>
-                        console.warn('[pipeline] simpan kunci profil gagal', e));
+                        console.warn('[pipeline] save profile key failed', e));
                     delete parsed.profileKey;
                 }
                             delete parsed.senderId;
@@ -172,7 +172,7 @@ export async function decryptMessageObject(
                                     if (isPlainObject(innerParsed) && innerParsed.profileKey) {
                                         const { saveProfileKey } = await import('@lib/keychainDb');
                                         await saveProfileKey(finalMessage.senderId || '', String(innerParsed.profileKey)).catch((e: unknown) =>
-                                            console.warn('[pipeline] simpan kunci profil (dalam pesan) gagal', e));
+                                            console.warn('[pipeline] save profile key (in message) failed', e));
                                         delete innerParsed.profileKey;
                                         if (innerParsed.text !== undefined && Object.keys(innerParsed).length === 1) {
                                             plainText = String(innerParsed.text);
@@ -329,7 +329,7 @@ export async function decryptMessageObject(
                     }
 
                     if (initiatorV2KeyMismatch) {
-                        throw new Error('X3DH v2: kunci verifikasi inisiator tidak cocok dengan bundle peer');
+                        throw new Error('X3DH v2: initiator verification key does not match the peer bundle');
                     }
 
                     const { getPqEncryptionKeyPair, getPqSignedPreKeyPair } = useAuthStore.getState();
@@ -508,7 +508,7 @@ export async function decryptMessageObject(
             if (currentUser && rawMsg.senderId === currentUser.id) {
                 finalMessage.content = 'waiting_for_key';
             } else {
-                finalMessage.content = '🔒 Pesan gagal didekripsi (Kunci kedaluwarsa)';
+                finalMessage.content = '🔒 Failed to decrypt message (Key expired)';
                 finalMessage.error = true;
             }
         } else if (errMsg.includes('older than current state')) {
@@ -719,7 +719,7 @@ export const evaluateControlMessage = async (decrypted: Message, conversationId:
                                           await useConversationStore.getState().addOrUpdateConversation({ ...conv });
                                       }
                                   } catch (metaErr) {
-                                      console.warn('[Group Ratchet] Retry decrypt metadata gagal:', metaErr);
+                                      console.warn('[Group Ratchet] Retry decrypt metadata failed:', metaErr);
                                   }
                       } else {
                           const requestorId = decrypted.senderId || data.senderId;
@@ -729,7 +729,7 @@ export const evaluateControlMessage = async (decrypted: Message, conversationId:
                           }
                       }
                   } catch (e) {
-                      console.error(`[Group Ratchet] Gagal memproses real-time group key`, e);
+                      console.error(`[Group Ratchet] Failed to process real-time group key`, e);
                   }
                   return true;
               }

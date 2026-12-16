@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 /**
@@ -38,7 +38,7 @@ export type SearchOprfBlind = {
 
 function assertBytes(value: Uint8Array, length: number, label: string): void {
   if (!(value instanceof Uint8Array) || value.length !== length) {
-    throw new Error(`${label} harus ${length} byte`);
+    throw new Error(`${label} must be ${length} bytes`);
   }
 }
 

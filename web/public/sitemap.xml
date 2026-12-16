@@ -1,38 +1,38 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
-    <loc>https://nyx-app.my.id/</loc>
+    <loc>https://nyx.example/</loc>
     <lastmod>2026-02-15</lastmod>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
   </url>
   <url>
-    <loc>https://app.nyx-app.my.id/login</loc>
+    <loc>https://app.nyx.example/login</loc>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://app.nyx-app.my.id/register</loc>
+    <loc>https://app.nyx.example/register</loc>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://nyx-app.my.id/privacy</loc>
+    <loc>https://nyx.example/privacy</loc>
     <changefreq>yearly</changefreq>
     <priority>0.5</priority>
   </url>
   <url>
-    <loc>https://nyx-app.my.id/help</loc>
+    <loc>https://nyx.example/help</loc>
     <changefreq>monthly</changefreq>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://app.nyx-app.my.id/migrate-receive</loc>
+    <loc>https://app.nyx.example/migrate-receive</loc>
     <changefreq>yearly</changefreq>
     <priority>0.5</priority>
   </url>
   <url>
-    <loc>https://app.nyx-app.my.id/migrate-send</loc>
+    <loc>https://app.nyx.example/migrate-send</loc>
     <changefreq>yearly</changefreq>
     <priority>0.5</priority>
   </url>

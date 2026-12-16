@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { existsSync, readFileSync } from 'node:fs';
@@ -107,7 +107,7 @@ const LEGACY_PIN = {
 
 const withSkip = HAS_FIXTURES ? describe : describe.skip;
 
-withSkip('ktBundleProof v2: verifikasi bundle terhadap log ML-DSA', () => {
+withSkip('ktBundleProof v2: verify the bundle against the ML-DSA log', () => {
   let verifier: KeyTransparencyVerifier;
   let fixture: Fixture;
 
@@ -130,7 +130,7 @@ withSkip('ktBundleProof v2: verifikasi bundle terhadap log ML-DSA', () => {
       fetchConfig: async () => configOf(fixture.json),
       fetchProof,
       fetchAnchor: async () => {
-        throw new Error('anchor tidak diuji di sini');
+        throw new Error('anchor not tested here');
       },
       fetchHead: async () => ({ root: 'ab'.repeat(32), treeSize: 64 }),
       loadStates: async () => [],
@@ -145,7 +145,7 @@ withSkip('ktBundleProof v2: verifikasi bundle terhadap log ML-DSA', () => {
 
   const logPqIdentityKey = (): string => bytesToBase64Url(fixture.value.slice(2, 2 + 1216));
 
-  it('bukti v2 sah → confirmed, state tersimpan, pin ABI 2 ditulis', async () => {
+  it('valid v2 proof → confirmed, state stored, ABI 2 pin written', async () => {
     const { deps, saved } = makeDeps();
 
     const verdict = await checkBundleAgainstKeyTransparency(
@@ -168,7 +168,7 @@ withSkip('ktBundleProof v2: verifikasi bundle terhadap log ML-DSA', () => {
     expect(pin.signatureKey).toBe(fixture.json.signatureKey);
   });
 
-  it('kunci bundle berbeda dari log v2 → mismatch', async () => {
+  it('bundle key differs from the v2 log → mismatch', async () => {
     const { deps } = makeDeps();
 
     const verdict = await checkBundleAgainstKeyTransparency(
@@ -186,7 +186,7 @@ withSkip('ktBundleProof v2: verifikasi bundle terhadap log ML-DSA', () => {
     expect(verdict.keyVersion).toBe(2);
   });
 
-  it('config ABI 1 (layanan baca v1) ditolak sebagai unavailable, bukan diverifikasi', async () => {
+  it('ABI 1 config (v1 read service) is rejected as unavailable, not verified', async () => {
     const { deps } = makeDeps({
       fetchConfig: async () => ({ mode: 1, signatureKey: 'e'.repeat(64) }),
     });
@@ -202,11 +202,11 @@ withSkip('ktBundleProof v2: verifikasi bundle terhadap log ML-DSA', () => {
     );
 
     expect(verdict.status).toBe('unavailable');
-    expect(verdict.reason).toContain('sudah dipensiunkan');
+    expect(verdict.reason).toContain('is retired');
     expect(pinStore.current).toBeUndefined();
   });
 
-  it('pin ABI 1 lama TIDAK dinaikkan diam-diam → unverifiable, pin tidak ditulis ulang', async () => {
+  it('an old ABI 1 pin is NOT silently upgraded → unverifiable, pin not rewritten', async () => {
     pinStore.current = LEGACY_PIN;
     const { deps, fetchProof } = makeDeps();
 
@@ -221,14 +221,14 @@ withSkip('ktBundleProof v2: verifikasi bundle terhadap log ML-DSA', () => {
     );
 
     expect(verdict.status).toBe('unverifiable');
-    expect(verdict.reason).toContain('berubah dari pin');
+    expect(verdict.reason).toContain('changed from the pin');
     expect(fetchProof).not.toHaveBeenCalled();
     const pin = pinStore.current as KtConfigPin;
     expect(pin.abiVersion).toBe(1);
     expect(pin.signatureKey).toBe('e'.repeat(64));
   });
 
-  it('pin ABI 2 dengan kunci berbeda tidak diganti walau verifikasi gagal (fail-closed)', async () => {
+  it('an ABI 2 pin with a different key is not replaced even if verification fails (fail-closed)', async () => {
     const otherPin = parseKtConfigPin({
       abiVersion: 2,
       mode: 1,
@@ -253,7 +253,7 @@ withSkip('ktBundleProof v2: verifikasi bundle terhadap log ML-DSA', () => {
     expect((pinStore.current as KtConfigPin).signatureKey).toBe('9'.repeat(3904));
   });
 
-  it('downgrade ABI 2 → ABI 1 ditolak tanpa mengambil bukti', async () => {
+  it('ABI 2 → ABI 1 downgrade is rejected without fetching evidence', async () => {
     const first = makeDeps();
     await checkBundleAgainstKeyTransparency(
       {

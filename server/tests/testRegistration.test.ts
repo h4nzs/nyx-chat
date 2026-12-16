@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { test } from 'node:test';
@@ -29,33 +29,33 @@ function actualTestFiles(): string[] {
     .sort();
 }
 
-test('setiap file tests/*.test.ts di disk terdaftar di package.json', () => {
+test('every tests/*.test.ts file on disk is registered in package.json', () => {
   const listed = new Set(listedTestFiles());
   const missing = actualTestFiles().filter((f) => !listed.has(f));
   assert.deepEqual(
     missing,
     [],
-    'file test ada di disk tapi TIDAK terdaftar — CI tidak akan pernah menjalankannya. ' +
-      'Tambahkan ke script `test` (atau script test lain) di server/package.json.'
+    'a test file exists on disk but is NOT registered — CI will never run it. ' +
+      'Add it to the `test` script (or another test script) in server/package.json.'
   );
 });
 
-test('tidak ada entri basi tests/… di script package.json', () => {
+test('no stale tests/… entries in package.json scripts', () => {
   const actual = new Set(actualTestFiles());
   const stale = listedTestFiles().filter((f) => !actual.has(f));
   assert.deepEqual(
     stale,
     [],
-    'script package.json mendaftar file test yang sudah tidak ada di disk — hapus entrinya.'
+    'the package.json script lists a test file that no longer exists on disk — remove the entry.'
   );
 });
 
-test('script test dijalankan via tsx dan entri tests/ menunjuk file yang ada', () => {
-  assert.match(pkg.scripts.test, /\btsx\b.*--test/, 'script `test` harus via `tsx --test`');
+test('test scripts run via tsx and tests/ entries point to existing files', () => {
+  assert.match(pkg.scripts.test, /\btsx\b.*--test/, 'the `test` script must run via `tsx --test`');
   for (const entry of listedTestFiles()) {
     assert.ok(
       existsSync(path.join(here, path.basename(entry))),
-      `entri ${entry} harus menunjuk file .ts yang ada di tests/`
+      `entry ${entry} must point to an existing .ts file in tests/`
     );
   }
 });

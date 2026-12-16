@@ -80,7 +80,7 @@ with hax/F* and ProVerif), thousands of tests, external audits, native clients i
 | Language | TypeScript in all apps; **Rust** (WebTransport sidecar, PIR sidecar), **Go** (`server/kt-query`), **WASM** (`spqr-wasm`, `keytrans-wasm(-v2)`) | Rust (libsignal, SPQR, extensions), Java (server, CDS, registration), TS (Desktop), Go (key transparency) |
 | Servers | Express 5 + Prisma 7 + PostgreSQL + Redis (pub/sub), 1 VPS 4c/8GB; pm2 for API/sidecar + systemd for KT log/auditor, PIR, OHTTP relay | Java + FoundationDB/DynamoDB/ScyllaDB + Redis, gRPC, large fleet |
 | Transport | WebTransport/QUIC (Rust sidecar) + **WSS socket.io fallback**, binary opcodes, capability negotiation on both paths | WebSocket/gRPC + REST protobuf |
-| Kripto inti | PQX3DH (X25519 + ML-KEM-768 X-Wing), DR hybrid, **braid SPQR**, sender key v2, burner PQ-DR, XChaCha20-Poly1305, BLAKE2b, Argon2id, Ed25519 + **ML-DSA-65** | X3DH/PQXDH, Double Ratchet, Sender Keys, **SPQR** (ML-KEM Braid), AES-GCM (RustCrypto), zkgroup (pairing/BBS) |
+| Core crypto | PQX3DH (X25519 + ML-KEM-768 X-Wing), DR hybrid, **braid SPQR**, sender key v2, burner PQ-DR, XChaCha20-Poly1305, BLAKE2b, Argon2id, Ed25519 + **ML-DSA-65** | X3DH/PQXDH, Double Ratchet, Sender Keys, **SPQR** (ML-KEM Braid), AES-GCM (RustCrypto), zkgroup (pairing/BBS) |
 | Identity | No PII: `usernameHash` Argon2id 64 MB client-side + hybrid OPRF index + public `shareId` + recovery phrase (BIP39) + WebAuthn attestation | Telephone number (ACI/PNI) + optional username; PIN + Secure Value Recovery |
 | Local storage | SQLite on OPFS — **sealed structure & sensitive content `ENC1:`**, two-layer order | SQLCipher (entire DB) + encrypted FTS5 |
 | Key verification | **KT** (Merkle log, monitor, auditor, gossip) + pin + safety number manual + gate send when `mismatch` | Key transparency (Merkle log + monitor/auditor), no mandatory safety number |
@@ -246,7 +246,7 @@ Large JSON, optionally encrypted, without validation.
 **Now** (`docs/31`, `web/src/lib/backupFormat.ts` et al.):
 
 - **framed**: each frame is padded to a fixed block (shape does not reveal quantity
-message/contact), AEADed with AAD binding `(type, index, jumlah frame)` →
+message/contact), AEADed with AAD binding `(type, index, frame count)` →
   tamper/reorder/truncate failed hard;
 - **key from recovery phrase** (BIP39) + salt header via Argon2id 128 MB —
   no backup keys on the server;
@@ -354,7 +354,7 @@ the real coturn (CI `e2e-chrome` installing coturn).
 
 Rest of the differences: RingRTC, call links, blinded signaling, multi-party without SFU.
 
-### 5.8 Anti-abuse & rekayasa
+### 5.8 Anti-abuse & engineering
 
 - **Abuse.** Model NYX: PoW client-mined + Turnstile + attestation WebAuthn
   (tier `hardware` → `isVerified`) + tier sandbox/Verified + **per-ASN** heuristics
@@ -381,7 +381,7 @@ but those regarding **behavior** have been moved (audit D6:
 
 ### NYX is better than Signal on
 1. **No PII** — Signal remains rooted in phone numbers.
-2. **Blind index memory-hard** (Argon2id 64 MB) + pencarian **OPRF→PIR→OHTTP**
+2. **Blind index memory-hard** (Argon2id 64 MB) + search **OPRF→PIR→OHTTP**
 vs SGX hash + enclave (adds trust to CPU vendors & supply chain).
 3. **Measurable at-rest DB hardening** & has an automatic audit script.
 4. **Deniability & ephemerality**: panic password, nuke wipe, burner room.
@@ -398,10 +398,10 @@ vs SGX hash + enclave (adds trust to CPU vendors & supply chain).
 2. **Multi-device** complete — selected **not** covered by NYX.
 3. **Native ecosystem/client** (iOS/Android push reliability on the web cannot be
    guaranteed).
-4. **Skala & format ter-skema** (protobuf/gRPC) vs binary opcode + monolithic TS.
+4. **Schema-defined scale & format** (protobuf/gRPC) vs binary opcode + monolithic TS.
 5. **Contact discovery SGX** with proven latency & scale (PIR NYX
    default is off, superlinear setup).
-6. **Full-DB encryption lokal** (SQLCipher) + FTS5.
+6. **Full-DB encryption locally** (SQLCipher) + FTS5.
 7. **Calls**: RingRTC, call links, multi-party without SFU.
 8. **Operasi fleet**: independent multi-auditor KT, storage service, dsb.
 
@@ -540,7 +540,7 @@ anonymous credentials in the repo; bringing it to life means a new design + secu
 - **The claim "Signal has X"** refers to the existence of a module/code (can now be checked
   in `vendor/signal/*`), does not mean the feature is active on all clients. Version number
   Signal-Desktop in §2 is from read 2026-10-10 and is not verified
-  ulang.
+  again.
 - **No formal license review.** AGPL-3.0(-only) vendored Signal repo;
   code adoption *may* be legal but still requires maintainer decisions (attribution,
   NOTICE, "or-later" vs "only" compatibility). `scripts/check-vendor.sh`

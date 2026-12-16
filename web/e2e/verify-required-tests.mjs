@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -10,7 +10,7 @@ function arg(name, fallback) {
   if (index === -1) return fallback;
   const value = process.argv[index + 1];
   if (value === undefined || value.startsWith('--')) {
-    console.error(`verify-required-tests: --${name} membutuhkan nilai`);
+    console.error(`verify-required-tests: --${name} requires a value`);
     process.exit(2);
   }
   return value;
@@ -54,7 +54,7 @@ function reasonAllowed(reason, patterns) {
 
 export function evaluate(report, manifest, project, snapshot = null, coreFiles = null) {
   const config = manifest.projects?.[project];
-  if (!config) return [`manifest tidak punya project "${project}"`];
+  if (!config) return [`manifest has no project "${project}"`];
 
   const core = Array.isArray(coreFiles) ? new Set(coreFiles) : null;
   const inCore = (file) => !core || core.has(file);
@@ -64,7 +64,7 @@ export function evaluate(report, manifest, project, snapshot = null, coreFiles =
 
   const snapshotExpected = snapshot?.projects?.[project];
   if (snapshot && !Array.isArray(snapshotExpected)) {
-    violations.push(`snapshot tidak memuat project "${project}"`);
+    violations.push(`snapshot does not contain project "${project}"`);
   } else if (Array.isArray(snapshotExpected)) {
     const expectedKeys = [...new Set(snapshotExpected.filter((key) => inCore(key.split('::')[0])))].sort();
     const actualKeys = [...new Set(tests.map((t) => `${t.file}::${t.title}`))]
@@ -72,20 +72,20 @@ export function evaluate(report, manifest, project, snapshot = null, coreFiles =
       .sort();
     for (const key of expectedKeys) {
       if (!actualKeys.includes(key)) {
-        violations.push(`tes hilang dari suite (tercatat di snapshot): ${key}`);
+        violations.push(`test missing from suite (recorded in snapshot): ${key}`);
       }
     }
     for (const key of actualKeys) {
       if (!expectedKeys.includes(key)) {
         violations.push(
-          `tes baru/berubah belum masuk snapshot: ${key} — jalankan \`pnpm --filter nyx-web run test:e2e:snapshot\``
+          `new/changed test not in snapshot yet: ${key} — run \`pnpm --filter nyx-web run test:e2e:snapshot\``
         );
       }
     }
     if (!core && (config.minTotal ?? 0) !== expectedKeys.length) {
       violations.push(
-        `minTotal ${config.minTotal ?? 0} tidak sama dengan jumlah tes di snapshot (${expectedKeys.length}); ` +
-          'perbarui manifest bersama snapshot'
+        `minTotal ${config.minTotal ?? 0} does not match the number of tests in the snapshot (${expectedKeys.length}); ` +
+          'update the manifest together with the snapshot'
       );
     }
   }
@@ -95,22 +95,22 @@ export function evaluate(report, manifest, project, snapshot = null, coreFiles =
     : (config.minTotal ?? 0);
   if (tests.length < expectedTotal) {
     violations.push(
-      `hanya ${tests.length} tes terkumpul untuk project "${project}", minimal ${expectedTotal} ` +
-        '(spec hilang, testIgnore baru, atau config mempersempit suite?)'
+      `only ${tests.length} tests collected for project "${project}", expected at least ${expectedTotal} ` +
+        '(missing spec, new testIgnore, or config narrowing the suite?)'
     );
   }
 
   for (const required of (config.mustPass ?? []).filter((r) => inCore(r.file))) {
     const match = tests.find((t) => t.file === required.file && t.title === required.title);
     if (!match) {
-      violations.push(`tes wajib hilang dari suite: ${required.file} › ${required.title}`);
+      violations.push(`required test missing from suite: ${required.file} › ${required.title}`);
     } else if (match.status === 'skipped') {
       violations.push(
-        `tes wajib di-skip: ${required.file} › ${required.title} ` +
-          `(alasan: ${match.skipReason ?? 'tanpa alasan'})`
+        `required test skipped: ${required.file} › ${required.title} ` +
+          `(reason: ${match.skipReason ?? 'no reason'})`
       );
     } else if (match.status === 'unexpected' || match.status === 'flaky') {
-      violations.push(`tes wajib ${match.status}: ${required.file} › ${required.title}`);
+      violations.push(`required test ${match.status}: ${required.file} › ${required.title}`);
     }
   }
 
@@ -118,13 +118,13 @@ export function evaluate(report, manifest, project, snapshot = null, coreFiles =
   for (const test of tests.filter((t) => inCore(t.file))) {
     if (test.status !== 'skipped') continue;
     if (!test.skipReason) {
-      violations.push(`skip tanpa alasan tertulis: ${test.file} › ${test.title}`);
+      violations.push(`skip without a written reason: ${test.file} › ${test.title}`);
       continue;
     }
     if (!reasonAllowed(test.skipReason, allowedReasons)) {
       violations.push(
-        `skip dengan alasan yang belum diizinkan manifest: ${test.file} › ${test.title} ` +
-          `(alasan: "${test.skipReason}")`
+        `skip with a reason not allowed by the manifest: ${test.file} › ${test.title} ` +
+          `(reason: "${test.skipReason}")`
       );
     }
   }
@@ -139,22 +139,22 @@ export function evaluateQuarantine(report, quarantine, today = new Date()) {
     const label = `${entry.file ?? '?'} › ${entry.title ?? '?'}`;
     for (const field of ['file', 'title', 'owner', 'reason', 'expires']) {
       if (!entry[field] || typeof entry[field] !== 'string') {
-        violations.push(`karantina tanpa "${field}": ${label}`);
+        violations.push(`quarantine missing "${field}": ${label}`);
       }
     }
     const expires = Date.parse(entry.expires ?? '');
     if (Number.isNaN(expires)) {
-      violations.push(`karantina dengan tanggal kedaluwarsa tidak valid: ${label} (${entry.expires})`);
+      violations.push(`quarantine with an invalid expiry date: ${label} (${entry.expires})`);
     } else if (expires < today.getTime()) {
-      violations.push(`karantina kedaluwarsa: ${label} (${entry.expires}) — perbaiki tesnya atau hapus entrinya`);
+      violations.push(`quarantine expired: ${label} (${entry.expires}) — fix the test or remove the entry`);
     }
     const test = tests.find((t) => t.file === entry.file && t.title === entry.title);
     if (!test) {
-      violations.push(`karantina menunjuk tes yang tidak ada di report: ${label}`);
+      violations.push(`quarantine points at a test missing from the report: ${label}`);
     } else if (test.status !== 'skipped') {
-      violations.push(`tes karantina masih dijalankan (${test.status}): ${label} — tandai skip dengan alasan "karantina: <owner>"`);
-    } else if (!(test.skipReason ?? '').toLowerCase().includes('karantina')) {
-      violations.push(`tes karantina di-skip tanpa alasan "karantina: …": ${label}`);
+      violations.push(`quarantined test still runs (${test.status}): ${label} — mark it skipped with reason "quarantine: <owner>"`);
+    } else if (!(test.skipReason ?? '').toLowerCase().includes('quarantine')) {
+      violations.push(`quarantined test skipped without reason "quarantine: …": ${label}`);
     }
   }
   return violations;
@@ -164,11 +164,11 @@ function summarize(report, project) {
   const tests = flattenTests(report).filter((t) => t.projectName === project);
   const skipped = tests.filter((t) => t.status === 'skipped');
   console.log(
-    `verify-required-tests: project "${project}" — ${tests.length} tes, ` +
-      `${tests.filter((t) => t.status === 'expected').length} dijalankan, ${skipped.length} skip`
+    `verify-required-tests: project "${project}" — ${tests.length} tests, ` +
+      `${tests.filter((t) => t.status === 'expected').length} expected, ${skipped.length} skipped`
   );
   for (const test of skipped) {
-    console.log(`  ⏭️  ${test.file} › ${test.title} — ${test.skipReason ?? 'TANPA ALASAN'}`);
+    console.log(`  ⏭️  ${test.file} › ${test.title} — ${test.skipReason ?? 'NO REASON'}`);
   }
 }
 
@@ -177,8 +177,8 @@ function selfTest() {
     projects: {
       demo: {
         minTotal: 2,
-        mustPass: [{ file: 'wajib.spec.ts', title: 'Grup › wajib jalan' }],
-        allowedSkipReasons: ['WebTransport tidak tersedia'],
+        mustPass: [{ file: 'required.spec.ts', title: 'Group › must run' }],
+        allowedSkipReasons: ['WebTransport is not available'],
       },
     },
   };
@@ -205,70 +205,70 @@ function selfTest() {
 
   const cases = [
     {
-      name: 'semua dijalankan',
+      name: 'all expected',
       report: makeReport([
-        { file: 'wajib.spec.ts', title: 'Grup › wajib jalan' },
-        { title: 'lain' },
+        { file: 'required.spec.ts', title: 'Group › must run' },
+        { title: 'other' },
       ]),
       expectFail: false,
     },
     {
-      name: 'skip dengan alasan yang diizinkan',
+      name: 'skip with an allowed reason',
       report: makeReport([
-        { file: 'wajib.spec.ts', title: 'Grup › wajib jalan' },
-        { title: 'lain', status: 'skipped', reason: 'WebTransport tidak tersedia di environment ini' },
+        { file: 'required.spec.ts', title: 'Group › must run' },
+        { title: 'other', status: 'skipped', reason: 'WebTransport is not available in this environment' },
       ]),
       expectFail: false,
     },
     {
-      name: 'tes wajib di-skip',
+      name: 'required test skipped',
       report: makeReport([
-        { file: 'wajib.spec.ts', title: 'Grup › wajib jalan', status: 'skipped', reason: 'WebTransport tidak tersedia' },
-        { title: 'lain' },
+        { file: 'required.spec.ts', title: 'Group › must run', status: 'skipped', reason: 'WebTransport is not available' },
+        { title: 'other' },
       ]),
       expectFail: true,
     },
     {
-      name: 'skip tanpa alasan',
+      name: 'skip without a reason',
       report: makeReport([
-        { file: 'wajib.spec.ts', title: 'Grup › wajib jalan' },
-        { title: 'lain', status: 'skipped' },
+        { file: 'required.spec.ts', title: 'Group › must run' },
+        { title: 'other', status: 'skipped' },
       ]),
       expectFail: true,
     },
     {
-      name: 'skip dengan alasan baru yang belum diizinkan',
+      name: 'skip with a new reason not yet allowed',
       report: makeReport([
-        { file: 'wajib.spec.ts', title: 'Grup › wajib jalan' },
-        { title: 'lain', status: 'skipped', reason: 'lingkungan sedang sibuk' },
+        { file: 'required.spec.ts', title: 'Group › must run' },
+        { title: 'other', status: 'skipped', reason: 'environment is busy' },
       ]),
       expectFail: true,
     },
     {
-      name: 'tes wajib hilang',
-      report: makeReport([{ file: 'wajib.spec.ts', title: 'Grup › nama berubah' }]),
+      name: 'required test missing',
+      report: makeReport([{ file: 'required.spec.ts', title: 'Group › renamed' }]),
       expectFail: true,
     },
     {
-      name: 'jumlah tes menyusut',
-      report: makeReport([{ file: 'wajib.spec.ts', title: 'Grup › wajib jalan' }]),
+      name: 'test count shrinks',
+      report: makeReport([{ file: 'required.spec.ts', title: 'Group › must run' }]),
       expectFail: true,
     },
     {
-      name: 'judul describe dari report asli ikut dihitung',
+      name: 'describe titles from the real report are counted too',
       report: {
         suites: [
           {
-            title: 'wajib.spec.ts',
-            file: 'wajib.spec.ts',
+            title: 'required.spec.ts',
+            file: 'required.spec.ts',
             specs: [],
             suites: [
               {
-                title: 'Grup',
-                file: 'wajib.spec.ts',
-                specs: ['wajib jalan', 'lain'].map((title) => ({
+                title: 'Group',
+                file: 'required.spec.ts',
+                specs: ['must run', 'other'].map((title) => ({
                   title,
-                  file: 'wajib.spec.ts',
+                  file: 'required.spec.ts',
                   tests: [{ projectName: 'demo', status: 'expected', annotations: [] }],
                 })),
               },
@@ -284,72 +284,72 @@ function selfTest() {
     projects: { demo: { minTotal: 2, mustPass: [], allowedSkipReasons: [] } },
   };
   const matchingSnapshot = {
-    projects: { demo: ['wajib.spec.ts::Grup › wajib jalan', 'suite.spec.ts::lain'] },
+    projects: { demo: ['required.spec.ts::Group › must run', 'suite.spec.ts::other'] },
   };
   const baseReport = () =>
     makeReport([
-      { file: 'wajib.spec.ts', title: 'Grup › wajib jalan' },
-      { title: 'lain' },
+      { file: 'required.spec.ts', title: 'Group › must run' },
+      { title: 'other' },
     ]);
   const snapshotCases = [
-    { name: 'snapshot cocok', report: baseReport(), snapshot: matchingSnapshot, expectFail: false },
+    { name: 'snapshot matches', report: baseReport(), snapshot: matchingSnapshot, expectFail: false },
     {
-      name: 'tes hilang dari suite padahal tercatat di snapshot',
-      report: makeReport([{ file: 'wajib.spec.ts', title: 'Grup › wajib jalan' }]),
+      name: 'test missing from suite though recorded in snapshot',
+      report: makeReport([{ file: 'required.spec.ts', title: 'Group › must run' }]),
       snapshot: matchingSnapshot,
       expectFail: true,
     },
     {
-      name: 'tes baru belum masuk snapshot',
+      name: 'new test not in snapshot yet',
       report: makeReport([
-        { file: 'wajib.spec.ts', title: 'Grup › wajib jalan' },
-        { title: 'lain' },
-        { title: 'baru' },
+        { file: 'required.spec.ts', title: 'Group › must run' },
+        { title: 'other' },
+        { title: 'new' },
       ]),
       snapshot: matchingSnapshot,
       expectFail: true,
     },
     {
-      name: 'minTotal tidak sinkron dengan snapshot',
+      name: 'minTotal out of sync with snapshot',
       report: baseReport(),
       snapshot: matchingSnapshot,
       manifest: { projects: { demo: { minTotal: 3, mustPass: [], allowedSkipReasons: [] } } },
       expectFail: true,
     },
     {
-      name: 'mode inti: hanya tes inti di report, lolos',
-      report: makeReport([{ file: 'inti.spec.ts', title: 'inti' }]),
+      name: 'core mode: only core tests in report, passes',
+      report: makeReport([{ file: 'core.spec.ts', title: 'core' }]),
       snapshot: {
-        projects: { demo: ['inti.spec.ts::inti', 'lain.spec.ts::lain'] },
+        projects: { demo: ['core.spec.ts::core', 'other.spec.ts::other'] },
       },
       manifest: {
         projects: {
           demo: {
             minTotal: 2,
-            mustPass: [{ file: 'inti.spec.ts', title: 'inti' }],
+            mustPass: [{ file: 'core.spec.ts', title: 'core' }],
             allowedSkipReasons: [],
           },
         },
       },
-      coreFiles: ['inti.spec.ts'],
+      coreFiles: ['core.spec.ts'],
       expectFail: false,
     },
     {
-      name: 'mode inti: tes inti hilang dari report',
-      report: makeReport([{ file: 'lain.spec.ts', title: 'lain' }]),
+      name: 'core mode: core test missing from report',
+      report: makeReport([{ file: 'other.spec.ts', title: 'other' }]),
       snapshot: {
-        projects: { demo: ['inti.spec.ts::inti', 'lain.spec.ts::lain'] },
+        projects: { demo: ['core.spec.ts::core', 'other.spec.ts::other'] },
       },
       manifest: {
         projects: {
           demo: {
             minTotal: 2,
-            mustPass: [{ file: 'inti.spec.ts', title: 'inti' }],
+            mustPass: [{ file: 'core.spec.ts', title: 'core' }],
             allowedSkipReasons: [],
           },
         },
       },
-      coreFiles: ['inti.spec.ts'],
+      coreFiles: ['core.spec.ts'],
       expectFail: true,
     },
   ];
@@ -360,58 +360,58 @@ function selfTest() {
     const got = violations.length > 0;
     const ok = got === testCase.expectFail;
     if (!ok) failed += 1;
-    console.log(`${ok ? '✓' : '✗'} self-test: ${testCase.name} → ${got ? 'menolak' : 'lolos'}`);
-    if (!ok) console.log(`   pelanggaran: ${JSON.stringify(violations)}`);
+    console.log(`${ok ? '✓' : '✗'} self-test: ${testCase.name} → ${got ? 'rejects' : 'passes'}`);
+    if (!ok) console.log(`   violations: ${JSON.stringify(violations)}`);
   }
   const today = new Date('2026-11-05T00:00:00Z');
   const quarantineBase = {
-    file: 'wajib.spec.ts',
-    title: 'Grup › wajib jalan',
+    file: 'required.spec.ts',
+    title: 'Group › must run',
     owner: '@han',
-    reason: 'flaky saat rotasi',
+    reason: 'flaky during rotation',
     expires: '2026-11-30',
   };
   const quarantineCases = [
     {
-      name: 'karantina valid (skip beralasan, belum kedaluwarsa)',
+      name: 'valid quarantine (reasoned skip, not expired)',
       entries: [quarantineBase],
       report: makeReport([
         {
-          file: 'wajib.spec.ts',
-          title: 'Grup › wajib jalan',
+          file: 'required.spec.ts',
+          title: 'Group › must run',
           status: 'skipped',
-          reason: 'karantina: @han — flaky saat rotasi',
+          reason: 'quarantine: @han — flaky during rotation',
         },
-        { title: 'lain' },
+        { title: 'other' },
       ]),
       expectFail: false,
     },
     {
-      name: 'karantina kedaluwarsa',
+      name: 'expired quarantine',
       entries: [{ ...quarantineBase, expires: '2026-11-04' }],
       report: makeReport([
         {
-          file: 'wajib.spec.ts',
-          title: 'Grup › wajib jalan',
+          file: 'required.spec.ts',
+          title: 'Group › must run',
           status: 'skipped',
-          reason: 'karantina: @han — flaky saat rotasi',
+          reason: 'quarantine: @han — flaky during rotation',
         },
-        { title: 'lain' },
+        { title: 'other' },
       ]),
       expectFail: true,
     },
     {
-      name: 'karantina menunjuk tes yang tidak ada',
-      entries: [{ ...quarantineBase, title: 'Grup › sudah dihapus' }],
-      report: makeReport([{ title: 'lain' }, { title: 'lain 2' }]),
+      name: 'quarantine points at a missing test',
+      entries: [{ ...quarantineBase, title: 'Group › already deleted' }],
+      report: makeReport([{ title: 'other' }, { title: 'other 2' }]),
       expectFail: true,
     },
     {
-      name: 'tes karantina masih dijalankan',
+      name: 'quarantined test still runs',
       entries: [quarantineBase],
       report: makeReport([
-        { file: 'wajib.spec.ts', title: 'Grup › wajib jalan' },
-        { title: 'lain' },
+        { file: 'required.spec.ts', title: 'Group › must run' },
+        { title: 'other' },
       ]),
       expectFail: true,
     },
@@ -422,8 +422,8 @@ function selfTest() {
     const got = violations.length > 0;
     const ok = got === testCase.expectFail;
     if (!ok) failed += 1;
-    console.log(`${ok ? '✓' : '✗'} self-test karantina: ${testCase.name} → ${got ? 'menolak' : 'lolos'}`);
-    if (!ok) console.log(`   pelanggaran: ${JSON.stringify(violations)}`);
+    console.log(`${ok ? '✓' : '✗'} quarantine self-test: ${testCase.name} → ${got ? 'rejects' : 'passes'}`);
+    if (!ok) console.log(`   violations: ${JSON.stringify(violations)}`);
   }
 
   for (const testCase of snapshotCases) {
@@ -437,16 +437,16 @@ function selfTest() {
     const got = violations.length > 0;
     const ok = got === testCase.expectFail;
     if (!ok) failed += 1;
-    console.log(`${ok ? '✓' : '✗'} self-test snapshot: ${testCase.name} → ${got ? 'menolak' : 'lolos'}`);
-    if (!ok) console.log(`   pelanggaran: ${JSON.stringify(violations)}`);
+    console.log(`${ok ? '✓' : '✗'} snapshot self-test: ${testCase.name} → ${got ? 'rejects' : 'passes'}`);
+    if (!ok) console.log(`   violations: ${JSON.stringify(violations)}`);
   }
 
   const totalCases = cases.length + quarantineCases.length + snapshotCases.length;
   if (failed > 0) {
-    console.error(`✗ self-test gate gagal: ${failed}/${totalCases} skenario tidak sesuai harapan`);
+    console.error(`✗ self-test gate failed: ${failed}/${totalCases} scenarios did not match expectations`);
     process.exit(1);
   }
-  console.log(`✓ self-test gate: ${totalCases}/${totalCases} skenario sesuai harapan`);
+  console.log(`✓ self-test gate: ${totalCases}/${totalCases} scenarios matched expectations`);
 }
 
 const isCli =
@@ -458,7 +458,7 @@ if (!isCli) {
 } else {
   const project = arg('project', null);
   if (!project) {
-    console.error('verify-required-tests: --project wajib (mis. --project chromium) atau pakai --self-test');
+    console.error('verify-required-tests: --project is required (e.g. --project chromium) or use --self-test');
     process.exit(2);
   }
   const reportPath = path.resolve(arg('report', 'playwright-report/results.json'));
@@ -471,19 +471,19 @@ if (!isCli) {
   try {
     report = JSON.parse(readFileSync(reportPath, 'utf8'));
   } catch (error) {
-    console.error(`verify-required-tests: gagal membaca report ${reportPath} — ${error.message}`);
+    console.error(`verify-required-tests: failed to read report ${reportPath} — ${error.message}`);
     process.exit(2);
   }
   try {
     manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
   } catch (error) {
-    console.error(`verify-required-tests: gagal membaca manifest ${manifestPath} — ${error.message}`);
+    console.error(`verify-required-tests: failed to read manifest ${manifestPath} — ${error.message}`);
     process.exit(2);
   }
   try {
     snapshot = JSON.parse(readFileSync(snapshotPath, 'utf8'));
   } catch (error) {
-    console.error(`verify-required-tests: gagal membaca snapshot ${snapshotPath} — ${error.message}`);
+    console.error(`verify-required-tests: failed to read snapshot ${snapshotPath} — ${error.message}`);
     process.exit(2);
   }
 
@@ -493,11 +493,11 @@ if (!isCli) {
     try {
       coreFiles = JSON.parse(readFileSync(corePath, 'utf8')).specs;
     } catch (error) {
-      console.error(`verify-required-tests: gagal membaca daftar spec inti ${corePath} — ${error.message}`);
+      console.error(`verify-required-tests: failed to read core spec list ${corePath} — ${error.message}`);
       process.exit(2);
     }
     if (!Array.isArray(coreFiles) || coreFiles.length === 0) {
-      console.error(`verify-required-tests: daftar spec inti ${corePath} kosong atau bukan array`);
+      console.error(`verify-required-tests: core spec list ${corePath} is empty or not an array`);
       process.exit(2);
     }
   }
@@ -511,7 +511,7 @@ if (!isCli) {
     quarantine = JSON.parse(readFileSync(quarantinePath, 'utf8'));
   } catch (error) {
     if (error.code !== 'ENOENT') {
-      console.error(`verify-required-tests: gagal membaca karantina ${quarantinePath} — ${error.message}`);
+      console.error(`verify-required-tests: failed to read quarantine ${quarantinePath} — ${error.message}`);
       process.exit(2);
     }
   }
@@ -519,14 +519,14 @@ if (!isCli) {
   if (violations.length > 0) {
     for (const violation of violations) console.error(`✗ ${violation}`);
     console.error(
-      `✗ gate tes wajib E2E (${project}${coreFiles ? ' — suite inti' : ''}): ${violations.length} pelanggaran — ` +
-        'suite hijau tidak boleh berarti "tesnya tidak jalan". Perbaiki penyebabnya atau, kalau skip-nya sah, ' +
-        'tambahkan alasannya ke e2e/required-tests.json di PR yang sama.'
+      `✗ E2E required-test gate (${project}${coreFiles ? ' — core suite' : ''}): ${violations.length} violations — ` +
+        'a green suite must not mean "the tests did not run". Fix the cause or, if the skip is valid, ' +
+        'add its reason to e2e/required-tests.json in the same PR.'
     );
     process.exit(1);
   }
   console.log(
-    `✓ gate tes wajib E2E (${project}${coreFiles ? ' — suite inti' : ''}): ` +
-      'semua tes wajib dijalankan, semua skip beralasan dan diizinkan'
+    `✓ E2E required-test gate (${project}${coreFiles ? ' — core suite' : ''}): ` +
+      'all required tests ran, all skips reasoned and allowed'
   );
 }

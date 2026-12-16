@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { test } from 'node:test';
@@ -26,7 +26,7 @@ function tip(overrides: Partial<LiveRefreshTip> = {}): LiveRefreshTip {
   };
 }
 
-test('family tanpa token hidup → session_ended, bukan alarm hijack', () => {
+test('family with no live token → session_ended, not a hijack alarm', () => {
   assert.equal(
     classifyRefreshReplay({ presentedId: 'presented-id', tip: null, now: NOW }),
     'session_ended',
@@ -36,14 +36,14 @@ test('family tanpa token hidup → session_ended, bukan alarm hijack', () => {
   assert.match(err.message, /Session has ended/);
 });
 
-test('retry setelah respons rotasi hilang (pendahulu langsung, masih segar) → benign', () => {
+test('retry after a lost rotation response (direct predecessor, still fresh) → benign', () => {
   assert.equal(
     classifyRefreshReplay({ presentedId: 'presented-id', tip: tip(), now: NOW }),
     'benign',
   );
 });
 
-test('di luar jendela toleransi → reuse', () => {
+test('outside the tolerance window → reuse', () => {
   const stale = tip({ createdAt: new Date(NOW - DEFAULT_REFRESH_REPLAY_GRACE_MS - 1) });
   assert.equal(
     classifyRefreshReplay({ presentedId: 'presented-id', tip: stale, now: NOW }),
@@ -51,7 +51,7 @@ test('di luar jendela toleransi → reuse', () => {
   );
 });
 
-test('tip bukan penerus langsung → tetap reuse walau baru dibuat', () => {
+test('tip is not a direct successor → still reuse even if just created', () => {
   assert.equal(
     classifyRefreshReplay({
       presentedId: 'presented-id',
@@ -66,7 +66,7 @@ test('tip bukan penerus langsung → tetap reuse walau baru dibuat', () => {
   );
 });
 
-test('tip dengan createdAt di masa depan tidak dianggap benign (clock skew)', () => {
+test('a tip with a future createdAt is not treated as benign (clock skew)', () => {
   assert.equal(
     classifyRefreshReplay({
       presentedId: 'presented-id',
@@ -103,7 +103,7 @@ function fakeRefreshDb(rows: FakeRow[]): { db: RefreshReplayDb; calls: Array<{ w
   return { db, calls };
 }
 
-test('tip hidup dibaca tanpa filter replacedById, sehingga retry rotasi benar-benar benign', async () => {
+test('the live tip is read without a replacedById filter, so rotation retry is truly benign', async () => {
   const t0 = new Date(NOW - 10_000);
   const t1 = new Date(NOW - 1_000);
   const { db, calls } = fakeRefreshDb([
@@ -120,7 +120,7 @@ test('tip hidup dibaca tanpa filter replacedById, sehingga retry rotasi benar-be
   );
 });
 
-test('rantai sudah maju dua langkah → bukan penerus langsung, tetap reuse', async () => {
+test('chain advanced two steps → not a direct successor, still reuse', async () => {
   const { db } = fakeRefreshDb([
     { id: 'r1', familyId: 'fam', deviceId: 'dev', replacedById: null, createdAt: new Date(NOW - 30_000), revokedAt: new Date(NOW - 20_000) },
     { id: 'r2', familyId: 'fam', deviceId: 'dev', replacedById: 'r1', createdAt: new Date(NOW - 20_000), revokedAt: new Date(NOW - 5_000) },
@@ -135,7 +135,7 @@ test('rantai sudah maju dua langkah → bukan penerus langsung, tetap reuse', as
   );
 });
 
-test('family tanpa token hidup → loader null → session_ended', async () => {
+test('family with no live token → loader null → session_ended', async () => {
   const { db } = fakeRefreshDb([
     { id: 'r1', familyId: 'fam', deviceId: 'dev', replacedById: null, createdAt: new Date(NOW - 10_000), revokedAt: new Date(NOW - 5_000) },
   ]);
@@ -147,7 +147,7 @@ test('family tanpa token hidup → loader null → session_ended', async () => {
   );
 });
 
-test('grace dari env: default saat kosong/invalid, di-clamp ke maksimum', () => {
+test('grace from env: default when empty/invalid, clamped to maximum', () => {
   assert.equal(refreshReplayGraceMs({}), DEFAULT_REFRESH_REPLAY_GRACE_MS);
   assert.equal(refreshReplayGraceMs({ REFRESH_REPLAY_GRACE_MS: '' }), DEFAULT_REFRESH_REPLAY_GRACE_MS);
   assert.equal(refreshReplayGraceMs({ REFRESH_REPLAY_GRACE_MS: 'abc' }), DEFAULT_REFRESH_REPLAY_GRACE_MS);

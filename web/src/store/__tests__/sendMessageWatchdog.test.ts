@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -125,7 +125,7 @@ describe('Optimistic send terminal-state guarantee (H1)', () => {
     vi.useRealTimers();
   });
 
-  it('bubble optimistik berubah ke FAILED bila callback emit tidak pernah fire', async () => {
+  it('optimistic bubble turns FAILED when the emit callback never fires', async () => {
     await useMessageStore.getState().sendMessage(convId, { content: 'hello' });
 
     const msgs = useMessageStore.getState().messages[convId] || [];
@@ -143,7 +143,7 @@ describe('Optimistic send terminal-state guarantee (H1)', () => {
     expect((after as any).error).toBe(true);
   });
 
-  it('push payload disegel ke perangkat yang hanya punya pqPublicKey', async () => {
+  it('push payload is sealed to a device that only has pqPublicKey', async () => {
     conversationParticipants = [
       { id: 'u2', userId: 'u2', devices: [{ id: 'd2', pqPublicKey: 'pq-b64' }] },
     ];

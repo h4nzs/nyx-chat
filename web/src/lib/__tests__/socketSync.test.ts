@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
@@ -43,7 +43,7 @@ beforeEach(() => {
 })
 
 describe('doSyncMessages (reconnect offline sync)', () => {
-  it('memanggil loadMessagesForConversation untuk SEMUA non-burner conversation — termasuk grup tanpa decryptedMetadata (regresi: pesan grup tidak muncul setelah reconnect)', async () => {
+  it('calls loadMessagesForConversation for ALL non-burner conversations — including groups without decryptedMetadata (regression: group messages do not appear after reconnect)', async () => {
     conversations = [
       { id: 'g1', isGroup: true, encryptedMetadata: 'enc', decryptedMetadata: undefined },
       { id: 'c1', isGroup: false },
@@ -58,7 +58,7 @@ describe('doSyncMessages (reconnect offline sync)', () => {
     expect(processOfflineQueue).toHaveBeenCalledTimes(1)
   })
 
-  it('tidak memanggil apa pun bila tidak ada conversation (poll tetap bisa dijalankan lagi)', async () => {
+  it('calls nothing when there are no conversations (polling can still run again)', async () => {
     conversations = []
     await socketListeners.doSyncMessages()
     expect(loadMessagesForConversation).not.toHaveBeenCalled()

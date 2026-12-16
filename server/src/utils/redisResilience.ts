@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // checkRateLimit fails open on Redis errors; an unhandled rejection used to crash the process.
@@ -42,7 +42,7 @@ export function createCheckRateLimit(client: EvalLikeClient): CheckRateLimit {
       return current <= limit;
     } catch (err) {
       console.error(
-        `[RateLimit] Redis eval gagal (fail-open) untuk event ${sanitizeForLog(event)} / user ${sanitizeForLog(userId)}:`,
+        `[RateLimit] Redis eval failed (fail-open) for event ${sanitizeForLog(event)} / user ${sanitizeForLog(userId)}:`,
         err
       );
       return true;
@@ -64,7 +64,7 @@ export async function invalidateActiveDeviceCache(
     await publisher.publish(DEVICE_CACHE_INVALIDATE_CHANNEL, JSON.stringify({ userId }));
   } catch (err) {
     console.error(
-      `[RedisResilience] Gagal mengirim invalidasi active-device untuk ${sanitizeForLog(userId)}:`,
+      `[RedisResilience] Failed to send active-device invalidation for ${sanitizeForLog(userId)}:`,
       err
     );
   }

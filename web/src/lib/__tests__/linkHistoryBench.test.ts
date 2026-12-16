@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { beforeAll, describe, expect, it, vi } from 'vitest';
@@ -58,7 +58,7 @@ beforeAll(async () => {
 });
 
 describe('linkHistoryBench: fixture', () => {
-  it('deterministik dan berbentuk objek domain', () => {
+  it('deterministic and shaped like domain objects', () => {
     const a = generateHistoryFixture({ messageCount: 5 });
     const b = generateHistoryFixture({ messageCount: 5 });
 
@@ -70,8 +70,8 @@ describe('linkHistoryBench: fixture', () => {
   });
 });
 
-describe('linkHistoryBench: laporan', () => {
-  it('formatLinkHistoryBenchmark memuat jumlah pesan, ukuran, dan integritas', () => {
+describe('linkHistoryBench: report', () => {
+  it('formatLinkHistoryBenchmark includes message count, size, and integrity', () => {
     const text = formatLinkHistoryBenchmark({
       messageCount: 10_000,
       totalRecords: 10_300,
@@ -82,15 +82,15 @@ describe('linkHistoryBench: laporan', () => {
       integrity: { importedRecords: 10_300, importedMessages: 10_000, matches: true },
     });
 
-    expect(text).toContain('10,000 pesan');
-    expect(text).toContain('10,300 catatan');
+    expect(text).toContain('10,000 messages');
+    expect(text).toContain('10,300 records');
     expect(text).toContain('4.00 MB');
     expect(text).toContain('OK');
   });
 });
 
-describe('linkHistoryBench: ekspor/impor', () => {
-  it(`roundtrip ${MESSAGE_COUNT} pesan (waktu + puncak memori)`, async () => {
+describe('linkHistoryBench: export/import', () => {
+  it(`roundtrip ${MESSAGE_COUNT} messages (time + peak memory)`, async () => {
     const result = await runLinkHistoryBenchmark({
       messageCount: MESSAGE_COUNT,
       sodium: sodium as unknown as BenchSodium,

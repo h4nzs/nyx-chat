@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { CALL_RELAY_TOKEN_PATTERN } from '@nyx/shared';
@@ -36,7 +36,7 @@ export async function ensureCallRelayTokens(userIds: string[]): Promise<void> {
       if (isCallRelayToken(token)) remember(userId, token);
     }
   } catch (e) {
-    console.warn('[CallRelay] Gagal mengambil alamat relay panggilan:', e);
+    console.warn('[CallRelay] Failed to fetch the call relay address:', e);
   }
 }
 
@@ -63,7 +63,7 @@ export async function userIdForCallRelayToken(token: unknown): Promise<string | 
       return userId;
     }
   } catch (e) {
-    console.warn('[CallRelay] Gagal menyelesaikan alamat relay panggilan:', e);
+    console.warn('[CallRelay] Failed to resolve the call relay address:', e);
   }
   return null;
 }

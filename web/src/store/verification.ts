@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { create } from 'zustand';
@@ -70,7 +70,7 @@ async function loadStoredVerifications(): Promise<Record<string, string>> {
       }
     }
   } catch (e) {
-    console.warn('[Verification] Gagal membaca state terenkripsi:', e);
+    console.warn('[Verification] Failed to read the encrypted state:', e);
   }
 
   return {};
@@ -80,7 +80,7 @@ async function persistStoredVerifications(map: Record<string, string>): Promise<
   try {
     await (await getKvStore()).put({ key: KV_KEY, value: await encryptValueAtRest(JSON.stringify(map)) });
   } catch (e) {
-    console.error('[Verification] Gagal menyimpan state verifikasi:', e);
+    console.error('[Verification] Failed to save the verification state:', e);
   }
 }
 
@@ -98,7 +98,7 @@ async function collectKtUnavailable(conversations: Conversation[]): Promise<Reco
       if (byPeer.has(String(getParticipantUserId(peer)))) unavailable[convo.id] = true;
     }
   } catch (e) {
-    console.warn('[Verification] Gagal memuat status log KT:', e);
+    console.warn('[Verification] Failed to load the KT log status:', e);
   }
   return unavailable;
 }
@@ -118,7 +118,7 @@ async function collectIdentityAlerts(conversations: Conversation[]): Promise<Rec
       if (found) alerts[convo.id] = found;
     }
   } catch (e) {
-    console.warn('[Verification] Gagal memuat alert identitas:', e);
+    console.warn('[Verification] Failed to load identity alerts:', e);
   }
   return alerts;
 }
@@ -170,7 +170,7 @@ export const useVerificationStore = create<VerificationState>((set) => ({
       if (peerUserId) {
         const accepted = await acceptPendingPeerIdentity(peerUserId);
         if (accepted) {
-          console.info('[Verification] Kunci identitas baru diterima setelah verifikasi safety number.');
+          console.info('[Verification] New identity key accepted after safety number verification.');
         }
       }
     })();

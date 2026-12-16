@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { test } from 'node:test';
@@ -28,9 +28,9 @@ function fakeRedis () {
     },
     async set (key: string, value: string, options: { EX: number; NX: true }): Promise<string | null> {
       assert.equal(value, '1');
-      assert.ok(options && typeof options === 'object', 'SET wajib memakai objek opsi');
-      assert.equal(options.NX, true, 'NX wajib: tanpa itu token bisa di-replay');
-      assert.ok(options.EX > 0, 'EX wajib: tanpa itu key tumbuh tanpa batas');
+      assert.ok(options && typeof options === 'object', 'SET must use an options object');
+      assert.equal(options.NX, true, 'NX required: otherwise the token can be replayed');
+      assert.ok(options.EX > 0, 'EX required: otherwise keys grow without bound');
       if (store.has(key)) return null;
       store.set(key, value);
       sets.push({ key, ttl: options.EX });
@@ -40,7 +40,7 @@ function fakeRedis () {
   return { redis, store, sets };
 }
 
-test('privacy pass: komitmen diterbitkan, token hanya sah di percakapan asalnya', async () => {
+test('privacy pass: commitment issued, token valid only in its original conversation', async () => {
   const token = newToken();
   const other = newToken();
   const { redis } = fakeRedis();
@@ -52,11 +52,11 @@ test('privacy pass: komitmen diterbitkan, token hanya sah di percakapan asalnya'
 
   const third = newToken();
   assert.equal(await ppIssueCommitments(redis, 'conv-alpha', [commitmentOf(third)]), 1);
-  assert.equal(await ppRedeemToken(redis, 'conv-beta', third), 'invalid', 'binding percakapan harus gagal');
+  assert.equal(await ppRedeemToken(redis, 'conv-beta', third), 'invalid', 'conversation binding must fail');
   assert.equal(await ppRedeemToken(redis, 'conv-alpha', third), 'ok');
 });
 
-test('privacy pass: token/komitmen tidak pernah tersimpan mentah, TTL 24 jam', async () => {
+test('privacy pass: token/commitment never stored raw, 24 hour TTL', async () => {
   const token = newToken();
   const commitment = commitmentOf(token);
   const { redis, store, sets } = fakeRedis();
@@ -66,13 +66,13 @@ test('privacy pass: token/komitmen tidak pernah tersimpan mentah, TTL 24 jam', a
 
   assert.deepEqual(sets.map((entry) => entry.ttl), [PP_TOKEN_TTL_SEC, PP_TOKEN_TTL_SEC]);
   for (const key of store.keys()) {
-    assert.equal(key.includes(token), false, 'key tidak boleh memuat token');
-    assert.equal(key.includes(commitment), false, 'key tidak boleh memuat komitmen');
+    assert.equal(key.includes(token), false, 'the key must not contain the token');
+    assert.equal(key.includes(commitment), false, 'the key must not contain the commitment');
     assert.match(key, /^pp:(issued|spent):[a-f0-9]{64}$/);
   }
 });
 
-test('privacy pass: token yang tidak pernah diterbitkan / rusak ditolak', async () => {
+test('privacy pass: never-issued / corrupt tokens rejected', async () => {
   const { redis } = fakeRedis();
   const token = newToken();
   assert.equal(await ppRedeemToken(redis, 'conv-alpha', token), 'invalid');
@@ -83,13 +83,13 @@ test('privacy pass: token yang tidak pernah diterbitkan / rusak ditolak', async 
   assert.equal(ppCommitmentForToken('not-a-token'), null);
 });
 
-test('privacy pass: komitmen duplikat / tidak sah tidak diterbitkan setengah jadi', async () => {
+test('privacy pass: duplicate / invalid commitments are not half-issued', async () => {
   const token = newToken();
   const commitment = commitmentOf(token);
   const { redis } = fakeRedis();
 
   assert.equal(await ppIssueCommitments(redis, 'conv-alpha', [commitment]), 1);
-  assert.equal(await ppIssueCommitments(redis, 'conv-alpha', [commitment]), 0, 'duplikat tidak diterima lagi');
+  assert.equal(await ppIssueCommitments(redis, 'conv-alpha', [commitment]), 0, 'duplicates are no longer accepted');
   await assert.rejects(
     () => ppIssueCommitments(redis, 'conv-alpha', ['AAAA']),
     /PP_INVALID_COMMITMENT/,

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // The seed never enters the DB; a dump alone cannot evaluate guesses.
@@ -28,7 +28,7 @@ function deriveSeed(): { source: string; seed: Uint8Array } {
   if (explicit) {
     const seed = Buffer.from(explicit, 'base64url');
     if (seed.length !== SEED_BYTES || seed.toString('base64url') !== explicit) {
-      throw new Error('NYX_OPRF_SEED harus base64url dari tepat 32 byte');
+      throw new Error('NYX_OPRF_SEED must be base64url of exactly 32 bytes');
     }
     return { source: `explicit:${explicit}`, seed: new Uint8Array(seed) };
   }

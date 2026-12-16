@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
@@ -68,7 +68,7 @@ function controlPayload(type: string, extra: Record<string, unknown> = {}): stri
   return JSON.stringify({ type, ...extra })
 }
 
-describe('preview daftar chat — pesan kontrol tidak boleh menimpanya', () => {
+describe('chat list preview — control messages must not overwrite it', () => {
   beforeEach(() => {
     useConversationStore.setState({
       conversations: [{
@@ -85,13 +85,13 @@ describe('preview daftar chat — pesan kontrol tidak boleh menimpanya', () => {
     } as never)
   })
 
-  it('pesan nyata mengisi preview', () => {
+  it('a real message fills the preview', () => {
     useConversationStore.getState().updateConversationLastMessage(convId, makeMessage('real', 'halo', 1))
     expect(findConv().lastMessage?.preview).toBe('halo')
     expect(findConv().unreadCount).toBe(1)
   })
 
-  it('CALL_INIT / GHOST_SYNC setelah pesan nyata → preview TIDAK dikosongkan, unread tidak naik', () => {
+  it('CALL_INIT / GHOST_SYNC after a real message → preview is NOT emptied, unread does not rise', () => {
     useConversationStore.getState().updateConversationLastMessage(convId, makeMessage('real-2', 'halo', 10))
 
     useConversationStore.getState().updateConversationLastMessage(
@@ -109,19 +109,19 @@ describe('preview daftar chat — pesan kontrol tidak boleh menimpanya', () => {
     expect(conv.unreadCount).toBe(1)
   })
 
-  it('PROFILE_SYNC tidak membocorkan payload JSON ke daftar chat', () => {
+  it('PROFILE_SYNC does not leak JSON payload to the chat list', () => {
     useConversationStore.getState().updateConversationLastMessage(convId, makeMessage('real', 'halo', 1))
     useConversationStore.getState().updateConversationLastMessage(
       convId,
-      makeMessage('profile', controlPayload('PROFILE_SYNC', { profileKey: 'RAHASIA' }), 2),
+      makeMessage('profile', controlPayload('PROFILE_SYNC', { profileKey: 'SECRET' }), 2),
     )
 
     const conv = findConv()
     expect(conv.lastMessage?.id).toBe('real')
-    expect(JSON.stringify(conv.lastMessage)).not.toContain('RAHASIA')
+    expect(JSON.stringify(conv.lastMessage)).not.toContain('SECRET')
   })
 
-  it('UNSEND atas pesan preview → preview dihitung ulang lewat force (bukan payload kontrol)', () => {
+  it('UNSEND on a preview message → preview is recomputed via force (not a control payload)', () => {
     useConversationStore.getState().updateConversationLastMessage(convId, makeMessage('real', 'halo', 1))
     useConversationStore.getState().updateConversationLastMessage(
       convId,
@@ -133,7 +133,7 @@ describe('preview daftar chat — pesan kontrol tidak boleh menimpanya', () => {
     expect(findConv().lastMessage).toBeNull()
   })
 
-  it('forceConversationLastMessage menolak pesan kontrol (tidak pernah jadi preview)', () => {
+  it('forceConversationLastMessage rejects control messages (never become a preview)', () => {
     useConversationStore.getState().forceConversationLastMessage(
       convId,
       makeMessage('ghost', controlPayload('GHOST_SYNC'), 5),
@@ -141,7 +141,7 @@ describe('preview daftar chat — pesan kontrol tidak boleh menimpanya', () => {
     expect(findConv().lastMessage).toBeNull()
   })
 
-  it('pesan "silent" bertipe teks tetap menjadi preview (memang terlihat)', () => {
+  it('message "silent" text type still becomes the preview (it is visible)', () => {
     useConversationStore.getState().updateConversationLastMessage(
       convId,
       makeMessage('silent-text', controlPayload('silent', { text: 'psst' }), 1),
@@ -150,13 +150,13 @@ describe('preview daftar chat — pesan kontrol tidak boleh menimpanya', () => {
   })
 })
 
-describe('preview daftar chat — pesan yang tiba sebelum percakapannya ada', () => {
+describe('chat list preview — messages that arrive before their conversation exists', () => {
   beforeEach(() => {
     useConversationStore.setState({ conversations: [], activeId: null } as never)
   })
 
-  it('preview disimpan dan dipakai saat conversation:new tiba (tidak hilang sampai sync)', async () => {
-    const incoming = makeMessage('first', 'pesan pertama', 1)
+  it('the preview is stored and used when conversation:new arrives (not lost until sync)', async () => {
+    const incoming = makeMessage('first', 'first message', 1)
 
     useConversationStore.getState().updateConversationLastMessage(convId, incoming)
     expect(useConversationStore.getState().conversations).toHaveLength(0)
@@ -174,7 +174,7 @@ describe('preview daftar chat — pesan yang tiba sebelum percakapannya ada', ()
 
     const conv = useConversationStore.getState().conversations.find(c => c.id === convId)!
     expect(conv.lastMessage?.id).toBe('first')
-    expect(conv.lastMessage?.preview).toBe('pesan pertama')
+    expect(conv.lastMessage?.preview).toBe('first message')
     await vi.waitFor(() => expect(shadowVault.saveConversation).toHaveBeenCalled())
   })
 })

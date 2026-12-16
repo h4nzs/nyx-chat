@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import {
@@ -222,13 +222,13 @@ export const FUZZ_TARGETS: ReadonlyArray<FuzzTarget> = [
       for (const parsed of [fromBytes, fromText]) {
         if (parsed === null) continue;
         if (!Number.isInteger(parsed.v) || parsed.v < 1 || parsed.v > 65535) {
-          throw new Error(`hello.v di luar batas: ${String(parsed.v)}`);
+          throw new Error(`hello.v out of range: ${String(parsed.v)}`);
         }
         if (!Array.isArray(parsed.caps) || parsed.caps.length > 32) {
-          throw new Error(`hello.caps tidak sah: ${JSON.stringify(parsed.caps).slice(0, 80)}`);
+          throw new Error(`hello.caps is invalid: ${JSON.stringify(parsed.caps).slice(0, 80)}`);
         }
         if (parsed.caps.some((cap) => typeof cap !== 'string' || cap.length === 0 || cap.length > 64)) {
-          throw new Error(`hello cap tidak sah: ${JSON.stringify(parsed.caps).slice(0, 80)}`);
+          throw new Error(`hello cap is invalid: ${JSON.stringify(parsed.caps).slice(0, 80)}`);
         }
       }
     },
@@ -248,7 +248,7 @@ export const FUZZ_TARGETS: ReadonlyArray<FuzzTarget> = [
     run: (input) =>
       assertOnlyBackupFormatError('unpadBackupPayload', () => {
         const payload = unpadBackupPayload(input);
-        if (payload.length > input.length) throw new Error('payload lebih panjang dari input');
+        if (payload.length > input.length) throw new Error('payload is longer than the input');
       }),
   },
   {
@@ -260,7 +260,7 @@ export const FUZZ_TARGETS: ReadonlyArray<FuzzTarget> = [
         const parsed = parseBackupArchive(input, key, crypto);
         const known = new Set<number>(Object.values(BackupFrameType) as number[]);
         for (const frame of parsed.frames) {
-          if (!known.has(frame.type)) throw new Error(`tipe frame tidak dikenal: ${String(frame.type)}`);
+          if (!known.has(frame.type)) throw new Error(`unknown frame type: ${String(frame.type)}`);
         }
         if (parsed.formatVersion !== 1) throw new Error(`formatVersion ${parsed.formatVersion}`);
         if (parsed.salt.length !== BACKUP_SALT_BYTES) throw new Error(`salt ${parsed.salt.length} byte`);
@@ -323,7 +323,7 @@ export function runParserFuzz(
       }
 
       if (options.progressEvery && i > 0 && i % options.progressEvery === 0) {
-        console.log(`[fuzz] ${target.name}: ${i} iterasi, ${report.crashes.length} temuan`);
+        console.log(`[fuzz] ${target.name}: ${i} iterations, ${report.crashes.length} findings`);
       }
     }
 
@@ -342,13 +342,13 @@ export function runParserFuzz(
 
 export function formatFuzzReport(report: FuzzReport): string {
   const lines = [
-    `[fuzz] parsers: ${report.iterationsPerTarget} iterasi/target dalam ${report.ms} ms (seed 0x${report.seed.toString(16)})`,
+    `[fuzz] parsers: ${report.iterationsPerTarget} iterations/target in ${report.ms} ms (seed 0x${report.seed.toString(16)})`,
   ];
   for (const target of report.targets) {
-    lines.push(`  - ${target.name}: ${target.iterations} iterasi, ${target.crashes.length} temuan`);
+    lines.push(`  - ${target.name}: ${target.iterations} iterations, ${target.crashes.length} findings`);
     for (const crash of target.crashes) {
       lines.push(
-        `      ✖ seed=0x${crash.seed.toString(16)} iter=${crash.iteration} ${crash.errorName}: ${crash.errorMessage}\n        input(${crash.inputLength}B)=${crash.inputHex || '(kosong)'}`
+        `      ✖ seed=0x${crash.seed.toString(16)} iter=${crash.iteration} ${crash.errorName}: ${crash.errorMessage}\n        input(${crash.inputLength}B)=${crash.inputHex || '(empty)'}`
       );
     }
   }

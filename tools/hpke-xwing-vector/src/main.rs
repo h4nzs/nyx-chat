@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 //
 // Cross-implementation vector generator for OHTTP + HPKE X-Wing.
@@ -114,7 +114,7 @@ fn length_prefixed(bytes: &[u8]) -> Vec<u8> {
 fn binary_http_request() -> Vec<u8> {
     let method = b"GET";
     let scheme = b"https";
-    let authority = b"nyx-app.my.id";
+    let authority = b"nyx.example";
     let path = b"/api/users/search?q=xwing-vector";
     let mut fields = Vec::new();
     fields.extend(length_prefixed(b"accept"));

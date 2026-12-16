@@ -34,7 +34,7 @@ ARTIFACTS="${NYX_WASM_ARTIFACTS:-$DEFAULT_ARTIFACTS}"
 say_error() {
   # A GitHub annotation on Actions, a plain message locally.
   printf '::error file=%s::%s\n' "$1" "$2"
-  printf 'GUARD GAGAL: %s\n' "$2" >&2
+  printf 'GUARD FAILED: %s\n' "$2" >&2
 }
 
 failed=0
@@ -58,14 +58,14 @@ if [[ -f "$MANIFEST_PATH" ]] && command -v node >/dev/null 2>&1; then
     for (const a of m.artifacts ?? []) console.log(`${a.path}\t${a.sha256}`);
   ')
 else
-  echo "peringatan: packages/wasm-artifacts.json tidak terbaca (atau node tidak ada) — verifikasi HASH dilewati." >&2
+  echo "warning: packages/wasm-artifacts.json is not readable (or node is missing) — HASH verification skipped." >&2
 fi
 
 for entry in $ARTIFACTS; do
   path="${entry%%:*}"
   minimum="${entry##*:}"
   if [[ "$path" == "$minimum" ]]; then
-    echo "entri tidak valid (butuh path:ukuran_minimum): $entry" >&2
+    echo "invalid entry (needs path:minimum_size): $entry" >&2
     failed=1
     continue
   fi
@@ -73,14 +73,14 @@ for entry in $ARTIFACTS; do
   checked=$((checked + 1))
 
   if [[ ! -f "$path" ]]; then
-    say_error "$path" "$path hilang dari working tree — jalankan build.sh paketnya lalu commit artefaknya (bukan hanya pembungkusnya)."
+    say_error "$path" "$path is missing from the working tree — run the package build.sh then commit its artifact (not just the wrapper)."
     failed=1
     continue
   fi
 
   size="$(wc -c < "$path" | tr -d '[:space:]')"
   if [[ "$size" -lt "$minimum" ]]; then
-    say_error "$path" "$path hanya $size byte (< $minimum) — artefak kosong/stub/terpotong."
+    say_error "$path" "$path is only $size bytes (< $minimum) — empty/stub/truncated artifact."
     failed=1
     continue
   fi
@@ -89,7 +89,7 @@ for entry in $ARTIFACTS; do
   # was the real cause of a broken CI build on a green dev machine.
   if git rev-parse --git-dir >/dev/null 2>&1; then
     if ! git ls-files --error-unmatch "$path" >/dev/null 2>&1; then
-      say_error "$path" "$path ada di disk tapi TIDAK ter-track git — commit artefaknya (lihat NOTICE + .gitignore pengecualian dist/)."
+      say_error "$path" "$path is on disk but NOT tracked by git — commit the artifact (see NOTICE + the .gitignore dist/ exception)."
       failed=1
       continue
     fi
@@ -103,34 +103,33 @@ for entry in $ARTIFACTS; do
       # Never use a backtick in this message: inside a double-quoted string it starts
       # command substitution and the message ends up running the 5-minute WASM build
       # before printing anything.
-      say_error "$path" "hash tidak cocok manifest ($actual != ${MANIFEST_SHA[$path]}). Jalankan 'bash scripts/wasm-repro-build.sh --update' lalu commit .wasm + manifest; kalau hash bergeser tanpa perubahan sumber, itu tanda build tidak lagi reprodusibel — perbaiki penyebabnya, jangan cukup perbarui manifest."
+      say_error "$path" "hash does not match the manifest ($actual != ${MANIFEST_SHA[$path]}). Run 'bash scripts/wasm-repro-build.sh --update' then commit the .wasm + manifest; if the hash moves with no source change, the build is no longer reproducible — fix the cause, do not just update the manifest."
       failed=1
       continue
     fi
   fi
 
-  echo "ok: $path ($size byte, ter-track, hash cocok manifest)"
+  echo "ok: $path ($size byte, tracked, hash matches manifest)"
 done
 
 if [[ "$checked" -eq 0 ]]; then
-  echo "tidak ada artefak yang diperiksa — daftar NYX_WASM_ARTIFACTS kosong?" >&2
+  echo "no artifact was checked — is the NYX_WASM_ARTIFACTS list empty?" >&2
   exit 1
 fi
 
 if [[ "$failed" -ne 0 ]]; then
   cat >&2 <<'EOF'
 
-Perbaikan (sumber Signal ter-vendor di repo; pin di NOTICE):
-  bash scripts/wasm-repro-build.sh --update    # bangun ulang DI ROOT KANONIK + tulis manifest
-lalu commit `packages/*/dist/*.wasm` + `packages/wasm-artifacts.json` dalam SATU commit.
+Fix (Signal source is vendored in the repo; pin in NOTICE):
+  bash scripts/wasm-repro-build.sh --update    # rebuild IN THE CANONICAL ROOT + write the manifest
+then commit `packages/*/dist/*.wasm` + `packages/wasm-artifacts.json` in ONE commit.
 
-Hash harus dibangun di root kanonik (`/tmp/nyx-wasm-repro`): unit hash cargo memuat
-path paket, jadi build dari direktori lain menghasilkan simbol termangled yang
-berbeda walau kode-nya identik. Job CI `wasm` membangun ulang dari `vendor/` dan
-membandingkan hash — itu bukti bahwa biner yang dikirim ke browser berasal dari
-sumber yang tertinjau.
+Hashes must be built in the canonical root (`/tmp/nyx-wasm-repro`): the cargo hash unit
+contains the package path, so a build from another directory yields different mangled
+symbols even for identical code. The `wasm` CI job rebuilds from `vendor/` and compares
+the hash — that proves the binary sent to the browser came from reviewed source.
 EOF
   exit 1
 fi
 
-echo "semua artefak WASM ter-commit dan wajar ($checked diperiksa)."
+echo "every WASM artifact is committed and sane ($checked checked)."

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -78,8 +78,8 @@ beforeEach(() => {
 });
 
 describe('BackupRestoreModal', () => {
-  it('menolak berkas asing tanpa memanggil restore', async () => {
-    readBackupFile.mockRejectedValue(new Error('Bukan berkas backup NYX'));
+  it('rejects a foreign file without calling restore', async () => {
+    readBackupFile.mockRejectedValue(new Error('Not a NYX backup file'));
 
     render(<BackupRestoreModal isOpen onClose={() => {}} />);
     chooseFile('random.bin');
@@ -90,7 +90,7 @@ describe('BackupRestoreModal', () => {
     expect(openFramedBackupWithPhrase).not.toHaveBeenCalled();
   });
 
-  it('tombol Restore non-aktif sampai ada berkas dan phrase', async () => {
+  it('Restore button is inactive until a file and phrase are present', async () => {
     readBackupFile.mockResolvedValue(new Uint8Array([0x4e, 0x59, 0x58, 0x42]));
 
     render(<BackupRestoreModal isOpen onClose={() => {}} />);
@@ -104,7 +104,7 @@ describe('BackupRestoreModal', () => {
     expect(restoreButton()).toBeEnabled();
   });
 
-  it('restore menormalkan phrase dan memakai byte arsip yang dibaca', async () => {
+  it('restore normalizes the phrase and uses the archive bytes that were read', async () => {
     const bytes = new Uint8Array([1, 2, 3, 4]);
     readBackupFile.mockResolvedValue(bytes);
     openFramedBackupWithPhrase.mockResolvedValue({ records: 1234, size: 4096, tables: {}, frameCount: 1, formatVersion: 1 });
@@ -131,7 +131,7 @@ describe('BackupRestoreModal', () => {
     expect(toast.success).toHaveBeenCalledTimes(1);
   });
 
-  it('ambil dari awan → byte arsip dari R2 dipakai jalur restore yang sama', async () => {
+  it('fetch from cloud → archive bytes from R2 use the same restore path', async () => {
     const cloudBytes = new Uint8Array([0x4e, 0x59, 0x58, 0x42, 9]);
     downloadCloudBackup.mockResolvedValue(cloudBytes);
     openFramedBackupWithPhrase.mockResolvedValue({ records: 5, size: 12, tables: {}, frameCount: 1, formatVersion: 1 });
@@ -150,7 +150,7 @@ describe('BackupRestoreModal', () => {
     expect(toast.success).toHaveBeenCalledTimes(1);
   });
 
-  it('awan tanpa backup (404) → pesan khusus, restore tidak dijalankan', async () => {
+  it('cloud without backup (404) → specific message, restore is not run', async () => {
     downloadCloudBackup.mockRejectedValue(new ApiError(404, 'No cloud backup found'));
 
     render(<BackupRestoreModal isOpen onClose={() => {}} />);
@@ -163,9 +163,9 @@ describe('BackupRestoreModal', () => {
     expect(openFramedBackupWithPhrase).not.toHaveBeenCalled();
   });
 
-  it('phrase salah → error tampil, tanpa klaim sukses', async () => {
+  it('wrong phrase → error is shown, with no success claim', async () => {
     readBackupFile.mockResolvedValue(new Uint8Array([1, 2, 3, 4]));
-    openFramedBackupWithPhrase.mockRejectedValue(new Error('Autentikasi frame gagal (tamper atau kunci salah)'));
+    openFramedBackupWithPhrase.mockRejectedValue(new Error('Frame authentication failed (tamper or wrong key)'));
 
     render(<BackupRestoreModal isOpen onClose={() => {}} />);
     chooseFile();

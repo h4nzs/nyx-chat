@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, it } from 'vitest';
@@ -23,7 +23,7 @@ function nonceCiphertext(): Uint8Array {
 }
 
 describe('group v4 (ML-DSA-65) message signature framing', () => {
-  it('menandatangani dan memverifikasi dengan framing u32(n)||nonce||ct', () => {
+  it('signs and verifies with u32(n)||nonce||ct framing', () => {
     const { publicKey, secretKey } = mlDsaKeygen(SEED);
     const dataToSign = frame(0, nonceCiphertext());
     const signature = mlDsaSign(dataToSign, secretKey, PQ_V2_DOMAINS.GROUP);
@@ -31,7 +31,7 @@ describe('group v4 (ML-DSA-65) message signature framing', () => {
     expect(mlDsaVerify(signature, dataToSign, publicKey, PQ_V2_DOMAINS.GROUP)).toBe(true);
   });
 
-  it('menolak bila nilai n (counter) berubah', () => {
+  it('rejects when the n value (counter) changes', () => {
     const { publicKey, secretKey } = mlDsaKeygen(SEED);
     const body = nonceCiphertext();
     const signature = mlDsaSign(frame(3, body), secretKey, PQ_V2_DOMAINS.GROUP);
@@ -39,7 +39,7 @@ describe('group v4 (ML-DSA-65) message signature framing', () => {
     expect(mlDsaVerify(signature, frame(4, body), publicKey, PQ_V2_DOMAINS.GROUP)).toBe(false);
   });
 
-  it('menolak bila ciphertext berubah', () => {
+  it('rejects when the ciphertext changes', () => {
     const { publicKey, secretKey } = mlDsaKeygen(SEED);
     const signature = mlDsaSign(frame(1, nonceCiphertext()), secretKey, PQ_V2_DOMAINS.GROUP);
     const tampered = nonceCiphertext();
@@ -49,7 +49,7 @@ describe('group v4 (ML-DSA-65) message signature framing', () => {
     expect(mlDsaVerify(signature, frame(1, tampered), publicKey, PQ_V2_DOMAINS.GROUP)).toBe(false);
   });
 
-  it('domain GROUP terpisah dari domain lain', () => {
+  it('GROUP domain is separate from other domains', () => {
     const { publicKey, secretKey } = mlDsaKeygen(SEED);
     const data = frame(0, nonceCiphertext());
     const signature = mlDsaSign(data, secretKey, PQ_V2_DOMAINS.GROUP);

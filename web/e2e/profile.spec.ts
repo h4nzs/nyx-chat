@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import {test, expect} from '@playwright/test';
@@ -37,7 +37,7 @@ test.describe('Profile & Identity Settings', () => {
         const initials = await page.getByText('UG', { exact: true }).first().isVisible().catch(() => false);
         return initials;
       },
-      { timeout: 45000, message: 'Avatar initials "UG" harus muncul setelah update profil' }
+      { timeout: 45000, message: 'Avatar initials "UG" must appear after the profile update' }
     ).toBe(true);
   });
 });

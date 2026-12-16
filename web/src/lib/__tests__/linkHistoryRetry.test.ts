@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -43,8 +43,8 @@ beforeEach(() => {
   resetLinkHistoryRetryStateForTests();
 });
 
-describe('penanda impor riwayat', () => {
-  it('mark → pending, clear → tidak pending', async () => {
+describe('history import marker', () => {
+  it('mark → pending, clear → not pending', async () => {
     await markHistoryImportPending();
     expect(kv.get(HISTORY_RETRY_KEY)).toBe(true);
     expect(await hasPendingHistoryImport()).toBe(true);
@@ -55,13 +55,13 @@ describe('penanda impor riwayat', () => {
 });
 
 describe('retryLinkedHistory', () => {
-  it('tidak menyentuh server bila tidak ada penanda', async () => {
+  it('does not touch the server when there is no marker', async () => {
     const outcome = await retryLinkedHistory();
     expect(outcome).toEqual({ status: 'idle' });
     expect(receive).not.toHaveBeenCalled();
   });
 
-  it('impor sukses menghapus penanda dan meneruskan progres', async () => {
+  it('successful import clears the marker and forwards progress', async () => {
     await markHistoryImportPending();
     const onProgress = vi.fn();
     receive.mockResolvedValue({ records: 7, messages: 5, size: 2048 });
@@ -74,7 +74,7 @@ describe('retryLinkedHistory', () => {
     expect(await hasPendingHistoryImport()).toBe(false);
   });
 
-  it('server tanpa arsip (null) dianggap selesai — penanda dibersihkan', async () => {
+  it('server with no archive (null) is treated as done — the marker is cleared', async () => {
     await markHistoryImportPending();
     receive.mockResolvedValue(null);
 
@@ -84,7 +84,7 @@ describe('retryLinkedHistory', () => {
     expect(await hasPendingHistoryImport()).toBe(false);
   });
 
-  it('kegagalan mempertahankan penanda supaya bisa dicoba lagi', async () => {
+  it('failure keeps the marker so it can be retried', async () => {
     await markHistoryImportPending();
     const error = new Error('offline');
     receive.mockRejectedValue(error);
@@ -95,7 +95,7 @@ describe('retryLinkedHistory', () => {
     expect(await hasPendingHistoryImport()).toBe(true);
   });
 
-  it('dua percobaan bersamaan hanya mengunduh sekali', async () => {
+  it('two concurrent attempts download only once', async () => {
     await markHistoryImportPending();
     let release: (value: unknown) => void = () => {};
     receive.mockReturnValue(new Promise((resolve) => { release = resolve; }));
@@ -111,7 +111,7 @@ describe('retryLinkedHistory', () => {
 });
 
 describe('autoRetryLinkedHistory', () => {
-  it('hanya mencoba sekali per app start', async () => {
+  it('tries only once per app start', async () => {
     await markHistoryImportPending();
     receive.mockRejectedValue(new Error('offline'));
 

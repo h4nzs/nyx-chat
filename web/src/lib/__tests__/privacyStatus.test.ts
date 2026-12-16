@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, it, vi } from 'vitest';
@@ -16,25 +16,25 @@ const byId = (list: PrivacyLayerStatus[], id: PrivacyLayerStatus['id']) =>
 describe('buildPrivacyStatus', () => {
   const base = { ratchetSending: false, ohttp: false, oprf: false, pir: false };
 
-  it('enkripsi pesan selalu aktif (tidak ada saklar)', () => {
+  it('message encryption is always on (no switch)', () => {
     expect(byId(buildPrivacyStatus(base), 'e2ee').state).toBe('active');
   });
 
-  it('ratchet mengikuti kemampuan mengirim v2', () => {
+  it('the ratchet follows the ability to send v2', () => {
     expect(byId(buildPrivacyStatus(base), 'ratchet').state).toBe('off');
     expect(
       byId(buildPrivacyStatus({ ...base, ratchetSending: true }), 'ratchet').state
     ).toBe('active');
   });
 
-  it('OHTTP paling tinggi "configured" tanpa bukti round-trip tersimpan', () => {
+  it('OHTTP is at most "configured" without stored round-trip evidence', () => {
     expect(byId(buildPrivacyStatus(base), 'ohttp').state).toBe('off');
     expect(byId(buildPrivacyStatus({ ...base, ohttp: true }), 'ohttp').state).toBe(
       'configured'
     );
   });
 
-  it('OHTTP dengan bukti round-trip segar → active, umur dihitung', () => {
+  it('OHTTP with fresh round-trip evidence → active, age is computed', () => {
     const now = Date.UTC(2026, 11, 6, 12, 0, 0);
     const layer = byId(
       buildPrivacyStatus({ ...base, ohttp: true, roundTrips: { ohttp: now - 60_000 }, now }),
@@ -44,7 +44,7 @@ describe('buildPrivacyStatus', () => {
     expect(layer.params).toEqual({ ageMs: 60_000 });
   });
 
-  it('bukti round-trip yang sudah basi tidak boleh mengklaim active', () => {
+  it('stale round-trip evidence must not claim active', () => {
     const now = Date.UTC(2026, 11, 6, 12, 0, 0);
     const stale = now - ROUND_TRIP_FRESH_MS - 1;
     expect(
@@ -53,19 +53,19 @@ describe('buildPrivacyStatus', () => {
     ).toBe('configured');
   });
 
-  it('PIR tanpa OPRF = konfigurasi mustahil → off (bukan aktif)', () => {
+  it('PIR without OPRF = impossible configuration → off (not active)', () => {
     const layer = byId(buildPrivacyStatus({ ...base, pir: true, oprf: false }), 'search');
     expect(layer.state).toBe('off');
     expect(layer.params).toEqual({ pir: 1, oprf: 0 });
   });
 
-  it('OPRF aktif → search configured, PIR dicatat sebagai angka', () => {
+  it('OPRF enabled → search configured, PIR recorded as a number', () => {
     const layer = byId(buildPrivacyStatus({ ...base, oprf: true, pir: true }), 'search');
     expect(layer.state).toBe('configured');
     expect(layer.params).toEqual({ pir: 1, oprf: 1 });
   });
 
-  it('search menjadi active setelah ada bukti PIR di perangkat', () => {
+  it('search becomes active after PIR evidence exists on the device', () => {
     const now = Date.UTC(2026, 11, 6, 12, 0, 0);
     const layer = byId(
       buildPrivacyStatus({ ...base, oprf: true, pir: true, roundTrips: { pir: now - 5_000 }, now }),
@@ -75,7 +75,7 @@ describe('buildPrivacyStatus', () => {
     expect(layer.params).toEqual({ pir: 1, oprf: 1, ageMs: 5_000 });
   });
 
-  it('PIR aktif tetapi hanya ada bukti OPRF → configured, bukan active', () => {
+  it('PIR enabled but only OPRF evidence exists → configured, not active', () => {
     const now = Date.UTC(2026, 11, 6, 12, 0, 0);
     const layer = byId(
       buildPrivacyStatus({ ...base, oprf: true, pir: true, roundTrips: { oprf: now - 5_000 }, now }),
@@ -85,7 +85,7 @@ describe('buildPrivacyStatus', () => {
     expect(layer.params).toEqual({ pir: 1, oprf: 1 });
   });
 
-  it('PIR dimatikan → bukti OPRF cukup untuk menyatakan search active', () => {
+  it('PIR disabled → OPRF evidence is enough to mark search active', () => {
     const now = Date.UTC(2026, 11, 6, 12, 0, 0);
     const layer = byId(
       buildPrivacyStatus({ ...base, oprf: true, pir: false, roundTrips: { oprf: now - 5_000 }, now }),
@@ -95,14 +95,14 @@ describe('buildPrivacyStatus', () => {
     expect(layer.params).toEqual({ pir: 0, oprf: 1, ageMs: 5_000 });
   });
 
-  it('KT tanpa bukti tersimpan → unknown', () => {
+  it('KT without stored evidence → unknown', () => {
     expect(byId(buildPrivacyStatus(base), 'kt').state).toBe('unknown');
     expect(
       byId(buildPrivacyStatus({ ...base, kt: { monitoredKeys: 0 } }), 'kt').state
     ).toBe('unknown');
   });
 
-  it('KT dengan bukti tersimpan → active, umur dihitung dari verifiedAt', () => {
+  it('KT with stored evidence → active, age is computed from verifiedAt', () => {
     const now = Date.UTC(2026, 9, 28, 12, 0, 0);
     const verifiedAt = now - 3_600_000;
     const layer = byId(
@@ -117,7 +117,7 @@ describe('buildPrivacyStatus', () => {
     expect(layer.params).toEqual({ keys: 4, treeSize: 12_345, ageMs: 3_600_000 });
   });
 
-  it('umur tidak pernah negatif walau jam perangkat mundur', () => {
+  it('age is never negative even if the device clock goes backwards', () => {
     const now = 1_000;
     const layer = byId(
       buildPrivacyStatus({ ...base, kt: { monitoredKeys: 1, verifiedAt: now + 5_000 }, now }),
@@ -128,7 +128,7 @@ describe('buildPrivacyStatus', () => {
 });
 
 describe('collectPrivacyStatus', () => {
-  it('memakai sumber yang diinjeksi dan meneruskan bukti KT', async () => {
+  it('uses the injected source and forwards KT evidence', async () => {
     const ratchetSending = vi.fn(() => true);
     const ohttpEnabled = vi.fn(() => false);
     const oprfEnabled = vi.fn(() => true);
@@ -153,7 +153,7 @@ describe('collectPrivacyStatus', () => {
     expect(byId(layers, 'kt').params).toEqual({ keys: 2, treeSize: 7 });
   });
 
-  it('tidak melempar saat pembaca KT gagal (mode privat / IndexedDB mati)', async () => {
+  it('does not throw when the KT reader fails (private mode / IndexedDB down)', async () => {
     const layers = await collectPrivacyStatus({
       ratchetSending: () => false,
       ohttpEnabled: () => false,

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 
@@ -19,7 +19,7 @@ export function relayListenOptions(env: NodeJS.ProcessEnv = process.env): {
   const rawPort = env.RELAY_PORT ?? String(DEFAULT_RELAY_PORT);
   const port = Number.parseInt(rawPort, 10);
   if (!Number.isInteger(port) || port <= 0 || port > 65535) {
-    throw new Error(`RELAY_PORT tidak sah: ${rawPort}`);
+    throw new Error(`invalid RELAY_PORT: ${rawPort}`);
   }
   const host = (env.RELAY_HOST || '127.0.0.1').trim() || '127.0.0.1';
   return { port, host };

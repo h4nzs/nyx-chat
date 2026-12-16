@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { test } from 'node:test';
@@ -102,7 +102,7 @@ function makeCtx() {
   return { ctx, calls };
 }
 
-test('T2 FINAL: distribute_keys ditolak eksplisit (legacy path dihapus; distribusi via group:fulfilled_key)', async () => {
+test('T2 FINAL: distribute_keys explicitly rejected (legacy path removed; distribution via group:fulfilled_key)', async () => {
   const { ctx, calls } = makeCtx();
   await handleKeySync(ctx, 'u-real', 'd1', {
     event: 'messages:distribute_keys',
@@ -115,13 +115,13 @@ test('T2 FINAL: distribute_keys ditolak eksplisit (legacy path dihapus; distribu
   });
 
   const ack = calls.sendJsonToUser.find((c) => (c[2] as { data?: { error?: string } } | undefined)?.data?.error?.includes('distribute_keys removed'));
-  assert.ok(ack, 'ACK error eksplisit harus dikirim (bukan hening)');
-  assert.equal((ack![2] as { data: { ok: boolean } }).data.ok, false, 'ACK = gagal (event tidak lagi didukung)');
+  assert.ok(ack, 'an explicit error ACK must be sent (not silent)');
+  assert.equal((ack![2] as { data: { ok: boolean } }).data.ok, false, 'ACK = failure (event no longer supported)');
   const relay = calls.sendJsonToUser.find((c) => c[0] === 'u2');
-  assert.ok(!relay, 'TIDAK boleh ada relay ke target');
+  assert.ok(!relay, 'there must be NO relay to the target');
 });
 
-test('T2 OFFLINE-KEY: fulfilled_key dipersist sebagai SYSTEM message (penerima offline tetap dapat kunci)', async () => {
+test('T2 OFFLINE-KEY: fulfilled_key is persisted as a SYSTEM message (offline recipients still get the key)', async () => {
   const { ctx, calls } = makeCtx();
   const createdMessages: Record<string, unknown>[] = [];
   const origPrisma = ctx.prisma as unknown as Record<string, unknown>;
@@ -165,15 +165,15 @@ test('T2 OFFLINE-KEY: fulfilled_key dipersist sebagai SYSTEM message (penerima o
   });
 
   const relay = calls.sendJsonToUser.find((c) => c[0] === 'u-b');
-  assert.ok(relay, 'live relay session:new_key harus tetap terkirim');
+  assert.ok(relay, 'live relay session:new_key must still be sent');
   const relayData = (relay![2] as { data: Record<string, unknown> }).data;
-  assert.equal(relayData['senderSigningKeyV2'], 'sig-mldsa65-b64', 'relay membawa kunci verifikasi v2');
+  assert.equal(relayData['senderSigningKeyV2'], 'sig-mldsa65-b64', 'the relay carries the v2 verification key');
 
-  assert.equal(createdMessages.length, 1, 'harus ada 1x message.create (persist)');
+  assert.equal(createdMessages.length, 1, 'there must be 1x message.create (persist)');
   const persisted = createdMessages[0]!;
   assert.equal(persisted['type'], 'SYSTEM');
   assert.equal(persisted['conversationId'], 'c1');
-  assert.equal(persisted['senderId'], 'BBBBBBBBBBBBBBBBBBBBBB', 'senderId = pseudonym, bukan userId auth');
+  assert.equal(persisted['senderId'], 'BBBBBBBBBBBBBBBBBBBBBB', 'senderId = pseudonym, not the auth userId');
   const content = JSON.parse(Buffer.from(persisted['content'] as Uint8Array).toString('utf8')) as {
     type: string;
     key: string;
@@ -182,20 +182,20 @@ test('T2 OFFLINE-KEY: fulfilled_key dipersist sebagai SYSTEM message (penerima o
     targetIdentityKey?: string;
   };
   assert.equal(content.type, 'GROUP_KEY');
-  assert.equal(content.key, 'sealed-envelope-b64', 'envelope utuh (opaque) dipersist');
-  assert.equal(content.senderSigningKeyV2, 'sig-mldsa65-b64', 'content SYSTEM menyimpan kunci v2');
+  assert.equal(content.key, 'sealed-envelope-b64', 'the envelope is persisted intact (opaque)');
+  assert.equal(content.senderSigningKeyV2, 'sig-mldsa65-b64', 'SYSTEM content stores the v2 key');
   assert.ok(
     typeof content.targetDeviceKey === 'string' && content.targetDeviceKey.length > 0,
-    'target device dipertahankan untuk filter penerima'
+    'the target device is kept for recipient filtering'
   );
   assert.ok(
     typeof content.targetIdentityKey === 'string' && content.targetIdentityKey.length > 0,
-    'identity key target dipertahankan untuk filter penerima'
+    'the target identity key is kept for recipient filtering'
   );
-  assert.ok(persisted['expiresAt'] instanceof Date, 'TTL 7d terpasang');
+  assert.ok(persisted['expiresAt'] instanceof Date, '7d TTL is set');
 });
 
-test('T1: unsend grup tanpa deleteSecret ditolak (deleteSecret-only untuk grup)', async () => {
+test('T1: group unsend without deleteSecret is rejected (deleteSecret-only for groups)', async () => {
   const { ctx } = makeCtx();
   (ctx.prisma as unknown as { message: { findUnique: () => unknown; delete: () => Promise<void> } }).message = {
     findUnique: () => ({ conversationId: 'c1', senderId: 'PSEUDO-not-user', deleteSecret: 'secret123' }),
@@ -213,7 +213,7 @@ test('T1: unsend grup tanpa deleteSecret ditolak (deleteSecret-only untuk grup)'
   }));
 });
 
-test('handleKeySync: meneruskan session:request_key ke target lewat emitEventToUser (bukti injeksi)', async () => {
+test('handleKeySync: forwards session:request_key to the target via emitEventToUser (injection proof)', async () => {
   const { ctx, calls } = makeCtx();
   await handleKeySync(ctx, 'u1', 'd1', {
     event: 'session:request_key',
@@ -224,7 +224,7 @@ test('handleKeySync: meneruskan session:request_key ke target lewat emitEventToU
   const call = calls.sendJsonToUser.find(
     (c) => c[1] === TransportOpCode.KEY_SYNC && (c[2] as { event?: string }).event === 'session:request_key'
   );
-  assert.ok(call, 'harus meneruskan session:request_key ke target');
+  assert.ok(call, 'must forward session:request_key to the target');
   assert.equal(call![0], 't1');
 });
 
@@ -234,7 +234,7 @@ test('wiring: message push uses one batch lookup, not one per recipient', () => 
   assert.doesNotMatch(source, /sendPushNotification\(targetId/, 'no per-member lookup');
 });
 
-test('broadcastToUsers: satu publish nyx:downstream dengan user_ids unik', async () => {
+test('broadcastToUsers: one nyx:downstream publish with unique user_ids', async () => {
   const published: Array<{ channel: string; message: string }> = [];
   const original = pubClient.publish;
   (pubClient as unknown as { publish: (channel: string, message: string) => Promise<number> }).publish =
@@ -250,7 +250,7 @@ test('broadcastToUsers: satu publish nyx:downstream dengan user_ids unik', async
       { hi: 'there' },
     );
 
-    assert.equal(published.length, 1, 'satu publish untuk semua penerima');
+    assert.equal(published.length, 1, 'one publish for all recipients');
     assert.equal(published[0]!.channel, 'nyx:downstream');
     const frame = JSON.parse(published[0]!.message) as {
       user_id: string;
@@ -270,15 +270,15 @@ test('broadcastToUsers: satu publish nyx:downstream dengan user_ids unik', async
   }
 });
 
-test('PARITY: handleWebRtcRelay fail-closed untuk token relay tak dikenal (tanpa relay)', async () => {
+test('PARITY: handleWebRtcRelay fails closed for an unknown relay token (no relay)', async () => {
   const { ctx, calls } = makeCtx();
 
-  await handleWebRtcRelay(ctx, 'u1', 'd1', { to: 'token-tak-dikenal', type: 'offer', payload: 'x' }, TransportOpCode.WEBRTC_SIGNAL);
+  await handleWebRtcRelay(ctx, 'u1', 'd1', { to: 'unknown-token', type: 'offer', payload: 'x' }, TransportOpCode.WEBRTC_SIGNAL);
 
-  assert.equal(calls.sendJsonToUser.length, 0, 'token tak dikenal → drop, tidak ada penerusan');
+  assert.equal(calls.sendJsonToUser.length, 0, 'unknown token → drop, no forwarding');
 });
 
-test('T3a singular: pengirim tidak me-receipt pesannya sendiri (senderId === pseudonym)', async () => {
+test('T3a singular: the sender does not receipt their own message (senderId === pseudonym)', async () => {
   const pseudo = 'PSEUDOOWNERMSG000000000';
   const base = makeCtx();
   const upsertCalls: Array<{ userId: string; status: string }> = [];
@@ -305,5 +305,5 @@ test('T3a singular: pengirim tidak me-receipt pesannya sendiri (senderId === pse
     data: { conversationId: 'c1', messageId: 'm1', readerPseudonym: pseudo },
   });
 
-  assert.equal(upsertCalls.length, 0, 'self-read (pengirim = pseudonym yang sama) harus di-skip');
+  assert.equal(upsertCalls.length, 0, 'self-read (sender = same pseudonym) must be skipped');
 });

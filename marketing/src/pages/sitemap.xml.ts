@@ -1,9 +1,9 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { APIRoute } from 'astro';
 
-const BASE = 'https://nyx-app.my.id';
+const BASE = 'https://nyx.example';
 const LOCALES = ['en', 'id', 'es', 'pt-BR'];
 const PAGES = ['', 'privacy', 'help', 'security', 'licensing', 'hall-of-fame'];
 

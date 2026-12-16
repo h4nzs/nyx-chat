@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 package main
@@ -47,7 +47,7 @@ func TestInitializeMembuatConfigDanKunci(t *testing.T) {
 
 	raw, err := os.ReadFile(got.config)
 	if err != nil {
-		t.Fatalf("baca config: %v", err)
+		t.Fatalf("read config: %v", err)
 	}
 	var parsed generatedConfig
 	if err := yaml.Unmarshal(raw, &parsed); err != nil {
@@ -66,23 +66,23 @@ func TestInitializeMembuatConfigDanKunci(t *testing.T) {
 	} {
 		decoded, err := hex.DecodeString(value)
 		if err != nil || len(decoded) != mldsa.PrivateKeySize {
-			t.Fatalf("%s bukan seed 32 byte: %v (%d)", name, err, len(decoded))
+			t.Fatalf("%s is not a 32-byte seed: %v (%d)", name, err, len(decoded))
 		}
 	}
 	public, err := hex.DecodeString(parsed.API.Auditors["auditor-uji"])
 	if err != nil {
-		t.Fatalf("kunci auditor bukan hex: %v", err)
+		t.Fatalf("auditor key is not hex: %v", err)
 	}
 	if _, err := mldsa.NewPublicKey(mldsa.MLDSA65(), public); err != nil {
-		t.Fatalf("kunci auditor tidak sah: %v", err)
+		t.Fatalf("auditor key invalid: %v", err)
 	}
 
 	info, err := os.Stat(got.auditorKey)
 	if err != nil {
-		t.Fatalf("stat kunci auditor: %v", err)
+		t.Fatalf("stat auditor key: %v", err)
 	}
 	if info.Mode().Perm() != 0o600 {
-		t.Fatalf("mode kunci auditor = %04o", info.Mode().Perm())
+		t.Fatalf("auditor key mode = %04o", info.Mode().Perm())
 	}
 	configInfo, err := os.Stat(got.config)
 	if err != nil {
@@ -93,14 +93,14 @@ func TestInitializeMembuatConfigDanKunci(t *testing.T) {
 	}
 	seed, err := os.ReadFile(got.auditorKey)
 	if err != nil {
-		t.Fatalf("baca kunci auditor: %v", err)
+		t.Fatalf("read auditor key: %v", err)
 	}
 	if len(strings.TrimSpace(string(seed))) != mldsa.PrivateKeySize*2 {
-		t.Fatalf("seed auditor bukan 32 byte hex")
+		t.Fatalf("auditor seed is not 32 bytes of hex")
 	}
 
 	if _, err := initialize(opts); err == nil {
-		t.Fatal("initialize kedua seharusnya menolak config yang sudah ada")
+		t.Fatal("second initialize should reject the existing config")
 	}
 }
 
@@ -112,7 +112,7 @@ func TestInitializeForceMenggantiKunci(t *testing.T) {
 		auditorName: "auditor-uji",
 	}
 	if _, err := initialize(opts); err != nil {
-		t.Fatalf("initialize pertama: %v", err)
+		t.Fatalf("first initialize: %v", err)
 	}
 	first, err := os.ReadFile(filepath.Join(opts.configDir, "config.yaml"))
 	if err != nil {
@@ -127,6 +127,6 @@ func TestInitializeForceMenggantiKunci(t *testing.T) {
 		t.Fatal(err)
 	}
 	if string(first) == string(second) {
-		t.Fatal("config tidak berubah setelah -force")
+		t.Fatal("config did not change after -force")
 	}
 }

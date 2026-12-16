@@ -1,5 +1,5 @@
 ---
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 export interface Props {
   title: string;
@@ -14,12 +14,12 @@ const {
   title,
   description,
   canonicalUrl = '/',
-  ogImage = 'https://nyx-app.my.id/pwa-512x512.png',
+  ogImage = 'https://nyx.example/pwa-512x512.png',
   schemaMarkup,
   lang = 'en'
 } = Astro.props;
 
-const BASE = 'https://nyx-app.my.id';
+const BASE = 'https://nyx.example';
 const LOCALES = ['en', 'id', 'es', 'pt-BR'] as const;
 const OG_LOCALE: Record<string, string> = {
   en: 'en_US',

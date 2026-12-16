@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect, beforeEach, vi } from 'vitest'
@@ -81,8 +81,8 @@ beforeEach(() => {
 
 const storedValue = (slot: string): unknown => kv.get(slot)?.value
 
-describe('identifier KT — penyimpanan ter-seal & scoped per user', () => {
-  it('menyimpan ter-seal (bukan plaintext) di slot user aktif', async () => {
+describe('KT identifier — sealed, per-user scoped storage', () => {
+  it('stores sealed (not plaintext) in the active user slot', async () => {
     asUser('user-A')
     await saveKtIdentifier(ID_HASH_A)
 
@@ -93,7 +93,7 @@ describe('identifier KT — penyimpanan ter-seal & scoped per user', () => {
     expect(await getKtIdentifier()).toBe(ID_HASH_A)
   })
 
-  it('akun B tidak mewarisi identifier akun A', async () => {
+  it('account B does not inherit account A\'s identifier', async () => {
     asUser('user-A')
     await saveKtIdentifier(ID_HASH_A)
 
@@ -107,7 +107,7 @@ describe('identifier KT — penyimpanan ter-seal & scoped per user', () => {
     expect(await getKtIdentifier()).toBe(ID_HASH_A)
   })
 
-  it('clearKtIdentifier (logout) hanya membuang slot user aktif', async () => {
+  it('clearKtIdentifier (logout) only drops the active user slot', async () => {
     asUser('user-A')
     await saveKtIdentifier(ID_HASH_A)
     asUser('user-B')
@@ -121,14 +121,14 @@ describe('identifier KT — penyimpanan ter-seal & scoped per user', () => {
     expect(await getKtIdentifier()).toBe(ID_HASH_B)
   })
 
-  it('register: userId eksplisit dipakai saat user belum ada di store', async () => {
+  it('register: explicit userId is used when the user is not yet in the store', async () => {
     fakeAuthState.user = null
     await saveKtIdentifier(ID_HASH_A, 'user-new')
     expect(storedValue('nyx_kt_identifier:user-new')).toBeDefined()
     expect(storedValue('nyx_kt_identifier:anon')).toBeUndefined()
   })
 
-  it('vault terkunci (dekripsi gagal) → undefined, bukan melempar', async () => {
+  it('vault locked (decryption fails) → undefined, does not throw', async () => {
     asUser('user-A')
     await saveKtIdentifier(ID_HASH_A)
     const keychain = await import('../keychainDb')
@@ -138,13 +138,13 @@ describe('identifier KT — penyimpanan ter-seal & scoped per user', () => {
   })
 })
 
-describe('wiring store auth — identifier disimpan & dilampirkan', () => {
+describe('auth store wiring — identifier is stored & attached', () => {
   const authSource = () => readFileSync(path.join(here, '../../store/auth.ts'), 'utf8')
 
-  it('login & register menyimpan identifier, logout membersihkannya', () => {
+  it('login & register store the identifier, logout clears it', () => {
     const source = authSource()
     const saves = source.match(/await saveKtIdentifier\(/g) ?? []
-    expect(saves.length, 'dua jalur: login + register').toBe(2)
+    expect(saves.length, 'two paths: login + register').toBe(2)
     expect(source).toMatch(/await saveKtIdentifier\(usernameHash, res\.user\.id\)/)
     expect(source).toMatch(/await clearKtIdentifier\(\)/)
     const register = source.slice(
@@ -157,7 +157,7 @@ describe('wiring store auth — identifier disimpan & dilampirkan', () => {
     expect(lockApp).not.toMatch(/clearKtIdentifier/)
   })
 
-  it('upload bundle melampirkan identifier hanya bila tersedia', () => {
+  it('upload bundle attaches the identifier only when available', () => {
     const source = authSource()
     expect(source).toMatch(/const ktIdentifier = await getKtIdentifier\(\);/)
     expect(source).toMatch(/\.\.\.\(ktIdentifier \? \{ usernameHash: ktIdentifier \} : \{\}\)/)

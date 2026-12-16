@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -57,7 +57,7 @@ afterEach(() => {
 });
 
 describe('dbBroadcast', () => {
-  it('mengirim id lokal saja pada kanal tetap `nyx-db`', () => {
+  it('sends only local ids on the fixed `nyx-db` channel', () => {
     installFakeChannel();
     broadcastMessagesChanged('conv-1');
     broadcastMessagesChanged(null);
@@ -70,7 +70,7 @@ describe('dbBroadcast', () => {
     ]);
   });
 
-  it('meneruskan hanya pesan berbentuk benar dan berhenti setelah unsubscribe', () => {
+  it('forwards only correctly shaped messages and stops after unsubscribe', () => {
     installFakeChannel();
     const seen: unknown[] = [];
     const stop = onDbBroadcast((event) => seen.push(event));
@@ -80,7 +80,7 @@ describe('dbBroadcast', () => {
     channel.emit({ type: 'messages-changed', conversationId: null });
     channel.emit({ type: 'messages-changed' });
     channel.emit({ type: 'lain', conversationId: 'conv-9' });
-    channel.emit('bukan-objek');
+    channel.emit('not-an-object');
 
     expect(seen).toEqual([
       { type: 'messages-changed', conversationId: 'conv-9' },
@@ -93,7 +93,7 @@ describe('dbBroadcast', () => {
     expect(seen).toHaveLength(2);
   });
 
-  it('tanpa BroadcastChannel: tidak melempar dan subscriber tidak terdaftar', () => {
+  it('without BroadcastChannel: does not throw and no subscriber is registered', () => {
     vi.stubGlobal('BroadcastChannel', undefined);
 
     expect(() => broadcastMessagesChanged('conv-1')).not.toThrow();

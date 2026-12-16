@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import { useCallStore } from '../store/callStore';
 import { api } from './api';
@@ -23,7 +23,7 @@ const getDynamicIceServers = async (): Promise<RTCIceServer[]> => {
     const res = await api<{ iceServers: RTCIceServer[]; stunOnly?: boolean }>('/api/keys/turn');
     if (res && Array.isArray(res.iceServers) && res.iceServers.length > 0) {
       if (res.stunOnly) {
-        console.warn('[WebRTC] Hanya STUN yang tersedia (TURN tidak dikonfigurasi di server) — panggilan mungkin gagal di luar jaringan lokal.');
+        console.warn('[WebRTC] Only STUN is available (TURN is not configured on the server) — calls may fail outside the local network.');
       }
       cachedIceServers = res.iceServers;
       turnCacheExp = Date.now() + (12 * 60 * 60 * 1000);
@@ -33,7 +33,7 @@ const getDynamicIceServers = async (): Promise<RTCIceServer[]> => {
     throw new Error('TURN_NOT_AVAILABLE');
   } catch (err) {
     iceUnavailable = true;
-    console.error('[WebRTC] ICE server tidak tersedia — tanpa TURN hanya kandidat host (LAN) yang bisa dipakai:', err);
+    console.error('[WebRTC] ICE server unavailable — without TURN only host (LAN) candidates can be used:', err);
     return [];
   }
 };
@@ -103,7 +103,7 @@ const sendSecureSignal = async (to: string, type: string, payload: object = {}) 
   }
   const relayToken = await callRelayTokenFor(to);
   if (!relayToken) {
-    console.error(`Cannot send secure signal ${type}: alamat relay tidak tersedia (fail-closed)`);
+    console.error(`Cannot send secure signal ${type}: relay address unavailable (fail-closed)`);
     return;
   }
   try {
@@ -199,7 +199,7 @@ export const startCall = async (to: string, isVideo: boolean, callerProfile: Min
     
     const iceServers = await getDynamicIceServers();
     if (isIceUnavailable()) {
-      import('react-hot-toast').then(m => m.default.error(i18n.t('errors:call_no_turn', 'Server relay panggilan (TURN) tidak tersedia — panggilan mungkin gagal di luar jaringan lokal.')));
+      import('react-hot-toast').then(m => m.default.error(i18n.t('errors:call_no_turn', 'Call relay server (TURN) is unavailable — calls may fail outside the local network.')));
     }
 
     if (conversation.isGroup) {
@@ -291,7 +291,7 @@ export const initWebRTCListeners = () => {
 
     const senderId = await userIdForCallRelayToken(parsed.data.from);
     if (!senderId) {
-        console.warn('[WebRTC] SECURITY BLOCK: Dropping signal dengan alamat relay tidak dikenal.');
+        console.warn('[WebRTC] SECURITY BLOCK: Dropping signal with an unknown relay address.');
         return;
     }
     const data = { ...parsed.data, from: asUserId(senderId) };
@@ -319,7 +319,7 @@ export const initWebRTCListeners = () => {
         if (typeof data.payload === 'string') {
             decryptedPayload = (await decryptCallSignal(data.payload, callKey)) as SignalingPayload;
         } else if (import.meta.env.DEV && typeof data.payload === 'object' && data.payload !== null) {
-            console.warn(`[WebRTC] DEV MODE: Menerima payload tidak terenkripsi untuk tipe ${data.type}`);
+            console.warn(`[WebRTC] DEV MODE: Receiving unencrypted payload for type ${data.type}`);
             decryptedPayload = data.payload as SignalingPayload;
         } else {
             console.warn(`[WebRTC] SECURITY BLOCK: Dropping signal ${data.type} with unencrypted payload.`);

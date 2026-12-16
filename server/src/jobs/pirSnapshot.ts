@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import cron from 'node-cron';
@@ -21,7 +21,7 @@ export function pirDirtyRefreshCron(env: NodeJS.ProcessEnv = process.env): strin
   const raw = env.PIR_DIRTY_REFRESH_CRON?.trim();
   if (!raw) return PIR_DIRTY_REFRESH_CRON;
   if (!cron.validate(raw)) {
-    throw new Error(`PIR: PIR_DIRTY_REFRESH_CRON tidak valid: ${raw}`);
+    throw new Error(`PIR: invalid PIR_DIRTY_REFRESH_CRON: ${raw}`);
   }
   return raw;
 }
@@ -65,7 +65,7 @@ async function collectSources(): Promise<import('../pir/snapshot.js').PirRecordS
 export function loadPirRefreshConfig(env: NodeJS.ProcessEnv = process.env): PirConfig | null {
   if (!isPirEnabled(env)) return null;
   if (!env.PIR_ADMIN_TOKEN?.trim()) {
-    console.warn('[PIR] PIR_ADMIN_TOKEN kosong: refresh shard tidak akan dikirim ke sidecar');
+    console.warn('[PIR] PIR_ADMIN_TOKEN is empty: shard refresh will not be sent to the sidecar');
     return null;
   }
   return loadPirConfig(env);
@@ -98,7 +98,7 @@ export async function refreshPirSnapshotIfDirty(
     built = await pirSnapshotBuiltGeneration(redis);
   } catch (error) {
     console.warn(
-      '[PIR] status penanda tidak terbaca, rebuild interval dilewati:',
+      '[PIR] marker status is unreadable, interval rebuild skipped:',
       error instanceof Error ? error.message : error,
     );
     return { status: 'unknown' };
@@ -110,7 +110,7 @@ export async function refreshPirSnapshotIfDirty(
     await markPirSnapshotBuilt(redis, generation);
   } catch (error) {
     console.warn(
-      '[PIR] gagal mencatat generasi yang sudah dibangun:',
+      '[PIR] failed to record the built generation:',
       error instanceof Error ? error.message : error,
     );
   }
@@ -123,12 +123,12 @@ export function startPirSnapshotRefresher(
 ): boolean {
   const config = loadPirRefreshConfig(env);
   if (!config) {
-    console.log('[PIR] snapshot refresher nonaktif (PIR_ENABLED/PIR_ADMIN_TOKEN belum diatur)');
+    console.log('[PIR] snapshot refresher is inactive (PIR_ENABLED/PIR_ADMIN_TOKEN not set)');
     return false;
   }
   if (!config.shardDir) {
     console.warn(
-      '[PIR] PIR_SHARD_DIR kosong: sidecar yang restart harus menerima rebuild ulang',
+      '[PIR] PIR_SHARD_DIR is empty: a restarted sidecar must receive a full rebuild',
     );
   }
 
@@ -138,14 +138,14 @@ export function startPirSnapshotRefresher(
   const schedule = (cronExpr: string, run: () => Promise<void>) => {
     cron.schedule(cronExpr, () => runWithJobLock('pir-snapshot', 7200, async () => {
       if (running) {
-        console.warn('[PIR] refresh dilewati: putaran sebelumnya masih berjalan');
+        console.warn('[PIR] refresh skipped: the previous round is still running');
         return;
       }
       running = true;
       try {
         await run();
       } catch (error) {
-        console.error('[PIR] refresh gagal:', error instanceof Error ? error.message : error);
+        console.error('[PIR] refresh failed:', error instanceof Error ? error.message : error);
       } finally {
         running = false;
       }
@@ -155,7 +155,7 @@ export function startPirSnapshotRefresher(
   schedule(PIR_REFRESH_CRON, async () => {
     const result = await refreshPirSnapshot(config, deps);
     console.log(
-      `[PIR] shard diperbarui: epoch=${result.epoch} entries=${result.entries} shards=${result.shards} persisted=${result.persisted}`,
+      `[PIR] shard updated: epoch=${result.epoch} entries=${result.entries} shards=${result.shards} persisted=${result.persisted}`,
     );
   });
 
@@ -163,13 +163,13 @@ export function startPirSnapshotRefresher(
     const result = await refreshPirSnapshotIfDirty(config, deps);
     if (result.status === 'rebuilt') {
       console.log(
-        `[PIR] shard diperbarui (perubahan baru): epoch=${result.epoch} entries=${result.entries}`,
+        `[PIR] shard updated (new changes): epoch=${result.epoch} entries=${result.entries}`,
       );
     }
   });
 
   console.log(
-    `[PIR] shard refresher aktif (harian ${PIR_REFRESH_CRON}, perubahan ${dirtyCron})`,
+    `[PIR] shard refresher active (daily ${PIR_REFRESH_CRON}, changes ${dirtyCron})`,
   );
   return true;
 }

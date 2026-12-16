@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { isPlainObject } from '@utils/typeGuards';
@@ -45,7 +45,7 @@ const getPanicRecord = async (): Promise<string | undefined> => {
   try {
     return await keyVault.get<string>(STORAGE_KEYS.PANIC_HASH);
   } catch (e) {
-    console.warn('[KeyStorage] Hash panic password tidak terbaca dari vault IDB:', e);
+    console.warn('[KeyStorage] Panic password hash cannot be read from the IDB vault:', e);
     return undefined;
   }
 };
@@ -234,7 +234,7 @@ export const saveKtIdentifier = async (usernameHash: string, userId?: string): P
   try {
     await set(ktIdentifierSlot(userId ?? ktIdentifierScope()), await sealAtRest(usernameHash));
   } catch (e) {
-    console.warn('[KeyStorage] Identifier KT tidak disimpan (at-rest seal tidak tersedia):', e);
+    console.warn('[KeyStorage] KT identifier not saved (at-rest seal unavailable):', e);
   }
 };
 

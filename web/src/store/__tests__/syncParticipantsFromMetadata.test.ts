@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
@@ -60,14 +60,14 @@ describe('syncParticipantsFromMetadata (T4 roster v3 mirror)', () => {
         {
           id: asConversationId('conv-lain'),
           isGroup: true,
-          participants: [{ id: asUserId('orang-lain'), role: 'MEMBER' }],
+          participants: [{ id: asUserId('other-person'), role: 'MEMBER' }],
         },
       ],
       activeId: null,
     } as never)
   })
 
-  it('mirror roster penuh: role OWNER/ADMIN/MEMBER tersambung ke participants', () => {
+  it('full roster mirror: OWNER/ADMIN/MEMBER roles wired to participants', () => {
     const members: GroupMemberEntry[] = [
       { userId: 'me', role: 'OWNER', joinedAtGeneration: 1 },
       { userId: 'admin-1', role: 'ADMIN', joinedAtGeneration: 1 },
@@ -83,7 +83,7 @@ describe('syncParticipantsFromMetadata (T4 roster v3 mirror)', () => {
     ])
   })
 
-  it('re-sync MEMPERTAHANKAN profile cache anggota lama (name/avatar/encryptedProfile)', () => {
+  it('re-sync KEEPS the profile cache of old members (name/avatar/encryptedProfile)', () => {
     useConversationStore.setState({
       conversations: [
         {
@@ -91,7 +91,7 @@ describe('syncParticipantsFromMetadata (T4 roster v3 mirror)', () => {
           isGroup: true,
           participants: [
             {
-              id: asUserId('peer-lama'),
+              id: asUserId('peer-old'),
               name: 'Budi',
               username: 'budi',
               avatarUrl: 'https://cdn/ava.png',
@@ -105,7 +105,7 @@ describe('syncParticipantsFromMetadata (T4 roster v3 mirror)', () => {
     } as never)
 
     useConversationStore.getState().syncParticipantsFromMetadata(convId, [
-      { userId: 'peer-lama', role: 'ADMIN', joinedAtGeneration: 2 },
+      { userId: 'peer-old', role: 'ADMIN', joinedAtGeneration: 2 },
     ])
 
     const p = findConv().participants[0]!
@@ -116,7 +116,7 @@ describe('syncParticipantsFromMetadata (T4 roster v3 mirror)', () => {
     expect(p.encryptedProfile).toBe('enc-profile')
   })
 
-  it('anggota yang keluar dari roster metadata ikut hilang dari mirror', () => {
+  it('members who leave the metadata roster disappear from the mirror', () => {
     useConversationStore.setState({
       conversations: [
         {
@@ -138,16 +138,16 @@ describe('syncParticipantsFromMetadata (T4 roster v3 mirror)', () => {
     expect(findConv().participants.map(p => p.id)).toEqual([asUserId('me')])
   })
 
-  it('percakapan lain tidak tersentuh', () => {
+  it('other conversations are untouched', () => {
     const lainId = asConversationId('conv-lain')
     useConversationStore.getState().syncParticipantsFromMetadata(convId, [
       { userId: 'me', role: 'OWNER', joinedAtGeneration: 1 },
     ])
     const lain = useConversationStore.getState().conversations.find(c => c.id === lainId)!
-    expect(lain.participants).toEqual([{ id: asUserId('orang-lain'), role: 'MEMBER' }])
+    expect(lain.participants).toEqual([{ id: asUserId('other-person'), role: 'MEMBER' }])
   })
 
-  it('roster korup (entri tanpa userId, role aneh) tetap aman — fail-safe MEMBER', () => {
+  it('corrupt roster (entry without userId, odd role) is still safe — fail-safe MEMBER', () => {
     useConversationStore.getState().syncParticipantsFromMetadata(convId, [
       { userId: 'u1', role: 'HACKER', joinedAtGeneration: 1 },
       { role: 'ADMIN', joinedAtGeneration: 1 },
@@ -159,7 +159,7 @@ describe('syncParticipantsFromMetadata (T4 roster v3 mirror)', () => {
   })
 })
 
-describe('removeParticipant + addParticipants sinkron metadata.members (T4 race fix)', () => {
+describe('removeParticipant + addParticipants sync metadata.members (T4 race fix)', () => {
   beforeEach(() => {
     useConversationStore.setState({
       conversations: [
@@ -187,7 +187,7 @@ describe('removeParticipant + addParticipants sinkron metadata.members (T4 race 
     } as never)
   })
 
-  it('kick: removeParticipant menghapus JUGA dari metadata.members/participants', () => {
+  it('kick: removeParticipant ALSO removes from metadata.members/participants', () => {
     useConversationStore.getState().removeParticipant(convId, 'peer-1')
 
     const conv = findConv()
@@ -198,7 +198,7 @@ describe('removeParticipant + addParticipants sinkron metadata.members (T4 race 
     expect(conv.requiresKeyRotation).toBe(true)
   })
 
-  it('add: addParticipants memasukkan anggota baru ke metadata.members (MEMBER)', () => {
+  it('add: addParticipants puts new members into metadata.members (MEMBER)', () => {
     useConversationStore.getState().addParticipants(convId, [
       { id: asUserId('newbie'), name: '', role: 'MEMBER' },
     ])
@@ -217,7 +217,7 @@ describe('removeParticipant + addParticipants sinkron metadata.members (T4 race 
     expect(meta.participants).toContain('newbie')
   })
 
-  it('add: delivery token invite ikut masuk deliveryTokenMap metadata', () => {
+  it('add: invite delivery token also enters the metadata deliveryTokenMap', () => {
     useConversationStore.getState().addParticipants(
       convId,
       [{ id: asUserId('newbie'), name: '', role: 'MEMBER' }],
@@ -228,7 +228,7 @@ describe('removeParticipant + addParticipants sinkron metadata.members (T4 race 
     expect(meta.deliveryTokenMap?.newbie).toBe('tok-newbie')
   })
 
-  it('add: TIDAK memicu forceRotateGroupSenderKey (rotasi hanya lewat rotateGroupKey eksplisit)', () => {
+  it('add: does NOT trigger forceRotateGroupSenderKey (rotation only via explicit rotateGroupKey)', () => {
     vi.mocked(forceRotateGroupSenderKey).mockClear()
     useConversationStore.getState().addParticipants(convId, [
       { id: asUserId('newbie'), name: '', role: 'MEMBER' },
@@ -237,7 +237,7 @@ describe('removeParticipant + addParticipants sinkron metadata.members (T4 race 
     expect(findConv().requiresKeyRotation).toBe(true)
   })
 
-  it('kick → sync mirror: kicked member TIDAK hidup kembali (regresi utama)', () => {
+  it('kick → sync mirror: a kicked member does NOT come back (main regression)', () => {
     useConversationStore.getState().removeParticipant(convId, 'peer-1')
     const meta = findConv().decryptedMetadata as { members: GroupMemberEntry[] }
     useConversationStore.getState().syncParticipantsFromMetadata(convId, meta.members)

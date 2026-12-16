@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type {DoubleRatchetState, ConversationId, UserId, GroupMemberEntry} from '@nyx/shared';
@@ -101,7 +101,7 @@ export { deleteRatchetSession, deleteSessionKeys };
 
 export async function deleteConversationKeychain(conversationId: string): Promise<void> {
   await deleteSpqrState(conversationId).catch((error) => {
-    console.warn('[SPQR] Gagal menghapus state braid saat menghapus keychain:', error);
+    console.warn('[SPQR] Failed to delete braid state when deleting the keychain:', error);
   });
   await deleteConversationKeychainAtRest(conversationId);
 }
@@ -159,7 +159,7 @@ export async function encryptGroupMetadata(
       const ctBytes = sodium.from_base64(ct, sodium.base64_variants.URLSAFE_NO_PADDING);
       const signingV2 = await useAuthStore.getState().getSigningV2KeyPair();
       if (!signingV2) {
-          throw new Error('Metadata grup wajib signingKeyV2 (PQ-only)');
+          throw new Error('Group metadata requires signingKeyV2 (PQ-only)');
       }
       const { mlDsaSign, PQ_V2_DOMAINS } = await import('@nyx/shared');
       const signature = sodium.to_base64(
@@ -182,7 +182,7 @@ export async function encryptGroupMetadata(
       });
   }
 
-  throw new Error('Cannot encrypt group metadata: sender state lacks chainId/metadataKey (grup v2/v3 wajib)');
+  throw new Error('Cannot encrypt group metadata: sender state lacks chainId/metadataKey (group v2/v3 required)');
 }
 
 export async function decryptGroupMetadata(
@@ -230,7 +230,7 @@ export async function decryptGroupMetadata(
             addCandidate(s);
         }
         if (candidates.length === 0) {
-            console.warn('Group metadata v2: metadataKey era belum tersedia (menunggu distribusi)', wrapper.chainId);
+            console.warn('Group metadata v2: era metadataKey is not available yet (waiting for distribution)', wrapper.chainId);
             requestMetadataEra();
             return null;
         }
@@ -276,12 +276,12 @@ export async function decryptGroupMetadata(
             }
         }
 
-        console.warn('Group metadata v2: tidak ada state era yang cocok (metadata ditolak)', wrapper.chainId);
+        console.warn('Group metadata v2: no matching era state (metadata rejected)', wrapper.chainId);
         requestMetadataEra();
         return null;
     }
 
-    console.warn("Group metadata: format tidak didukung (bukan v2 group_metadata)");
+    console.warn("Group metadata: format not supported (not v2 group_metadata)");
     return null;
   } catch (e) {
     console.error("Failed to decrypt group metadata", e);
@@ -304,7 +304,7 @@ async function encryptSpqrMessage(input: {
   const authKeyB64 = input.state.spqrAuthKey;
   const direction = input.state.spqrDirection;
   if (!authKeyB64 || !direction) {
-    throw new Error('SPQR: sesi ini tidak punya akar braid (state X3DH lama)');
+    throw new Error('SPQR: this session has no braid root (old X3DH state)');
   }
 
   const sodium = await getSodiumLib();
@@ -345,7 +345,7 @@ async function decryptSpqrMessage(input: {
   const state = await retrieveRatchetStateSecurely(input.conversationId);
   if (!state) return { status: 'pending', reason: 'waiting_for_ratchet_state' };
   if (!state.spqrAuthKey || !state.spqrDirection) {
-    return { status: 'error', error: new Error('spqr: sesi ini tidak punya akar braid') };
+    return { status: 'error', error: new Error('spqr: this session has no braid root') };
   }
 
   const { worker_spqr_ratchet_init, worker_spqr_ratchet_decrypt } = await getWorkerProxy();
@@ -808,7 +808,7 @@ export async function ensureAndRatchetSession(conversationId: string): Promise<v
 
     const sealed = await sealSessionKeyForParticipants(userIds);
     if (sealed.keys.length === 0) {
-      throw new Error('Tidak ada perangkat peserta yang bisa menerima kunci sesi baru');
+      throw new Error('No participant device can receive the new session key');
     }
 
     await authFetch(`/api/session-keys/${conversationId}/ratchet`, {
@@ -1024,7 +1024,7 @@ export async function sendGroupSenderKeyDistribution(
 
   const mySigningV2 = await useAuthStore.getState().getSigningV2KeyPair();
   if (!mySigningV2) {
-    throw new Error('Distribusi sender key grup butuh signingKeyV2 perangkat (PQ-only)');
+    throw new Error('Group sender-key distribution needs the device signingKeyV2 (PQ-only)');
   }
   const mySigningKeyV2B64 = sodium.to_base64(mySigningV2.publicKey, sodium.base64_variants.URLSAFE_NO_PADDING);
 
@@ -1032,7 +1032,7 @@ export async function sendGroupSenderKeyDistribution(
   const iterToSeal = senderState.initialCK ? 0 : (senderState.N || 0);
 
   if (!senderState.chainId || !senderState.metadataKey) {
-    throw new Error('Cannot distribute sender key: state lacks chainId/metadataKey (grup v2/v3 wajib)');
+    throw new Error('Cannot distribute sender key: state lacks chainId/metadataKey (group v2/v3 required)');
   }
   const myUserId = useAuthStore.getState().user?.id;
   if (!myUserId) {
@@ -1076,7 +1076,7 @@ export async function sendGroupSenderKeyDistribution(
         senderSigningKeyV2: mySigningKeyV2B64
       });
     } catch (e) {
-      console.warn(`[Distribution] Seal gagal untuk ${t.userId} device ${t.deviceId}:`, e);
+      console.warn(`[Distribution] Seal failed for ${t.userId} device ${t.deviceId}:`, e);
     }
   }
   if (distributionKeys.length > 0) {
@@ -1103,7 +1103,7 @@ export async function sendGroupSenderKeyDistribution(
         opts.forcePairwiseUserIds
       );
     } catch (e) {
-      console.warn('[Distribution] Mailbox tidak tersedia, memakai jalur lama:', e);
+      console.warn('[Distribution] Mailbox is unavailable, using the old path:', e);
     }
 
     const remaining = distributionKeys.filter((dk) => {
@@ -1158,7 +1158,7 @@ export async function sendGroupKeyDistributionPairwise(
 const legacyGroupKeyReported = new Set<string>();
 
 async function reportLegacyGroupKeyIgnored(conversationId: string, size: number, versionByte: number): Promise<void> {
-  console.warn(`[Crypto] Sender-key distribution envelope legacy (v0/v1) diabaikan (${size} byte, versi 0x${versionByte.toString(16)})`);
+  console.warn(`[Crypto] Legacy sender-key distribution envelope (v0/v1) ignored (${size} bytes, version 0x${versionByte.toString(16)})`);
   if (legacyGroupKeyReported.has(conversationId)) return;
   legacyGroupKeyReported.add(conversationId);
 
@@ -1178,7 +1178,7 @@ async function reportLegacyGroupKeyIgnored(conversationId: string, size: number,
       link: `/chat/${conversationId}`
     }, 8000);
   } catch (error) {
-    console.warn('[Crypto] Gagal melaporkan envelope legacy ke UI:', error);
+    console.warn('[Crypto] Failed to report the legacy envelope to the UI:', error);
   }
 }
 
@@ -1265,7 +1265,7 @@ async function resolveDeviceSigningKeys(
             result = pick(map[senderUserId]);
         }
     } catch (e) {
-        console.warn('[Crypto] Gagal mengambil bundle pengirim via userId:', e);
+        console.warn('[Crypto] Failed to fetch the sender bundle via userId:', e);
     }
 
     if (isEmpty(result)) {
@@ -1285,7 +1285,7 @@ async function resolveDeviceSigningKeys(
                 }
             }
         } catch (e) {
-            console.warn('[Crypto] Gagal memindai bundle participant untuk kunci pengirim:', e);
+            console.warn('[Crypto] Failed to scan the participant bundle for the sender key:', e);
         }
     }
 
@@ -1353,7 +1353,7 @@ export async function handleGroupKeyDistribution(
 
       senderKeyBytes = await openSealedForDevice(encryptedKeyBytes, pqPrivateKey);
   } catch (e) {
-      console.error('[Crypto] FATAL: Gagal unseal Sender Key:', e);
+      console.error('[Crypto] FATAL: Failed to unseal Sender Key:', e);
       throw new Error('DECRYPTION_FAILED');
   }
   
@@ -1877,7 +1877,7 @@ async function doEncryptMessage(
 
   const signingV2Keys = await useAuthStore.getState().getSigningV2KeyPair();
   if (!signingV2Keys) {
-      throw new Error('Pesan grup butuh signingKeyV2 perangkat (PQ-only)');
+      throw new Error('Group messages need the device signingKeyV2 (PQ-only)');
   }
 
   const result = await groupRatchetEncrypt(
@@ -1892,7 +1892,7 @@ async function doEncryptMessage(
 
   const chainId = senderState.chainId;
   if (!chainId) {
-      throw new Error('Cannot build group message wrapper: sender state lacks chainId (grup v2/v3 wajib)');
+      throw new Error('Cannot build group message wrapper: sender state lacks chainId (group v2/v3 required)');
   }
 
   const senderIdForServer = requireGroupSenderIdentity(
@@ -2049,7 +2049,7 @@ async function doDecryptMessage(
         const payload = JSON.parse(cipher);
         const { header, ciphertext, signature } = payload;
         if (payload.sigV !== 2) {
-            return { status: 'error', error: new Error('Grup: signatureVersion bukan 2 (format lama)') };
+            return { status: 'error', error: new Error('Group: signatureVersion is not 2 (old format)') };
         }
 
         const senderUserId = resolvePseudonymToUserId(conversationId, senderId) ?? senderId;
@@ -2074,7 +2074,7 @@ async function doDecryptMessage(
         const senderSigningKeyV2Bytes = sodium.from_base64(keyV2ToUse, sodium.base64_variants.URLSAFE_NO_PADDING);
 
         if (typeof payload.senderKeyId !== 'string') {
-            return { status: 'error', error: new Error('Grup: senderKeyId tidak ada (format lama)') };
+            return { status: 'error', error: new Error('Group: senderKeyId is missing (old format)') };
         }
         {
             const claimed = sodium.from_base64(
@@ -2090,7 +2090,7 @@ async function doDecryptMessage(
         const { getGroupSkippedKey, deleteGroupSkippedKey, storeGroupSkippedKey } = await import('@lib/keychainDb');
         const chainAlias = receiverState.chainId;
         if (!chainAlias) {
-            return { status: 'error', error: new Error('Grup: receiver state tanpa chainId (format lama)') };
+            return { status: 'error', error: new Error('Group: receiver state without chainId (old format)') };
         }
         let skippedMkB64 = await getGroupSkippedKey(conversationId, senderId, senderDeviceKey, header.n, chainAlias);
         if (!skippedMkB64 && receiverState.skippedKeys) {
@@ -2245,7 +2245,7 @@ async function doDecryptMessage(
 
       const spqrHeader = parseSpqrHeader(payload.dr);
       if (!spqrHeader) {
-          return { status: 'error', error: new Error('header ratchet bukan v2 (format lama)') };
+          return { status: 'error', error: new Error('ratchet header is not v2 (old format)') };
       }
       return await decryptSpqrMessage({
           conversationId,
@@ -2346,7 +2346,7 @@ export async function establishSessionFromPreKeyBundle(
   const identityChanged = observation.status === 'changed';
   if (identityChanged) {
       console.warn(`[Security] Identity key changed for user ${peerUserId}. Pinned: ${observation.trustedKey.substring(0, 10)}... New: ${observation.pendingKey.substring(0, 10)}...`);
-      throw new Error('IDENTITY_CHANGED: kunci identitas peer berubah dan belum diterima user');
+      throw new Error('IDENTITY_CHANGED: peer identity key changed and the user has not accepted it');
   }
   
   const theirPqIdentityKey = sodium.from_base64(preKeyBundle.pqIdentityKey, sodium.base64_variants.URLSAFE_NO_PADDING);
@@ -2363,11 +2363,11 @@ export async function establishSessionFromPreKeyBundle(
   }
 
   if (!preKeyBundle.signingKeyV2) {
-    throw new Error("X3DH v2 wajib: bundle peer tidak membawa signingKeyV2");
+    throw new Error("X3DH v2 required: peer bundle has no signingKeyV2");
   }
   const signingV2 = await useAuthStore.getState().getSigningV2KeyPair();
   if (!signingV2) {
-    throw new Error("X3DH v2 wajib tetapi device tidak memiliki kunci signingKeyV2");
+    throw new Error("X3DH v2 required but the device has no signingKeyV2 key");
   }
 
   const v2Result = await worker_x3dh_v2_initiator({
@@ -2402,11 +2402,11 @@ export async function deriveSessionKeyAsRecipient(
     : initiatorCiphertextsInput;
   
   if (handshakeVersion !== 2) {
-    throw new Error("X3DH v2 wajib: handshake v1 tidak lagi didukung");
+    throw new Error("X3DH v2 required: handshake v1 is no longer supported");
   }
   {
     if (!initiatorSigningKeyV2) {
-      throw new Error("X3DH v2: kunci verifikasi inisiator (signingKeyV2) tidak tersedia");
+      throw new Error("X3DH v2: initiator verification key (signingKeyV2) is unavailable");
     }
     const theirSigningKeyV2 = sodium.from_base64(initiatorSigningKeyV2, sodium.base64_variants.URLSAFE_NO_PADDING);
 
@@ -2425,7 +2425,7 @@ export async function deriveSessionKeyAsRecipient(
         await deleteOneTimePreKey(otpkId);
         return regenerated;
       } catch (e) {
-        console.error('[X3DH v2] Gagal regenerate OTPK:', otpkId, e);
+        console.error('[X3DH v2] Failed to regenerate OTPK:', otpkId, e);
       }
     }
 
@@ -2539,7 +2539,7 @@ export async function storeReceivedSessionKey(payload: ReceiveKeyPayload): Promi
   const senderSigningKeyV2 = payload.senderSigningKeyV2;
   
   if (encryptedKey === 'dummy' || (sessionId && sessionId.startsWith('dummy'))) {
-      console.warn("🛡️ [Crypto] BERHASIL MEMBLOKIR KUNCI DUMMY DARI SERVER!", { conversationId, sessionId });
+      console.warn("🛡️ [Crypto] BLOCKED A DUMMY KEY FROM THE SERVER!", { conversationId, sessionId });
       return; 
   }
 
@@ -2653,7 +2653,7 @@ export async function storeReceivedSessionKey(payload: ReceiveKeyPayload): Promi
                     if (peerIdForV2) {
                         const peerBundle = await fetchPreKeyBundle(peerIdForV2);
                         if (peerBundle.signingKeyV2 && peerBundle.signingKeyV2 !== metadata.initiatorSigningKeyV2) {
-                            throw new Error('X3DH v2: kunci verifikasi inisiator tidak cocok dengan bundle peer');
+                            throw new Error('X3DH v2: initiator verification key does not match the peer bundle');
                         }
                     }
                 }
@@ -2677,7 +2677,7 @@ export async function storeReceivedSessionKey(payload: ReceiveKeyPayload): Promi
             return;
         }
     } else {
-        console.warn("[Crypto] Session key bukan payload X3DH v2 — diabaikan (PQ-only).");
+        console.warn("[Crypto] Session key is not an X3DH v2 payload — ignored (PQ-only).");
         return;
     }
 

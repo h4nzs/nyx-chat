@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // The identifier comes from the client, so it is verified against the caller's own hash: the log is public.
@@ -45,7 +45,7 @@ export async function publishIdentityKeyChange(
   const { pqIdentityKey, signingKeyV2 } = input;
   if (!pqIdentityKey?.length || !signingKeyV2?.length) {
     incCounter(KT_WRITES, { result: 'invalid' });
-    console.warn('[KT] Perubahan kunci identitas dilewati: kunci wajib tidak lengkap.');
+    console.warn('[KT] Identity key change skipped: required keys are incomplete.');
     return { ok: false, reason: 'IDENTITY_KEYS_MISSING' };
   }
 
@@ -57,8 +57,8 @@ export async function publishIdentityKeyChange(
   if (!raw) {
     incCounter(KT_WRITES, { result: 'no_identifier' });
     console.warn(
-      '[KT] Perubahan kunci identitas tidak tercatat: klien tidak mengirim identifier ' +
-        '(search key tidak bisa diturunkan server). Lihat docs/32 §32.7 poin 2.'
+      '[KT] Identity key change not recorded: the client sent no identifier ' +
+        '(the server cannot derive the search key). See docs/32 §32.7 point 2.'
     );
     return { ok: false, reason: 'KT_IDENTIFIER_MISSING' };
   }
@@ -70,13 +70,13 @@ export async function publishIdentityKeyChange(
   } catch (error) {
     const reason = error instanceof Error ? error.message : 'UNKNOWN';
     incCounter(KT_WRITES, { result: 'error' });
-    console.error(`[KT] Gagal memverifikasi kepemilikan identifier rotasi: ${reason}`);
+    console.error(`[KT] Failed to verify ownership of the rotation identifier: ${reason}`);
     return { ok: false, reason };
   }
 
   if (!stored || !identifierLookupCandidates(raw).includes(stored)) {
     incCounter(KT_WRITES, { result: 'identifier_mismatch' });
-    console.warn('[KT] Perubahan kunci identitas dilewati: identifier bukan milik akun pemanggil.');
+    console.warn('[KT] Identity key change skipped: the identifier does not belong to the calling account.');
     return { ok: false, reason: 'KT_IDENTIFIER_MISMATCH' };
   }
 

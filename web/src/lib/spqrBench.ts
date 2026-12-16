@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { SpqrRatchet } from './spqrRatchet';
@@ -110,7 +110,7 @@ export function runSpqrBenchmark(options: SpqrBenchOptions): SpqrBenchResult {
     bobState = received.state;
 
     if (sent.key && received.key && sent.key.length !== received.key.length) {
-      throw new Error(`spqr bench: panjang key tidak cocok pada langkah ${i}`);
+      throw new Error(`spqr bench: key length mismatch at step ${i}`);
     }
     msgBytes += sent.msg.length;
     stateBytes += sent.state.length;
@@ -137,13 +137,13 @@ export function formatSpqrBenchmark(result: SpqrBenchResult): string {
   const ms = (value: number) => `${value.toFixed(3)} ms`;
   return [
     '',
-    `SPQR benchmark — ${result.steps} langkah/arah, modul WASM ${kb(result.wasmBytes)}`,
-    `  pesan pertama   : msg ${result.firstMessage.msgBytes} B, state ${kb(result.firstMessage.stateBytes)}`,
-    `  pesan mapan     : msg ${result.steadyMessage.msgBytes} B, state ${kb(result.steadyMessage.stateBytes)}, key ${result.steadyMessage.keyBytes} B`,
+    `SPQR benchmark — ${result.steps} steps/direction, WASM module ${kb(result.wasmBytes)}`,
+    `  first message   : msg ${result.firstMessage.msgBytes} B, state ${kb(result.firstMessage.stateBytes)}`,
+    `  steady message  : msg ${result.steadyMessage.msgBytes} B, state ${kb(result.steadyMessage.stateBytes)}, key ${result.steadyMessage.keyBytes} B`,
     `  send            : p50 ${ms(result.send.p50Ms)}, p95 ${ms(result.send.p95Ms)}, mean ${ms(result.send.meanMs)}`,
     `  recv            : p50 ${ms(result.recv.p50Ms)}, p95 ${ms(result.recv.p95Ms)}, mean ${ms(result.recv.meanMs)}`,
-    `  byte per langkah: msg (wire) ${result.bytesPerStep.msg.toFixed(1)} B, state ${kb(result.bytesPerStep.state)}`,
-    `  puncak heap     : ${(result.peakHeapBytes / (1024 * 1024)).toFixed(1)} MiB`,
+    `  bytes per step  : msg (wire) ${result.bytesPerStep.msg.toFixed(1)} B, state ${kb(result.bytesPerStep.state)}`,
+    `  peak heap       : ${(result.peakHeapBytes / (1024 * 1024)).toFixed(1)} MiB`,
     '',
   ].join('\n');
 }

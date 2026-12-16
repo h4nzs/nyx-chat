@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import { test, expect } from '@playwright/test';
 
@@ -8,10 +8,10 @@ const ITERATIONS = 5;
 test.describe('PQ bench — CPU throttling', () => {
   test.setTimeout(300_000);
 
-  test('ML-DSA-65 + X-Wing di 1x/4x/6x CPU', async ({ page, context }) => {
+  test('ML-DSA-65 + X-Wing at 1x/4x/6x CPU', async ({ page, context }) => {
     test.skip(
       process.env.NYX_PQ_THROTTLE !== '1',
-      'opt-in: jalankan pnpm --filter nyx-web run bench:pq:throttle'
+      'opt-in: run pnpm --filter nyx-web run bench:pq:throttle'
     );
 
     await page.goto('/');

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import {describe, it, expect, vi, beforeEach} from 'vitest'
@@ -126,7 +126,7 @@ describe('silentRefresh cross-tab single-flight (FIX)', () => {
     expect(refreshPosts).toHaveLength(1)
   })
 
-  it('probe-first juga berlaku TANPA navigator.locks: sesi sudah valid → tanpa POST /refresh', async () => {
+  it('probe-first also applies WITHOUT navigator.locks: session already valid → no POST /refresh', async () => {
     const { useAuthStore } = await loadStore()
     ;(navigator as unknown as { locks: unknown }).locks = undefined
 

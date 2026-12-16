@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -184,7 +184,7 @@ describe('processOfflineQueue re-entrancy guard (ROBUSTNESS)', () => {
     vi.useRealTimers();
   });
 
-  it('pemanggil kedua saat drain berjalan tidak mengirim ulang item yang sama; rerun meng-drain item baru', async () => {
+  it('a second caller while drain is running does not resend the same item; a rerun drains new items', async () => {
     queue = [mkItem(1)];
 
     const p1 = useMessageStore.getState().processOfflineQueue();
@@ -215,7 +215,7 @@ describe('processOfflineQueue re-entrancy guard (ROBUSTNESS)', () => {
     expect(queue).toHaveLength(0);
   });
 
-  it('pemanggil kedua tanpa item baru tetap aman (rerun no-op, tanpa kirim ulang)', async () => {
+  it('a second caller without new items is still safe (rerun no-op, no resend)', async () => {
     queue = [mkItem(1)];
 
     const p1 = useMessageStore.getState().processOfflineQueue();

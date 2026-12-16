@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import * as dotenv from 'dotenv';
@@ -50,12 +50,12 @@ function toLibpqUrl(raw: string): string {
 // Live mode refuses production and non-local hosts: it seeds rows and takes a dump.
 function assertLocalDatabase(connectionString: string): void {
   if (process.env.NODE_ENV === 'production') {
-    throw new Error('Ditolak: NODE_ENV=production. Dump simulator hanya untuk DB pengembangan.');
+    throw new Error('Rejected: NODE_ENV=production. The simulator dump is only for a development DB.');
   }
   if (!/localhost|127\.0\.0\.1/.test(connectionString)) {
     throw new Error(
-      `Ditolak: DATABASE_URL bukan host lokal (${connectionString.replace(/:[^:@/]+@/, ':***@')}). ` +
-      'Dump simulator hanya boleh menyentuh DB pengembangan.'
+      `Rejected: DATABASE_URL is not a local host (${connectionString.replace(/:[^:@/]+@/, ':***@')}). ` +
+      'The simulator dump may only touch a development DB.'
     );
   }
 }
@@ -76,7 +76,7 @@ async function runOffline(dumpFile: string, secretsFile: string | undefined): Pr
 // Live mode: seed → pg_dump → audit → remove only the rows of this run (runId).
 async function runLive(): Promise<number> {
   const connectionString = process.env.DIRECT_URL || process.env.DATABASE_URL;
-  if (!connectionString) throw new Error('DATABASE_URL / DIRECT_URL tidak diset.');
+  if (!connectionString) throw new Error('DATABASE_URL / DIRECT_URL is not set.');
   assertLocalDatabase(connectionString);
 
   const { PrismaClient } = await import('@prisma/client');
@@ -102,7 +102,7 @@ async function runLive(): Promise<number> {
   const dumpFile = path.join(tmpdir(), `nyx-privacy-dump-${runId}.sql`);
 
   try {
-    console.log(`\n=== Seed skenario privasi (run ${runId}) ===`);
+    console.log(`\n=== Seed privacy scenarios (run ${runId}) ===`);
     await prisma.user.createMany({
       data: seededUserIds.map((id) => ({
         id,
@@ -228,7 +228,7 @@ async function runLive(): Promise<number> {
       env: { ...process.env, PGPASSWORD: process.env.PGPASSWORD ?? '' },
     });
     await writeFile(dumpFile, stdout, 'utf8');
-    console.log(`dump tersimpan sementara: ${dumpFile} (${stdout.length} byte)`);
+    console.log(`dump saved temporarily: ${dumpFile} (${stdout.length} bytes)`);
 
     const ctx: DumpAuditContext = {
       userIds: seededUserIds,
@@ -247,23 +247,23 @@ async function runLive(): Promise<number> {
       rule: 'positive-control.sealed-membership-present',
       ok: membershipValues.includes(sealedAlice),
       detail: membershipValues.length === 0
-        ? 'tidak ada baris keanggotaan di dump → audit akan vakum'
-        : 'keanggotaan tersimpan dalam bentuk ter-seal (bukan userId asli)',
+        ? 'no membership rows in the dump → the audit will be vacuous'
+        : 'membership stored in sealed form (not the real userId)',
     });
 
     if (redisScanned) {
       console.log('=== Audit Redis (SCAN) ===');
       findings.push(...auditRedisArtifacts(redisKeys, redisMembers, seededUserIds));
     } else {
-      console.log('⚠️  Redis tidak tersedia — audit artefak Redis dilewati.');
+      console.log('⚠️  Redis is unavailable — Redis artifact audit skipped.');
     }
 
-    console.log('\n=== Hasil ===');
+    console.log('\n=== Results ===');
     console.log(formatAuditReport(findings));
 
     const secretsFile = path.join(tmpdir(), `nyx-privacy-secrets-${runId}.json`);
     await writeFile(secretsFile, JSON.stringify(ctx, null, 2), 'utf8');
-    console.log(`\n(rahasia seed untuk mode offline ditulis ke ${secretsFile} — aman: DB lokal)`);
+    console.log(`\n(offline-mode seed secrets written to ${secretsFile} — safe: local DB)`);
 
     return auditPassed(findings) ? 0 : 1;
   } finally {

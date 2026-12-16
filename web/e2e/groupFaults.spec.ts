@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import { test, expect, Browser } from '@playwright/test';
 import { dismissOnboardingTour, registerUser, sendChatMessage } from './helpers/registration';
@@ -33,7 +33,7 @@ async function waitForComposer(page: import('@playwright/test').Page) {
 test.describe('Group era (fault injection)', () => {
   test.setTimeout(900000);
 
-  test('rotasi gagal saat jaringan putus, reload di tengah rotasi, dan mailbox ditahan', async ({ browser }: { browser: Browser }) => {
+  test('rotation fails while the network is down, reload mid-rotation, and mailbox held', async ({ browser }: { browser: Browser }) => {
     const run = Date.now();
     const adminUsername = `fault_admin_${run}`;
     const memberUsername = `fault_member_${run}`;

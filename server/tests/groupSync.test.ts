@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { test } from 'node:test';
@@ -30,7 +30,7 @@ function makeDb (opts: {
       findMany: async ({ where }) => {
         queries.push('membership.findMany');
         const whereRecord = where as unknown as Record<string, unknown>;
-        if ('userId' in whereRecord) throw new Error('sync tidak boleh query userId');
+        if ('userId' in whereRecord) throw new Error('sync must not query userId');
         const hashes = where.tokenHash.in;
         return opts.rows.filter((row) => hashes.includes(row.tokenHash));
       },
@@ -56,7 +56,7 @@ function makeDb (opts: {
 
 const now = new Date('2026-10-24T12:00:00Z');
 
-test('sync: token → percakapan, status ok, tanpa query userId', async () => {
+test('sync: token → conversation, status ok, no userId query', async () => {
   const { db, queries } = makeDb({
     rows: [{
       id: 'row-1',
@@ -77,7 +77,7 @@ test('sync: token → percakapan, status ok, tanpa query userId', async () => {
   assert.deepEqual(queries, ['membership.findMany', 'conversation.findMany']);
 });
 
-test('sync: epoch grup naik → token lama stale (kick/rotasi)', async () => {
+test('sync: group epoch rises → old token stale (kick/rotation)', async () => {
   const { db } = makeDb({
     rows: [{
       id: 'row-1',
@@ -92,10 +92,10 @@ test('sync: epoch grup naik → token lama stale (kick/rotasi)', async () => {
   const result = await resolveSyncMemberships(db, [TOKEN_A], now);
   assert.equal(result.memberships[0]!.status, 'stale');
   assert.equal(result.stale, 1);
-  assert.equal(result.conversations.length, 0, 'token stale tidak mendapat metadata grup');
+  assert.equal(result.conversations.length, 0, 'a stale token gets no group metadata');
 });
 
-test('sync: kedaluwarsa lewat grace = stale, masih dalam grace = refresh', async () => {
+test('sync: expired past grace = stale, still within grace = refresh', async () => {
   const rows: Row[] = [
     {
       id: 'row-a',
@@ -119,7 +119,7 @@ test('sync: kedaluwarsa lewat grace = stale, masih dalam grace = refresh', async
   assert.equal(result.memberships.find((m) => m.index === 1)!.status, 'refresh');
 });
 
-test('sync: token tak dikenal dihitung, tidak menghasilkan entri', async () => {
+test('sync: unknown tokens are counted, produce no entry', async () => {
   const { db } = makeDb({
     rows: [{
       id: 'row-1',
@@ -135,7 +135,7 @@ test('sync: token tak dikenal dihitung, tidak menghasilkan entri', async () => {
   assert.equal(result.unknown, 1);
 });
 
-test('sync: token duplikat dihitung sekali, hash unik per query', async () => {
+test('sync: duplicate tokens are counted once, hashes unique per query', async () => {
   let seenHashes: string[] = [];
   const db: SyncDb = {
     userHiddenConversation: {
@@ -163,12 +163,12 @@ test('sync: token duplikat dihitung sekali, hash unik per query', async () => {
 
   const result = await resolveSyncMemberships(db, [TOKEN_A, TOKEN_A, TOKEN_B], now);
   assert.deepEqual(seenHashes, [hashGroupToken(TOKEN_A), hashGroupToken(TOKEN_B)]);
-  assert.deepEqual(result.memberships.map((membership) => membership.index), [0, 1, 2], 'setiap indeks asli terpetakan');
-  assert.equal(result.memberships[2]!.conversationId, 'conv-2', 'token B tetap di indeks 2 walau A duplikat');
-  assert.equal(result.unknown, 0, 'token ganda tetap dihitung satu hash unik');
+  assert.deepEqual(result.memberships.map((membership) => membership.index), [0, 1, 2], 'every original index is mapped');
+  assert.equal(result.memberships[2]!.conversationId, 'conv-2', 'token B stays at index 2 even when A is duplicated');
+  assert.equal(result.unknown, 0, 'duplicate tokens still count as one unique hash');
 });
 
-test('sync: batas token per request', async () => {
+test('sync: token limit per request', async () => {
   const tokens = Array.from({ length: MAX_SYNC_TOKENS + 20 }, (_, i) => String.fromCharCode(65 + (i % 26)).repeat(43));
   let queried = 0;
   const db: SyncDb = {
@@ -182,12 +182,12 @@ test('sync: batas token per request', async () => {
   };
 
   const result = await resolveSyncMemberships(db, tokens, now);
-  assert.ok(queried <= MAX_SYNC_TOKENS, `hash di-cap ${MAX_SYNC_TOKENS}, dapat ${queried}`);
-  assert.equal(MAX_SYNC_TOKENS, 200, 'batas = dokumen docs/37 §37.3.3');
-  assert.equal(result.truncated, true, 'pemotongan dilaporkan ke klien');
+  assert.ok(queried <= MAX_SYNC_TOKENS, `hashes capped at ${MAX_SYNC_TOKENS}, got ${queried}`);
+  assert.equal(MAX_SYNC_TOKENS, 200, 'limit = docs/37 §37.3.3');
+  assert.equal(result.truncated, true, 'truncation is reported to the client');
 });
 
-test('sync: di bawah batas tidak ditandai terpotong', async () => {
+test('sync: below the limit is not marked truncated', async () => {
   const db: SyncDb = {
     userHiddenConversation: { findMany: async () => [] },
     conversation: { findMany: async () => [] },

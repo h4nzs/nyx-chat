@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 /**
@@ -56,14 +56,14 @@ export function tagsFor(alerts) {
 
 function truncate(text, limit = MAX_MESSAGE_CHARS) {
   if (text.length <= limit) return text;
-  return `${text.slice(0, limit)}\n… (dipotong: pesan Alertmanager lebih panjang dari ${limit} karakter)`;
+  return `${text.slice(0, limit)}\n… (truncated: Alertmanager message is longer than ${limit} characters)`;
 }
 
 /** One alert as name, severity, summary and a label digest. */
 function formatAlert(alert) {
   const name = alert?.labels?.alertname ?? 'Alert';
   const severity = alert?.labels?.severity ?? 'unknown';
-  const summary = alert?.annotations?.summary ?? '(tanpa summary)';
+  const summary = alert?.annotations?.summary ?? '(no summary)';
   // NYX labels are enums only (guard, job, mountpoint); metrics never carry an
   // identity label.
   const extra = Object.entries(alert?.labels ?? {})
@@ -90,7 +90,7 @@ export function buildNotification(payload) {
 
   const shown = alerts.slice(0, MAX_ALERTS_PER_MESSAGE);
   const rest = alerts.length - shown.length;
-  const message = truncate([...shown.map(formatAlert), rest > 0 ? `… dan ${rest} alert lain (lihat UI Prometheus /alerts)` : '']
+  const message = truncate([...shown.map(formatAlert), rest > 0 ? `… and ${rest} more alerts (see the Prometheus UI /alerts)` : '']
     .filter(Boolean)
     .join('\n\n'));
 
@@ -105,10 +105,10 @@ export function isLoopbackHost(host) {
 
 function parseListenAddr(raw) {
   const match = /^(.+):(\d+)$/.exec(raw ?? '');
-  if (!match) throw new Error(`LISTEN_ADDR tidak sah: ${raw}`);
+  if (!match) throw new Error(`invalid LISTEN_ADDR: ${raw}`);
   const host = match[1];
   if (!isLoopbackHost(host)) {
-    throw new Error(`LISTEN_ADDR harus loopback (127.0.0.1/::1), bukan ${host} — relay ini mengirim isi alert ke luar`);
+    throw new Error(`LISTEN_ADDR must be loopback (127.0.0.1/::1), not ${host} — this relay sends alert content outside`);
   }
   return { host, port: Number(match[2]) };
 }
@@ -128,10 +128,10 @@ export function createPublish({ url, topic, token, icon, log }) {
     });
     if (!response.ok) {
       const detail = await response.text().catch(() => '');
-      log(`ntfy menolak (HTTP ${response.status}): ${detail.slice(0, 300)}`);
+      log(`ntfy rejected (HTTP ${response.status}): ${detail.slice(0, 300)}`);
       throw new Error(`ntfy HTTP ${response.status}`);
     }
-    log(`terkirim: "${notification.title}" (priority ${notification.priority})`);
+    log(`sent: "${notification.title}" (priority ${notification.priority})`);
   };
 }
 
@@ -142,7 +142,7 @@ function readBody(request) {
     request.on('data', (chunk) => {
       size += chunk.length;
       if (size > MAX_BODY_BYTES) {
-        reject(Object.assign(new Error('body terlalu besar'), { statusCode: 413 }));
+        reject(Object.assign(new Error('body too large'), { statusCode: 413 }));
         request.destroy();
         return;
       }
@@ -161,7 +161,7 @@ export function createServer({ publish, log }) {
       return;
     }
     if (request.method !== 'POST') {
-      response.writeHead(405, { 'content-type': 'text/plain' }).end('gunakan POST\n');
+      response.writeHead(405, { 'content-type': 'text/plain' }).end('use POST\n');
       return;
     }
     try {
@@ -170,7 +170,7 @@ export function createServer({ publish, log }) {
       try {
         payload = JSON.parse(raw);
       } catch {
-        response.writeHead(400, { 'content-type': 'text/plain' }).end('payload bukan JSON\n');
+        response.writeHead(400, { 'content-type': 'text/plain' }).end('payload is not JSON\n');
         return;
       }
       await publish(buildNotification(payload));
@@ -178,8 +178,8 @@ export function createServer({ publish, log }) {
     } catch (error) {
       // 502 makes Alertmanager retry; 413 and 400 are caller errors.
       const status = error?.statusCode ?? 502;
-      log(`gagal meneruskan alert: ${error instanceof Error ? error.message : String(error)}`);
-      response.writeHead(status, { 'content-type': 'text/plain' }).end('gagal\n');
+      log(`failed to forward alert: ${error instanceof Error ? error.message : String(error)}`);
+      response.writeHead(status, { 'content-type': 'text/plain' }).end('failed\n');
     }
   });
 }
@@ -192,12 +192,12 @@ const SELF_TEST_PAYLOAD = {
     {
       status: 'firing',
       labels: { alertname: 'NyxKtAuditorDown', severity: 'critical', job: 'nyx-kt-auditor' },
-      annotations: { summary: 'Auditor log KT tidak bisa di-scrape (proses mati?)' },
+      annotations: { summary: 'KT log auditor cannot be scraped (process dead?)' },
     },
     {
       status: 'resolved',
       labels: { alertname: 'NyxKtSnapshotNotUploaded', severity: 'high', job: 'nyx-api' },
-      annotations: { summary: 'Arsip snapshot log KT di R2 tidak lebih baru dari 36 jam' },
+      annotations: { summary: 'KT log snapshot archive in R2 is not newer than 36 hours' },
     },
   ],
 };
@@ -206,37 +206,37 @@ function runSelfTest() {
   const failures = [];
   const check = (label, actual, expected) => {
     if (JSON.stringify(actual) !== JSON.stringify(expected)) {
-      failures.push(`${label}: dapat ${JSON.stringify(actual)}, ingin ${JSON.stringify(expected)}`);
+      failures.push(`${label}: got ${JSON.stringify(actual)}, want ${JSON.stringify(expected)}`);
     }
   };
 
   const notification = buildNotification(SELF_TEST_PAYLOAD);
-  check('title menyebut jumlah firing/resolved', notification.title.startsWith('1 firing · 1 resolved:'), true);
-  check('priority = tertinggi yang menyala', notification.priority, 5);
-  check('tag = rotating_light untuk critical', notification.tags, ['rotating_light']);
-  check('alert firing ditulis penuh', notification.message.includes('FIRING  NyxKtAuditorDown (critical)'), true);
-  check('alert resolved ikut terlihat', notification.message.includes('RESOLVED  NyxKtSnapshotNotUploaded (high)'), true);
-  check('label enum ikut sebagai konteks', notification.message.includes('job=nyx-kt-auditor'), true);
-  check('pesan kosong tidak melempar', buildNotification({}).priority, 2);
-  check('resolved saja tetap lower priority', priorityFor({ status: 'resolved', labels: { severity: 'critical' } }), 2);
-  check('host non-loopback ditolak', isLoopbackHost('0.0.0.0'), false);
-  check('127.0.0.1 diterima', isLoopbackHost('127.0.0.1'), true);
+  check('title states the firing/resolved counts', notification.title.startsWith('1 firing · 1 resolved:'), true);
+  check('priority = highest that is firing', notification.priority, 5);
+  check('tag = rotating_light for critical', notification.tags, ['rotating_light']);
+  check('firing alert written in full', notification.message.includes('FIRING  NyxKtAuditorDown (critical)'), true);
+  check('resolved alerts are visible too', notification.message.includes('RESOLVED  NyxKtSnapshotNotUploaded (high)'), true);
+  check('enum label is included as context', notification.message.includes('job=nyx-kt-auditor'), true);
+  check('empty message does not throw', buildNotification({}).priority, 2);
+  check('resolved-only stays lower priority', priorityFor({ status: 'resolved', labels: { severity: 'critical' } }), 2);
+  check('non-loopback host rejected', isLoopbackHost('0.0.0.0'), false);
+  check('127.0.0.1 accepted', isLoopbackHost('127.0.0.1'), true);
 
   // Extra alerts are summarised, never sent in full.
   const many = {
     alerts: Array.from({ length: 9 }, (_, index) => ({
       status: 'firing',
       labels: { alertname: `Alert${index}`, severity: 'high' },
-      annotations: { summary: 'ringkasan' },
+      annotations: { summary: 'summary' },
     })),
   };
-  check('alert berlebih diringkas', buildNotification(many).message.includes('dan 4 alert lain'), true);
+  check('extra alerts summarized', buildNotification(many).message.includes('and 4 more alerts'), true);
 
   if (failures.length > 0) {
     for (const failure of failures) console.error(`❌ ${failure}`);
     return 1;
   }
-  console.log('✅ relay ntfy: format notifikasi sesuai harapan');
+  console.log('✅ ntfy relay: notification format as expected');
   return 0;
 }
 
@@ -250,7 +250,7 @@ function main() {
 
   const topic = process.env.NTFY_TOPIC ?? '';
   if (!topic) {
-    console.error('[ntfy-relay] NTFY_TOPIC kosong — tanpa topik, tidak ada yang bisa dikirimi. Berhenti (bukan jalan tanpa notifikasi).');
+    console.error('[ntfy-relay] NTFY_TOPIC is empty — without a topic nothing can be sent. Stopping (not running without notifications).');
     process.exitCode = 2;
     return;
   }
@@ -275,10 +275,10 @@ function main() {
   const server = createServer({ publish, log });
   server.listen(address.port, address.host, () => {
     // Never print the topic: anyone who knows it can read the notifications.
-    log(`mendengarkan di http://${address.host}:${address.port} (topik: ${topic.length} karakter, disamarkan)`);
+    log(`listening on http://${address.host}:${address.port} (topic: ${topic.length} characters, redacted)`);
   });
   server.on('error', (error) => {
-    console.error(`[ntfy-relay] server gagal: ${error.message}`);
+    console.error(`[ntfy-relay] server failed: ${error.message}`);
     process.exitCode = 1;
   });
 }

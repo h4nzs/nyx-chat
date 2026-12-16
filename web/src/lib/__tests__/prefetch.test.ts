@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect, afterEach } from 'vitest';
@@ -15,24 +15,24 @@ describe('shouldPrefetch', () => {
     setConnection(undefined);
   });
 
-  it('mengizinkan prefetch saat info koneksi tidak tersedia', () => {
+  it('allows prefetch when connection info is unavailable', () => {
     setConnection(undefined);
     expect(shouldPrefetch()).toBe(true);
   });
 
-  it('melewati prefetch saat Data Saver aktif', () => {
+  it('skips prefetch when Data Saver is active', () => {
     setConnection({ saveData: true, effectiveType: '4g' });
     expect(shouldPrefetch()).toBe(false);
   });
 
-  it('melewati prefetch di 2G/slow-2G', () => {
+  it('skips prefetch on 2G/slow-2G', () => {
     setConnection({ effectiveType: '2g' });
     expect(shouldPrefetch()).toBe(false);
     setConnection({ effectiveType: 'slow-2g' });
     expect(shouldPrefetch()).toBe(false);
   });
 
-  it('tetap prefetch di 3G ke atas', () => {
+  it('still prefetches on 3G and above', () => {
     setConnection({ effectiveType: '3g' });
     expect(shouldPrefetch()).toBe(true);
   });

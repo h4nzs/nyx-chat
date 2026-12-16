@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 package main
@@ -89,7 +89,7 @@ func testPublicConfig(t *testing.T, publicKey *mldsa.PublicKey) *transparency.Pu
 	t.Helper()
 	sigKey, err := mldsa.GenerateKey(mldsa.MLDSA65())
 	if err != nil {
-		t.Fatalf("buat kunci tanda tangan: %v", err)
+		t.Fatalf("create signing key: %v", err)
 	}
 	return &transparency.PublicConfig{
 		Mode:        transparency.ThirdPartyAuditing,
@@ -115,7 +115,7 @@ func newRunnerFixtureWithBatch(t *testing.T, updates []*tpb.AuditorUpdate, batch
 
 	privateKey, err := mldsa.GenerateKey(mldsa.MLDSA65())
 	if err != nil {
-		t.Fatalf("buat kunci auditor: %v", err)
+		t.Fatalf("create auditor key: %v", err)
 	}
 	publicKey := privateKey.PublicKey()
 
@@ -156,26 +156,26 @@ func TestRunnerSendsHeadAfterSignaturePageSize(t *testing.T) {
 		t.Fatalf("runOnce: %v", err)
 	}
 	if processed != 10 {
-		t.Fatalf("update diproses = %d, ingin 10", processed)
+		t.Fatalf("processed updates = %d, want 10", processed)
 	}
 	if len(fixture.client.heads) != 3 {
-		t.Fatalf("tree head dikirim %d kali, ingin 3", len(fixture.client.heads))
+		t.Fatalf("tree head sent %d times, want 3", len(fixture.client.heads))
 	}
 	if got := fixture.client.heads[0].GetTreeSize(); got != 3 {
-		t.Fatalf("tree size tree head pertama = %d, ingin 3", got)
+		t.Fatalf("first tree-head tree size = %d, want 3", got)
 	}
 	if fixture.state.storeCalls != 3 {
-		t.Fatalf("state disimpan %d kali, ingin 3", fixture.state.storeCalls)
+		t.Fatalf("state saved %d times, want 3", fixture.state.storeCalls)
 	}
 	if fixture.state.stored == nil || fixture.state.stored.totalUpdatesProcessed != 9 {
-		t.Fatalf("state tersimpan = %+v, ingin totalUpdatesProcessed=9", fixture.state.stored)
+		t.Fatalf("stored state = %+v, want totalUpdatesProcessed=9", fixture.state.stored)
 	}
 }
 
 func TestRunnerSendsHeadAfterInterval(t *testing.T) {
 	updates := successVectorUpdates(t)
 
-	t.Run("sebelum irama", func(t *testing.T) {
+	t.Run("before cadence", func(t *testing.T) {
 		fixture := newRunnerFixture(t, updates, 100, 5*time.Minute)
 		if err := fixture.runner.loadState(); err != nil {
 			t.Fatalf("loadState: %v", err)
@@ -186,32 +186,32 @@ func TestRunnerSendsHeadAfterInterval(t *testing.T) {
 			t.Fatalf("runOnce: %v", err)
 		}
 		if len(fixture.client.heads) != 0 {
-			t.Fatalf("tree head dikirim %d kali, ingin 0 sebelum irama", len(fixture.client.heads))
+			t.Fatalf("tree head sent %d times, want 0 before cadence", len(fixture.client.heads))
 		}
 	})
 
-	t.Run("setelah irama, tanpa update baru", func(t *testing.T) {
+	t.Run("after the cadence, with no new update", func(t *testing.T) {
 		fixture := newRunnerFixture(t, updates, 100, 5*time.Minute)
 		if err := fixture.runner.loadState(); err != nil {
 			t.Fatalf("loadState: %v", err)
 		}
 		if _, err := fixture.runner.runOnce(context.Background()); err != nil {
-			t.Fatalf("runOnce pertama: %v", err)
+			t.Fatalf("first runOnce: %v", err)
 		}
 		if len(fixture.client.heads) != 0 {
-			t.Fatalf("tree head dikirim %d kali sebelum irama", len(fixture.client.heads))
+			t.Fatalf("tree head sent %d times before cadence", len(fixture.client.heads))
 		}
 
 		*fixture.clock = time.Unix(0, 0).Add(5 * time.Minute)
 		fixture.client.updates = nil
 		if _, err := fixture.runner.runOnce(context.Background()); err != nil {
-			t.Fatalf("runOnce kedua: %v", err)
+			t.Fatalf("second runOnce: %v", err)
 		}
 		if len(fixture.client.heads) != 1 {
-			t.Fatalf("tree head dikirim %d kali, ingin 1 setelah irama", len(fixture.client.heads))
+			t.Fatalf("tree head sent %d times, want 1 after cadence", len(fixture.client.heads))
 		}
 		if got := fixture.client.heads[0].GetTreeSize(); got != uint64(len(updates)) {
-			t.Fatalf("tree size = %d, ingin %d", got, len(updates))
+			t.Fatalf("tree size = %d, want %d", got, len(updates))
 		}
 	})
 }
@@ -219,16 +219,16 @@ func TestRunnerSendsHeadAfterInterval(t *testing.T) {
 func TestRunnerTidakMenyimpanStateBilaHeadDitolak(t *testing.T) {
 	updates := successVectorUpdates(t)
 	fixture := newRunnerFixture(t, updates, 1, time.Hour)
-	fixture.client.headErr = errors.New("auditor tidak terkonfigurasi")
+	fixture.client.headErr = errors.New("auditor not configured")
 	if err := fixture.runner.loadState(); err != nil {
 		t.Fatalf("loadState: %v", err)
 	}
 
 	if _, err := fixture.runner.runOnce(context.Background()); err == nil {
-		t.Fatal("runOnce sukses padahal SetAuditorHead gagal")
+		t.Fatal("runOnce succeeded even though SetAuditorHead failed")
 	}
 	if fixture.state.storeCalls != 0 {
-		t.Fatalf("state disimpan %d kali padahal tree head ditolak — posisi auditor bisa melompat", fixture.state.storeCalls)
+		t.Fatalf("state saved %d times even though tree head was rejected — auditor position could skip ahead", fixture.state.storeCalls)
 	}
 }
 
@@ -240,7 +240,7 @@ func TestRunnerBerhentiSaatBuktiTidakKonsisten(t *testing.T) {
 	}
 	differentKey := corrupted[1].GetProof().GetDifferentKey()
 	if differentKey == nil {
-		t.Fatal("vektor kedua tidak memakai proof differentKey — test ini perlu diperbarui")
+		t.Fatal("the second vector does not use a differentKey proof — this test needs an update")
 	}
 	differentKey.OldSeed[0] ^= 0x01
 
@@ -251,21 +251,21 @@ func TestRunnerBerhentiSaatBuktiTidakKonsisten(t *testing.T) {
 
 	_, err := fixture.runner.runOnce(context.Background())
 	if err == nil {
-		t.Fatal("runOnce sukses padahal bukti sudah dirusak")
+		t.Fatal("runOnce succeeded even though the proof was corrupted")
 	}
 	if !errors.Is(err, errInvalidProof) {
-		t.Fatalf("error = %v, ingin membungkus errInvalidProof", err)
+		t.Fatalf("error = %v, want a wrapped errInvalidProof", err)
 	}
 	for index, head := range fixture.client.heads {
 		if head.GetTreeSize() > 1 {
-			t.Fatalf("tree head ke-%d menandatangani treeSize=%d padahal update ke-1 gagal", index, head.GetTreeSize())
+			t.Fatalf("tree head %d signed treeSize=%d even though update 1 failed", index, head.GetTreeSize())
 		}
 	}
 	if fixture.state.storeCalls != len(fixture.client.heads) {
-		t.Fatalf("state disimpan %d kali untuk %d tree head", fixture.state.storeCalls, len(fixture.client.heads))
+		t.Fatalf("state saved %d times for %d tree heads", fixture.state.storeCalls, len(fixture.client.heads))
 	}
 	if fixture.runner.totalUpdatesProcessed != 1 {
-		t.Fatalf("posisi auditor = %d, ingin 1 (berhenti tepat sebelum update yang rusak)",
+		t.Fatalf("auditor position = %d, want 1 (stopped right before the broken update)",
 			fixture.runner.totalUpdatesProcessed)
 	}
 }
@@ -278,33 +278,33 @@ func TestRunnerMelanjutkanDariStateTersimpan(t *testing.T) {
 		t.Fatalf("loadState: %v", err)
 	}
 	if _, err := first.runner.runOnce(context.Background()); err != nil {
-		t.Fatalf("runOnce pertama: %v", err)
+		t.Fatalf("first runOnce: %v", err)
 	}
 	if first.state.stored == nil || first.state.stored.totalUpdatesProcessed != 5 {
-		t.Fatalf("state putaran pertama = %+v, ingin totalUpdatesProcessed=5", first.state.stored)
+		t.Fatalf("first-round state = %+v, want totalUpdatesProcessed=5", first.state.stored)
 	}
 
 	second := newRunnerFixture(t, updates, 100, 0)
 	second.state.stored = first.state.stored
 	if err := second.runner.loadState(); err != nil {
-		t.Fatalf("loadState kedua: %v", err)
+		t.Fatalf("second loadState: %v", err)
 	}
 	if second.runner.totalUpdatesProcessed != 5 {
-		t.Fatalf("posisi awal putaran kedua = %d, ingin 5", second.runner.totalUpdatesProcessed)
+		t.Fatalf("second-round starting position = %d, want 5", second.runner.totalUpdatesProcessed)
 	}
 
 	processed, err := second.runner.runOnce(context.Background())
 	if err != nil {
-		t.Fatalf("runOnce kedua: %v", err)
+		t.Fatalf("second runOnce: %v", err)
 	}
 	if processed != 5 {
-		t.Fatalf("update diproses putaran kedua = %d, ingin 5", processed)
+		t.Fatalf("processed updates in second round = %d, want 5", processed)
 	}
 	if second.client.auditStarts[0] != 5 {
-		t.Fatalf("Audit putaran kedua dimulai di %d, ingin 5", second.client.auditStarts[0])
+		t.Fatalf("Second-round audit starts at %d, want 5", second.client.auditStarts[0])
 	}
 	if second.runner.totalUpdatesProcessed != 10 {
-		t.Fatalf("posisi akhir = %d, ingin 10", second.runner.totalUpdatesProcessed)
+		t.Fatalf("final position = %d, want 10", second.runner.totalUpdatesProcessed)
 	}
 	root, err := second.runner.log.rootHash()
 	if err != nil {
@@ -313,42 +313,42 @@ func TestRunnerMelanjutkanDariStateTersimpan(t *testing.T) {
 	vectors := loadTestVectors(t)
 	expected := vectors.shouldSucceed[len(vectors.shouldSucceed)-1].logRoot
 	if string(root) != string(expected) {
-		t.Fatalf("root setelah lanjut = %x, ingin %x", root, expected)
+		t.Fatalf("root after resume = %x, want %x", root, expected)
 	}
 }
 
 func TestNewAuditorRunnerMenolakKonfigurasiSalah(t *testing.T) {
 	privateKey, err := mldsa.GenerateKey(mldsa.MLDSA65())
 	if err != nil {
-		t.Fatalf("buat kunci: %v", err)
+		t.Fatalf("create key: %v", err)
 	}
 	publicKey := privateKey.PublicKey()
 	config := testPublicConfig(t, publicKey)
 	client := &fakeAuditorClient{}
 
-	t.Run("nama auditor tidak terdaftar", func(t *testing.T) {
-		_, err := newAuditorRunner("nama-lain", privateKey, config, client, &fakeStateStore{},
+	t.Run("unregistered auditor name", func(t *testing.T) {
+		_, err := newAuditorRunner("other-name", privateKey, config, client, &fakeStateStore{},
 			auditMaxBatchSize, time.Minute, time.Hour, 1, time.Now, func(string, ...any) {})
 		if err == nil {
-			t.Fatal("runner dibangun dengan nama auditor yang tidak ada di config")
+			t.Fatal("runner was built with an auditor name that is not in the config")
 		}
 	})
 
-	t.Run("mode bukan third-party", func(t *testing.T) {
+	t.Run("not third-party mode", func(t *testing.T) {
 		contactConfig := *config
 		contactConfig.Mode = transparency.ContactMonitoring
 		_, err := newAuditorRunner(testAuditorName, privateKey, &contactConfig, client, &fakeStateStore{},
 			auditMaxBatchSize, time.Minute, time.Hour, 1, time.Now, func(string, ...any) {})
 		if err == nil {
-			t.Fatal("runner dibangun padahal config layanan bukan mode 3")
+			t.Fatal("runner created even though service config is not mode 3")
 		}
 	})
 
-	t.Run("batch size melebihi batas upstream", func(t *testing.T) {
+	t.Run("batch size exceeds upstream limit", func(t *testing.T) {
 		_, err := newAuditorRunner(testAuditorName, privateKey, config, client, &fakeStateStore{},
 			auditMaxBatchSize+1, time.Minute, time.Hour, 1, time.Now, func(string, ...any) {})
 		if err == nil {
-			t.Fatal("runner menerima batch size di atas batas upstream (1000)")
+			t.Fatal("runner accepted batch size above the upstream limit (1000)")
 		}
 	})
 }
@@ -365,16 +365,16 @@ func TestRunnerOnceMengirimSatuTreeHeadDiAkhir(t *testing.T) {
 		t.Fatalf("runOnceForceHead: %v", err)
 	}
 	if processed != len(updates) {
-		t.Fatalf("update diproses = %d, ingin %d", processed, len(updates))
+		t.Fatalf("processed updates = %d, want %d", processed, len(updates))
 	}
 	if len(fixture.client.heads) != 1 {
-		t.Fatalf("tree head dikirim %d kali, ingin tepat 1", len(fixture.client.heads))
+		t.Fatalf("tree head sent %d times, want exactly 1", len(fixture.client.heads))
 	}
 	if got := fixture.client.heads[0].GetTreeSize(); got != uint64(len(updates)) {
-		t.Fatalf("tree size = %d, ingin %d (seluruh pohon yang sudah diverifikasi)", got, len(updates))
+		t.Fatalf("tree size = %d, want %d (the whole verified tree)", got, len(updates))
 	}
 	if fixture.state.storeCalls != 1 {
-		t.Fatalf("state disimpan %d kali, ingin 1", fixture.state.storeCalls)
+		t.Fatalf("state saved %d times, want 1", fixture.state.storeCalls)
 	}
 }
 
@@ -389,11 +389,11 @@ func TestRunnerMemintaBatchSejakPosisiTerakhir(t *testing.T) {
 	}
 	want := []uint64{0, 4, 8}
 	if len(fixture.client.auditStarts) != len(want) {
-		t.Fatalf("Audit dipanggil %d kali (%v), ingin %v", len(fixture.client.auditStarts), fixture.client.auditStarts, want)
+		t.Fatalf("Audit called %d times (%v), want %v", len(fixture.client.auditStarts), fixture.client.auditStarts, want)
 	}
 	for index, start := range want {
 		if fixture.client.auditStarts[index] != start {
-			t.Fatalf("Audit ke-%d dimulai di %d, ingin %d", index, fixture.client.auditStarts[index], start)
+			t.Fatalf("Audit #%d starts at %d, want %d", index, fixture.client.auditStarts[index], start)
 		}
 	}
 }

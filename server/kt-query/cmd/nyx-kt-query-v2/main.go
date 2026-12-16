@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 package main
@@ -49,7 +49,7 @@ func envInt(name string, fallback int) int {
 	}
 	parsed, err := strconv.Atoi(raw)
 	if err != nil || parsed <= 0 {
-		log.Printf("[kt-query-v2] %s tidak sah (%q), memakai %d", name, raw, fallback)
+		log.Printf("[kt-query-v2] %s invalid (%q), using %d", name, raw, fallback)
 		return fallback
 	}
 	return parsed
@@ -62,7 +62,7 @@ func envDuration(name string, fallback time.Duration) time.Duration {
 	}
 	parsed, err := time.ParseDuration(raw)
 	if err != nil {
-		log.Printf("[kt-query-v2] %s tidak sah (%q), memakai %s", name, raw, fallback)
+		log.Printf("[kt-query-v2] %s invalid (%q), using %s", name, raw, fallback)
 		return fallback
 	}
 	return parsed
@@ -70,37 +70,37 @@ func envDuration(name string, fallback time.Duration) time.Duration {
 
 func verifyCheckExpectations(treeSize uint64, rootHex string, wantSize uint64, wantRoot string) error {
 	if wantSize != 0 && treeSize != wantSize {
-		return fmt.Errorf("tree size hasil ekstrak %d, manifes %d", treeSize, wantSize)
+		return fmt.Errorf("extracted tree size %d, manifest %d", treeSize, wantSize)
 	}
 	if wantRoot != "" && !strings.EqualFold(rootHex, wantRoot) {
-		return fmt.Errorf("root hasil ekstrak %s, manifes %s", rootHex, wantRoot)
+		return fmt.Errorf("extracted root %s, manifest %s", rootHex, wantRoot)
 	}
 	return nil
 }
 
 func main() {
 	configPath := flag.String("config", envOr("KT_V2_CONFIG_FILE", "kt-v2-config.yaml"),
-		"lokasi config YAML kt-server (dipakai bersama penulis log NYX)")
+		"kt-server YAML config path (shared with the NYX log writer)")
 	readAddr := flag.String("read-addr", envOr("NYX_KT_V2_QUERY_ADDR", "127.0.0.1:8089"),
-		"alamat HTTP baca (wajib loopback; proxy ada di server NYX)")
+		"read HTTP address (must be loopback; the proxy runs in the NYX server)")
 	writeAddr := flag.String("write-addr", envOr("NYX_KT_V2_WRITE_ADDR", "127.0.0.1:8088"),
-		"alamat gRPC test-update; default sama dengan KT_V2_SERVER_URL penulis")
+		"test-update gRPC address; defaults to the writer's KT_V2_SERVER_URL")
 	auditorAddr := flag.String("auditor-addr", envOr("NYX_KT_V2_AUDITOR_ADDR", "127.0.0.1:8087"),
-		"alamat gRPC layanan auditor pihak ketiga (TreeSize/Audit/SetAuditorHead); kosong = nonaktif")
-	dbFile := flag.String("db", "", "override `db.file` dari config")
+		"third-party auditor service gRPC address (TreeSize/Audit/SetAuditorHead); empty = disabled")
+	dbFile := flag.String("db", "", "override `db.file` from config")
 	distinguished := flag.Duration("distinguished", 0,
-		"interval kunci distinguished; 0 = pakai `api.distinguished` dari config")
+		"distinguished key interval; 0 = use `api.distinguished` from the config")
 	snapshotDir := flag.String("snapshot-dir", envOr("NYX_KT_V2_SNAPSHOT_DIR", ""),
-		"direktori arsip snapshot basis data; kosong = snapshot nonaktif")
+		"database snapshot archive directory; empty = snapshots disabled")
 	snapshotInterval := flag.Duration("snapshot-interval", envDuration("NYX_KT_V2_SNAPSHOT_INTERVAL", 24*time.Hour),
-		"jeda antar snapshot (dipakai bila -snapshot-dir diisi)")
+		"delay between snapshots (used when -snapshot-dir is set)")
 	snapshotKeep := flag.Int("snapshot-keep", envInt("NYX_KT_V2_SNAPSHOT_KEEP", defaultSnapshotKeep),
-		"jumlah arsip snapshot terakhir yang disimpan di -snapshot-dir")
+		"number of recent snapshot archives kept in -snapshot-dir")
 	metricsAddr := flag.String("metrics-addr", envOr("NYX_KT_V2_METRICS_ADDR", "127.0.0.1:9468"),
-		"alamat exporter /metrics (loopback WAJIB; \"0\" = matikan)")
-	checkOnly := flag.Bool("check", false, "buka database + bangun pohon, lalu keluar (health check deploy)")
-	checkExpectSize := flag.Uint64("expect-size", 0, "dengan -check: gagal bila tree size hasil ekstrak berbeda")
-	checkExpectRoot := flag.String("expect-root", "", "dengan -check: gagal bila root (hex) hasil ekstrak berbeda")
+		"exporter address /metrics (loopback REQUIRED; \"0\" = off)")
+	checkOnly := flag.Bool("check", false, "open the database + build the tree, then exit (deploy health check)")
+	checkExpectSize := flag.Uint64("expect-size", 0, "with -check: fail if the extracted tree size differs")
+	checkExpectRoot := flag.String("expect-root", "", "with -check: fail if the extracted root (hex) differs")
 	flag.Parse()
 
 	config, fileConfig, err := loadConfig(*configPath)
@@ -113,7 +113,7 @@ func main() {
 		file = fileConfig.DB.File
 	}
 	if file == "" {
-		log.Fatal("[kt-query-v2] `db.file` kosong dan -db tidak diberikan")
+		log.Fatal("[kt-query-v2] `db.file` is empty and -db was not given")
 	}
 
 	interval := *distinguished
@@ -141,16 +141,16 @@ func main() {
 		}
 		root, err := tree.GetLogTree().GetRoot(head.TreeSize)
 		if err != nil {
-			log.Fatalf("[kt-query-v2] -check: ambil root: %v", err)
+			log.Fatalf("[kt-query-v2] -check: get root: %v", err)
 		}
 		rootHex := hex.EncodeToString(root)
 		if err := verifyCheckExpectations(head.TreeSize, rootHex, *checkExpectSize, *checkExpectRoot); err != nil {
-			log.Fatalf("[kt-query-v2] -check GAGAL: %v", err)
+			log.Fatalf("[kt-query-v2] -check FAILED: %v", err)
 		}
 		log.Printf("[kt-query-v2] -check cocok: treeSize=%d root=%s", head.TreeSize, rootHex)
 		return
 	} else if *checkExpectSize != 0 || *checkExpectRoot != "" {
-		log.Fatalf("[kt-query-v2] -expect-size/-expect-root hanya berlaku bersama -check")
+		log.Fatalf("[kt-query-v2] -expect-size/-expect-root only apply together with -check")
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -161,7 +161,7 @@ func main() {
 	go updates.runDistinguished(ctx, interval)
 
 	if _, err := startQueryMetrics(ctx, *metricsAddr, queryMetrics, log.Printf); err != nil {
-		log.Printf("[kt-query-v2] metrik TIDAK aktif: %v", err)
+		log.Printf("[kt-query-v2] metrics NOT active: %v", err)
 	}
 
 	queryMetrics.setTreeSize(head.TreeSize)
@@ -173,7 +173,7 @@ func main() {
 		snapshotter := newSnapshotter(config, store, file, mu, *snapshotDir, *snapshotKeep)
 		go snapshotter.run(ctx, *snapshotInterval)
 	} else {
-		log.Printf("[kt-query-v2] snapshot nonaktif (NYX_KT_V2_SNAPSHOT_DIR kosong)")
+		log.Printf("[kt-query-v2] snapshot disabled (NYX_KT_V2_SNAPSHOT_DIR is empty)")
 	}
 
 	grpcListener, err := net.Listen("tcp", *writeAddr)
@@ -183,9 +183,9 @@ func main() {
 	grpcServer := grpc.NewServer()
 	pb.RegisterKeyTransparencyTestServiceServer(grpcServer, updates)
 	go func() {
-		log.Printf("[kt-query-v2] test-update gRPC di %s (untuk penulis NYX)", *writeAddr)
+		log.Printf("[kt-query-v2] test-update gRPC on %s (for the NYX writer)", *writeAddr)
 		if err := grpcServer.Serve(grpcListener); err != nil {
-			log.Printf("[kt-query-v2] gRPC berhenti: %v", err)
+			log.Printf("[kt-query-v2] gRPC stopped: %v", err)
 		}
 	}()
 
@@ -198,7 +198,7 @@ func main() {
 		}
 		auditorServer = grpc.NewServer()
 		pb.RegisterKeyTransparencyAuditorServiceServer(auditorServer, &auditorService{cfg: config, store: store, mu: mu})
-		auditors := "(tidak ada auditor terkonfigurasi)"
+		auditors := "(no auditors configured)"
 		if len(config.AuditorKeys) > 0 {
 			auditors = strings.Join(sortedKeys(config.AuditorKeys), ",")
 		}
@@ -206,7 +206,7 @@ func main() {
 			log.Printf("[kt-query-v2] auditor gRPC di %s — auditor terkonfigurasi: %s (mode=%d)",
 				*auditorAddr, auditors, config.Mode)
 			if err := auditorServer.Serve(auditorListener); err != nil {
-				log.Printf("[kt-query-v2] gRPC auditor berhenti: %v", err)
+				log.Printf("[kt-query-v2] auditor gRPC stopped: %v", err)
 			}
 		}()
 	}
@@ -221,7 +221,7 @@ func main() {
 
 	go func() {
 		<-ctx.Done()
-		log.Printf("[kt-query-v2] sinyal berhenti diterima")
+		log.Printf("[kt-query-v2] stop signal received")
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = httpServer.Shutdown(shutdownCtx)
@@ -231,8 +231,8 @@ func main() {
 		}
 	}()
 
-	log.Printf("[kt-query-v2] HTTP baca di http://%s (loopback saja — jangan expose)", *readAddr)
+	log.Printf("[kt-query-v2] read HTTP on http://%s (loopback only — do not expose)", *readAddr)
 	if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-		log.Fatalf("[kt-query-v2] server berhenti: %v", err)
+		log.Fatalf("[kt-query-v2] server stopped: %v", err)
 	}
 }

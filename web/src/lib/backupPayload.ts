@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import {
@@ -109,7 +109,7 @@ function utf8Decode(bytes: Uint8Array): string {
 }
 
 export function encodeBackupValue(value: unknown, codec: BackupValueCodec, depth = 0): unknown {
-  if (depth > MAX_VALUE_DEPTH) throw new BackupFormatError('Struktur payload terlalu dalam');
+  if (depth > MAX_VALUE_DEPTH) throw new BackupFormatError('Payload structure too deep');
   if (value === null || value === undefined) return value;
   if (value instanceof ArrayBuffer) {
     return { __type: TAGGED_UINT8, data: codec.encodeBytes(new Uint8Array(value)) };
@@ -126,7 +126,7 @@ export function encodeBackupValue(value: unknown, codec: BackupValueCodec, depth
 
   const type = typeof value;
   if (type === 'function' || type === 'symbol' || type === 'bigint') {
-    throw new BackupFormatError(`Tipe nilai tidak didukung backup: ${type}`);
+    throw new BackupFormatError(`Value type not supported by backup: ${type}`);
   }
   if (type === 'object') {
     const out: Record<string, unknown> = {};
@@ -139,23 +139,23 @@ export function encodeBackupValue(value: unknown, codec: BackupValueCodec, depth
 }
 
 export function decodeBackupValue(value: unknown, codec: BackupValueCodec, depth = 0): unknown {
-  if (depth > MAX_VALUE_DEPTH) throw new BackupFormatError('Struktur payload terlalu dalam');
+  if (depth > MAX_VALUE_DEPTH) throw new BackupFormatError('Payload structure too deep');
   if (value === null || value === undefined) return value;
   if (Array.isArray(value)) return value.map((item) => decodeBackupValue(item, codec, depth + 1));
 
   if (typeof value === 'object') {
     const record = value as Record<string, unknown>;
     if (record.__type === TAGGED_UINT8) {
-      if (typeof record.data !== 'string') throw new BackupFormatError('Nilai Uint8Array tanpa data');
+      if (typeof record.data !== 'string') throw new BackupFormatError('Uint8Array value without data');
       return codec.decodeBytes(record.data);
     }
     if (record.__type === TAGGED_DATE) {
-      if (typeof record.data !== 'string') throw new BackupFormatError('Nilai Date tanpa data');
+      if (typeof record.data !== 'string') throw new BackupFormatError('Date value without data');
       const date = new Date(record.data);
-      if (Number.isNaN(date.getTime())) throw new BackupFormatError('Nilai Date tidak sah');
+      if (Number.isNaN(date.getTime())) throw new BackupFormatError('Invalid Date value');
       return date;
     }
-    if ('__type' in record) throw new BackupFormatError(`Penanda nilai tidak dikenal: ${String(record.__type)}`);
+    if ('__type' in record) throw new BackupFormatError(`Unknown value marker: ${String(record.__type)}`);
     const out: Record<string, unknown> = {};
     for (const [key, item] of Object.entries(record)) {
       out[key] = decodeBackupValue(item, codec, depth + 1);
@@ -169,7 +169,7 @@ function recordSortKey(table: string, record: unknown): string {
   const keyPath = BACKUP_TABLE_KEY_PATH[table]!;
   const value = (record as Record<string, unknown> | null)?.[keyPath];
   if (value === undefined || value === null) {
-    throw new BackupFormatError(`Catatan tanpa kunci '${keyPath}' di tabel '${table}'`);
+    throw new BackupFormatError(`Record without key '${keyPath}' in table '${table}'`);
   }
   return typeof value === 'number' ? `#${String(value).padStart(16, '0')}` : `s${String(value)}`;
 }
@@ -193,13 +193,13 @@ export function buildBackupFrames(opts: BuildBackupFramesOptions): BackupFrameIn
   const { recordsByTable, codec } = opts;
   const chunkBytes = opts.chunkBytes ?? BACKUP_CHUNK_BYTES;
   if (!Number.isFinite(chunkBytes) || chunkBytes < 128) {
-    throw new BackupFormatError('Ambang chunk terlalu kecil');
+    throw new BackupFormatError('Chunk threshold too small');
   }
 
   for (const table of Object.keys(recordsByTable)) {
     if (recordsByTable[table] === undefined) continue;
     if (!(table in BACKUP_TABLE_FRAME_TYPE)) {
-      throw new BackupFormatError(`Tabel tidak dikenal untuk backup: ${table}`);
+      throw new BackupFormatError(`Table not known to backup: ${table}`);
     }
   }
 
@@ -232,7 +232,7 @@ export function buildBackupFrames(opts: BuildBackupFramesOptions): BackupFrameIn
       const encoded = encodeBackupValue(record, codec);
       const size = JSON.stringify(encoded).length;
       if (size > BACKUP_MAX_PAYLOAD_BYTES) {
-        throw new BackupFormatError(`Catatan di '${table}' terlalu besar untuk satu frame`);
+        throw new BackupFormatError(`Record in '${table}' is too large for one frame`);
       }
       if (chunk.length > 0 && chunkSize + size > chunkBytes) flush();
       chunk.push(encoded);
@@ -241,10 +241,10 @@ export function buildBackupFrames(opts: BuildBackupFramesOptions): BackupFrameIn
     flush();
   }
 
-  if (frames.length === 0) throw new BackupFormatError('Tidak ada catatan untuk di-backup');
+  if (frames.length === 0) throw new BackupFormatError('No records to back up');
   if (frames.length > BACKUP_MAX_FRAMES) {
     throw new BackupFormatError(
-      `Terlalu banyak frame (${frames.length} > ${BACKUP_MAX_FRAMES}); naikkan ambang chunk`
+      `Too many frames (${frames.length} > ${BACKUP_MAX_FRAMES}); raise the chunk threshold`
     );
   }
 
@@ -252,7 +252,7 @@ export function buildBackupFrames(opts: BuildBackupFramesOptions): BackupFrameIn
 }
 
 export function scrambleBackupFrames(frames: BackupFrameInput[], key?: Uint8Array): BackupFrameInput[] {
-  if (!key || key.length === 0) throw new BackupFormatError('Scramble butuh kunci backup');
+  if (!key || key.length === 0) throw new BackupFormatError('Scramble needs a backup key');
   const out = frames.slice();
   let state = 0x811c9dc5;
   for (const byte of key) {
@@ -277,35 +277,35 @@ export function scrambleBackupFrames(frames: BackupFrameInput[], key?: Uint8Arra
 
 export function readBackupChunk(frame: BackupFrameOutput, codec: BackupValueCodec): BackupChunk {
   if (!KNOWN_FRAME_TYPES.has(frame.type)) {
-    throw new BackupFormatError(`Jenis frame tidak dikenal: ${frame.type}`);
+    throw new BackupFormatError(`Unknown frame type: ${frame.type}`);
   }
   if (frame.payload.length > BACKUP_MAX_PAYLOAD_BYTES) {
-    throw new BackupFormatError('Payload frame melebihi batas');
+    throw new BackupFormatError('Frame payload exceeds the limit');
   }
   let parsed: unknown;
   try {
     parsed = JSON.parse(utf8Decode(frame.payload));
   } catch {
-    throw new BackupFormatError('Payload frame bukan JSON yang sah');
+    throw new BackupFormatError('Frame payload is not valid JSON');
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new BackupFormatError('Payload frame bukan objek chunk');
+    throw new BackupFormatError('Frame payload is not a chunk object');
   }
   const chunk = parsed as { table?: unknown; records?: unknown; k?: unknown };
   if (typeof chunk.table !== 'string' || !(chunk.table in BACKUP_TABLE_FRAME_TYPE)) {
-    throw new BackupFormatError(`Chunk menunjuk tabel tidak dikenal: ${String(chunk.table)}`);
+    throw new BackupFormatError(`Chunk points at an unknown table: ${String(chunk.table)}`);
   }
-  if (!Array.isArray(chunk.records)) throw new BackupFormatError('Chunk tanpa daftar records');
+  if (!Array.isArray(chunk.records)) throw new BackupFormatError('Chunk has no records array');
   let marker: string | undefined;
   if (chunk.k !== undefined) {
     if (typeof chunk.k !== 'string' || chunk.k.length === 0 || chunk.k.length > 32) {
-      throw new BackupFormatError('Penanda jenis arsip tidak sah');
+      throw new BackupFormatError('Invalid archive kind marker');
     }
     marker = chunk.k;
   }
   const expectedType = BACKUP_TABLE_FRAME_TYPE[chunk.table]!;
   if (frame.type !== expectedType) {
-    throw new BackupFormatError(`Tipe frame tidak cocok dengan tabel '${chunk.table}'`);
+    throw new BackupFormatError(`Frame type does not match table '${chunk.table}'`);
   }
   return {
     table: chunk.table,

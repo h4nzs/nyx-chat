@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import { test, expect } from '@playwright/test';
 import { registerUser } from './helpers/registration';
@@ -8,7 +8,7 @@ const PANIC_PASSWORD = 'PanicPass123!';
 test.describe('Panic password', () => {
   test.setTimeout(600_000);
 
-  test('panic password menghapus state lokal, bukan membuka sesi', async ({ page }) => {
+  test('panic password clears local state, does not open a session', async ({ page }) => {
     const username = `panic_${Date.now()}`;
     await registerUser(page, 'Panic User', username);
 
@@ -43,10 +43,10 @@ test.describe('Panic password', () => {
     await panicSection.getByRole('button', { name: /^Save$/i }).click();
     await expect(page.getByText(/saved/i).first()).toBeVisible({ timeout: 30000 });
     await expect
-      .poll(panicStillSet, { timeout: 30000, message: 'panic hash tidak tersimpan di vault' })
+      .poll(panicStillSet, { timeout: 30000, message: 'panic hash was not saved in the vault' })
       .toBe(true);
     const idBefore = await installationId();
-    expect(idBefore, 'installation id harus terbaca sebelum wipe').toBeTruthy();
+    expect(idBefore, 'installation id must be readable before the wipe').toBeTruthy();
 
     await page.locator('a[href="/chat"]').first().click();
     await expect(page).toHaveURL(/\/chat/, { timeout: 30000 });
@@ -71,11 +71,11 @@ test.describe('Panic password', () => {
           const current = await installationId();
           return current !== null && current !== idBefore;
         },
-        { timeout: 60000, message: 'installation id tidak berubah — panic wipe tidak berjalan' },
+        { timeout: 60000, message: 'installation id did not change — panic wipe did not run' },
       )
       .toBe(true);
     await expect
-      .poll(panicStillSet, { timeout: 30000, message: 'panic hash masih terbaca setelah wipe' })
+      .poll(panicStillSet, { timeout: 30000, message: 'panic hash is still readable after the wipe' })
       .toBe(false);
     await expect.poll(() => new URL(page.url()).pathname, { timeout: 30000 }).toMatch(
       /^\/(login|register)?$/,

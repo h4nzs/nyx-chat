@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -21,14 +21,14 @@ function effects(overrides: Partial<Parameters<typeof handleServiceWorkerUpdate>
 }
 
 describe('handleServiceWorkerUpdate (R2)', () => {
-  it('SW pertama kali dipasang (bukan update) → tidak reload, tidak resync', () => {
+  it('SW installed for the first time (not an update) → no reload, no resync', () => {
     const e = effects({ isUpdate: false })
     expect(handleServiceWorkerUpdate(e)).toBe(false)
     expect(e.reload).not.toHaveBeenCalled()
     expect(e.resync).not.toHaveBeenCalled()
   })
 
-  it('update pertama di tab ini → resync, tandai, lalu reload', () => {
+  it('first update in this tab → resync, mark, then reload', () => {
     const e = effects({ isUpdate: true })
     expect(handleServiceWorkerUpdate(e)).toBe(true)
     expect(e.resync).toHaveBeenCalledTimes(1)
@@ -36,7 +36,7 @@ describe('handleServiceWorkerUpdate (R2)', () => {
     expect(e.reload).toHaveBeenCalledTimes(1)
   })
 
-  it('update berikutnya di tab yang sama → resync tetap, TAPI tidak reload lagi (anti-loop)', () => {
+  it('a later update in the same tab → still resyncs, BUT does not reload again (anti-loop)', () => {
     const e = effects({ isUpdate: true, alreadyReloaded: true })
     expect(handleServiceWorkerUpdate(e)).toBe(false)
     expect(e.resync).toHaveBeenCalledTimes(1)
@@ -55,17 +55,17 @@ describe('penanda reload di sessionStorage (R2)', () => {
     sessionStorage.clear()
   })
 
-  it('tulis lalu baca penanda bekerja', () => {
+  it('writing then reading the marker works', () => {
     expect(readReloadMarker()).toBe(false)
     writeReloadMarker()
     expect(sessionStorage.getItem(SW_RELOAD_MARKER)).toBe('1')
     expect(readReloadMarker()).toBe(true)
   })
 
-  it('sessionStorage yang melempar → dianggap "sudah pernah" (tidak reload) dan penulisan aman', () => {
+  it('sessionStorage that throws → treated as "already happened" (no reload) and writing is safe', () => {
     vi.stubGlobal('sessionStorage', {
-      getItem: () => { throw new Error('ditutup mode privasi') },
-      setItem: () => { throw new Error('ditutup mode privasi') },
+      getItem: () => { throw new Error('closed for private mode') },
+      setItem: () => { throw new Error('closed for private mode') },
     })
 
     expect(readReloadMarker()).toBe(true)

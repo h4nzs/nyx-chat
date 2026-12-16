@@ -34,7 +34,7 @@ proptest = { version = "1.7" }
 serde_json = { version = "1.0" }
 test-case = { version = "3.3" }
 
-# [lints] workspace = true (libsignal) — ditulis ulang saat vendoring.
+# [lints] workspace = true (libsignal) — rewritten during vendoring.
 [lints.clippy]
 cast_possible_truncation = "warn"
 

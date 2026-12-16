@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import type { NextFunction, Request, Response } from 'express';
 import { CLIENT_VERSION_REJECTED, incCounter } from '../utils/metrics.js';
@@ -32,7 +32,7 @@ export function clientVersionGate(policyFromEnv: () => ClientVersionPolicy) {
 
     incCounter(CLIENT_VERSION_REJECTED, { result: decision.reason });
     console.warn(
-      `[ClientVersion] ditolak (${decision.reason}): klien ${sanitizeForLog(decision.clientVersion ?? 'tidak diketahui')} < minimum ${sanitizeForLog(decision.minimumVersion ?? '?')} (${sanitizeForLog(req.method)} ${sanitizeForLog(req.originalUrl)})`
+      `[ClientVersion] rejected (${decision.reason}): client ${sanitizeForLog(decision.clientVersion ?? 'unknown')} < minimum ${sanitizeForLog(decision.minimumVersion ?? '?')} (${sanitizeForLog(req.method)} ${sanitizeForLog(req.originalUrl)})`
     );
     res.status(426).json({
       error: decision.reason === 'strict-no-header' ? 'CLIENT_VERSION_REQUIRED' : 'CLIENT_TOO_OLD',

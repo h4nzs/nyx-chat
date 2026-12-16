@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { connectRedis } from './lib/redis.js'
@@ -60,7 +60,7 @@ async function main() {
   if (attachWssInApi()) {
     attachWssGateway(httpServer)
   } else {
-    console.log('🔀 WSS_GATEWAY=relay — gateway socket.io dilayani proses nyx-relay.')
+    console.log('🔀 WSS_GATEWAY=relay — the socket.io gateway is served by the nyx-relay process.')
   }
   startMessageSweeper()
   startSystemSweeper()

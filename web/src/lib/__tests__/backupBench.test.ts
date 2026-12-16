@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -20,7 +20,7 @@ beforeAll(async () => {
 });
 
 describe('backupBench: fixture', () => {
-  it('deterministik dan berukuran sesuai permintaan', () => {
+  it('deterministic and sized as requested', () => {
     const a = generateBackupFixture({ messageCount: 5 });
     const b = generateBackupFixture({ messageCount: 5 });
 
@@ -35,8 +35,8 @@ describe('backupBench: fixture', () => {
   });
 });
 
-describe('backupBench: laporan', () => {
-  it('formatBackupBenchmark memuat jumlah pesan, ukuran arsip, dan integritas', () => {
+describe('backupBench: report', () => {
+  it('formatBackupBenchmark includes message count, archive size, and integrity', () => {
     const text = formatBackupBenchmark({
       messageCount: 10_000,
       totalRecords: 20_000,
@@ -47,15 +47,15 @@ describe('backupBench: laporan', () => {
       integrity: { restoredRecords: 20_000, matches: true },
     });
 
-    expect(text).toContain('10,000 pesan');
-    expect(text).toContain('20,000 catatan');
+    expect(text).toContain('10,000 messages');
+    expect(text).toContain('20,000 records');
     expect(text).toContain('4.00 MB');
     expect(text).toContain('OK');
   });
 });
 
 describe('backupBench: export/import', () => {
-  it(`roundtrip ${MESSAGE_COUNT} pesan (waktu + puncak memori)`, async () => {
+  it(`roundtrip ${MESSAGE_COUNT} messages (time + peak memory)`, async () => {
     const result = await runBackupBenchmark({
       messageCount: MESSAGE_COUNT,
       sodium: sodium as unknown as BenchSodium,

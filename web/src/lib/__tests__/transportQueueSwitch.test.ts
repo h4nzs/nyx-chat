@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -29,7 +29,7 @@ describe('WT→WSS queue migration (H2)', () => {
     try { transportClient.disconnect(); } catch {}
   });
 
-  it('memigrasikan pesan WT yang mengantri ke antrean WSS saat connectWss (guard early-return tidak membuang pesan)', () => {
+  it('migrates queued WT messages to the WSS queue on connectWss (the early-return guard does not drop messages)', () => {
     const payload = new Uint8Array([104, 105, 33]);
     transportClient.sendStream(TransportOpCode.CHAT_MESSAGE, payload);
     expect((transportClient as any).offlineQueue.length).toBe(1);
@@ -43,7 +43,7 @@ describe('WT→WSS queue migration (H2)', () => {
     expect((transportClient as any).wssOfflineQueue.length).toBe(1);
   });
 
-  it('membuang START_HANDSHAKE (WT-only) saat transisi, tidak membuang pesan user', () => {
+  it('drops START_HANDSHAKE (WT-only) during transition, does not drop user messages', () => {
     const payload = new Uint8Array([104, 105, 33]);
     transportClient.sendStream(TransportOpCode.CHAT_MESSAGE, payload);
     (transportClient as any).offlineQueue.push({
@@ -62,7 +62,7 @@ describe('WT→WSS queue migration (H2)', () => {
     expect((transportClient as any).wssOfflineQueue.length).toBe(1);
   });
 
-  it('mengabaikan DISCONNECTED dari generation lama (kick tidak memutus sesi aktif)', () => {
+  it('ignores DISCONNECTED from an old generation (a kick does not cut the active session)', () => {
     const t = transportClient as any;
     t.mode = 'wt';
     t.connected = true;
@@ -82,7 +82,7 @@ describe('WT→WSS queue migration (H2)', () => {
     t.off('disconnect', onDisconnect);
   });
 
-  it('penutupan yang disengaja tidak dihitung sebagai kegagalan', () => {
+  it('an intentional close is not counted as a failure', () => {
     const t = transportClient as any;
     t.mode = 'wt';
     t.connected = true;
@@ -100,7 +100,7 @@ describe('WT→WSS queue migration (H2)', () => {
     expect(t.intentionalDisconnect).toBe(false);
   });
 
-  it('mengabaikan event WT terlambat setelah fallback ke wss (banner tidak merah)', () => {
+  it('ignores late WT events after fallback to wss (the banner is not red)', () => {
     const t = transportClient as any;
     t.mode = 'wss';
     t.connected = true;

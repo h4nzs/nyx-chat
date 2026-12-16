@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { mkdir, rename, writeFile } from 'node:fs/promises';
@@ -40,7 +40,7 @@ async function loadSigningKeys(config: PirConfig): Promise<Map<string, PirSignin
   for (const server of config.servers) {
     const file = config.signingKeys.get(server.id);
     if (!file) {
-      throw new Error(`PIR: PIR_SIGNING_KEYS tidak memuat berkas kunci untuk server ${server.id}`);
+      throw new Error(`PIR: PIR_SIGNING_KEYS has no key file for server ${server.id}`);
     }
     keys.set(server.id, await loadPirSigningKey(file));
   }
@@ -89,7 +89,7 @@ async function pushShards(
     if (!response.ok) {
       const detail = await response.text().catch(() => '');
       throw new Error(
-        `PIR: server ${server.id} menolak shard ${artifact.manifest.shard} ` +
+        `PIR: server ${server.id} rejected shard ${artifact.manifest.shard} ` +
           `HTTP ${response.status}${detail ? `: ${detail.slice(0, 200)}` : ''}`,
       );
     }
@@ -105,7 +105,7 @@ export async function rebuildPirShards(
   let mismatch = false;
   try {
     if (!config.adminToken) {
-      throw new Error('PIR: PIR_ADMIN_TOKEN kosong; rebuild tidak bisa dikirim ke sidecar');
+      throw new Error('PIR: PIR_ADMIN_TOKEN is empty; the rebuild cannot be sent to the sidecar');
     }
     const fetchImpl = deps.fetchImpl ?? fetch;
     const keys = deps.signingKeys ?? (await loadSigningKeys(config));
@@ -117,7 +117,7 @@ export async function rebuildPirShards(
     for (const server of config.servers) {
       const signingKey = keys.get(server.id);
       if (!signingKey) {
-        throw new Error(`PIR: kunci penanda tangan server ${server.id} tidak tersedia`);
+        throw new Error(`PIR: signing key for server ${server.id} is unavailable`);
       }
       const artifacts = buildPirShards(sources, {
         recordBytes: config.recordBytes,
@@ -134,7 +134,7 @@ export async function rebuildPirShards(
         roots.some((root, index) => root !== expectedRoots[index])
       ) {
         mismatch = true;
-        throw new Error('PIR: dbRoot antar-server berbeda; build dibatalkan sebelum dikirim');
+        throw new Error('PIR: dbRoot differs between servers; build cancelled before sending');
       }
       shards = artifacts.length;
 

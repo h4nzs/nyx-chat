@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 package main
@@ -16,7 +16,7 @@ func newTestStateStore(t *testing.T) (*fileStateStore, string, *mldsa.PrivateKey
 	t.Helper()
 	privateKey, err := mldsa.GenerateKey(mldsa.MLDSA65())
 	if err != nil {
-		t.Fatalf("buat kunci: %v", err)
+		t.Fatalf("create key: %v", err)
 	}
 	path := filepath.Join(t.TempDir(), "state.json")
 	return newFileStateStore(path, privateKey), path, privateKey
@@ -37,10 +37,10 @@ func TestStateStorePutaranPenuh(t *testing.T) {
 	store, path, _ := newTestStateStore(t)
 	before, err := store.load()
 	if err != nil {
-		t.Fatalf("load state kosong: %v", err)
+		t.Fatalf("load empty state: %v", err)
 	}
 	if before != nil {
-		t.Fatalf("state kosong mengembalikan %+v, ingin nil", before)
+		t.Fatalf("empty state returns %+v, want nil", before)
 	}
 
 	original := sampleState()
@@ -53,7 +53,7 @@ func TestStateStorePutaranPenuh(t *testing.T) {
 		t.Fatalf("stat: %v", err)
 	}
 	if permission := info.Mode().Perm(); permission != 0o600 {
-		t.Fatalf("mode state = %04o, ingin 0600", permission)
+		t.Fatalf("state mode = %04o, want 0600", permission)
 	}
 
 	loaded, err := store.load()
@@ -61,21 +61,21 @@ func TestStateStorePutaranPenuh(t *testing.T) {
 		t.Fatalf("load: %v", err)
 	}
 	if loaded == nil {
-		t.Fatal("state tersimpan tidak terbaca")
+		t.Fatal("stored state could not be read")
 	}
 	if loaded.totalUpdatesProcessed != original.totalUpdatesProcessed {
-		t.Fatalf("totalUpdatesProcessed = %d, ingin %d", loaded.totalUpdatesProcessed, original.totalUpdatesProcessed)
+		t.Fatalf("totalUpdatesProcessed = %d, want %d", loaded.totalUpdatesProcessed, original.totalUpdatesProcessed)
 	}
 	if string(loaded.prefixTreeRootHash) != string(original.prefixTreeRootHash) {
-		t.Fatal("root prefix tree tidak sama setelah putaran penuh")
+		t.Fatal("prefix tree root differs after a full round")
 	}
 	if len(loaded.logTreeNodes) != len(original.logTreeNodes) {
-		t.Fatalf("jumlah simpul = %d, ingin %d", len(loaded.logTreeNodes), len(original.logTreeNodes))
+		t.Fatalf("node count = %d, want %d", len(loaded.logTreeNodes), len(original.logTreeNodes))
 	}
 	for index := range original.logTreeNodes {
 		if loaded.logTreeNodes[index].id != original.logTreeNodes[index].id ||
 			string(loaded.logTreeNodes[index].hash) != string(original.logTreeNodes[index].hash) {
-			t.Fatalf("simpul ke-%d tidak sama setelah putaran penuh", index)
+			t.Fatalf("node %d differs after a full round", index)
 		}
 	}
 }
@@ -88,7 +88,7 @@ func TestStateStoreMenolakStateYangDiubah(t *testing.T) {
 
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		t.Fatalf("baca: %v", err)
+		t.Fatalf("read: %v", err)
 	}
 	var file stateFile
 	if err := json.Unmarshal(raw, &file); err != nil {
@@ -100,11 +100,11 @@ func TestStateStoreMenolakStateYangDiubah(t *testing.T) {
 		t.Fatalf("marshal: %v", err)
 	}
 	if err := os.WriteFile(path, tampered, 0o600); err != nil {
-		t.Fatalf("tulis: %v", err)
+		t.Fatalf("write: %v", err)
 	}
 
 	if _, err := store.load(); err == nil {
-		t.Fatal("state yang diubah diterima — seharusnya ditolak karena tanda tangan tidak cocok")
+		t.Fatal("a modified state was accepted — it must be rejected because the signature does not match")
 	}
 }
 
@@ -116,11 +116,11 @@ func TestStateStoreMenolakStateDariKunciLain(t *testing.T) {
 
 	otherKey, err := mldsa.GenerateKey(mldsa.MLDSA65())
 	if err != nil {
-		t.Fatalf("buat kunci lain: %v", err)
+		t.Fatalf("create other key: %v", err)
 	}
 	other := newFileStateStore(path, otherKey)
 	if _, err := other.load(); err == nil {
-		t.Fatal("state auditor lain diterima — seharusnya ditolak")
+		t.Fatal("another auditor's state accepted — should be rejected")
 	}
 }
 
@@ -141,24 +141,24 @@ func TestStateStoreMenolakIsiTidakLengkap(t *testing.T) {
 			Signature:    base64.StdEncoding.EncodeToString(signature),
 		})
 		if err != nil {
-			t.Fatalf("marshal berkas: %v", err)
+			t.Fatalf("marshal file: %v", err)
 		}
 		if err := os.WriteFile(path, raw, 0o600); err != nil {
-			t.Fatalf("tulis: %v", err)
+			t.Fatalf("write: %v", err)
 		}
 	}
 
 	write(statePayload{TotalUpdatesProcessed: 0, PrefixTreeRootHash: ""})
 	if _, err := store.load(); err == nil {
-		t.Fatal("state dengan nol update diterima")
+		t.Fatal("state with zero updates accepted")
 	}
 
 	write(statePayload{TotalUpdatesProcessed: 1, PrefixTreeRootHash: "zz"})
 	if _, err := store.load(); err == nil {
-		t.Fatal("root prefix tree bukan hex diterima")
+		t.Fatal("non-hex prefix tree root accepted")
 	}
 	write(statePayload{TotalUpdatesProcessed: 1, PrefixTreeRootHash: "aabb"})
 	if _, err := store.load(); err == nil {
-		t.Fatal("root prefix tree 2 byte diterima")
+		t.Fatal("2-byte prefix tree root accepted")
 	}
 }

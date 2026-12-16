@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 package main
@@ -48,7 +48,7 @@ type storeTreeSource struct {
 func (s *storeTreeSource) Tree() (*transparency.Tree, error) {
 	tree, err := transparency.NewTree(s.cfg, s.store)
 	if err != nil {
-		return nil, fmt.Errorf("bangun pohon: %w", err)
+		return nil, fmt.Errorf("build tree: %w", err)
 	}
 	return tree, nil
 }
@@ -115,7 +115,7 @@ func observeRead(op string, next http.Handler) http.Handler {
 
 func (qs *queryServer) handleHealth(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "GET saja")
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "GET only")
 		return
 	}
 	tree, err := qs.source.Tree()
@@ -125,7 +125,7 @@ func (qs *queryServer) handleHealth(w http.ResponseWriter, r *http.Request) {
 	}
 	head := tree.GetTransparencyTreeHead()
 	if head == nil {
-		writeError(w, http.StatusServiceUnavailable, "UNAVAILABLE", "tree head hilang")
+		writeError(w, http.StatusServiceUnavailable, "UNAVAILABLE", "tree head missing")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"treeSize": head.TreeSize, "timestamp": head.Timestamp})
@@ -133,7 +133,7 @@ func (qs *queryServer) handleHealth(w http.ResponseWriter, r *http.Request) {
 
 func (qs *queryServer) handleHead(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "GET saja")
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "GET only")
 		return
 	}
 	tree, err := qs.source.Tree()
@@ -143,7 +143,7 @@ func (qs *queryServer) handleHead(w http.ResponseWriter, r *http.Request) {
 	}
 	head := tree.GetTransparencyTreeHead()
 	if head == nil {
-		writeError(w, http.StatusServiceUnavailable, "UNAVAILABLE", "tree head hilang")
+		writeError(w, http.StatusServiceUnavailable, "UNAVAILABLE", "tree head missing")
 		return
 	}
 	root, err := tree.GetLogTree().GetRoot(head.TreeSize)
@@ -160,7 +160,7 @@ func (qs *queryServer) handleHead(w http.ResponseWriter, r *http.Request) {
 
 func (qs *queryServer) handleConfig(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "GET saja")
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "GET only")
 		return
 	}
 	public := qs.source.Public()
@@ -181,7 +181,7 @@ func (qs *queryServer) handleConfig(w http.ResponseWriter, r *http.Request) {
 
 func (qs *queryServer) handleSearch(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "GET saja")
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "GET only")
 		return
 	}
 	key, err := searchKeyFromQuery(r)
@@ -199,7 +199,7 @@ func (qs *queryServer) handleSearch(w http.ResponseWriter, r *http.Request) {
 
 func (qs *queryServer) handleDistinguished(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "GET saja")
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "GET only")
 		return
 	}
 	consistency, err := consistencyFromQuery(r)
@@ -220,7 +220,7 @@ func (qs *queryServer) search(w http.ResponseWriter, key []byte, consistency *tp
 	response, err := tree.Search(&tpb.TreeSearchRequest{SearchKey: key, Consistency: consistency})
 	if err != nil {
 		if errors.Is(err, tr.ErrNotFound) {
-			writeError(w, http.StatusNotFound, "NOT_FOUND", "search key tidak ada di log")
+			writeError(w, http.StatusNotFound, "NOT_FOUND", "search key not in the log")
 			return
 		}
 		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", err.Error())
@@ -251,7 +251,7 @@ func (qs *queryServer) search(w http.ResponseWriter, key []byte, consistency *tp
 
 func (qs *queryServer) handleMonitor(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "POST saja")
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "POST only")
 		return
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, maxMonitorRequestBytes))
@@ -262,25 +262,25 @@ func (qs *queryServer) handleMonitor(w http.ResponseWriter, r *http.Request) {
 
 	request := &tpb.MonitorRequest{}
 	if err := proto.Unmarshal(body, request); err != nil {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "monitor request tidak bisa dibaca")
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "monitor request cannot be read")
 		return
 	}
 	if len(request.Keys) == 0 {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "monitor request tanpa kunci")
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "monitor request has no keys")
 		return
 	}
 	if len(request.Keys) > maxMonitorKeys {
 		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT",
-			fmt.Sprintf("terlalu banyak kunci (%d > %d)", len(request.Keys), maxMonitorKeys))
+			fmt.Sprintf("too many keys (%d > %d)", len(request.Keys), maxMonitorKeys))
 		return
 	}
 	if request.Consistency == nil {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "consistency wajib ada")
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "consistency is required")
 		return
 	}
 	for _, key := range request.Keys {
 		if !isAllowedSearchKey(key.GetSearchKey()) {
-			writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "search key di luar namespace NYX")
+			writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "search key outside the NYX namespace")
 			return
 		}
 	}
@@ -310,28 +310,28 @@ func searchKeyFromQuery(r *http.Request) ([]byte, error) {
 
 	switch {
 	case rawKey == "" && hash == "":
-		return nil, errors.New("wajib salah satu: hash (base64url 32 byte) atau key (base64url)")
+		return nil, errors.New("exactly one is required: hash (base64url 32 bytes) or key (base64url)")
 	case rawKey != "" && hash != "":
-		return nil, errors.New("hash dan key tidak boleh bersamaan")
+		return nil, errors.New("hash and key must not be combined")
 	}
 
 	if hash != "" {
 		decoded, err := decodeBase64Url(hash)
 		if err != nil {
-			return nil, fmt.Errorf("hash bukan base64url: %w", err)
+			return nil, fmt.Errorf("hash is not base64url: %w", err)
 		}
 		if len(decoded) != usernameHashBytes {
-			return nil, fmt.Errorf("hash harus %d byte, dapat %d", usernameHashBytes, len(decoded))
+			return nil, fmt.Errorf("hash must be %d bytes, got %d", usernameHashBytes, len(decoded))
 		}
 		return append([]byte{PrefixSearchKeyUsernameHash}, decoded...), nil
 	}
 
 	decoded, err := decodeBase64Url(rawKey)
 	if err != nil {
-		return nil, fmt.Errorf("key bukan base64url: %w", err)
+		return nil, fmt.Errorf("key is not base64url: %w", err)
 	}
 	if !isAllowedSearchKey(decoded) {
-		return nil, errors.New("key di luar namespace NYX")
+		return nil, errors.New("key outside the NYX namespace")
 	}
 	return decoded, nil
 }
@@ -364,7 +364,7 @@ func parseTreeSize(value string) (*uint64, error) {
 	}
 	parsed, err := strconv.ParseUint(value, 10, 64)
 	if err != nil {
-		return nil, fmt.Errorf("ukuran pohon bukan angka: %w", err)
+		return nil, fmt.Errorf("tree size is not a number: %w", err)
 	}
 	if parsed == 0 {
 		return nil, nil

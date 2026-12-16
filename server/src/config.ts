@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import 'dotenv/config'
@@ -36,7 +36,7 @@ function normalizeCookieDomain(raw: string | undefined): string | undefined {
   const value = (raw || '').trim();
   if (!value) return undefined;
   if (/^https?:\/\//i.test(value) || value.includes('/')) {
-    console.warn('⚠️  COOKIE_DOMAIN must be a domain (e.g. `.nyx-app.my.id`), not a URL — ignored.');
+    console.warn('⚠️  COOKIE_DOMAIN must be a domain (e.g. `.nyx.example`), not a URL — ignored.');
     return undefined;
   }
   // Browsers reject `Domain=.localhost`, so the dot is only added to a dotted name.
@@ -48,14 +48,14 @@ const webauthn = resolveWebAuthnConfig(process.env);
 
 export const env = {
   port: parseInt(process.env.PORT || '4000', 10),
-  corsOrigin: (process.env.CORS_ORIGIN || 'https://app.nyx-app.my.id')
+  corsOrigin: (process.env.CORS_ORIGIN || 'https://app.nyx.example')
   .split(',')
   .map(url => url.trim()),
   // Comes from config: the official domain is not hardcoded.
   webauthnRpID: webauthn.rpID,
   webauthnOrigins: webauthn.origins,
 
-  appUrl: process.env.APP_URL || 'https://api.nyx-app.my.id',
+  appUrl: process.env.APP_URL || 'https://api.nyx.example',
 
   jwtSecret: process.env.JWT_SECRET || (() => {
     if (process.env.NODE_ENV === 'production') {

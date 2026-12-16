@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { SqlDriver, SqlStatement, SqlValue } from './types';
@@ -106,7 +106,7 @@ export class SqliteWorkerClient implements SqlDriver {
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.#pending.delete(id);
-        reject(new Error(`SQLite worker timeout setelah ${REQUEST_TIMEOUT_MS}ms`));
+        reject(new Error(`SQLite worker timeout after ${REQUEST_TIMEOUT_MS}ms`));
       }, REQUEST_TIMEOUT_MS);
       this.#pending.set(id, {
         resolve: resolve as (value: unknown) => void,

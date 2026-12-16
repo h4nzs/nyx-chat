@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect, beforeAll } from 'vitest';
@@ -61,8 +61,8 @@ async function freshKey(): Promise<Uint8Array> {
   return deriveBackupKey(PHRASE, sodium.randombytes_buf(BACKUP_SALT_BYTES), TEST_KDF);
 }
 
-describe('backupPayload: roundtrip melalui arsip sungguhan', () => {
-  it('mempertahankan Uint8Array, Date, dan nilai ENC1 apa adanya', async () => {
+describe('backupPayload: roundtrip through a real archive', () => {
+  it('keeps Uint8Array, Date, and ENC1 values as-is', async () => {
     const salt = sodium.randombytes_buf(BACKUP_SALT_BYTES);
     const key = await deriveBackupKey(PHRASE, salt, TEST_KDF);
     const records = sampleRecords();
@@ -87,7 +87,7 @@ describe('backupPayload: roundtrip melalui arsip sungguhan', () => {
     expect(Array.from(keyBytes)).toEqual([1, 2, 3, 250]);
   });
 
-  it('setiap frame bertipe sesuai tabel asalnya', () => {
+  it('each frame has the type of its source table', () => {
     const frames = buildBackupFrames({ recordsByTable: sampleRecords(), codec });
     const types = new Set(frames.map((frame) => frame.type));
     expect(types).toEqual(
@@ -103,7 +103,7 @@ describe('backupPayload: roundtrip melalui arsip sungguhan', () => {
 });
 
 describe('backupPayload: determinisme & chunking', () => {
-  it('urutan masukan tidak mengubah frame yang dihasilkan', () => {
+  it('input order does not change the generated frames', () => {
     const forward = sampleRecords();
     const reversed = {
       ...forward,
@@ -115,7 +115,7 @@ describe('backupPayload: determinisme & chunking', () => {
     expect(b.map((f) => Array.from(f.payload))).toEqual(a.map((f) => Array.from(f.payload)));
   });
 
-  it('catatan banyak dipecah ke beberapa frame tanpa kehilangan data', async () => {
+  it('many rows are split across frames without data loss', async () => {
     const many = Array.from({ length: 50 }, (_, i) => ({
       id: `m${String(i).padStart(3, '0')}`,
       conversationId: 'c1',
@@ -133,7 +133,7 @@ describe('backupPayload: determinisme & chunking', () => {
     expect((restored.messages![49] as { id: string }).id).toBe('m049');
   });
 
-  it('menolak arsip tanpa catatan dan ambang chunk yang tidak masuk akal', () => {
+  it('rejects an archive without rows and an unreasonable chunk threshold', () => {
     expect(() => buildBackupFrames({ recordsByTable: {}, codec })).toThrow(BackupFormatError);
     expect(() => buildBackupFrames({ recordsByTable: sampleRecords(), codec, chunkBytes: 8 })).toThrow(BackupFormatError);
     expect(BACKUP_MAX_FRAMES).toBe(65535);
@@ -141,7 +141,7 @@ describe('backupPayload: determinisme & chunking', () => {
 });
 
 describe('backupPayload: scramble deterministik', () => {
-  it('mengubah urutan tetapi dapat direproduksi, dan ekspor ulang byte-identik', async () => {
+  it('shuffles the order but is reproducible, and re-export is byte-identical', async () => {
     const key = await freshKey();
     const records = {
       messages: Array.from({ length: 30 }, (_, i) => ({ id: `m${String(i).padStart(2, '0')}`, conversationId: 'c1', content: 'x' })),
@@ -163,37 +163,37 @@ describe('backupPayload: scramble deterministik', () => {
     expect(otherScramble.map((f) => Array.from(f.payload).join(','))).not.toEqual(scramOrder);
   });
 
-  it('scramble tanpa kunci ditolak', () => {
+  it('scramble without a key is rejected', () => {
     expect(() => scrambleBackupFrames([{ type: BackupFrameType.Message, payload: new Uint8Array([1]) }])).toThrow(BackupFormatError);
   });
 });
 
-describe('backupPayload: validasi keras', () => {
-  it('tabel tak dikenal ditolak saat membangun', () => {
+describe('backupPayload: strict validation', () => {
+  it('unknown tables are rejected at build time', () => {
     expect(() => buildBackupFrames({ recordsByTable: { notATable: [{ id: 1 }] }, codec })).toThrow(BackupFormatError);
   });
 
-  it('tipe nilai tak didukung ditolak, bukan dibuang diam-diam', () => {
+  it('unsupported value types are rejected, not silently dropped', () => {
     expect(() => encodeBackupValue({ fn: () => 1 }, codec)).toThrow(BackupFormatError);
     expect(() => encodeBackupValue({ big: 1n }, codec)).toThrow(BackupFormatError);
   });
 
-  it('penanda nilai tak dikenal ditolak saat decode', () => {
+  it('unknown value markers are rejected at decode time', () => {
     expect(() => decodeBackupValue({ __type: 'Whatever', data: 'x' }, codec)).toThrow(BackupFormatError);
   });
 
-  it('chunk dengan tabel tak dikenal / tipe frame tidak cocok / JSON rusak ditolak', () => {
+  it('chunks with an unknown table / mismatched frame type / broken JSON are rejected', () => {
     const encoder = new TextEncoder();
     const frame = (payload: string) => ({ type: BackupFrameType.Message, payload: encoder.encode(payload) });
 
     expect(() => readBackupChunks([frame(JSON.stringify({ table: 'notATable', records: [] }))], codec)).toThrow(BackupFormatError);
     expect(() => readBackupChunks([frame(JSON.stringify({ table: 'kvStore', records: [] }))], codec)).toThrow(BackupFormatError);
-    expect(() => readBackupChunks([frame('bukan json')], codec)).toThrow(BackupFormatError);
+    expect(() => readBackupChunks([frame('not json')], codec)).toThrow(BackupFormatError);
     expect(() => readBackupChunks([frame(JSON.stringify({ table: 'kvStore' }))], codec)).toThrow(BackupFormatError);
   });
 
-  it('teks non-ASCII bertahan (encoder UTF-8 realm lokal)', () => {
-    const payload = { nama: 'Han — 漢字 🚀', nested: ['é', 'ü'] };
+  it('non-ASCII text survives (local realm UTF-8 encoder)', () => {
+    const payload = { name: 'Han — 漢字 🚀', nested: ['é', 'ü'] };
     const decoded = decodeBackupValue(encodeBackupValue(payload, codec), codec);
     expect(decoded).toEqual(payload);
   });

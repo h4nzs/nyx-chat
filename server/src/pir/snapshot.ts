@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { PIR_MAX_RECORD_BYTES, PIR_MIN_RECORD_BYTES } from '@nyx/shared';
@@ -39,12 +39,12 @@ export function pirRecordBody(source: PirRecordSource): Uint8Array {
 export function parsePirRecordBytes(raw: string | undefined): number {
   if (raw === undefined || raw.trim() === '') return PIR_DEFAULT_RECORD_BYTES;
   if (!/^[0-9]+$/.test(raw.trim())) {
-    throw new Error('PIR: PIR_RECORD_BYTES harus bilangan bulat positif');
+    throw new Error('PIR: PIR_RECORD_BYTES must be a positive integer');
   }
   const value = Number(raw.trim());
   if (!Number.isSafeInteger(value) || value < PIR_MIN_RECORD_BYTES || value > PIR_MAX_RECORD_BYTES) {
     throw new Error(
-      `PIR: PIR_RECORD_BYTES harus ${PIR_MIN_RECORD_BYTES}..${PIR_MAX_RECORD_BYTES}`,
+      `PIR: PIR_RECORD_BYTES must be ${PIR_MIN_RECORD_BYTES}..${PIR_MAX_RECORD_BYTES}`,
     );
   }
   return value;

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import {
@@ -124,7 +124,7 @@ export async function restoreFramedBackup(opts: RestoreBackupOptions): Promise<R
     const chunk = readBackupChunk(frames[i]!, opts.codec);
     if (chunk.k) {
       throw new BackupFormatError(
-        'Arsip ini arsip riwayat perangkat (bukan backup .nyxbak) — buka lewat alur tautan perangkat'
+        'This is a device history archive (not a .nyxbak backup) — open it through the device linking flow'
       );
     }
     if (!recordsByTable[chunk.table]) recordsByTable[chunk.table] = [];
@@ -180,7 +180,7 @@ export function assertRestorableBackupTables(recordsByTable: Record<string, unkn
     || (recordsByTable.sqliteMessages?.length ?? 0) > 0;
   if (!hasMeta && !hasRows) {
     throw new BackupFormatError(
-      'Arsip .nyxbak ini dibuat oleh klien lama (tanpa penyimpanan SQLite) dan tidak bisa dipulihkan di versi ini'
+      'This .nyxbak archive was made by an old client (no SQLite storage) and cannot be restored in this version'
     );
   }
 }
@@ -218,12 +218,12 @@ export async function liveBackupStore(): Promise<BackupStore> {
         || (recordsByTable.sqliteMessages?.length ?? 0) > 0;
 
       if (hasSqliteRows && !meta) {
-        throw new BackupFormatError('Backup berisi data SQLite tanpa kunci database');
+        throw new BackupFormatError('Backup contains SQLite data without a database key');
       }
       if (meta) {
         const key = meta.value;
         if (!(key instanceof Uint8Array) || key.length !== 32) {
-          throw new BackupFormatError('Kunci database SQLite di backup tidak sah');
+          throw new BackupFormatError('SQLite database key in the backup is invalid');
         }
         const kvRows = (recordsByTable.sqliteKv ?? []) as Array<{ key: string; value: unknown }>;
         const messageRows = (recordsByTable.sqliteMessages ?? []) as Array<{ id: string; conversationId: string }>;
@@ -251,7 +251,7 @@ export function averageFrameBytes(report: { size: number; frameCount: number }):
 const SIZE_UNITS = ['B', 'KB', 'MB', 'GB'] as const;
 
 export function formatBackupSize(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes < 0) throw new BackupFormatError('Ukuran backup tidak sah');
+  if (!Number.isFinite(bytes) || bytes < 0) throw new BackupFormatError('Invalid backup size');
   let value = bytes;
   let unit = 0;
   while (value >= 1024 && unit < SIZE_UNITS.length - 1) {

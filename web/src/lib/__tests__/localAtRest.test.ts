@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect, vi } from 'vitest';
@@ -14,7 +14,7 @@ vi.mock('@lib/keychainDb', () => ({
 import { openLocalNumber, sealLocalNumber } from '../localAtRest';
 
 describe('sealLocalNumber / openLocalNumber', () => {
-    it('round-trip lewat envelope ENC1 (bukan angka plaintext)', async () => {
+    it('round-trip through the ENC1 envelope (not a plaintext number)', async () => {
         const sealed = await sealLocalNumber(42);
         expect(typeof sealed).toBe('string');
         expect(sealed!.startsWith('ENC1:')).toBe(true);
@@ -22,23 +22,23 @@ describe('sealLocalNumber / openLocalNumber', () => {
         expect(await openLocalNumber(sealed)).toBe(42);
     });
 
-    it('baris lama plaintext tetap terbaca (perangkat user tidak bisa di-reset)', async () => {
+    it('old plaintext rows stay readable (a user device cannot be reset)', async () => {
         expect(await openLocalNumber(7)).toBe(7);
         expect(await openLocalNumber('7')).toBe(7);
     });
 
-    it('nilai tak valid → null (bukan NaN)', async () => {
+    it('invalid value → null (not NaN)', async () => {
         expect(await sealLocalNumber(null)).toBeNull();
         expect(await sealLocalNumber(Number.NaN)).toBeNull();
         expect(await openLocalNumber(null)).toBeNull();
         expect(await openLocalNumber('')).toBeNull();
         expect(await openLocalNumber('ENC1:korup')).toBeNull();
-        expect(await openLocalNumber('bukan-angka')).toBeNull();
+        expect(await openLocalNumber('not-a-number')).toBeNull();
     });
 });
 
 describe('wiring vault', () => {
-    it('ShadowVault memakai helper bucket & seal (regresi §5.5)', async () => {
+    it('ShadowVault uses the bucket & seal helper (§5.5 regression)', async () => {
         const { readFileSync } = await import('node:fs');
         const { resolve } = await import('node:path');
         const src = readFileSync(resolve(process.cwd(), 'src/lib/shadowVaultDb.ts'), 'utf8');

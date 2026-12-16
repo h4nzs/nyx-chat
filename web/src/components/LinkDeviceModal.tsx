@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -69,7 +69,7 @@ export default function LinkDeviceModal({ onClose }: Props) {
         const tables = await readHistoryTables();
         if (alive) setHistoryCount(countHistoryRecords(tables));
       } catch (e) {
-        console.warn('[Link] Gagal menghitung riwayat yang bisa dipindah:', e);
+        console.warn('[Link] Failed to compute movable history:', e);
         if (alive) setHistoryCount(0);
       }
     })();
@@ -112,11 +112,11 @@ export default function LinkDeviceModal({ onClose }: Props) {
               );
             }
           } catch (e) {
-            console.warn('[Link] Gagal menyiapkan pin kunci penanda tangan:', e);
+            console.warn('[Link] Failed to prepare the signing key pin:', e);
           }
           setLink({ token, secret, ...(signerPin ? { signerPin } : {}) });
         } catch (e) {
-          console.error('[Link] Gagal membuat rahasia QR:', e);
+          console.error('[Link] Failed to create the QR secret:', e);
           toast.error(t('settings:sessions_page.link_qr_failed'));
         }
       })();
@@ -217,7 +217,7 @@ export default function LinkDeviceModal({ onClose }: Props) {
             toast.success(t('settings:sessions_page.link_history_uploaded'));
           }
         } catch (e) {
-          console.error('[Link] Arsip riwayat gagal dikirim:', e);
+          console.error('[Link] Failed to send the history archive:', e);
           const tooLarge = parseHistoryTooLarge(e);
           if (tooLarge) {
             const mb = (bytes: number) => (bytes / (1024 * 1024)).toFixed(1);

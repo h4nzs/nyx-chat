@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 
@@ -20,7 +20,7 @@ import {
 } from '../src/utils/clientVersion.js';
 import { CLIENT_VERSION_HEADER, clientVersionGate } from '../src/middleware/clientVersion.js';
 
-test('parseClientVersion: bentuk yang lazim diurai, yang tidak masuk akal ditolak', () => {
+test('parseClientVersion: common shapes parse, unreasonable ones are rejected', () => {
   assert.equal(parseClientVersion('3.0.0')?.normalized, '3.0.0');
   assert.equal(parseClientVersion(' v3.0.0 ')?.normalized, '3.0.0');
   assert.equal(parseClientVersion('web/3.1.2')?.normalized, '3.1.2');
@@ -30,23 +30,23 @@ test('parseClientVersion: bentuk yang lazim diurai, yang tidak masuk akal ditola
   assert.equal(parseClientVersion('3.1')?.normalized, '3.1.0');
 
   for (const bad of ['', '   ', 'nyx', 'latest', 'v', '..', '3.0.0.0.0', 'x'.repeat(80)]) {
-    assert.equal(parseClientVersion(bad), null, `"${bad}" harus null`);
+    assert.equal(parseClientVersion(bad), null, `"${bad}" must be null`);
   }
   assert.equal(parseClientVersion(undefined), null);
   assert.equal(parseClientVersion(null), null);
 });
 
-test('compareClientVersions: urutan numerik, bukan leksikografis', () => {
+test('compareClientVersions: numeric order, not lexicographic', () => {
   assert.equal(compareClientVersions('3.0.0', '3.0.0'), 0);
   assert.equal(compareClientVersions('3.0.0', '3.0.1'), -1);
   assert.equal(compareClientVersions('3.1.0', '3.0.9'), 1);
   assert.equal(compareClientVersions('3.10.0', '3.9.0'), 1);
   assert.equal(compareClientVersions('4.0.0', '3.99.99'), 1);
   assert.equal(compareClientVersions('3.0', '3.0.0'), 0);
-  assert.equal(compareClientVersions('bukan-versi', '3.0.0'), null);
+  assert.equal(compareClientVersions('not-a-version', '3.0.0'), null);
 });
 
-test('evaluateClientVersion: gerbang MATI bila minimum tidak diset / tidak masuk akal', () => {
+test('evaluateClientVersion: gate OFF when the minimum is unset / unreasonable', () => {
   for (const minimumVersion of [undefined, '', '   ', 'latest']) {
     for (const header of [undefined, '0.0.1', '3.0.0']) {
       const decision = evaluateClientVersion(header, { minimumVersion });
@@ -56,8 +56,8 @@ test('evaluateClientVersion: gerbang MATI bila minimum tidak diset / tidak masuk
   }
 });
 
-test('evaluateClientVersion: klien tanpa header versi LOLOS (transisi dari klien lama)', () => {
-  for (const header of [undefined, '', 'bukan-versi', 42 as unknown]) {
+test('evaluateClientVersion: client without a version header PASSES (transition from old clients)', () => {
+  for (const header of [undefined, '', 'not-a-version', 42 as unknown]) {
     const decision = evaluateClientVersion(header, { minimumVersion: '3.0.0' });
     assert.equal(decision.ok, true);
     assert.equal(decision.reason, 'no-header');
@@ -65,7 +65,7 @@ test('evaluateClientVersion: klien tanpa header versi LOLOS (transisi dari klien
   }
 });
 
-test('evaluateClientVersion: klien di bawah minimum DITOLAK, minimum ke atas LOLOS', () => {
+test('evaluateClientVersion: clients below the minimum are REJECTED, minimum and above PASS', () => {
   const policy = { minimumVersion: '3.1.0' };
 
   const old = evaluateClientVersion('3.0.0', policy);
@@ -80,7 +80,7 @@ test('evaluateClientVersion: klien di bawah minimum DITOLAK, minimum ke atas LOL
   assert.equal(evaluateClientVersion('3.1.0-rc.1', policy).ok, true);
 });
 
-test('clientVersionRejectionMessage: menyebut versi aktual + minimum, dan langkah yang bisa dilakukan', () => {
+test('clientVersionRejectionMessage: names the actual version + minimum, and the action to take', () => {
   const message = clientVersionRejectionMessage({
     ok: false,
     reason: 'too-old',
@@ -89,7 +89,7 @@ test('clientVersionRejectionMessage: menyebut versi aktual + minimum, dan langka
   });
   assert.match(message, /3\.0\.0/);
   assert.match(message, /3\.1\.0/);
-  assert.match(message, /Muat ulang/i);
+  assert.match(message, /Reload/i);
 });
 
 interface FakeResponse {
@@ -131,7 +131,7 @@ function runGate(
   return { nextCalled, res };
 }
 
-test('middleware: klien terlalu tua → 426 CLIENT_TOO_OLD (bukan 403) dan tidak meneruskan', () => {
+test('middleware: client too old → 426 CLIENT_TOO_OLD (not 403) and does not continue', () => {
   const { nextCalled, res } = runGate(
     { path: '/messages', headers: { [CLIENT_VERSION_HEADER]: '2.9.0' } },
     '3.0.0'
@@ -144,43 +144,43 @@ test('middleware: klien terlalu tua → 426 CLIENT_TOO_OLD (bukan 403) dan tidak
   assert.equal(body.clientVersion, '2.9.0');
 });
 
-test('middleware: klien cukup baru / tanpa header / tanpa minimum → diteruskan', () => {
+test('middleware: client new enough / no header / no minimum → forwarded', () => {
   assert.equal(runGate({ path: '/messages', headers: { [CLIENT_VERSION_HEADER]: '3.0.0' } }, '3.0.0').nextCalled, true);
   assert.equal(runGate({ path: '/messages', headers: {} }, '3.0.0').nextCalled, true);
   assert.equal(runGate({ path: '/messages', headers: { [CLIENT_VERSION_HEADER]: '1.0.0' } }, undefined).nextCalled, true);
 });
 
-test('middleware: /health tidak pernah digerbang (probe harus tetap bisa memanggil)', () => {
+test('middleware: /health is never gated (probes must still be able to call it)', () => {
   const { nextCalled, res } = runGate({ path: '/health', headers: {} }, '99.0.0');
   assert.equal(nextCalled, true);
   assert.equal(res.statusCode, undefined);
   assert.equal(runGate({ path: '/admin/cleanup', method: 'POST', headers: {} }, '99.0.0').nextCalled, true);
 });
 
-test('isMutationMethod: hanya GET/HEAD/OPTIONS yang dianggap baca', () => {
+test('isMutationMethod: only GET/HEAD/OPTIONS count as reads', () => {
   for (const method of ['GET', 'get', ' HEAD ', 'OPTIONS']) {
-    assert.equal(isMutationMethod(method), false, `${method} harus dianggap baca`);
+    assert.equal(isMutationMethod(method), false, `${method} must be treated as a read`);
   }
   for (const method of ['POST', 'PUT', 'PATCH', 'DELETE', 'post', 'TRACE', 'METODE-ASING']) {
-    assert.equal(isMutationMethod(method), true, `${method} harus dianggap mutasi`);
+    assert.equal(isMutationMethod(method), true, `${method} must be treated as a mutation`);
   }
-  assert.equal(isMutationMethod(undefined), false, 'tanpa metode → default baca (dipanggil fungsi murni)');
+  assert.equal(isMutationMethod(undefined), false, 'no method → default read (pure function call)');
 });
 
-test('evaluateClientVersion: mode ketat menolak mutasi tanpa header, baca tetap lolos', () => {
+test('evaluateClientVersion: strict mode rejects mutations without a header, reads still pass', () => {
   const strict: ClientVersionPolicy = { minimumVersion: '3.0.0', requireMutations: true };
 
   const post = evaluateClientVersion(undefined, strict, 'POST');
   assert.equal(post.ok, false);
   assert.equal(post.reason, 'strict-no-header');
   assert.equal(post.minimumVersion, '3.0.0');
-  assert.equal(post.clientVersion, undefined, 'tidak ada versi yang bisa dilaporkan');
-  assert.equal(evaluateClientVersion('bukan-versi', strict, 'DELETE').ok, false, 'header tak terbaca = sama dengan tidak ada');
+  assert.equal(post.clientVersion, undefined, 'no version to report');
+  assert.equal(evaluateClientVersion('not-a-version', strict, 'DELETE').ok, false, 'unreadable header = same as absent');
 
   // Reads stay fail-open: an old client can still load data and read messages.
   for (const method of ['GET', 'HEAD', 'OPTIONS']) {
     const read = evaluateClientVersion(undefined, strict, method);
-    assert.equal(read.ok, true, `${method} tidak boleh diblokir mode ketat`);
+    assert.equal(read.ok, true, `${method} must not be blocked by strict mode`);
     assert.equal(read.reason, 'no-header');
   }
 
@@ -189,10 +189,10 @@ test('evaluateClientVersion: mode ketat menolak mutasi tanpa header, baca tetap 
   assert.equal(evaluateClientVersion('3.0.0', strict, 'POST').ok, true);
 });
 
-test('evaluateClientVersion: TANPA requireMutations, mutasi tanpa header tetap lolos (default tidak berubah)', () => {
+test('evaluateClientVersion: WITHOUT requireMutations, mutations without a header still pass (default unchanged)', () => {
   for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
     const decision = evaluateClientVersion(undefined, { minimumVersion: '3.0.0' }, method);
-    assert.equal(decision.ok, true, `${method} tanpa mode ketat harus lolos`);
+    assert.equal(decision.ok, true, `${method} without strict mode must pass`);
     assert.equal(decision.reason, 'no-header');
   }
   const off = evaluateClientVersion(undefined, { requireMutations: true }, 'POST');
@@ -200,7 +200,7 @@ test('evaluateClientVersion: TANPA requireMutations, mutasi tanpa header tetap l
   assert.equal(off.reason, 'no-minimum');
 });
 
-test('middleware: mode ketat → 426 CLIENT_VERSION_REQUIRED untuk mutasi, baca tetap diteruskan', () => {
+test('middleware: strict mode → 426 CLIENT_VERSION_REQUIRED for mutations, reads still forwarded', () => {
   const policy: ClientVersionPolicy = { minimumVersion: '3.0.0', requireMutations: true };
 
   const post = runGate({ path: '/messages', method: 'POST', headers: {} }, policy);
@@ -209,7 +209,7 @@ test('middleware: mode ketat → 426 CLIENT_VERSION_REQUIRED untuk mutasi, baca 
   const body = post.res.body as { error: string; message: string; minimumVersion: string };
   assert.equal(body.error, 'CLIENT_VERSION_REQUIRED');
   assert.equal(body.minimumVersion, '3.0.0');
-  assert.match(body.message, /Muat ulang/i);
+  assert.match(body.message, /Reload/i);
 
   assert.equal(runGate({ path: '/messages', method: 'GET', headers: {} }, policy).nextCalled, true);
   assert.equal(runGate({ path: '/messages', method: 'OPTIONS', headers: {} }, policy).nextCalled, true);
@@ -228,7 +228,7 @@ function readAllowedHeaders(): string[] {
   const appSrc = readFileSync(path.join(repoRoot, 'server', 'src', 'app.ts'), 'utf8');
   const lines = appSrc.split('\n');
   const start = lines.findIndex((line) => /allowedHeaders:\s*\[/.test(line));
-  assert.ok(start !== -1, 'blok `allowedHeaders` tidak ditemukan di server/src/app.ts');
+  assert.ok(start !== -1, '`allowedHeaders` block not found in server/src/app.ts');
 
   const headers: string[] = [];
   for (let i = start + 1; i < lines.length; i++) {
@@ -240,30 +240,30 @@ function readAllowedHeaders(): string[] {
       if (value !== undefined) headers.push(value.toLowerCase());
     }
   }
-  assert.ok(headers.length > 0, 'daftar `allowedHeaders` terbaca kosong — pemindai tidak menemukan satu pun header');
+  assert.ok(headers.length > 0, '`allowedHeaders` list read empty — scanner found no header');
   return headers;
 }
 
-test('CORS: allowedHeaders memuat setiap header yang dikirim klien web', () => {
+test('CORS: allowedHeaders includes every header sent by the web client', () => {
   const allowed = readAllowedHeaders();
 
   for (const header of [CLIENT_VERSION_HEADER, 'x-nyx-installation-id', 'x-csrf-token', 'if-none-match']) {
     assert.ok(
       allowed.includes(header),
-      `"${header}" hilang dari allowedHeaders (server/src/app.ts) → preflight OPTIONS gagal dan browser memblokir SEMUA request API dari origin app`
+      `"${header}" missing from allowedHeaders (server/src/app.ts) → OPTIONS preflight fails and the browser blocks ALL API requests from the app origin`
     );
   }
 });
 
-test('CORS: nama header versi di klien web == yang dibaca server', () => {
+test('CORS: the web client version header name == what the server reads', () => {
   const webSrc = readFileSync(path.join(repoRoot, 'web', 'src', 'lib', 'clientVersion.ts'), 'utf8');
   const literal = /CLIENT_VERSION_HEADER\s*=\s*'([^']+)'/.exec(webSrc);
-  assert.ok(literal, 'CLIENT_VERSION_HEADER tidak ditemukan di web/src/lib/clientVersion.ts');
+  assert.ok(literal, 'CLIENT_VERSION_HEADER not found in web/src/lib/clientVersion.ts');
   assert.equal(literal[1], CLIENT_VERSION_HEADER);
   assert.equal(readAllowedHeaders().includes(literal[1]), true);
 });
 
-test('HTTP: gerbang bekerja lewat Express (426 + JSON), /health tetap lolos', async () => {
+test('HTTP: the gate works through Express (426 + JSON), /health still passes', async () => {
   const app = express();
   app.use('/api', clientVersionGate(() => ({ minimumVersion: '3.0.0' })));
   app.get('/api/health', (_req, res) => { res.json({ status: 'ok' }); });
@@ -280,7 +280,7 @@ test('HTTP: gerbang bekerja lewat Express (426 + JSON), /health tetap lolos', as
     const body = await tooOld.json() as { error: string; minimumVersion: string; message: string };
     assert.equal(body.error, 'CLIENT_TOO_OLD');
     assert.equal(body.minimumVersion, '3.0.0');
-    assert.match(body.message, /Muat ulang/i);
+    assert.match(body.message, /Reload/i);
 
     const fresh = await fetch(`${base}/api/messages`, { headers: { [CLIENT_VERSION_HEADER]: '3.0.0' } });
     assert.equal(fresh.status, 200);
@@ -297,7 +297,7 @@ test('HTTP: gerbang bekerja lewat Express (426 + JSON), /health tetap lolos', as
   }
 });
 
-test('HTTP: mode ketat menolak POST tanpa header versi, GET tetap 200', async () => {
+test('HTTP: strict mode rejects POST without a version header, GET stays 200', async () => {
   const app = express();
   app.use('/api', clientVersionGate(() => ({ minimumVersion: '3.0.0', requireMutations: true })));
   app.get('/api/messages', (_req, res) => { res.json({ reached: 'read' }); });
@@ -310,13 +310,13 @@ test('HTTP: mode ketat menolak POST tanpa header versi, GET tetap 200', async ()
 
   try {
     const read = await fetch(`${base}/api/messages`);
-    assert.equal(read.status, 200, 'baca tanpa header tetap jalan');
+    assert.equal(read.status, 200, 'reads without a header still work');
 
     const write = await fetch(`${base}/api/messages`, { method: 'POST' });
     assert.equal(write.status, 426);
     const body = await write.json() as { error: string; message: string };
     assert.equal(body.error, 'CLIENT_VERSION_REQUIRED');
-    assert.match(body.message, /Muat ulang/i);
+    assert.match(body.message, /Reload/i);
 
     const declared = await fetch(`${base}/api/messages`, {
       method: 'POST',

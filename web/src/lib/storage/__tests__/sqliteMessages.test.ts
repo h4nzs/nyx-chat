@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { afterAll, describe, expect, it, vi } from 'vitest';
@@ -152,8 +152,8 @@ describe('sqliteMessages', () => {
     expect(await messages.readSqliteMessages('c1', 10)).toEqual([]);
 
     await messages.mirrorMessageRows([
-      { id: 'm1', conversationId: 'c1', orderBucketMs: 100, content: 'satu' } as never,
-      { id: 'm2', conversationId: 'c1', orderBucketMs: 200, content: 'dua' } as never,
+      { id: 'm1', conversationId: 'c1', orderBucketMs: 100, content: 'one' } as never,
+      { id: 'm2', conversationId: 'c1', orderBucketMs: 200, content: 'two' } as never,
     ]);
 
     expect((await messages.readSqliteMessages('c1', 10))?.map((row) => row.id))
@@ -178,7 +178,7 @@ describe('sqliteMessages', () => {
     expect(hoisted.close).toHaveBeenCalledTimes(1);
   });
 
-  it('restore yang gagal menulis tidak menghapus database lama', async () => {
+  it('a restore that fails to write does not delete the old database', async () => {
     const removed: string[] = [];
     vi.stubGlobal('navigator', {
       storage: {
@@ -198,7 +198,7 @@ describe('sqliteMessages', () => {
     hoisted.open.mockImplementation(async () => hoisted.driver);
   });
 
-  it('restore sukses menyimpan kunci setelah database baru di-swap', async () => {
+  it('a successful restore stores the key after the new database is swapped', async () => {
     const files = new Map<string, Uint8Array>([
       ['nyx-messages.sqlite3', new Uint8Array([1, 2, 3])],
     ]);
@@ -219,7 +219,7 @@ describe('sqliteMessages', () => {
     expect(files.has('nyx-messages.previous.sqlite3')).toBe(false);
   });
 
-  it('kegagalan cleanup setelah kunci tersimpan tidak me-rollback database baru', async () => {
+  it('a cleanup failure after the key is stored does not roll back the new database', async () => {
     const files = new Map<string, Uint8Array>([
       ['nyx-messages.sqlite3', new Uint8Array([1, 2, 3])],
     ]);

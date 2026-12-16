@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, it } from 'vitest';
@@ -48,63 +48,63 @@ async function recipientV2SessionKey(
   return callWorker<Uint8Array>('x3dh_v2_recipient', payload);
 }
 
-describe('oracle lintas-implementasi — X3DH v2 (X-Wing murni + ML-DSA-65)', () => {
-  it('vektor memuat dua kasus (dengan & tanpa One-Time Pre-Key)', () => {
+describe('cross-implementation oracle — X3DH v2 (pure X-Wing + ML-DSA-65)', () => {
+  it('vectors include two cases (with & without One-Time Pre-Key)', () => {
     expect(x3dhV2Vectors.map((v) => v.name)).toEqual(['x3dh-v2-plain', 'x3dh-v2-with-otpk']);
   });
 
   for (const vector of x3dhV2Vectors) {
-    it(`${vector.name}: sessionKey + tanda tangan oracle diterima NYX`, async () => {
+    it(`${vector.name}: sessionKey + oracle signature accepted by NYX`, async () => {
       const nyx = await recipientV2SessionKey(vector);
       expect(nyx.length).toBe(32);
       expect(toHex(nyx)).toBe(toHex(b64uToBytes(vector.sessionKey)));
     });
   }
 
-  it('kontrol negatif: kunci verifikasi ML-DSA lain → tanda tangan ditolak', async () => {
+  it('negative control: another ML-DSA verification key → signature rejected', async () => {
     const [plain, withOtpk] = [x3dhV2Vectors[0]!, x3dhV2Vectors[1]!];
     await expect(
       recipientV2SessionKey(plain, { signingKeyV2: b64uToBytes(withOtpk.aliceSigningV2PublicKey) })
-    ).rejects.toThrow(/tanda tangan inisiator/i);
+    ).rejects.toThrow(/initiator signature/i);
   });
 
-  it('kontrol negatif: ciphertext diubah → tanda tangan transkrip ditolak', async () => {
+  it('negative control: ciphertext changed → transcript signature rejected', async () => {
     const vector = x3dhV2Vectors[0]!;
     const blob = b64uToBytes(vector.initiatorCiphertexts);
     blob[4] = blob[4]! ^ 0x01;
-    await expect(recipientV2SessionKey(vector, { blob })).rejects.toThrow(/tanda tangan inisiator/i);
+    await expect(recipientV2SessionKey(vector, { blob })).rejects.toThrow(/initiator signature/i);
   });
 
-  it('kontrol negatif: identitas PQ penerima lain → tanda tangan ditolak', async () => {
+  it('negative control: another recipient PQ identity → signature rejected', async () => {
     const vector = x3dhV2Vectors[0]!;
     await expect(
       recipientV2SessionKey(vector, { pqIdentityKey: new Uint8Array(1216).fill(0x5a) })
-    ).rejects.toThrow(/tanda tangan inisiator/i);
+    ).rejects.toThrow(/initiator signature/i);
   });
 
-  it('blob ber-OTPK tanpa kunci OTPK lokal → GAGAL keras', async () => {
+  it('OTPK blob without a local OTPK key → FAILS hard', async () => {
     const vector = x3dhV2Vectors[1]!;
     const { otpkPq: _otpkPq, ...bobWithoutOtpk } = vector.bob;
     await expect(recipientV2SessionKey({ ...vector, bob: bobWithoutOtpk })).rejects.toThrow(/OTPK/i);
   });
 });
 
-describe('oracle lintas-implementasi — kdfChain (BLAKE2b keyed)', () => {
+describe('cross-implementation oracle — kdfChain (keyed BLAKE2b)', () => {
   const chainVectors = vectors.kdfChain as unknown as { chainKey: string; messageKey: string; newChainKey: string }[];
 
-  it('vektor memuat rantai 4 langkah', () => {
+  it('vectors include a 4-step chain', () => {
     expect(chainVectors.length).toBe(4);
   });
 
-  it('setiap langkah cocok dengan oracle (messageKey + chainKey berikutnya)', async () => {
+  it('each step matches the oracle (messageKey + next chainKey)', async () => {
     for (const [index, vector] of chainVectors.entries()) {
       const [nextChainKey, messageKey] = await kdfChain(b64uToBytes(vector.chainKey));
-      expect(toHex(messageKey), `messageKey langkah ${index}`).toBe(toHex(b64uToBytes(vector.messageKey)));
-      expect(toHex(nextChainKey), `chainKey langkah ${index}`).toBe(toHex(b64uToBytes(vector.newChainKey)));
+      expect(toHex(messageKey), `messageKey step ${index}`).toBe(toHex(b64uToBytes(vector.messageKey)));
+      expect(toHex(nextChainKey), `chainKey step ${index}`).toBe(toHex(b64uToBytes(vector.newChainKey)));
     }
   });
 
-  it('rantai benar-benar berlanjut (langkah ke-2 memakai keluaran langkah ke-1)', async () => {
+  it('the chain really continues (step 2 uses step 1\'s output)', async () => {
     const [first, second] = chainVectors;
     const [nextChainKey] = await kdfChain(b64uToBytes(first!.chainKey));
     expect(toHex(nextChainKey)).toBe(first!.newChainKey === second!.chainKey ? toHex(b64uToBytes(second!.chainKey)) : toHex(nextChainKey));

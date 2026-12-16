@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import {
@@ -39,7 +39,7 @@ const IDENTITY_TARGETS: ReadonlyArray<{
   { table: 'BlockedUser', column: 'blockerTag', secrets: 'userIds', label: 'block edge (sealed)' },
   { table: 'BlockedUser', column: 'blockedTag', secrets: 'userIds', label: 'block edge (sealed)' },
   { table: 'Device', column: 'nameSealed', secrets: 'deviceNames', label: 'label device (ter-seal)' },
-  { table: 'Device', column: 'installationTag', secrets: 'deviceNames', label: 'anchor instalasi (tag HMAC)' },
+  { table: 'Device', column: 'installationTag', secrets: 'deviceNames', label: 'installation anchor (HMAC tag)' },
   { table: 'PushSubscription', column: 'endpointSealed', secrets: 'pushEndpoints', label: 'endpoint push (ter-seal)' },
   // Column names must be DB (@map) names: Prisma field names make the reply-edge check vacuous.
   { table: 'Message', column: 'replied_to_id', secrets: 'messageIds', label: 'reply edge (ter-seal)' },
@@ -178,7 +178,7 @@ export function auditDumpForIdentityLeaks(dump: string, ctx: DumpAuditContext): 
     findings.push({
       rule: 'dump-parseable',
       ok: false,
-      detail: 'tidak ada section COPY yang terbaca — dump kosong atau format tabel (`pg_dump --table`) tidak cocok',
+      detail: 'no COPY section is readable — the dump is empty or a table format (`pg_dump --table`) does not match',
     });
     return findings;
   }
@@ -188,7 +188,7 @@ export function auditDumpForIdentityLeaks(dump: string, ctx: DumpAuditContext): 
       findings.push({
         rule: `${target.table}.${target.column}`,
         ok: false,
-        detail: `${target.label}: kolom ${target.table}.${target.column} tidak ada di dump — TIDAK BISA diverifikasi (nama kolom/format dump berubah?)`,
+        detail: `${target.label}: column ${target.table}.${target.column} is missing from the dump — CANNOT be verified (column name/dump format changed?)`,
       });
       continue;
     }
@@ -199,8 +199,8 @@ export function auditDumpForIdentityLeaks(dump: string, ctx: DumpAuditContext): 
       ok: leaks.length === 0,
       detail:
         leaks.length === 0
-          ? `${target.label}: tidak ada nilai rahasia (${secrets.length} nilai dicek)`
-          : `${target.label}: ${leaks.length} identitas BOCOR apa adanya di dump`,
+          ? `${target.label}: no secret values (${secrets.length} values checked)`
+          : `${target.label}: ${leaks.length} identities LEAKED in plaintext in the dump`,
     });
   }
 
@@ -213,7 +213,7 @@ export function auditDumpForIdentityLeaks(dump: string, ctx: DumpAuditContext): 
       findings.push({
         rule: `${table}.${column}-hashed`,
         ok: false,
-        detail: `${table}.${column}: kolom tidak ada di dump — TIDAK BISA diverifikasi`,
+        detail: `${table}.${column}: column is missing from the dump — CANNOT be verified`,
       });
       continue;
     }
@@ -224,8 +224,8 @@ export function auditDumpForIdentityLeaks(dump: string, ctx: DumpAuditContext): 
       ok: notHashed.length === 0,
       detail:
         notHashed.length === 0
-          ? `${table}.${column}: ${values.length} nilai, semua hash (atau kosong)`
-          : `${table}.${column}: ${notHashed.length}/${values.length} nilai bukan hash SHA-256`,
+          ? `${table}.${column}: ${values.length} values, all hash (or empty)`
+          : `${table}.${column}: ${notHashed.length}/${values.length} values are not a SHA-256 hash`,
     });
   }
 
@@ -266,14 +266,14 @@ export function auditTemporalBuckets(sections: CopySection[], now: Date = new Da
     for (const { field, bucketMs } of fields) {
       const rule = `${model}.${field}`;
       if (exceptions[field]) {
-        findings.push({ rule: `${rule}-bucket`, ok: true, detail: `pengecualian tercatat: ${exceptions[field]}` });
+        findings.push({ rule: `${rule}-bucket`, ok: true, detail: `recorded exception: ${exceptions[field]}` });
         continue;
       }
       if (!hasColumn(sections, model, field)) {
         findings.push({
           rule: `${rule}-bucket`,
           ok: false,
-          detail: `kolom ${model}.${field} tidak ada di dump — TIDAK BISA diverifikasi`,
+          detail: `column ${model}.${field} is missing from the dump — CANNOT be verified`,
         });
         continue;
       }
@@ -287,7 +287,7 @@ export function auditTemporalBuckets(sections: CopySection[], now: Date = new Da
         findings.push({
           rule: `${rule}-bucket`,
           ok: false,
-          detail: `${unparsed.length}/${values.length} nilai timestamp tidak terbaca: ${unparsed.slice(0, 2).join(', ')}`,
+          detail: `${unparsed.length}/${values.length} timestamp values are unreadable: ${unparsed.slice(0, 2).join(', ')}`,
         });
         continue;
       }
@@ -296,8 +296,8 @@ export function auditTemporalBuckets(sections: CopySection[], now: Date = new Da
         ok: misaligned.length === 0,
         detail:
           misaligned.length === 0
-            ? `${values.length} nilai, semua di batas bucket ${bucketMs / 60_000} menit`
-            : `${misaligned.length}/${values.length} nilai TIDAK di batas bucket ${bucketMs / 60_000} menit (presisi waktu bocor)`,
+            ? `${values.length} values, all on the ${bucketMs / 60_000}-minute bucket boundary`
+            : `${misaligned.length}/${values.length} values are NOT on the ${bucketMs / 60_000}-minute bucket boundary (time precision leaks)`,
       });
     }
   }
@@ -308,8 +308,8 @@ export function auditTemporalBuckets(sections: CopySection[], now: Date = new Da
       ok: !(model in TEMPORAL_BUCKETS),
       detail:
         model in TEMPORAL_BUCKETS
-          ? `model turunan ${model} masuk TEMPORAL_BUCKETS — bucket ganda memisahkan createdAt dari expiresAt`
-          : `waktu ${model} diturunkan di route (tidak di-bucket ganda); diperiksa di ${now.toISOString().slice(0, 10)}`,
+          ? `derived model ${model} is in TEMPORAL_BUCKETS — a double bucket separates createdAt from expiresAt`
+          : `time for ${model} is derived in the route (not double bucketed); checked at ${now.toISOString().slice(0, 10)}`,
     });
   }
 
@@ -328,7 +328,7 @@ export function auditResidualPlaintextEdges(sections: CopySection[], userIds: st
     return [{
       rule: 'residual-edges',
       ok: true,
-      detail: 'tidak ada userId acuan yang di-seed — pemeriksaan edge residual dilewati',
+      detail: 'no reference userId was seeded — residual edge check skipped',
     }];
   }
   const allowed = new Set(RESIDUAL_USER_ID_COLUMNS.map(({ table, column }) => `${table}.${column}`));
@@ -345,8 +345,8 @@ export function auditResidualPlaintextEdges(sections: CopySection[], userIds: st
     ok: unexpected.length === 0,
     detail:
       unexpected.length === 0
-        ? `userId asli hanya muncul di edge residual yang tercatat (${[...allowed].join(', ')}); ${sections.length} tabel diperiksa`
-        : `userId asli muncul di kolom yang TIDAK tercatat sebagai residual: ${unexpected.slice(0, 5).join(', ')}`,
+        ? `real userIds appear only in the recorded residual edges (${[...allowed].join(', ')}); ${sections.length} tables checked`
+        : `real userIds appear in columns NOT recorded as residual: ${unexpected.slice(0, 5).join(', ')}`,
   }];
 }
 
@@ -368,8 +368,8 @@ export function auditRedisArtifacts(keys: string[], members: string[], userIds: 
     ok: leakyKeys.length === 0,
     detail:
       leakyKeys.length === 0
-        ? `${keys.length} key Redis diperiksa, tidak ada yang memuat userId`
-        : `${leakyKeys.length} key Redis memuat userId asli: ${leakyKeys.slice(0, 3).join(', ')}`,
+        ? `${keys.length} Redis keys checked, none contains a userId`
+        : `${leakyKeys.length} Redis keys contain a raw userId: ${leakyKeys.slice(0, 3).join(', ')}`,
   });
 
   const leakyMembers = members.filter((member) => userIds.includes(member));
@@ -378,8 +378,8 @@ export function auditRedisArtifacts(keys: string[], members: string[], userIds: 
     ok: leakyMembers.length === 0,
     detail:
       leakyMembers.length === 0
-        ? `${members.length} member SET diperiksa, tidak ada userId asli`
-        : `${leakyMembers.length} member SET adalah userId asli`,
+        ? `${members.length} SET members checked, no real userId`
+        : `${leakyMembers.length} SET members are real userIds`,
   });
 
   return findings;
@@ -391,6 +391,6 @@ export function auditPassed(findings: AuditFinding[]): boolean {
 
 export function formatAuditReport(findings: AuditFinding[]): string {
   const lines = findings.map((f) => `${f.ok ? '✅' : '❌'} ${f.rule}: ${f.detail}`);
-  lines.push(auditPassed(findings) ? '\n✅ DUMP AUDIT LULUS' : '\n❌ DUMP AUDIT GAGAL — identitas terbaca dari dump');
+  lines.push(auditPassed(findings) ? '\n✅ DUMP AUDIT PASSED' : '\n❌ DUMP AUDIT FAILED — identity is readable from the dump');
   return lines.join('\n');
 }

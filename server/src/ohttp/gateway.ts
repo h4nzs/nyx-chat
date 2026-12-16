@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import {
@@ -68,7 +68,7 @@ export async function handleOhttpGateway(
 ): Promise<Uint8Array> {
   const keyId = encapsulatedRequest[0];
   const slot = config.keys.find((key) => key.keyId === keyId);
-  if (!slot) throw new OhttpError('ohttp: key id tidak dikenal');
+  if (!slot) throw new OhttpError('ohttp: unknown key id');
 
   const sealed = await decapsulateOhttpRequest({
     keyId: slot.keyId,

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // One holder per job: pm2 runs cron in every worker.
@@ -41,7 +41,7 @@ export async function runWithJobLock (
   try {
     acquired = await redis.set(key, token, { NX: true, EX: ttlSeconds })
   } catch (error) {
-    log(`[job:${name}] dilewati: kunci Redis tidak bisa diambil (${(error as Error).message})`)
+    log(`[job:${name}] skipped: Redis lock cannot be acquired (${(error as Error).message})`)
     return 'unavailable'
   }
   if (acquired !== 'OK') return 'busy'
@@ -52,7 +52,7 @@ export async function runWithJobLock (
     try {
       await redis.eval(RELEASE_SCRIPT, { keys: [key], arguments: [token] })
     } catch (error) {
-      log(`[job:${name}] kunci tidak bisa dilepas (${(error as Error).message}) — menunggu TTL`)
+      log(`[job:${name}] lock cannot be released (${(error as Error).message}) — waiting for the TTL`)
     }
   }
   return 'ran'

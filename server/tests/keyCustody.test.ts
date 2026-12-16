@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { test } from 'node:test';
@@ -31,7 +31,7 @@ function withCustodyEnv<T>(env: string | undefined, file: string | undefined, fn
 
 const opts = { envVar: ENV_VAR, fileVar: FILE_VAR };
 
-test('custody: env dipakai lebih dulu, lalu file', () => {
+test('custody: env is used first, then the file', () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'nyx-custody-'));
   const file = path.join(dir, 'keyring.json');
   writeFileSync(file, '{"active":"k1"}', { mode: 0o600 });
@@ -44,28 +44,28 @@ test('custody: env dipakai lebih dulu, lalu file', () => {
 
     const fromFile = withCustodyEnv(undefined, file, () => readCustodySecret(opts));
     assert.equal(fromFile.provider, 'file');
-    assert.equal(fromFile.source, file, 'sumber dilaporkan sebagai path (bukan rahasia)');
+    assert.equal(fromFile.source, file, 'the source is reported as a path (not a secret)');
     assert.equal(fromFile.material, '{"active":"k1"}');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test('custody: tidak dikonfigurasi / file hilang = "none" tanpa melempar', () => {
+test('custody: unconfigured / missing file = "none" without throwing', () => {
   const none = withCustodyEnv(undefined, undefined, () => readCustodySecret(opts));
   assert.deepEqual(none, { material: null, provider: 'none', source: null });
 
-  const missing = withCustodyEnv(undefined, '/tmp/nyx-custody-tidak-ada.json', () => readCustodySecret(opts));
+  const missing = withCustodyEnv(undefined, '/tmp/nyx-custody-missing.json', () => readCustodySecret(opts));
   assert.equal(missing.provider, 'none');
   assert.equal(missing.material, null);
 
   const emptyEnv = withCustodyEnv('   ', undefined, () => readCustodySecret(opts));
-  assert.equal(emptyEnv.provider, 'none', 'env kosong tidak dianggap terkonfigurasi');
+  assert.equal(emptyEnv.provider, 'none', 'empty env is not considered configured');
 });
 
-test('custody: file kosong tidak dianggap terkonfigurasi', () => {
+test('custody: an empty file is not considered configured', () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'nyx-custody-'));
-  const file = path.join(dir, 'kosong.json');
+  const file = path.join(dir, 'empty.json');
   writeFileSync(file, '\n  \n', { mode: 0o600 });
   try {
     const read = withCustodyEnv(undefined, file, () => readCustodySecret(opts));
@@ -76,8 +76,8 @@ test('custody: file kosong tidak dianggap terkonfigurasi', () => {
   }
 });
 
-test('custody: status hanya menyebut ada/tidak + sumber, bukan materinya', () => {
-  const status = withCustodyEnv('materi-super-rahasia-1234', undefined, () => custodyStatus(opts));
+test('custody: status only says present/absent + source, not the material', () => {
+  const status = withCustodyEnv('super-secret-material-1234', undefined, () => custodyStatus(opts));
   assert.deepEqual(status, { provider: 'env', configured: true, source: ENV_VAR });
-  assert.doesNotMatch(JSON.stringify(status), /materi-super-rahasia/, 'nilai rahasia tidak pernah keluar');
+  assert.doesNotMatch(JSON.stringify(status), /super-secret-material/, 'secret values never leak');
 });

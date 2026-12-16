@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { Pseudonym, DeliveryToken, GroupMemberEntry, GroupRole } from '@nyx/shared';
@@ -221,9 +221,9 @@ export function requireGroupSenderIdentity(
 ): string {
   if (!senderPseudonym) {
     throw new Error(
-      `Pseudonym pengirim grup tidak tersedia untuk ${conversationId}: metadata grup v2/v3 belum ` +
-        'ter-dekripsi atau tidak membawa pseudonymMap. Sinkronkan metadata grup (muat ulang / tunggu ' +
-        'catch-up) lalu kirim ulang.'
+      `Group sender pseudonym is not available for ${conversationId}: group metadata v2/v3 is not ` +
+        'decrypted yet or has no pseudonymMap. Sync the group metadata (reload / wait for ' +
+        'catch-up) then send again.'
     );
   }
   return senderPseudonym;

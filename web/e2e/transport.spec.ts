@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import { test, expect } from '@playwright/test';
 import {
@@ -12,8 +12,8 @@ import {
 test.describe('Real-time Transport (WebTransport)', () => {
   test.setTimeout(300000);
 
-  test('kirim pesan → terima di peer (latency end-to-end)', async ({ page, browser }) => {
-    test.skip(!(await supportsWebTransport(page, { navigateToAppOrigin: true })), 'WebTransport tidak tersedia di environment ini');
+  test('send message → receive at peer (end-to-end latency)', async ({ page, browser }) => {
+    test.skip(!(await supportsWebTransport(page, { navigateToAppOrigin: true })), 'WebTransport is not available in this environment');
 
     const usernameA = `wta_${Date.now()}`;
     const usernameB = `wtb_${Date.now()}`;
@@ -57,15 +57,15 @@ test.describe('Real-time Transport (WebTransport)', () => {
     await contextB.close();
   });
 
-  test('unsend: pengirim menghapus → pesan hilang di kedua sisi', async ({ page, browser }) => {
-    test.skip(!(await supportsWebTransport(page, { navigateToAppOrigin: true })), 'WebTransport tidak tersedia di environment ini');
+  test('unsend: sender deletes → message gone on both sides', async ({ page, browser }) => {
+    test.skip(!(await supportsWebTransport(page, { navigateToAppOrigin: true })), 'WebTransport is not available in this environment');
 
     const usernameA = `wuc_${Date.now()}`;
     const usernameB = `wud_${Date.now()}`;
 
     let contextB: Awaited<ReturnType<typeof browser.newContext>> | undefined;
 
-    await test.step('daftarkan dua pengguna', async () => {
+    await test.step('register two users', async () => {
       await registerUser(page, 'Alice U', usernameA);
       contextB = await browser.newContext();
       const pageB = await contextB.newPage();
@@ -79,7 +79,7 @@ test.describe('Real-time Transport (WebTransport)', () => {
 
     const inChat = (target: typeof page) => target.locator('main');
 
-    await test.step('kirim pesan dan pastikan peer menerimanya', async () => {
+    await test.step('send a message and make sure the peer receives it', async () => {
       await page.bringToFront();
       await openDirectChatWith(page, usernameB);
       await sendChatMessage(page, testMessage);
@@ -88,7 +88,7 @@ test.describe('Real-time Transport (WebTransport)', () => {
       await expect(inChat(pageB).locator(`text=${testMessage}`).first()).toBeVisible({ timeout: 15000 });
     });
 
-    await test.step('pengirim menghapus lewat UI (menu konteks → Delete → Confirm)', async () => {
+    await test.step('sender deletes through the UI (context menu → Delete → Confirm)', async () => {
       await page.bringToFront();
       await inChat(page).locator(`text=${testMessage}`).first().click({ button: 'right', timeout: 15000 });
       const deleteItem = page.getByRole('menuitem', { name: 'Delete', exact: true }).last();
@@ -99,11 +99,11 @@ test.describe('Real-time Transport (WebTransport)', () => {
       await confirmButton.click({ timeout: 15000 });
     });
 
-    await test.step('pesan hilang di pengirim', async () => {
+    await test.step('message gone at the sender', async () => {
       await expect(inChat(page).locator(`text=${testMessage}`)).toHaveCount(0, { timeout: 15000 });
     });
 
-    await test.step('pesan hilang di peer (sinyal UNSEND lewat WebTransport)', async () => {
+    await test.step('message gone at the peer (UNSEND signal over WebTransport)', async () => {
       await pageB.bringToFront();
       await expect(inChat(pageB).locator(`text=${testMessage}`)).toHaveCount(0, { timeout: 20000 });
     });

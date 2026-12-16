@@ -39,16 +39,16 @@ if [[ "${SIM_SPLIT_ORIGIN:-0}" == "1" ]]; then
   fi
   code="$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: app.localhost' http://127.0.0.1:8080/api/health)"
   if [[ "$code" == "404" ]]; then
-    ok "app origin tidak melayani /api (404)"
+    ok "app origin does not serve /api (404)"
   else
-    bad "app origin /api/health → $code (harus 404 di mode split)"
+    bad "app origin /api/health → $code (must be 404 in split mode)"
   fi
 else
   if curl -fsS http://localhost:8080/health >/dev/null; then ok "/health"; else bad "/health"; fi
   if curl -fsS http://localhost:8080/ >/dev/null; then ok "web /"; else bad "web /"; fi
 fi
 
-echo "— Ingress load-balance dua API (sticky cookie) —"
+echo "— Ingress load-balances two APIs (sticky cookie) —"
 for pair in a:server:4000 b:server-b:4000; do
   key="${pair%%:*}"; want="${pair#*:}"
   got="$(curl -fsS -D - -o /dev/null -H "Cookie: nyx_sim_backend=$key" http://localhost:8080/health 2>/dev/null \
@@ -56,35 +56,35 @@ for pair in a:server:4000 b:server-b:4000; do
   if [[ "$got" == "$want" ]]; then
     ok "cookie $key → $got"
   else
-    bad "cookie $key → ${got:-<kosong>} (harus $want)"
+    bad "cookie $key → ${got:-<empty>} (must be $want)"
   fi
 done
 if curl -fsS -D - -o /dev/null http://localhost:8080/health 2>/dev/null | tr -d '\r' | grep -qiE '^set-cookie: nyx_sim_backend=(a|b)'; then
-  ok "request tanpa cookie diberi cookie sticky"
+  ok "request without a cookie gets a sticky cookie"
 else
-  bad "request tanpa cookie tidak mendapat cookie sticky"
+  bad "a request without a cookie got no sticky cookie"
 fi
 
 echo "— WebTransport —"
 if "${COMPOSE[@]}" exec -T sidecar test -s /certs/transport_cert.der; then
   ok "sidecar cert ada ($("${COMPOSE[@]}" exec -T sidecar sha256sum /certs/transport_cert.der | cut -d' ' -f1 | cut -c1-16)…)"
 else
-  bad "sidecar cert tidak ada"
+  bad "sidecar cert is missing"
 fi
-if ss -lun 2>/dev/null | grep -q ':33333'; then ok "UDP 33333 listen"; else bad "UDP 33333 tidak listen"; fi
+if ss -lun 2>/dev/null | grep -q ':33333'; then ok "UDP 33333 listen"; else bad "UDP 33333 is not listening"; fi
 
-echo "— WSS relay (proses terpisah di core) —"
+echo "— WSS relay (separate process on core) —"
 if "${COMPOSE[@]}" ps --status running --services | grep -qx relay; then
-  ok "relay berjalan"
+  ok "relay is running"
 else
-  bad "relay tidak berjalan"
+  bad "relay is not running"
 fi
 # The relay serves socket.io only; every other path is 404, never an Express API.
 if "${COMPOSE[@]}" exec -T relay node -e \
   "fetch('http://127.0.0.1:4001/').then(r=>process.exit(r.status===404?0:1)).catch(()=>process.exit(1))" >/dev/null 2>&1; then
-  ok "relay menolak non-/socket.io dengan 404"
+  ok "relay rejects non-/socket.io with 404"
 else
-  bad "relay tidak menjawab 404 di /"
+  bad "relay does not answer 404 on /"
 fi
 # A polling handshake through the public ingress proves nginx points at the relay,
 # not at an API that already dropped the gateway.
@@ -94,36 +94,36 @@ else
   handshake="$(curl -fsS 'http://localhost:8080/socket.io/?EIO=4&transport=polling' || true)"
 fi
 if [[ "$handshake" == 0* ]]; then
-  ok "socket.io handshake lewat ingress → relay"
+  ok "socket.io handshake through ingress → relay"
 else
-  bad "socket.io handshake tidak mencapai relay (respons: ${handshake:0:40}…)"
+  bad "socket.io handshake did not reach the relay (response: ${handshake:0:40}…)"
 fi
 # The cutover is only valid when the API really dropped that path; otherwise two
 # processes serve the gateway and the smoke test stays green for the wrong reason.
 if "${COMPOSE[@]}" exec -T server node -e \
   "fetch('http://127.0.0.1:4000/socket.io/?EIO=4&transport=polling').then(r=>process.exit(r.status===404?0:1)).catch(()=>process.exit(1))" >/dev/null 2>&1; then
-  ok "API tidak lagi melayani /socket.io (404)"
+  ok "API no longer serves /socket.io (404)"
 else
-  bad "API masih melayani /socket.io — WSS_GATEWAY bukan relay?"
+  bad "API still serves /socket.io — WSS_GATEWAY is not a relay?"
 fi
 
 echo "— core-b (B2: API + replica Postgres) —"
 if "${COMPOSE[@]}" ps --status running --services | grep -qx postgres-b; then
   recovery="$("${COMPOSE[@]}" exec -T postgres-b psql -U nyx -d nyx -tAc 'select pg_is_in_recovery()' 2>/dev/null | tr -d '[:space:]')"
   if [[ "$recovery" == "t" ]]; then
-    ok "postgres-b adalah standby (pg_is_in_recovery = t)"
+    ok "postgres-b is standby (pg_is_in_recovery = t)"
   else
-    bad "postgres-b bukan standby (pg_is_in_recovery = ${recovery:-<kosong>})"
+    bad "postgres-b is not standby (pg_is_in_recovery = ${recovery:-<empty>})"
   fi
   exp_layer="$("${COMPOSE[@]}" exec -T postgres-b psql -U nyx -d nyx -tAc "select coalesce(status,'none') from pg_stat_wal_receiver" 2>/dev/null | tr -d '[:space:]')"
-  [[ "$exp_layer" == "streaming" ]] && ok "postgres-b menerima WAL streaming" || bad "postgres-b wal receiver = ${exp_layer:-<kosong>}"
+  [[ "$exp_layer" == "streaming" ]] && ok "postgres-b receives WAL streaming" || bad "postgres-b wal receiver = ${exp_layer:-<empty>}"
 else
-  bad "postgres-b tidak berjalan"
+  bad "postgres-b is not running"
 fi
 if "${COMPOSE[@]}" exec -T pgbouncer pg_isready -h 127.0.0.1 -p 6432 -U nyx -d nyx >/dev/null 2>&1; then
   ok "pgbouncer :6432 listen"
 else
-  bad "pgbouncer :6432 tidak listen"
+  bad "pgbouncer :6432 is not listening"
 fi
 if "${COMPOSE[@]}" exec -T server node -e \
   "fetch('http://pgbouncer-exporter:9127/metrics').then(async r=>process.exit(r.ok && (await r.text()).includes('pgbouncer_pools_client_waiting_connections') ? 0 : 1)).catch(()=>process.exit(1))" >/dev/null 2>&1; then
@@ -166,7 +166,7 @@ else
   bad "redis-ha does not answer PING"
 fi
 
-echo "— OHTTP (relay proses terpisah) —"
+echo "— OHTTP (separate relay process) —"
 for svc in ohttp-relay ohttp-relay-a ohttp-relay-b; do
   if "${COMPOSE[@]}" exec -T "$svc" node -e \
     "fetch('http://127.0.0.1:4100/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" >/dev/null 2>&1; then
@@ -190,11 +190,11 @@ for relay in relay-a relay-b; do
   code="$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "$ohttp_host" \
     -H 'content-type: message/ohttp-req' --data-binary '' \
     "$ohttp_base/api/ohttp/$relay")"
-  [[ "$code" != "502" && "$code" != "504" ]] && ok "/api/ohttp/$relay → relay hidup ($code)" \
-    || bad "/api/ohttp/$relay → $code (upstream relay mati)"
+  [[ "$code" != "502" && "$code" != "504" ]] && ok "/api/ohttp/$relay → relay is up ($code)" \
+    || bad "/api/ohttp/$relay → $code (upstream relay down)"
 done
 
-echo "— PIR (dua sidecar) —"
+echo "— PIR (two sidecars) —"
 for role in a b; do
   if "${COMPOSE[@]}" exec -T "pir-$role" curl -fsS "http://127.0.0.1:$([[ $role == a ]] && echo 9470 || echo 9471)/health" >/dev/null; then
     ok "pir-$role /health"
@@ -211,9 +211,9 @@ fi
 # the search index is open.
 pir_relays="$("${COMPOSE[@]}" exec -T web printenv VITE_PIR_RELAYS 2>/dev/null || true)"
 if [[ "$pir_relays" == *relay-a* && "$pir_relays" == *relay-b* ]]; then
-  ok "VITE_PIR_RELAYS memakai dua relay berbeda"
+  ok "VITE_PIR_RELAYS uses two different relays"
 else
-  bad "VITE_PIR_RELAYS bukan dua relay: ${pir_relays:-<kosong>}"
+  bad "VITE_PIR_RELAYS is not two relays: ${pir_relays:-<empty>}"
 fi
 # 200 = manifest summary; 401 = route mounted with an active-session gate (curl has
 # no session); 404 = sidecar alive but the index is not built yet (the 3-minute job).
@@ -226,27 +226,27 @@ else
   bad "kt-query /healthz"
 fi
 if "${COMPOSE[@]}" ps --status running --services | grep -qx kt-auditor; then
-  ok "kt-auditor berjalan"
+  ok "kt-auditor is running"
 else
-  bad "kt-auditor tidak berjalan"
+  bad "kt-auditor is not running"
 fi
 
 echo "— TURN (coturn, host network) —"
-if ss -lun 2>/dev/null | grep -q ':3478'; then ok "UDP 3478 listen"; else bad "UDP 3478 tidak listen"; fi
+if ss -lun 2>/dev/null | grep -q ':3478'; then ok "UDP 3478 listen"; else bad "UDP 3478 is not listening"; fi
 
 echo "— Host-group (tier 5-host + core-b, docs/43 §43.6.4) —"
 expect_host() {
   local svc="$1" want="$2" cid got
   cid="$("${COMPOSE[@]}" ps -q "$svc" | head -1)"
   if [[ -z "$cid" ]]; then
-    bad "$svc tidak berjalan (label ${want} tidak diperiksa)"
+    bad "$svc is not running (label ${want} not checked)"
     return
   fi
   got="$(docker inspect -f '{{ index .Config.Labels "nyx.host" }}' "$cid")"
   if [[ "$got" == "$want" ]]; then
     ok "$svc → nyx.host=$want"
   else
-    bad "$svc → nyx.host=${got:-<kosong>} (harus $want)"
+    bad "$svc → nyx.host=${got:-<empty>} (must be $want)"
   fi
 }
 for svc in postgres pgbouncer pgbouncer-exporter redis redis-ha sentinel-a relay server web edge; do expect_host "$svc" core; done
@@ -264,37 +264,37 @@ for svc in pir-b kt-auditor; do expect_host "$svc" pir-b-ops; done
 # mount comes back, the auditor can read the log signing key and config, and
 # "independent third party" is a claim again.
 if "${COMPOSE[@]}" exec -T kt-auditor test -e /kt/tree/tree.db >/dev/null 2>&1; then
-  bad "kt-auditor bisa melihat /kt/tree (mount ktdata bocor)"
+  bad "kt-auditor can see /kt/tree (ktdata mount leaks)"
 else
-  ok "kt-auditor tidak me-mount ktdata"
+  ok "kt-auditor does not mount ktdata"
 fi
 if "${COMPOSE[@]}" exec -T kt-auditor test -s /kt-auditor-key/auditor.key >/dev/null 2>&1; then
-  ok "kt-auditor punya kunci auditor sendiri"
+  ok "kt-auditor has its own auditor key"
 else
-  bad "kt-auditor tidak menemukan /kt-auditor-key/auditor.key"
+  bad "kt-auditor did not find /kt-auditor-key/auditor.key"
 fi
 
 # The two PIR servers must not share a shard volume. Production fills each sidecar
 # through POST /admin/rebuild, never through a shared filesystem.
 if "${COMPOSE[@]}" exec -T pir-a test ! -e /shards/b >/dev/null 2>&1; then
-  ok "pir-a tidak melihat shard B"
+  ok "pir-a does not see shard B"
 else
-  bad "pir-a bisa melihat shard B (volume PIR dibagi)"
+  bad "pir-a can see shard B (shared PIR volume)"
 fi
 if "${COMPOSE[@]}" exec -T pir-b test ! -e /shards/a >/dev/null 2>&1; then
-  ok "pir-b tidak melihat shard A"
+  ok "pir-b does not see shard A"
 else
-  bad "pir-b bisa melihat shard A (volume PIR dibagi)"
+  bad "pir-b can see shard A (shared PIR volume)"
 fi
 
-echo "— Isolasi jaringan —"
+echo "— Network isolation —"
 if "${COMPOSE[@]}" exec -T web getent hosts postgres >/dev/null 2>&1 \
   || "${COMPOSE[@]}" exec -T web getent hosts redis >/dev/null 2>&1; then
-  bad "web bisa menjangkau Postgres/Redis (batas jaringan bocor)"
+  bad "web can reach Postgres/Redis (network boundary leaks)"
 else
-  ok "web tidak bisa menjangkau Postgres/Redis"
+  ok "web cannot reach Postgres/Redis"
 fi
 
 echo ""
-echo "Hasil: $pass lulus, $fail gagal"
+echo "Result: $pass passed, $fail failed"
 [[ "$fail" -eq 0 ]]

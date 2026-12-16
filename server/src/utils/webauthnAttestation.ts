@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // none attestation is always rejected; x5c content alone proves no device.
@@ -66,7 +66,7 @@ export function loadAttestationRootCerts(file: string): Uint8Array[] {
   try {
     stat = statSync(file);
   } catch {
-    throw new Error(`ABUSE_ATTESTATION_ROOTS_FILE tidak bisa dibaca: ${file}`);
+    throw new Error(`ABUSE_ATTESTATION_ROOTS_FILE cannot be read: ${file}`);
   }
   const cached = rootFileCache.get(file);
   if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) return cached.certs;
@@ -74,7 +74,7 @@ export function loadAttestationRootCerts(file: string): Uint8Array[] {
   const pem = readFileSync(file, 'utf8');
   const blocks = pem.match(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g) ?? [];
   if (blocks.length === 0) {
-    throw new Error(`ABUSE_ATTESTATION_ROOTS_FILE tidak memuat sertifikat PEM: ${file}`);
+    throw new Error(`ABUSE_ATTESTATION_ROOTS_FILE has no PEM certificate: ${file}`);
   }
   const certs = blocks.map((block) => new Uint8Array(new X509Certificate(block).raw));
   rootFileCache.set(file, { mtimeMs: stat.mtimeMs, size: stat.size, certs });

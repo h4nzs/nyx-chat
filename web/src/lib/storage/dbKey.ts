@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { base64UrlToBytes, bytesToBase64Url } from '../base64url';
@@ -26,11 +26,11 @@ export async function getSqliteMessagesKey(): Promise<Uint8Array> {
     const sealed = new TextDecoder().decode(sealedBytes);
     const plain = await decryptValueAtRest(sealed);
     if (!plain) {
-      throw new Error('Kunci database SQLite tidak dapat dibuka (vault terkunci atau rusak)');
+      throw new Error('SQLite database key cannot be opened (vault locked or corrupt)');
     }
     const key = base64UrlToBytes(plain);
     if (key.length !== 32) {
-      throw new Error('Kunci database SQLite tidak valid');
+      throw new Error('SQLite database key is invalid');
     }
     return key;
   }
@@ -42,7 +42,7 @@ export async function getSqliteMessagesKey(): Promise<Uint8Array> {
 
 export async function persistSqliteMessagesKey(key: Uint8Array): Promise<void> {
   if (!(key instanceof Uint8Array) || key.length !== 32) {
-    throw new Error('Kunci database SQLite tidak valid');
+    throw new Error('SQLite database key is invalid');
   }
   const sealed = await encryptValueAtRest(bytesToBase64Url(key));
   await getKeyStore().put(DB_KEY_ID, new TextEncoder().encode(sealed));

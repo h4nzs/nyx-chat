@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -87,25 +87,25 @@ import {
 } from '../contactStore';
 
 describe('getParticipantUserId', () => {
-    it('prioritas userId > user.id > id (semantik legacy ||)', () => {
+    it('priority userId > user.id > id (legacy || semantics)', () => {
         expect(getParticipantUserId({ id: 'a', userId: 'b' })).toBe('b');
         expect(getParticipantUserId({ id: 'a', user: { id: 'c' } })).toBe('c');
         expect(getParticipantUserId({ id: 'a' })).toBe('a');
     });
 
-    it('userId kosong-string jatuh ke kandidat berikutnya (bukan ??)', () => {
+    it('empty-string userId falls through to the next candidate (not ??)', () => {
         expect(getParticipantUserId({ id: 'a', userId: '' })).toBe('a');
         expect(getParticipantUserId({ id: 'a', userId: '', user: { id: 'c' } })).toBe('c');
     });
 
-    it('objek kosong → string kosong, bukan crash', () => {
+    it('empty object → empty string, not a crash', () => {
         expect(getParticipantUserId({})).toBe('');
         expect(getParticipantUserId({ id: undefined, userId: null })).toBe('');
     });
 });
 
 describe('serializeContactBundle', () => {
-    it('dedupe by userId — lastSeenAt terbaru menang; urutan userId deterministik', () => {
+    it('dedupe by userId — latest lastSeenAt wins; userId order is deterministic', () => {
         const out = serializeContactBundle([
             { userId: 'b', conversationId: 'c1', firstSeenAt: 1, lastSeenAt: 10 },
             { userId: 'a', conversationId: 'c2', firstSeenAt: 2, lastSeenAt: 20 },
@@ -129,23 +129,23 @@ describe('serializeContactBundle', () => {
 });
 
 describe('parseContactBundle', () => {
-    it('JSON korup → null (fail-open, bukan throw)', () => {
-        expect(parseContactBundle('{{{bukan json')).toBeNull();
+    it('corrupt JSON → null (fail-open, not a throw)', () => {
+        expect(parseContactBundle('{{{not json')).toBeNull();
         expect(parseContactBundle('')).toBeNull();
     });
 
-    it('versi tak dikenal / contacts bukan array → null', () => {
+    it('unknown version / contacts not an array → null', () => {
         expect(parseContactBundle('{"v":2,"contacts":[]}')).toBeNull();
-        expect(parseContactBundle('{"v":1,"contacts":"bukan"}')).toBeNull();
+        expect(parseContactBundle('{"v":1,"contacts":"nope"}')).toBeNull();
     });
 
-    it('entri tidak valid di-skip; field hilang di-default', () => {
+    it('invalid entries are skipped; missing fields get defaults', () => {
         const parsed = parseContactBundle(JSON.stringify({
             v: 1,
             contacts: [
                 null,
                 { userId: '' },
-                { userId: 'ok', encryptedProfile: 5, lastSeenAt: 'bukan angka' },
+                { userId: 'ok', encryptedProfile: 5, lastSeenAt: 'not-a-number' },
             ],
         }))!;
         expect(parsed.contacts.length).toBe(1);
@@ -174,7 +174,7 @@ async function flushPush(): Promise<void> {
 }
 
 describe('contactStore CRUD', () => {
-    it('upsert membuat record terenkripsi at-rest', async () => {
+    it('upsert creates an at-rest encrypted record', async () => {
         await upsertContact({ userId: 'peer1', conversationId: 'conv1', encryptedProfile: 'ep1' });
         const row = storedContact('peer1')!;
         expect(row).toBeDefined();
@@ -185,14 +185,14 @@ describe('contactStore CRUD', () => {
         expect(rec!.blocked).toBe(false);
     });
 
-    it('upsert merge non-destruktif: field lama dipertahankan bila baru kosong', async () => {
+    it('upsert merge is non-destructive: old fields are kept when new ones are empty', async () => {
         await upsertContact({ userId: 'peer1', conversationId: 'conv1', encryptedProfile: 'ep1' });
         await upsertContact({ userId: 'peer1', conversationId: 'conv1' });
         const rec = await getContact('peer1');
         expect(rec!.encryptedProfile).toBe('ep1');
     });
 
-    it('[docs/30 WS-F] kolom waktu baris (`updatedAt`) tersimpan TER-SEAL, bukan angka plaintext', async () => {
+    it('[docs/30 WS-F] the row timestamp column (`updatedAt`) is stored SEALED, not a plaintext number', async () => {
         await upsertContact({ userId: 'peer-time', conversationId: null });
         const row = storedContact('peer-time')!;
         expect(typeof row.updatedAt).toBe('string');
@@ -201,7 +201,7 @@ describe('contactStore CRUD', () => {
         expect(await openLocalNumber(row.updatedAt)).toBe(Date.now());
     });
 
-    it('[docs/30 WS-F] baris lama (updatedAt plaintext) tetap terbaca sebagai fallback waktu kontak', async () => {
+    it('[docs/30 WS-F] old rows (plaintext updatedAt) are still read as a fallback contact time', async () => {
         const legacyAt = 1_700_000_000_000;
         rows.set(`${CONTACTS_PREFIX}peer-legacy`, {
             userId: 'peer-legacy',
@@ -213,14 +213,14 @@ describe('contactStore CRUD', () => {
         expect(rec?.lastSeenAt).toBe(legacyAt);
     });
 
-    it('guest_/burner_/system TIDAK masuk store', async () => {
+    it('guest_/burner_/system do NOT enter the store', async () => {
         await upsertContact({ userId: 'guest_abc', conversationId: null });
         await upsertContact({ userId: 'nyx_system_id', conversationId: null });
         await upsertContact({ userId: 'burner_xyz', conversationId: null });
         expect(rows.size).toBe(0);
     });
 
-    it('getAllContacts urut lastSeenAt terbaru dulu; getActiveContacts menyaring blocked', async () => {
+    it('getAllContacts ordered by newest lastSeenAt first; getActiveContacts filters out blocked', async () => {
         await upsertContact({ userId: 'a1', conversationId: null });
         await Promise.resolve();
         await vi.advanceTimersByTimeAsync(100);
@@ -239,7 +239,7 @@ describe('contactStore CRUD', () => {
         expect((await getActiveContacts()).length).toBe(3);
     });
 
-    it('deleteContact menghapus', async () => {
+    it('deleteContact deletes', async () => {
         await upsertContact({ userId: 'peer9', conversationId: null });
         await deleteContact('peer9');
         expect(await getContact('peer9')).toBeNull();
@@ -247,7 +247,7 @@ describe('contactStore CRUD', () => {
 });
 
 describe('seedContactsFromConversations', () => {
-    it('1:1 masuk, grup/burner/self di-skip; bentuk participant polimorfik dinormalisasi', async () => {
+    it('1:1 enters, group/burner/self are skipped; polymorphic participant shapes are normalized', async () => {
         await seedContactsFromConversations([
             {
                 id: 'conv1', isGroup: false, participants: [
@@ -275,7 +275,7 @@ describe('seedContactsFromConversations', () => {
 });
 
 describe('buildPeerParticipantsFromContacts', () => {
-    it('rekonstruksi participants dari kontak dengan conversationId cocok', async () => {
+    it('reconstructs participants from contacts with a matching conversationId', async () => {
         await upsertContact({ userId: 'peer-a', conversationId: 'conv1', encryptedProfile: 'ep-a' });
         await upsertContact({ userId: 'peer-other', conversationId: 'conv2' });
         const peers = await buildPeerParticipantsFromContacts('conv1');
@@ -287,7 +287,7 @@ describe('buildPeerParticipantsFromContacts', () => {
 });
 
  describe('noteDirectMessageContact', () => {
-    it('mencatat peer pesan masuk sebagai kontak + memicu notifikasi UI', async () => {
+    it('records an incoming message peer as a contact + triggers a UI notification', async () => {
         const listener = vi.fn();
         const unsub = subscribeToContacts(listener);
         await noteDirectMessageContact({
@@ -305,7 +305,7 @@ describe('buildPeerParticipantsFromContacts', () => {
         expect(row?.firstSeenAt).toBeGreaterThan(0);
     });
 
-    it('mengabaikan diri sendiri dan identitas non-persist', async () => {
+    it('ignores self and non-persistent identities', async () => {
         await noteDirectMessageContact({ conversationId: 'c', senderId: 'me-user-id' });
         await noteDirectMessageContact({ conversationId: 'c', senderId: 'nyx_system_id' });
         await noteDirectMessageContact({ conversationId: 'c', senderId: 'guest_abc' });
@@ -313,7 +313,7 @@ describe('buildPeerParticipantsFromContacts', () => {
         expect(await getAllContacts()).toEqual([]);
     });
 
-    it('tidak menurunkan profil/kunci yang sudah ada (merge non-destruktif)', async () => {
+    it('does not downgrade existing profile/keys (non-destructive merge)', async () => {
         await upsertContact({ userId: 'peer-keep-live', conversationId: 'c1', encryptedProfile: 'ep-1' });
         await noteDirectMessageContact({ conversationId: 'c2', senderId: 'peer-keep-live' });
         const row = await getContact('peer-keep-live');
@@ -323,7 +323,7 @@ describe('buildPeerParticipantsFromContacts', () => {
 });
 
 describe('seedContactsFromConversation', () => {
-    it('conversation:new 1:1 langsung tercatat (tanpa reload)', async () => {
+    it('conversation:new 1:1 is recorded immediately (no reload)', async () => {
         await seedContactsFromConversation({
             id: 'conv-new',
             isGroup: false,
@@ -340,7 +340,7 @@ describe('seedContactsFromConversation', () => {
 });
 
 describe('subscribeToContacts', () => {
-    it('mutasi memicu listener (debounced per-burst)', async () => {
+    it('a mutation triggers the listener (debounced per burst)', async () => {
         const listener = vi.fn();
         const unsub = subscribeToContacts(listener);
         await upsertContact({ userId: 'peer-sub', conversationId: 'conv-sub' });
@@ -359,7 +359,7 @@ describe('subscribeToContacts', () => {
         expect(listener).toHaveBeenCalledTimes(2);
     });
 
-    it('restore yang menambah kontak memicu listener', async () => {
+    it('a restore that adds contacts triggers the listener', async () => {
         const listener = vi.fn();
         const unsub = subscribeToContacts(listener);
         const bundleJson = JSON.stringify({
@@ -381,7 +381,7 @@ describe('subscribeToContacts', () => {
 });
 
 describe('pushContactBundle / restore', () => {
-    it('push mengirim blob terenkripsi + version (hash deterministik)', async () => {
+    it('push sends an encrypted blob + version (deterministic hash)', async () => {
         await upsertContact({ userId: 'peer1', conversationId: 'conv1' });
         await flushPush();
 
@@ -397,7 +397,7 @@ describe('pushContactBundle / restore', () => {
         expect(authFetchMock).toHaveBeenCalledTimes(1);
     });
 
-    it('version selalu hash 31-bit (aman Zod safe-int + kolom Postgres Int)', async () => {
+    it('version is always a 31-bit hash (safe for Zod safe-int + Postgres Int column)', async () => {
         const MAX_DB_INT = 0x7fffffff;
         for (let i = 0; i < 5; i++) {
             await upsertContact({ userId: `peer-bound-${i}`, conversationId: `conv-bound-${i}`, alias: `n${i}` });
@@ -411,8 +411,8 @@ describe('pushContactBundle / restore', () => {
         }
     });
 
-    it('restore menambahkan HANYA kontak yang belum ada lokal; lokal menang', async () => {
-        await upsertContact({ userId: 'peer-local', conversationId: 'conv-lokal', encryptedProfile: 'lokal' });
+    it('restore adds ONLY contacts not yet present locally; local wins', async () => {
+        await upsertContact({ userId: 'peer-local', conversationId: 'conv-local', encryptedProfile: 'local' });
         await flushPush();
         authFetchMock.mockClear();
 
@@ -430,11 +430,11 @@ describe('pushContactBundle / restore', () => {
 
         const added = await restoreContactsFromBundle();
         expect(added).toBe(1);
-        expect((await getContact('peer-local'))!.encryptedProfile).toBe('lokal');
+        expect((await getContact('peer-local'))!.encryptedProfile).toBe('local');
         expect((await getContact('peer-remote'))!.encryptedProfile).toBe('remote');
     });
 
-    it('bundle korup → restore tidak menghapus kontak lokal (fail-open)', async () => {
+    it('corrupt bundle → restore does not delete local contacts (fail-open)', async () => {
         await upsertContact({ userId: 'peer-keep', conversationId: null });
         authFetchMock.mockImplementation(async () => ({
             encryptedBundle: 'ENC1:' + Buffer.from('{{{korup', 'utf8').toString('base64'),
@@ -445,7 +445,7 @@ describe('pushContactBundle / restore', () => {
         expect(authFetchMock).toHaveBeenCalledTimes(1);
     });
 
-    it('bundle tak terbuka (disegel identitas lain) → restore gagal-open tanpa PUT', async () => {
+    it('bundle cannot be opened (sealed by another identity) → restore fails open without PUT', async () => {
         authFetchMock.mockImplementation(async () => ({
             encryptedBundle: 'SEALED-BY-ANOTHER-IDENTITY',
         }));
@@ -454,20 +454,20 @@ describe('pushContactBundle / restore', () => {
         expect(authFetchMock).toHaveBeenCalledTimes(1);
     });
 
-    it('push gagal (server error) TIDAK melempar — backup best-effort', async () => {
+    it('push fails (server error) does NOT throw — best-effort backup', async () => {
         authFetchMock.mockImplementation(async () => { throw new Error('network down'); });
         await upsertContact({ userId: 'peer1', conversationId: null });
         await flushPush();
         expect(await getContact('peer1')).not.toBeNull();
     });
 
-    it('push rutin dengan daftar kosong tidak mengirim apa pun', async () => {
+    it('a routine push with an empty list sends nothing', async () => {
         expect(rows.size).toBe(0);
         await pushContactBundle();
         expect(authFetchMock).not.toHaveBeenCalled();
     });
 
-    it('replaceContactBundleWithLocal menulis bundle KOSONG (jalur link)', async () => {
+    it('replaceContactBundleWithLocal writes an EMPTY bundle (link path)', async () => {
         await replaceContactBundleWithLocal();
 
         expect(authFetchMock).toHaveBeenCalledTimes(1);
@@ -481,7 +481,7 @@ describe('pushContactBundle / restore', () => {
         expect(Number.isSafeInteger(body.version)).toBe(true);
     });
 
-    it('replace dibatalkan — bukan menimpa dengan tebakan — bila vault tidak bisa menyegel', async () => {
+    it('replace is cancelled — not overwritten with a guess — when the vault cannot seal', async () => {
         const record = { userId: 'peer-vault', conversationId: null, firstSeenAt: 1, lastSeenAt: 2 };
         rows.set(`${CONTACTS_PREFIX}peer-vault`, {
             userId: 'peer-vault',
@@ -497,7 +497,7 @@ describe('pushContactBundle / restore', () => {
         expect(rows.has(`${CONTACTS_PREFIX}peer-vault`)).toBe(true);
     });
 
-    it('wipe menghapus lokal + server', async () => {
+    it('wipe deletes local + server', async () => {
         await upsertContact({ userId: 'peer1', conversationId: null });
         await flushPush();
         authFetchMock.mockClear();

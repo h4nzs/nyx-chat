@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { test, describe } from 'node:test';
@@ -13,8 +13,8 @@ import {
 } from '../src/utils/redisResilience.js';
 import { identityTag } from '../src/utils/redisIdentity.js';
 
-describe('checkRateLimit (fail-open saat Redis bermasalah)', () => {
-  test('mengizinkan ketika hitungan <= limit', async () => {
+describe('checkRateLimit (fail-open when Redis has problems)', () => {
+  test('allows while the count <= limit', async () => {
     let n = 0;
     const client: EvalLikeClient = {
       eval: async () => ++n,
@@ -26,7 +26,7 @@ describe('checkRateLimit (fail-open saat Redis bermasalah)', () => {
     assert.equal(await check('u1', 'chat_message', 3, 60), false);
   });
 
-  test('Redis down (eval melempar) → FAIL-OPEN, tidak melempar', async () => {
+  test('Redis down (eval throws) → FAIL-OPEN, does not throw', async () => {
     const client: EvalLikeClient = {
       eval: async () => { throw new Error('Connection is closed'); },
     };
@@ -35,14 +35,14 @@ describe('checkRateLimit (fail-open saat Redis bermasalah)', () => {
     assert.equal(await check('u2', 'chat_message', 1, 60), true);
   });
 
-  test('balasan tidak masuk akal (NaN / negatif) → fail-open', async () => {
-    const check = createCheckRateLimit({ eval: async () => 'bukan-angka' } as EvalLikeClient);
+  test('unreasonable reply (NaN / negative) → fail-open', async () => {
+    const check = createCheckRateLimit({ eval: async () => 'not-a-number' } as EvalLikeClient);
     assert.equal(await check('u3', 'x', 1, 60), true);
     const checkNeg = createCheckRateLimit({ eval: async () => -5 } as EvalLikeClient);
     assert.equal(await checkNeg('u3', 'x', 1, 60), true);
   });
 
-  test('argumen eval: key + window dikirim dengan benar', async () => {
+  test('eval arguments: key + window sent correctly', async () => {
     let captured: { keys: string[]; arguments: string[] } | null = null;
     const client: EvalLikeClient = {
       eval: async (_script, opts) => { captured = opts; return 1; },
@@ -52,23 +52,23 @@ describe('checkRateLimit (fail-open saat Redis bermasalah)', () => {
     assert.deepEqual(captured!.keys, [`rate_limit:socket:${identityTag('u4')}:presence_update`]);
     assert.ok(
       !captured!.keys[0]!.includes('u4'),
-      'regresi D14: userId asli muncul di nama key Redis'
+      'D14 regression: the raw userId appears in the Redis key name'
     );
     assert.deepEqual(captured!.arguments, ['45']);
   });
 
-  test('skrip Lua TETAP pola atomic INCR+EXPIRE (regresi AGENTS)', () => {
+  test('the Lua script KEEPS the atomic INCR+EXPIRE pattern (AGENTS regression)', () => {
     assert.match(RATE_LIMIT_LUA, /redis\.call\('INCR'/);
     assert.match(RATE_LIMIT_LUA, /redis\.call\('EXPIRE'/);
     const expirePos = RATE_LIMIT_LUA.indexOf("redis.call('EXPIRE'");
     const incrIf = RATE_LIMIT_LUA.indexOf("if current == 1 then");
     const endifPos = RATE_LIMIT_LUA.indexOf('end', incrIf);
-    assert.ok(expirePos > incrIf && expirePos < endifPos, 'EXPIRE harus di dalam if current == 1');
+    assert.ok(expirePos > incrIf && expirePos < endifPos, 'EXPIRE must be inside if current == 1');
   });
 });
 
 describe('invalidateActiveDeviceCache (best-effort)', () => {
-  test('publish JSON {userId} ke channel khusus', async () => {
+  test('publishes JSON {userId} to the dedicated channel', async () => {
     const calls: Array<{ channel: string; message: string }> = [];
     const publisher: PublishLikeClient = {
       publish: async (channel, message) => { calls.push({ channel, message }); },
@@ -79,7 +79,7 @@ describe('invalidateActiveDeviceCache (best-effort)', () => {
     assert.deepEqual(JSON.parse(calls[0]!.message), { userId: 'user-9' });
   });
 
-  test('publish gagal → tidak melempar (best-effort)', async () => {
+  test('publish fails → does not throw (best-effort)', async () => {
     const publisher: PublishLikeClient = {
       publish: async () => { throw new Error('Redis down'); },
     };

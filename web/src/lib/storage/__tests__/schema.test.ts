@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, it } from 'vitest';
@@ -40,8 +40,8 @@ function driverFor(database: NodeDatabase): SqlDriver {
   };
 }
 
-describe('skema SQLite', () => {
-  it('idempoten dan menyimpan pesan per percakapan+bucket', async () => {
+describe('SQLite schema', () => {
+  it('idempotent and stores messages per conversation+bucket', async () => {
     const database = new DatabaseSync(':memory:');
     const driver = driverFor(database);
 
@@ -67,7 +67,7 @@ describe('skema SQLite', () => {
     expect(version[0]?.user_version).toBe(STORAGE_SCHEMA_VERSION);
   });
 
-  it('kvStore memakai key sebagai primary key (upsert, bukan duplikat)', async () => {
+  it('kvStore uses key as the primary key (upsert, not duplicate)', async () => {
     const database = new DatabaseSync(':memory:');
     const driver = driverFor(database);
     await initializeStorageSchema(driver);

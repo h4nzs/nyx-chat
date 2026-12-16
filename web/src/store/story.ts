@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { createWithEqualityFn } from 'zustand/traditional';
@@ -193,7 +193,7 @@ export const useStoryStore = createWithEqualityFn<StoryState>((set, get) => ({
         }
       }
       if (failedTargets.length > 0) {
-        toast.error(i18n.t('common:story_keys_partial_fail', `${failedTargets.length} penerima gagal menerima story (coba posting ulang bila perlu)`), { id: toastId });
+        toast.error(i18n.t('common:story_keys_partial_fail', `${failedTargets.length} recipients failed to receive the story (try posting again if needed)`), { id: toastId });
       }
 
       const currentUser = useAuthStore.getState().user;

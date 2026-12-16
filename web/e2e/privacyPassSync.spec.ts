@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import { test, expect, Browser } from '@playwright/test';
 import { createHash, randomBytes } from 'node:crypto';
@@ -7,16 +7,16 @@ import { apiFor } from './helpers/api';
 
 async function currentUserId(page: import('@playwright/test').Page): Promise<string> {
   const response = await page.request.get('/api/users/me');
-  expect(response.status(), 'GET /api/users/me harus 200').toBe(200);
+  expect(response.status(), 'GET /api/users/me must return 200').toBe(200);
   const body = (await response.json()) as { id?: string };
-  expect(body.id, 'user id harus ada').toBeTruthy();
+  expect(body.id, 'user id must be present').toBeTruthy();
   return body.id as string;
 }
 
-test.describe('Group sync anonim (Privacy Pass)', () => {
+test.describe('Anonymous group sync (Privacy Pass)', () => {
   test.setTimeout(600_000);
 
-  test('PP_SYNC_REQUIRED menolak sync tanpa bukti dan menerima token sekali pakai tanpa cookie', async ({
+  test('PP_SYNC_REQUIRED rejects sync without proof and accepts a single-use token with no cookie', async ({
     browser,
     request,
   }: {
@@ -27,7 +27,7 @@ test.describe('Group sync anonim (Privacy Pass)', () => {
       data: { tokens: [randomBytes(32).toString('base64url')] },
     });
     const gateOn = gateProbe.status() === 403;
-    test.skip(!gateOn, 'PP_SYNC_REQUIRED tidak aktif di stack ini (jalankan test:e2e:ohttp untuk gate Privacy Pass)');
+    test.skip(!gateOn, 'PP_SYNC_REQUIRED is not enabled in this stack (run test:e2e:ohttp for the Privacy Pass gate)');
 
     const run = Date.now();
     const adminCtx = await browser.newContext();
@@ -51,10 +51,10 @@ test.describe('Group sync anonim (Privacy Pass)', () => {
         adminSecretHash,
         deliveryTokens: { [memberId]: memberToken },
       });
-      expect(created.status(), 'create grup harus 201').toBe(201);
+      expect(created.status(), 'group create must return 201').toBe(201);
       const group = (await created.json()) as { id: string; authSecret: string };
       expect(group.id).toBeTruthy();
-      expect(group.authSecret, 'token grup hanya dikembalikan saat create').toHaveLength(43);
+      expect(group.authSecret, 'group token is only returned on create').toHaveLength(43);
 
       const proof = randomBytes(32).toString('base64url');
       const commitment = createHash('sha256')
@@ -63,18 +63,18 @@ test.describe('Group sync anonim (Privacy Pass)', () => {
       const issued = await request.post('/api/groups/pp/issue', {
         data: { groupToken: group.authSecret, memberToken, commitments: [commitment] },
       });
-      expect(issued.status(), 'issue komitmen harus 200').toBe(200);
+      expect(issued.status(), 'commitment issue must return 200').toBe(200);
       expect(await issued.json()).toMatchObject({ accepted: 1 });
 
       const syncBody = { tokens: [memberToken] };
       const denied = await request.post('/api/groups/sync', { data: syncBody });
-      expect(denied.status(), 'sync tanpa bukti saat gate hidup harus 403').toBe(403);
+      expect(denied.status(), 'sync without proof while the gate is on must return 403').toBe(403);
       expect(((await denied.json()) as { error: string }).error).toBe('PP_PROOF_REQUIRED');
 
       const accepted = await request.post('/api/groups/sync', {
         data: { ...syncBody, proofs: [proof] },
       });
-      expect(accepted.status(), 'sync dengan bukti harus 200').toBe(200);
+      expect(accepted.status(), 'sync with proof must return 200').toBe(200);
       const acceptedBody = (await accepted.json()) as {
         conversations: Array<{ id: string }>;
         memberships: Array<{ conversationId: string }>;
@@ -85,7 +85,7 @@ test.describe('Group sync anonim (Privacy Pass)', () => {
       const replay = await request.post('/api/groups/sync', {
         data: { ...syncBody, proofs: [proof] },
       });
-      expect(replay.status(), 'bukti yang sudah spent harus 403').toBe(403);
+      expect(replay.status(), 'an already spent proof must return 403').toBe(403);
 
       const stillAuthed = await admin.request.get('/api/users/me');
       expect(stillAuthed.status()).toBe(200);

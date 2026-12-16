@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -6,8 +6,8 @@ import assert from 'node:assert/strict';
 const enabled = process.env.NYX_HTTP_CONTRACT === '1';
 
 test(
-  'contract HTTP (opt-in: NYX_HTTP_CONTRACT=1, butuh Redis + Postgres)',
-  { skip: enabled ? false : 'opt-in: jalankan dengan NYX_HTTP_CONTRACT=1 dan Redis/Postgres hidup' },
+  'HTTP contract (opt-in: NYX_HTTP_CONTRACT=1, needs Redis + Postgres)',
+  { skip: enabled ? false : 'opt-in: run with NYX_HTTP_CONTRACT=1 and Redis/Postgres running' },
   async (t) => {
     process.env.NODE_ENV ??= 'test';
     process.env.PORT ??= '0';
@@ -29,17 +29,17 @@ test(
     const server = app.listen(0);
     await new Promise<void>((resolve) => server.once('listening', () => resolve()));
     const address = server.address();
-    assert.ok(address && typeof address === 'object', 'server harus punya port');
+    assert.ok(address && typeof address === 'object', 'the server must have a port');
     const base = `http://127.0.0.1:${address.port}`;
 
     try {
-      await t.test('header keamanan hadir di respons 404', async () => {
+      await t.test('security headers are present on the 404 response', async () => {
         const response = await fetch(`${base}/api/__contract_missing`);
         assert.equal(response.status, 404);
         assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
       });
 
-      await t.test('JSON rusak → 400 Invalid JSON', async () => {
+      await t.test('JSON broken → 400 Invalid JSON', async () => {
         const response = await fetch(`${base}/api/auth/login`, {
           method: 'POST',
           headers: {
@@ -52,7 +52,7 @@ test(
         assert.deepEqual(await response.json(), { error: 'Invalid JSON' });
       });
 
-      await t.test('POST tanpa CSRF → 403 (CSRF sebelum route)', async () => {
+      await t.test('POST without CSRF → 403 (CSRF before route)', async () => {
         const response = await fetch(`${base}/api/auth/login`, {
           method: 'POST',
           headers: {
@@ -77,20 +77,20 @@ test(
         assert.equal(response.status, 413);
       });
 
-      await t.test('/api/csrf-token menerbitkan token + cookie x-csrf-token', async () => {
+      await t.test('/api/csrf-token issues a token + x-csrf-token cookie', async () => {
         const response = await fetch(`${base}/api/csrf-token`, {
           headers: { 'x-nyx-installation-id': 'contract-installation' },
         });
         assert.equal(response.status, 200);
         const body = (await response.json()) as { csrfToken?: string };
         assert.equal(typeof body.csrfToken, 'string');
-        assert.ok(body.csrfToken && body.csrfToken.length > 10, 'token tidak boleh kosong');
+        assert.ok(body.csrfToken && body.csrfToken.length > 10, 'token must not be empty');
         const cookies = response.headers.get('set-cookie') ?? '';
         assert.match(cookies, /x-csrf-token=/);
-        assert.match(cookies, /Domain=\.example\.test/i, `cookie CSRF harus membawa Domain: ${cookies}`);
+        assert.match(cookies, /Domain=\.example\.test/i, `the CSRF cookie must carry Domain: ${cookies}`);
       });
 
-      await t.test('token bearer OHTTP ditolak di luar allowlist (403)', async () => {
+      await t.test('OHTTP bearer token rejected outside the allowlist (403)', async () => {
         const { signOhttpToken } = await import('../src/utils/ohttpToken.js');
         const token = signOhttpToken({
           userId: 'contract-ohttp-user',
@@ -104,18 +104,18 @@ test(
         assert.deepEqual(await response.json(), { error: 'OHTTP_SCOPE_DENIED' });
       });
 
-      await t.test('origin asing tidak mendapat Access-Control-Allow-Origin', async () => {
+      await t.test('foreign origins get no Access-Control-Allow-Origin', async () => {
         const response = await fetch(`${base}/api/__contract_missing`, {
           headers: { origin: 'https://evil.example' },
         });
         const allowOrigin = response.headers.get('access-control-allow-origin');
         assert.ok(
           allowOrigin === null || allowOrigin !== 'https://evil.example',
-          `origin asing tidak boleh diizinkan, dapat: ${allowOrigin}`
+          `a foreign origin must not be allowed, got: ${allowOrigin}`
         );
       });
 
-      await t.test('rate limit umum → 429 (bucket terpisah per IP)', async () => {
+      await t.test('general rate limit → 429 (separate bucket per IP)', async () => {
         let status = 0;
         for (let i = 0; i < 320; i++) {
           const response = await fetch(`${base}/api/__contract_missing`, {
@@ -124,7 +124,7 @@ test(
           status = response.status;
           if (status === 429) break;
         }
-        assert.equal(status, 429, 'melewati batas umum harus dijawab 429');
+        assert.equal(status, 429, 'exceeding the general limit must answer 429');
       });
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));

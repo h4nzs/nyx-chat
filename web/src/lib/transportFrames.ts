@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 
@@ -20,7 +20,7 @@ export function takeTransportFrame(buffer: Uint8Array): FrameSlice {
   const view = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength);
   const length = view.getUint32(1, false);
   if (length > MAX_TRANSPORT_FRAME_BYTES) {
-    throw new Error(`Frame transport terlalu besar: ${length} byte`);
+    throw new Error(`Transport frame too large: ${length} bytes`);
   }
 
   const total = 5 + length;

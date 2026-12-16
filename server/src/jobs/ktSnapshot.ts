@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 // Credentials stay in the server process; an archive on the same VPS is not a backup.
 // Never throws: one failed upload must not kill the cron.
@@ -131,7 +131,7 @@ export async function uploadLatestKtSnapshot(deps: KtSnapshotDeps = {}): Promise
 
   if (!dir) {
     outcome.skipped = 'disabled';
-    log('[KtSnapshot] dilewati: KT_SNAPSHOT_DIR tidak diatur (snapshot log KT tidak diunggah)');
+    log('[KtSnapshot] skipped: KT_SNAPSHOT_DIR is not set (KT log snapshot not uploaded)');
     return outcome;
   }
 
@@ -139,7 +139,7 @@ export async function uploadLatestKtSnapshot(deps: KtSnapshotDeps = {}): Promise
     const manifest = parseKtSnapshotManifest(await readTextFile(join(dir, 'latest.json')));
     if (!manifest) {
       outcome.skipped = 'manifest-invalid';
-      log('[KtSnapshot] dilewati: latest.json tidak ada/tidak sah', { dir });
+      log('[KtSnapshot] skipped: latest.json is missing/invalid', { dir });
       return outcome;
     }
 
@@ -149,7 +149,7 @@ export async function uploadLatestKtSnapshot(deps: KtSnapshotDeps = {}): Promise
       remote = await listObjects(KT_SNAPSHOT_PREFIX);
     } catch (error) {
       outcome.errors.push(`list: ${(error as Error).message}`);
-      log('[KtSnapshot] daftar objek gagal dibaca', { reason: (error as Error).message });
+      log('[KtSnapshot] failed to read the object list', { reason: (error as Error).message });
     }
 
     if (remote.some((object) => object.key === key)) {
@@ -160,7 +160,7 @@ export async function uploadLatestKtSnapshot(deps: KtSnapshotDeps = {}): Promise
       await putObject(key, body);
       outcome.uploaded = key;
       incCounter(KT_SNAPSHOT_UPLOAD, { result: 'ok' });
-      log('[KtSnapshot] arsip diunggah', { key, treeSize: manifest.treeSize, bytes: body.byteLength });
+      log('[KtSnapshot] archive uploaded', { key, treeSize: manifest.treeSize, bytes: body.byteLength });
       remote = [...remote, { key, lastModified: now() }];
     }
 
@@ -173,7 +173,7 @@ export async function uploadLatestKtSnapshot(deps: KtSnapshotDeps = {}): Promise
         await deleteObjects(expired);
         outcome.deleted = expired.length;
         incCounter(KT_SNAPSHOT_DELETED, { result: 'ok' }, expired.length);
-        log('[KtSnapshot] arsip lama dihapus dari R2', { count: expired.length });
+        log('[KtSnapshot] old archives deleted from R2', { count: expired.length });
       }
     }
     return outcome;
@@ -181,7 +181,7 @@ export async function uploadLatestKtSnapshot(deps: KtSnapshotDeps = {}): Promise
     const message = error instanceof Error ? error.message : String(error);
     outcome.errors.push(message);
     incCounter(KT_SNAPSHOT_UPLOAD, { result: 'error' });
-    log('[KtSnapshot] unggahan gagal', { reason: message });
+    log('[KtSnapshot] upload failed', { reason: message });
     return outcome;
   }
 }
@@ -189,7 +189,7 @@ export async function uploadLatestKtSnapshot(deps: KtSnapshotDeps = {}): Promise
 export const startKtSnapshotUploader = () => {
   const dir = process.env.KT_SNAPSHOT_DIR ?? '';
   if (!dir) {
-    console.warn('⚠️  KT_SNAPSHOT_DIR tidak diatur — snapshot log KT tidak akan diunggah ke R2.');
+    console.warn('⚠️  KT_SNAPSHOT_DIR is not set — the KT log snapshot will not be uploaded to R2.');
     return;
   }
   console.log('🔐 KT Snapshot Uploader scheduled (Daily at 03:30)...');

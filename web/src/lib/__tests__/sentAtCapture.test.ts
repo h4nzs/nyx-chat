@@ -1,11 +1,11 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect } from 'vitest';
 import { captureSentAt } from '../messagePipeline';
 
 describe('captureSentAt (B2)', () => {
-  it('menyalin sentAt numerik ke target lalu menghapus field dari parsed', () => {
+  it('copies numeric sentAt to the target then removes the field from parsed', () => {
     const parsed: Record<string, unknown> = { text: 'halo', sentAt: 1728384000000 };
     const target: { sentAt?: number } = {};
     captureSentAt(parsed, target);
@@ -19,7 +19,7 @@ describe('captureSentAt (B2)', () => {
     expect(target.sentAt).toBe(1728384000000);
   });
 
-  it('mengabaikan nilai tidak valid tapi tetap menghapus field', () => {
+  it('ignores an invalid value but still removes the field', () => {
     const parsed: Record<string, unknown> = { sentAt: 'abc' };
     const target: { sentAt?: number } = {};
     captureSentAt(parsed, target);
@@ -27,13 +27,13 @@ describe('captureSentAt (B2)', () => {
     expect('sentAt' in parsed).toBe(false);
   });
 
-  it('aman untuk payload tanpa sentAt', () => {
+  it('safe for a payload without sentAt', () => {
     const target: { sentAt?: number } = {};
     captureSentAt({ text: 'x' }, target);
     expect(target.sentAt).toBeUndefined();
   });
 
-  it('menjaga collapse payload teks tetap bekerja setelah field dibuang', () => {
+  it('keeps text payload collapse working after the field is dropped', () => {
     const parsed: Record<string, unknown> = { text: 'halo', profileKey: 'k', sentAt: 1 };
     const target: { sentAt?: number } = {};
     delete parsed.profileKey;

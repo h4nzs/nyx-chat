@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import { test, expect, Browser } from '@playwright/test';
 import { dismissOnboardingTour, registerUser, sendChatMessage } from './helpers/registration';
@@ -15,10 +15,10 @@ async function openGroup(page: import('@playwright/test').Page, groupName: strin
   await expect(header).toBeVisible({ timeout: 30000 });
 }
 
-test.describe('Group era (kripto UI)', () => {
+test.describe('Group era (crypto UI)', () => {
   test.setTimeout(900000);
 
-  test('pesan era lama tetap terbaca setelah rotasi epoch', async ({ browser }: { browser: Browser }) => {
+  test('old-era messages stay readable after epoch rotation', async ({ browser }: { browser: Browser }) => {
     const run = Date.now();
     const adminUsername = `era_admin_${run}`;
     const memberUsername = `era_member_${run}`;

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import React from 'react';
@@ -90,7 +90,7 @@ const message = {
 } as unknown as Message;
 
 describe('MessageItem selection', () => {
-  it('checkbox dapat diaktifkan dan memanggil toggle selection', () => {
+  it('checkbox can be enabled and calls toggle selection', () => {
     selectedMessageIds = ['m1'];
     render(
       <MessageItem
@@ -110,7 +110,7 @@ describe('MessageItem selection', () => {
     expect(toggleMessageSelection).toHaveBeenCalledWith('m1');
   });
 
-  it('tombol More actions membuka menu tanpa menyeleksi pesan', () => {
+  it('More actions button opens the menu without selecting the message', () => {
     render(
       <MessageItem
         message={message}

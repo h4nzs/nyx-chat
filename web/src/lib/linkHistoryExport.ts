@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { BACKUP_SALT_BYTES, libsodiumBackupCrypto } from './backupFormat';
@@ -100,7 +100,7 @@ function historyStore(tables: HistoryTables): BackupStore {
       groupCachedParticipants: tables.groupCachedParticipants,
     }),
     writeTables: async () => {
-      throw new Error('Arsip riwayat tidak ditulis lewat store backup');
+      throw new Error('History archive not written through the backup store');
     },
   };
 }

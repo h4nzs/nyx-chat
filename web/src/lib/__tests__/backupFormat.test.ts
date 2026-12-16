@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect, beforeAll } from 'vitest';
@@ -45,8 +45,8 @@ const sampleFrames = () => [
   { type: BackupFrameType.Message, payload: new Uint8Array(2000).fill(7) },
 ];
 
-describe('backupFormat: roundtrip & validasi keras', () => {
-  it('build → parse mengembalikan frame identik (tipe, urutan, isi byte-per-byte)', async () => {
+describe('backupFormat: roundtrip & strict validation', () => {
+  it('build → parse returns identical frames (type, order, byte-for-byte content)', async () => {
     const frames = sampleFrames();
     const salt = sodium.randombytes_buf(BACKUP_SALT_BYTES);
     const key = await keyFor(salt);
@@ -63,7 +63,7 @@ describe('backupFormat: roundtrip & validasi keras', () => {
     expect(Array.from(parsed.salt)).toEqual(Array.from(salt));
   });
 
-  it('tamper satu byte ciphertext → BackupFormatError', async () => {
+  it('tampering one ciphertext byte → BackupFormatError', async () => {
     const salt = sodium.randombytes_buf(BACKUP_SALT_BYTES);
     const key = await keyFor(salt);
     const archive = buildBackupArchive({ frames: sampleFrames(), key, crypto: cryptoBackend, salt });
@@ -73,16 +73,16 @@ describe('backupFormat: roundtrip & validasi keras', () => {
     expect(() => parseBackupArchive(tampered, key, cryptoBackend)).toThrow(BackupFormatError);
   });
 
-  it('kunci salah (salt berbeda) → gagal, bukan data sampah', async () => {
+  it('wrong key (different salt) → fails, not garbage data', async () => {
     const salt = sodium.randombytes_buf(BACKUP_SALT_BYTES);
     const key = await keyFor(salt);
     const archive = buildBackupArchive({ frames: sampleFrames(), key, crypto: cryptoBackend, salt });
 
     const wrongKey = await keyFor(sodium.randombytes_buf(BACKUP_SALT_BYTES));
-    expect(() => parseBackupArchive(archive.bytes, wrongKey, cryptoBackend)).toThrow(/Autentikasi frame gagal/);
+    expect(() => parseBackupArchive(archive.bytes, wrongKey, cryptoBackend)).toThrow(/Frame authentication failed/);
   });
 
-  it('truncate: potong byte terakhir → gagal; buang seluruh frame terakhir → gagal', async () => {
+  it('truncate: cut the last byte → fails; drop the entire last frame → fails', async () => {
     const salt = sodium.randombytes_buf(BACKUP_SALT_BYTES);
     const key = await keyFor(salt);
     const frames = sampleFrames();
@@ -100,7 +100,7 @@ describe('backupFormat: roundtrip & validasi keras', () => {
     expect(() => parseBackupArchive(frankenstein, key, cryptoBackend)).toThrow(BackupFormatError);
   });
 
-  it('reorder: tukar dua frame berukuran sama → gagal (AAD mengikat index)', async () => {
+  it('reorder: swap two equal-sized frames → fails (AAD binds the index)', async () => {
     const salt = sodium.randombytes_buf(BACKUP_SALT_BYTES);
     const key = await keyFor(salt);
     const a = { type: BackupFrameType.Conversation, payload: bytes('conv-a') };
@@ -116,34 +116,34 @@ describe('backupFormat: roundtrip & validasi keras', () => {
     expect(() => parseBackupArchive(swapped, key, cryptoBackend)).toThrow(BackupFormatError);
   });
 
-  it('header: magic/versi salah ditolak tanpa perlu kunci', async () => {
+  it('header: wrong magic/version is rejected without needing a key', async () => {
     const salt = sodium.randombytes_buf(BACKUP_SALT_BYTES);
     const key = await keyFor(salt);
     const archive = buildBackupArchive({ frames: sampleFrames(), key, crypto: cryptoBackend, salt });
 
     const wrongMagic = archive.bytes.slice();
     wrongMagic[0] = 0x58;
-    expect(() => readBackupHeader(wrongMagic)).toThrow(/Bukan berkas backup NYX/);
+    expect(() => readBackupHeader(wrongMagic)).toThrow(/Not a NYX backup file/);
 
     const wrongVersion = archive.bytes.slice();
     wrongVersion[4] = 99;
-    expect(() => readBackupHeader(wrongVersion)).toThrow(/Versi format backup tidak didukung/);
+    expect(() => readBackupHeader(wrongVersion)).toThrow(/Backup format version not supported/);
 
-    expect(() => readBackupHeader(archive.bytes.slice(0, 10))).toThrow(/terlalu pendek/);
+    expect(() => readBackupHeader(archive.bytes.slice(0, 10))).toThrow(/too short/i);
   });
 
-  it('data berlebih setelah frame terakhir ditolak (anti-penyelundupan)', async () => {
+  it('extra data after the last frame is rejected (anti-smuggling)', async () => {
     const salt = sodium.randombytes_buf(BACKUP_SALT_BYTES);
     const key = await keyFor(salt);
     const archive = buildBackupArchive({ frames: sampleFrames(), key, crypto: cryptoBackend, salt });
     const padded = new Uint8Array(archive.bytes.length + 8);
     padded.set(archive.bytes, 0);
-    expect(() => parseBackupArchive(padded, key, cryptoBackend)).toThrow(/data berlebih/);
+    expect(() => parseBackupArchive(padded, key, cryptoBackend)).toThrow(/Extra data after the last frame/);
   });
 });
 
-describe('backupFormat: padding menyembunyikan ukuran', () => {
-  it('payload 10 byte dan 1000 byte menghasilkan frame SAMA panjang', async () => {
+describe('backupFormat: padding hides the size', () => {
+  it('10-byte and 1000-byte payloads produce frames of the SAME length', async () => {
     const salt = sodium.randombytes_buf(BACKUP_SALT_BYTES);
     const key = await keyFor(salt);
     const small = buildBackupArchive({
@@ -158,7 +158,7 @@ describe('backupFormat: padding menyembunyikan ukuran', () => {
     expect(small.bytes.length).toBe(BACKUP_HEADER_BYTES + 1 + 4 + 24 + 4 + BACKUP_PADDING_BLOCK_BYTES + 16);
   });
 
-  it('padding: roundtrip payload tepat & payload lewat satu blok; padding tidak-nol ditolak', () => {
+  it('padding: roundtrip exact and over-one-block payloads; non-zero padding is rejected', () => {
     const exact = new Uint8Array(BACKUP_PADDING_BLOCK_BYTES - BACKUP_FRAME_LENGTH_BYTES).fill(9);
     expect(Array.from(unpadBackupPayload(padBackupPayload(exact)))).toEqual(Array.from(exact));
 
@@ -168,16 +168,16 @@ describe('backupFormat: padding menyembunyikan ukuran', () => {
 
     const broken = padBackupPayload(bytes('halo'));
     broken[broken.length - 1] = 1;
-    expect(() => unpadBackupPayload(broken)).toThrow(/Padding frame tidak nol/);
+    expect(() => unpadBackupPayload(broken)).toThrow(/Frame padding is not zero/);
   });
 });
 
 describe('backupFormat: KDF dipin', () => {
-  it('parameter produksi = 128 MB / t=4 / p=1 / 32 byte (sama dengan vault)', () => {
+  it('production parameters = 128 MB / t=4 / p=1 / 32 bytes (same as the vault)', () => {
     expect(BACKUP_KDF_PARAMS).toEqual({ memorySize: 131072, iterations: 4, parallelism: 1, hashLength: 32 });
   });
 
-  it('KDF deterministik untuk (phrase, salt) sama, dan sensitif ke salt & phrase', async () => {
+  it('KDF is deterministic for the same (phrase, salt), and sensitive to salt & phrase', async () => {
     const salt = sodium.randombytes_buf(BACKUP_SALT_BYTES);
     const k1 = await deriveBackupKey(PHRASE, salt, TEST_KDF);
     const k2 = await deriveBackupKey(PHRASE, salt, TEST_KDF);
@@ -191,14 +191,14 @@ describe('backupFormat: KDF dipin', () => {
     expect(Array.from(otherPhrase)).not.toEqual(Array.from(k1));
   });
 
-  it('salt terlalu pendek ditolak (Argon2 butuh minimal 8 byte)', async () => {
+  it('too-short salt is rejected (Argon2 needs at least 8 bytes)', async () => {
     await expect(deriveBackupKey(PHRASE, new Uint8Array(4), TEST_KDF)).rejects.toThrow(BackupFormatError);
   });
 
-  it('arsip tanpa frame / kunci salah panjang ditolak', async () => {
+  it('archive with no frames / wrong-length key is rejected', async () => {
     const salt = sodium.randombytes_buf(BACKUP_SALT_BYTES);
     const key = await keyFor(salt);
-    expect(() => buildBackupArchive({ frames: [], key, crypto: cryptoBackend, salt })).toThrow(/tanpa frame/);
+    expect(() => buildBackupArchive({ frames: [], key, crypto: cryptoBackend, salt })).toThrow(/no frames/);
     expect(() =>
       buildBackupArchive({
         frames: [{ type: BackupFrameType.Account, payload: bytes('x') }],
@@ -206,6 +206,6 @@ describe('backupFormat: KDF dipin', () => {
         crypto: cryptoBackend,
         salt,
       })
-    ).toThrow(/Panjang kunci backup salah/);
+    ).toThrow(/Wrong backup key length/);
   });
 });

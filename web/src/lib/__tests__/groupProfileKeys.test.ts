@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -63,7 +63,7 @@ describe('parseGroupMembers — field profileKey (shared)', () => {
         expect(parseGroupMembers(roster)).toEqual(roster);
     });
 
-    it('buang profileKey non-string / kosong (whitelist ketat)', () => {
+    it('drops non-string / empty profileKey (strict whitelist)', () => {
         const out = parseGroupMembers([
             { userId: 'u1', role: 'MEMBER', joinedAtGeneration: 1, profileKey: 123 },
             { userId: 'u2', role: 'MEMBER', joinedAtGeneration: 1, profileKey: '' },
@@ -75,13 +75,13 @@ describe('parseGroupMembers — field profileKey (shared)', () => {
     });
 });
 
-describe('mergeMyProfileKeyIntoRoster (penulis metadata)', () => {
+describe('mergeMyProfileKeyIntoRoster (metadata writer)', () => {
     beforeEach(() => {
         profileKeys.clear();
         resetProfileSyncState();
     });
 
-    it('menyuntik kunci MILIK SENDIRI ke entri roster-nya (bukan orang lain)', async () => {
+    it('injects MY OWN key into my roster entry (not someone else\'s)', async () => {
         profileKeys.set('me-user', 'k-me');
         const members = ROSTER.map(m => ({ ...m }));
         await mergeMyProfileKeyIntoRoster(members);
@@ -90,7 +90,7 @@ describe('mergeMyProfileKeyIntoRoster (penulis metadata)', () => {
         expect(members.find(m => m.userId === 'peer-b')!.profileKey).toBeUndefined();
     });
 
-    it('tanpa kunci di keychain → roster tetap polos (tanpa error)', async () => {
+    it('no key in the keychain → roster stays plain (no error)', async () => {
         const members = ROSTER.map(m => ({ ...m }));
         await mergeMyProfileKeyIntoRoster(members);
         expect(members.every(m => m.profileKey === undefined)).toBe(true);
@@ -104,20 +104,20 @@ describe('applyGroupProfileKeys (pembaca metadata)', () => {
         sendMessageMock.mockClear();
     });
 
-    it('simpan kunci peer (first-wins) — kunci peer yang sudah ada TIDAK ditimpa', async () => {
-        profileKeys.set('peer-a', 'lama');
+    it('stores peer keys (first-wins) — existing peer keys are NOT overwritten', async () => {
+        profileKeys.set('peer-a', 'old');
         rosterState.members = [
             { userId: 'me-user', role: 'MEMBER', joinedAtGeneration: 1, profileKey: 'k-me' },
-            { userId: 'peer-a', role: 'MEMBER', joinedAtGeneration: 1, profileKey: 'baru' },
+            { userId: 'peer-a', role: 'MEMBER', joinedAtGeneration: 1, profileKey: 'new' },
         ];
         const summary = await applyGroupProfileKeys('conv1', rosterState.members);
-        expect(profileKeys.get('peer-a')).toBe('lama');
+        expect(profileKeys.get('peer-a')).toBe('old');
         expect(summary.withKeys).toBe(1);
         expect(summary.mine).toBe(true);
         expect(sendMessageMock).not.toHaveBeenCalled();
     });
 
-    it('kasus anggota pasif: entri saya tanpa kunci → trigger PROFILE_SYNC sekali', async () => {
+    it('passive member case: my entry has no key → triggers PROFILE_SYNC once', async () => {
         rosterState.members = [
             { userId: 'me-user', role: 'MEMBER', joinedAtGeneration: 1 },
             { userId: 'peer-a', role: 'MEMBER', joinedAtGeneration: 1, profileKey: 'k-a' },
@@ -132,7 +132,7 @@ describe('applyGroupProfileKeys (pembaca metadata)', () => {
         expect(JSON.parse(payload.content)).toEqual({ type: 'PROFILE_SYNC', profileKey: 'k-me' });
     });
 
-    it('dedupe: PROFILE_SYNC kedua untuk conversation sama tidak mengirim ulang', async () => {
+    it('dedupe: a second PROFILE_SYNC for the same conversation does not resend', async () => {
         rosterState.members = [{ userId: 'me-user', role: 'MEMBER', joinedAtGeneration: 1 }];
         profileKeys.set('me-user', 'k-me');
         await maybeFireProfileSync('conv1');
@@ -141,14 +141,14 @@ describe('applyGroupProfileKeys (pembaca metadata)', () => {
         expect(sendMessageMock).toHaveBeenCalledTimes(1);
     });
 
-    it('shouldFireProfileSync: false bila entri saya sudah membawa kunci', async () => {
+    it('shouldFireProfileSync: false when my entry already carries a key', async () => {
         rosterState.members = [
             { userId: 'me-user', role: 'MEMBER', joinedAtGeneration: 1, profileKey: 'k-me' },
         ];
         expect(await shouldFireProfileSync('conv1')).toBe(false);
     });
 
-    it('pengirim PROFILE_SYNC tanpa kunci di keychain → tidak mengirim', async () => {
+    it('a PROFILE_SYNC sender without a key in the keychain → does not send', async () => {
         rosterState.members = [{ userId: 'me-user', role: 'MEMBER', joinedAtGeneration: 1 }];
         expect(await maybeFireProfileSync('conv2')).toBe(false);
         expect(sendMessageMock).not.toHaveBeenCalled();

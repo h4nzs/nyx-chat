@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { expect, type APIResponse, type Page } from '@playwright/test';
@@ -14,7 +14,7 @@ export async function csrfFor(page: Page, installationId: string): Promise<strin
   const response = await page.request.get('/api/csrf-token', {
     headers: { 'x-nyx-installation-id': installationId },
   });
-  expect(response.status(), 'GET /api/csrf-token harus 200').toBe(200);
+  expect(response.status(), 'GET /api/csrf-token must return 200').toBe(200);
   return ((await response.json()) as { csrfToken: string }).csrfToken;
 }
 

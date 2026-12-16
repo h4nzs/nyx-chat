@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import DefaultAvatar from "@/components/ui/DefaultAvatar";
@@ -911,9 +911,9 @@ export default function SettingsPage() {
                 )}
                 </div>             
              <div className="flex-1 grid grid-cols-1 md:grid-cols-2 gap-4">
-                <ActionButton label={t('settings:support.help_center')} icon={FiHelpCircle} onClick={() => window.open('https://nyx-app.my.id/help', '_blank', 'noopener,noreferrer')} />
+                <ActionButton label={t('settings:support.help_center')} icon={FiHelpCircle} onClick={() => window.open('https://nyx.example/help', '_blank', 'noopener,noreferrer')} />
                 <ActionButton label={t('settings:support.report_bug')} icon={FiFlag} onClick={() => setShowReportModal(true)} />
-                <ActionButton label={t('settings:support.legal')} icon={FiShield} onClick={() => window.open('https://nyx-app.my.id/privacy', '_blank', 'noopener,noreferrer')} />
+                <ActionButton label={t('settings:support.legal')} icon={FiShield} onClick={() => window.open('https://nyx.example/privacy', '_blank', 'noopener,noreferrer')} />
              </div>
           </ControlModule>
         </div>

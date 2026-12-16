@@ -1,13 +1,13 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { expect, test } from '@playwright/test';
 import { registerUser } from './helpers/registration';
 
-test.describe('Aplikasi di bawah COOP/COEP', () => {
+test.describe('App under COOP/COEP', () => {
   test.setTimeout(300_000);
 
-  test('registrasi, aset, dan SQLite tetap berjalan', async ({ page }) => {
+  test('registration, assets, and SQLite keep working', async ({ page }) => {
     const blocked: string[] = [];
 
     page.on('requestfailed', (request) => {

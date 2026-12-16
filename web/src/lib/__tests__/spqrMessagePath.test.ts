@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect, beforeAll } from 'vitest';
@@ -60,7 +60,7 @@ function makeClient(
 
 async function sendMessage(client: PathClient, text: string): Promise<WireMessage> {
   const sealedPlaintext = JSON.stringify({ content: text });
-  if (!client.braidState) throw new Error('SPQR: sesi ini tidak punya akar braid');
+  if (!client.braidState) throw new Error('SPQR: this session has no braid root');
 
   const step = spqrSendStep(client.ratchet, client.braidState);
   client.braidState = step.state;
@@ -71,14 +71,14 @@ async function sendMessage(client: PathClient, text: string): Promise<WireMessag
 
 function receiveMessage(client: PathClient, message: WireMessage): string {
   const header = parseSpqrHeader(message.header);
-  if (!header) throw new Error('test: header bukan v2');
-  if (!client.braidState) throw new Error('test: klien tanpa akar braid');
+  if (!header) throw new Error('test: the header is not v2');
+  if (!client.braidState) throw new Error('test: client without a braid root');
   const step = spqrRecvStep(client.ratchet, {
     state: client.braidState,
     frames: decodeSpqrFrames(header),
   });
   client.braidState = step.state;
-  if (!step.key) throw new Error('test: rangkaian frame tanpa message key');
+  if (!step.key) throw new Error('test: frame chain without a message key');
   return openWith(step.key, message.ciphertext);
 }
 
@@ -105,14 +105,14 @@ function openWith(key: Uint8Array, ciphertext: Uint8Array): string {
   const nonce = ciphertext.slice(0, 24);
   const body = ciphertext.slice(24);
   const plain = sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(null, body, null, nonce, key);
-  if (!plain) throw new Error('test: AEAD gagal dibuka');
+  if (!plain) throw new Error('test: AEAD failed to open');
   return sodium.to_string(plain);
 }
 
 const withSkip = HAS_WASM ? describe : describe.skip;
 if (!HAS_WASM) {
   describe('artefak spqr.wasm', () => {
-    it('packages/spqr-wasm/dist/spqr.wasm wajib ada — suite kripto v2 tidak boleh di-skip diam-diam', () => {
+    it('packages/spqr-wasm/dist/spqr.wasm must exist — the v2 crypto suite must not be skipped silently', () => {
       expect(HAS_WASM).toBe(true);
     });
   });
@@ -122,8 +122,8 @@ beforeAll(async () => {
   await sodium.ready;
 });
 
-withSkip('jalur pesan SPQR v2: wire + braid (modul & WASM nyata)', () => {
-  it('dua arah memakai header v2 dan bisa saling membuka', async () => {
+withSkip('SPQR v2 message path: wire + braid (real module & WASM)', () => {
+  it('both directions use the v2 header and can open each other\'s messages', async () => {
     const alice = makeClient('alice', 'A2B', 0xa11ce);
     const bob = makeClient('bob', 'B2A', 0xb0b);
 
@@ -139,22 +139,22 @@ withSkip('jalur pesan SPQR v2: wire + braid (modul & WASM nyata)', () => {
     const bobRead = receiveMessage(bob, a1);
     expect(JSON.parse(bobRead)).toMatchObject({ content: 'halo' });
 
-    const b1 = await sendMessage(bob, 'balasan');
+    const b1 = await sendMessage(bob, 'reply');
     expect(receiveMessage(alice, b1)).toBe(b1.sealedPlaintext);
-    const a2 = await sendMessage(alice, 'ketiga');
-    expect(JSON.parse(receiveMessage(bob, a2))).toMatchObject({ content: 'ketiga' });
+    const a2 = await sendMessage(alice, 'third');
+    expect(JSON.parse(receiveMessage(bob, a2))).toMatchObject({ content: 'third' });
 
     expect(a1.ciphertext.length).toBe(24 + utf8(a1.sealedPlaintext).length + 16);
   });
 
-  it('sesi tanpa akar braid gagal terlihat, bukan fallback v1', async () => {
+  it('a session without a braid root fails visibly, not a v1 fallback', async () => {
     const legacy = makeClient('legacy', 'A2B', 0xfeed, { withBraidRoot: false });
     expect(legacy.braidState).toBeNull();
-    await expect(sendMessage(legacy, 'sesi lama')).rejects.toThrow(/akar braid/);
+    await expect(sendMessage(legacy, 'old session')).rejects.toThrow(/braid root/);
   });
 });
 
-describe('guard sumber jalur pesan (utils/crypto.ts + worker + proxy)', () => {
+describe('message path source guard (utils/crypto.ts + worker + proxy)', () => {
   const cryptoSource = readFileSync(resolve(process.cwd(), 'src/utils/crypto.ts'), 'utf8');
   const workerSource = readFileSync(resolve(process.cwd(), 'src/workers/crypto.worker.ts'), 'utf8');
   const proxySource = readFileSync(resolve(process.cwd(), 'src/lib/crypto-worker-proxy.ts'), 'utf8');
@@ -162,14 +162,14 @@ describe('guard sumber jalur pesan (utils/crypto.ts + worker + proxy)', () => {
   const occurrences = (haystack: string, needle: string): number =>
     haystack.split(needle).length - 1;
 
-  it('modul wire/state benar-benar diimpor jalur pesan', () => {
+  it('the wire/state module is really imported by the message path', () => {
     expect(cryptoSource).toContain("from '@lib/spqrWire'");
     expect(cryptoSource).toContain("from '@lib/spqrState'");
     expect(cryptoSource).toContain('encryptSpqrMessage({');
     expect(cryptoSource).toContain('decryptSpqrMessage({');
   });
 
-  it('satu-satunya bentuk wire: header v2 dibangun saat kirim dan diparse saat terima', () => {
+  it('the only wire shape: the v2 header is built on send and parsed on receive', () => {
     expect(cryptoSource).toContain('const header = buildSpqrHeader({ frames: result.frames });');
     expect(cryptoSource).toContain('const frames = decodeSpqrFrames(input.header);');
 
@@ -178,10 +178,10 @@ describe('guard sumber jalur pesan (utils/crypto.ts + worker + proxy)', () => {
     expect(cryptoSource).toContain("header: spqrHeader,\n          actualCipher,");
     expect(cryptoSource).not.toContain('worker_dr_ratchet_decrypt({');
     expect(cryptoSource).not.toContain('worker_dr_ratchet_encrypt({');
-    expect(cryptoSource).toContain("header ratchet bukan v2 (format lama)");
+    expect(cryptoSource).toContain('ratchet header is not v2 (old format)');
   });
 
-  it('tidak ada sisa negosiasi versi / ackV / kill switch', () => {
+  it('no leftover version negotiation / ackV / kill switch', () => {
     expect(cryptoSource).not.toContain('versionDeclaration');
     expect(cryptoSource).not.toContain('extractVersionDeclaration');
     expect(cryptoSource).not.toContain('resolveOutboundRatchetVersion');
@@ -191,15 +191,15 @@ describe('guard sumber jalur pesan (utils/crypto.ts + worker + proxy)', () => {
     expect(cryptoSource).not.toContain('ratchetVersion');
   });
 
-  it('state braid: lahir malas, disimpan/dimuat, diarsipkan saat sesi baru, di-flush', () => {
+  it('braid state: born lazily, saved/loaded, archived on a new session, flushed', () => {
     expect(occurrences(cryptoSource, 'await saveSpqrState({')).toBeGreaterThanOrEqual(2);
     expect(cryptoSource).toContain('(await loadSpqrState(input.conversationId))?.state');
     expect(cryptoSource).toContain('await rotateSpqrStateForNewSession(conversationId);');
     expect(cryptoSource).toContain('void flushSpqrState().catch(() => {});');
-    expect(cryptoSource).toContain("'spqr: sesi ini tidak punya akar braid'");
+    expect(cryptoSource).toContain("'spqr: this session has no braid root'");
   });
 
-  it('op worker + proxy ada, dan memakai padding/AEAD yang sama', () => {
+  it('worker + proxy ops exist, and use the same padding/AEAD', () => {
     expect(workerSource).toContain("case 'spqr_ratchet_init':");
     expect(workerSource).toContain("case 'spqr_ratchet_encrypt':");
     expect(workerSource).toContain("case 'spqr_ratchet_decrypt':");

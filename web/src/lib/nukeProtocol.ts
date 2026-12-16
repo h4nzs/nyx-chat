@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { isPlainObject } from '@utils/typeGuards';
@@ -93,7 +93,7 @@ export const executeLocalWipe = async (redirectUrl: string = '/') => {
     try {
       const cookieNames = document.cookie.split(';').map(c => c.split('=')[0]?.trim()).filter(Boolean);
       for (const name of cookieNames) {
-        for (const domain of ['', 'nyx-app.my.id', '.nyx-app.my.id']) {
+        for (const domain of ['', 'nyx.example', '.nyx.example']) {
           const domainPart = domain ? `; domain=${domain}` : '';
           document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/${domainPart}`;
         }
@@ -105,7 +105,7 @@ export const executeLocalWipe = async (redirectUrl: string = '/') => {
       console.log(`[Nuke] Deleting DB: ${dbName}`);
       const req = indexedDB.deleteDatabase(dbName);
       req.onblocked = () => {
-          console.warn(`[Nuke] Database ${dbName} masih dipakai; penghapusan selesai saat halaman ditutup.`);
+          console.warn(`[Nuke] Database ${dbName} is still in use; deletion completes when the page closes.`);
       };
     }
 

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { execFileSync } from 'node:child_process';
@@ -12,9 +12,9 @@ const RUN = Date.now();
 
 async function userId(page: Page): Promise<string> {
   const response = await page.request.get('/api/users/me');
-  expect(response.status(), 'GET /api/users/me harus 200').toBe(200);
+  expect(response.status(), 'GET /api/users/me must return 200').toBe(200);
   const body = (await response.json()) as { id?: string };
-  if (!body.id) throw new Error('user id tidak ada di /api/users/me');
+  if (!body.id) throw new Error('user id missing from /api/users/me');
   return body.id;
 }
 
@@ -24,7 +24,7 @@ function databaseUrl(): string {
     if (process.env.DATABASE_URL) return process.env.DATABASE_URL;
     const envFile = readFileSync(resolve(process.cwd(), '../server/.env'), 'utf8');
     const line = envFile.split('\n').find((l) => l.trim().startsWith('DATABASE_URL='));
-    if (!line) throw new Error('DATABASE_URL tidak ditemukan di env maupun server/.env');
+    if (!line) throw new Error('DATABASE_URL not found in the env or server/.env');
     return line.slice(line.indexOf('=') + 1).trim().replace(/^["']|["']$/g, '');
   })();
   const url = new URL(raw);
@@ -48,13 +48,13 @@ function expireStory(storyId: string): void {
   )
     .toString()
     .trim();
-  if (!out.includes(storyId)) throw new Error(`expiry tidak menyentuh baris story ${storyId}`);
+  if (!out.includes(storyId)) throw new Error(`expiry did not touch the story row ${storyId}`);
 }
 
 test.describe('Story', () => {
   test.setTimeout(600000);
 
-  test('posting, penerima kunci, tanpa kunci, blokir, expiry', async ({ browser }: { browser: Browser }) => {
+  test('posting, key recipients, no key, block, expiry', async ({ browser }: { browser: Browser }) => {
     const run = String(RUN);
     const storyText = `story-${run}`;
     const ctxA = await browser.newContext();
@@ -101,7 +101,7 @@ test.describe('Story', () => {
         const list = useStoryStore.getState().stories[uid] || [];
         return list.length > 0 ? list[list.length - 1].id : null;
       }, idA);
-      if (!storyId) throw new Error('story baru tidak masuk store penulis');
+      if (!storyId) throw new Error('new story did not enter the author store');
 
       await expect
         .poll(
@@ -111,7 +111,7 @@ test.describe('Story', () => {
               const { getStoryKey } = await import('/src/lib/shadowVaultDb.ts');
               return !!(await getStoryKey(id));
             }, storyId),
-          { timeout: 90000, message: 'B tidak pernah menerima STORY_KEY' }
+          { timeout: 90000, message: 'B never received STORY_KEY' }
         )
         .toBe(true);
 
@@ -125,7 +125,7 @@ test.describe('Story', () => {
               const list = useStoryStore.getState().stories[uid] || [];
               return list[0]?.decryptedData?.text ?? null;
             }, idA),
-          { timeout: 90000, message: 'story B tidak terdekripsi setelah reload' }
+          { timeout: 90000, message: 'story B was not decrypted after reload' }
         )
         .toBe(storyText);
 
@@ -135,7 +135,7 @@ test.describe('Story', () => {
       const apiC = await apiFor(pageC, 'e2e-story-c');
       const rawForC = await apiC.get(`/api/stories/user/${idA}`);
       expect(rawForC.status()).toBe(200);
-      expect(((await rawForC.json()) as unknown[]).length, 'server tidak boleh tahu siapa yang dikecualikan').toBe(1);
+      expect(((await rawForC.json()) as unknown[]).length, 'the server must not know who is excluded').toBe(1);
 
       const cVisible = await pageC.evaluate(async (uid) => {
         // @ts-ignore — path absolut Vite dev server (runtime-only)
@@ -143,11 +143,11 @@ test.describe('Story', () => {
         await useStoryStore.getState().fetchActiveStories(uid);
         return (useStoryStore.getState().stories[uid] || []).length;
       }, idA);
-      expect(cVisible, 'C tidak punya kunci, story harus tersaring di klien').toBe(0);
+      expect(cVisible, 'C has no key, the story must be filtered on the client').toBe(0);
 
       const apiA = await apiFor(pageA, 'e2e-story-a');
       const blocked = await apiA.post(`/api/users/${idC}/block`, {});
-      expect(blocked.status(), 'block C harus 200').toBe(200);
+      expect(blocked.status(), 'block C must return 200').toBe(200);
       const afterBlock = await apiC.get(`/api/stories/user/${idA}`);
       expect(afterBlock.status()).toBe(403);
       expect(((await afterBlock.json()) as { error?: string }).error).toBe('STORY_BLOCKED');

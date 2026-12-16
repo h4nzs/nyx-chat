@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
@@ -110,7 +110,7 @@ describe('PasswordPromptModal biometric unlock (kontrak RAM-only)', () => {
     }, SLOW)
   }
 
-  it('membuka vault ke RAM via unlockFromRecoveryPhrase dan mengirim sinyal null', async () => {
+  it('unlocks the vault into RAM via unlockFromRecoveryPhrase and sends a null signal', async () => {
     unlockWithBiometric.mockResolvedValue({ authResp: {}, recoveryPhrase: 'phrase words here' })
     unlockFromRecoveryPhrase.mockResolvedValue(true)
 
@@ -134,7 +134,7 @@ describe('PasswordPromptModal biometric unlock (kontrak RAM-only)', () => {
     expect(modalState.hidePasswordPrompt).toHaveBeenCalled()
   })
 
-  it('TIDAK MENIMPA bundle IDB & TIDAK menyimpan auto-unlock key (akar bug password-invalid)', async () => {
+  it('DOES NOT OVERWRITE the IDB bundle & DOES NOT save an auto-unlock key (root cause of the password-invalid bug)', async () => {
     unlockWithBiometric.mockResolvedValue({ authResp: {}, recoveryPhrase: 'phrase words here' })
     unlockFromRecoveryPhrase.mockResolvedValue(true)
 
@@ -144,7 +144,7 @@ describe('PasswordPromptModal biometric unlock (kontrak RAM-only)', () => {
     expect(saveDeviceAutoUnlockKey).not.toHaveBeenCalled()
   })
 
-  it('unlockFromRecoveryPhrase gagal → error ke user, tanpa sinyal null ke caller', async () => {
+  it('unlockFromRecoveryPhrase fails → error to the user, no null signal to the caller', async () => {
     unlockWithBiometric.mockResolvedValue({ authResp: {}, recoveryPhrase: 'phrase words here' })
     unlockFromRecoveryPhrase.mockResolvedValue(false)
 
@@ -159,7 +159,7 @@ describe('PasswordPromptModal biometric unlock (kontrak RAM-only)', () => {
     expect(modalState.hidePasswordPrompt).not.toHaveBeenCalled()
   })
 
-  it('PRF tidak mengembalikan phrase → error, tanpa menyentuh storage', async () => {
+  it('PRF returns no phrase → error, storage untouched', async () => {
     unlockWithBiometric.mockResolvedValue({ authResp: {}, recoveryPhrase: null })
 
     render(React.createElement(PasswordPromptModal))
@@ -174,8 +174,8 @@ describe('PasswordPromptModal biometric unlock (kontrak RAM-only)', () => {
   })
 })
 
-describe('promptForPassword kontrak sinyal null', () => {
-  it('null + privateKeysCache terisi → resolve dengan cache (bukan reject)', async () => {
+describe('promptForPassword null-signal contract', () => {
+  it('null + privateKeysCache populated → resolves with the cache (not a reject)', async () => {
     const privateKeysCache = { masterSeed: new Uint8Array(32) } as Record<string, unknown>
     const resolve = vi.fn()
     const reject = vi.fn()

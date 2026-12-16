@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -109,7 +109,7 @@ beforeEach(() => {
 });
 
 describe('BackupExportModal', () => {
-  it('menurunkan kunci dari phrase ternormalisasi + salt 16 byte yang sama ditulis ke arsip, lalu mengunduh byte hasil', async () => {
+  it('derives the key from the normalized phrase + the same 16-byte salt written to the archive, then downloads the resulting bytes', async () => {
     render(<BackupExportModal isOpen onClose={() => {}} />);
     fireEvent.click(createButton());
 
@@ -136,7 +136,7 @@ describe('BackupExportModal', () => {
     expect(toast.success).toHaveBeenCalled();
   });
 
-  it('checkbox awan → mengunggah byte arsip yang sama dan menandai hasilnya', async () => {
+  it('cloud checkbox → uploads the same archive bytes and marks the result', async () => {
     render(<BackupExportModal isOpen onClose={() => {}} />);
     fireEvent.click(screen.getByTestId('backup-export-cloud'));
     fireEvent.click(createButton());
@@ -149,7 +149,7 @@ describe('BackupExportModal', () => {
     await waitFor(() => expect(screen.getByText(/backup_export.result_cloud/)).toBeTruthy());
   });
 
-  it('unggah awan gagal → berkas lokal tetap terunduh, tanpa klaim "tersimpan di awan"', async () => {
+  it('cloud upload fails → the local file is still downloaded, with no "saved to cloud"', async () => {
     uploadBackupToCloud.mockRejectedValue(new Error('Backup too large'));
 
     render(<BackupExportModal isOpen onClose={() => {}} />);
@@ -164,7 +164,7 @@ describe('BackupExportModal', () => {
     expect(screen.getByText(/backup_export.result_cloud_failed/)).toBeTruthy();
   });
 
-  it('unggah awan ditolak karena akun belum terverifikasi → alasan yang bisa ditindaklanjuti, berkas lokal tetap sah', async () => {
+  it('cloud upload is rejected because the account is not verified → actionable reason, the local file stays valid', async () => {
     uploadBackupToCloud.mockRejectedValue(
       new ApiError(403, 'SANDBOX_UPLOAD_RESTRICTION: Unverified users cannot store backups.')
     );
@@ -184,7 +184,7 @@ describe('BackupExportModal', () => {
     expect(screen.queryByText('modals:backup_export.result_cloud')).toBeNull();
   });
 
-  it('kegagalan jaringan saat unggah → pesan generik, bukan klaim belum terverifikasi', async () => {
+  it('network failure during upload → generic message, not an unverified claim', async () => {
     uploadBackupToCloud.mockRejectedValue(new ApiError(0, 'Network error during backup upload'));
 
     render(<BackupExportModal isOpen onClose={() => {}} />);
@@ -198,7 +198,7 @@ describe('BackupExportModal', () => {
     );
   });
 
-  it('prompt password dibatalkan → error phrase_required, tanpa membuat arsip', async () => {
+  it('password prompt cancelled → phrase_required error, no archive is created', async () => {
     getDeviceAutoUnlockKey.mockResolvedValue(undefined);
 
     render(<BackupExportModal isOpen onClose={() => {}} />);

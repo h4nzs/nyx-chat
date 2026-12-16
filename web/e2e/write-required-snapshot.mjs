@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import { writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -16,7 +16,7 @@ function listTests(project) {
     { stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }
   );
   const start = stdout.indexOf('{');
-  if (start === -1) throw new Error(`report JSON ${project} tidak ditemukan di stdout`);
+  if (start === -1) throw new Error(`report JSON ${project} not found in stdout`);
   return JSON.parse(stdout.slice(start));
 }
 
@@ -38,11 +38,11 @@ writeFileSync(
   `${JSON.stringify(
     {
       version: 1,
-      note: 'Himpunan file::title yang dijaga gate E2E. Perbarui dengan pnpm --filter nyx-web run test:e2e:snapshot; jangan edit manual.',
+      note: 'Set of file::title entries guarded by the E2E gate. Update with pnpm --filter nyx-web run test:e2e:snapshot; do not edit by hand.',
       projects,
     },
     null,
     2
   )}\n`
 );
-console.log(`snapshot ditulis: ${out}`);
+console.log(`snapshot written: ${out}`);

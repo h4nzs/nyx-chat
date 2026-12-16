@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
@@ -16,7 +16,7 @@ afterEach(() => {
 })
 
 describe('generateTempId (kontrak [Temuan #3])', () => {
-  it('selalu JS-safe integer ≤ 2^53-1 dan sesuai skema packing', async () => {
+  it('always a JS-safe integer ≤ 2^53-1 and matches the packing scheme', async () => {
     vi.setSystemTime(1_791_000_000_000)
     const { generateTempId, __tempIdInternals } = await importFresh()
 
@@ -28,7 +28,7 @@ describe('generateTempId (kontrak [Temuan #3])', () => {
     }
   })
 
-  it('tidak ada duplikat pada 5000 pemanggilan berturut-turut (lintas detik)', async () => {
+  it('no duplicates across 5000 consecutive calls (across seconds)', async () => {
     vi.setSystemTime(1_791_000_000_000)
     const { generateTempId } = await importFresh()
 
@@ -41,7 +41,7 @@ describe('generateTempId (kontrak [Temuan #3])', () => {
     }
   })
 
-  it('dua tab dengan bootRandom berbeda tidak menghasilkan tempId sama pada timestamp & counter identik', async () => {
+  it('two tabs with different bootRandom do not produce the same tempId at identical timestamp & counter', async () => {
     vi.setSystemTime(1_791_000_000_000)
     const tabA = await importFresh()
     const tabB = await importFresh()
@@ -57,7 +57,7 @@ describe('generateTempId (kontrak [Temuan #3])', () => {
     expect(a).not.toBe(b)
   })
 
-  it('counter ter-reset per detik tanpa melampaui 1024 pesan/detik/tab', async () => {
+  it('counter resets per second without exceeding 1024 messages/second/tab', async () => {
     vi.setSystemTime(1_791_000_000_000)
     const { generateTempId } = await importFresh()
 
@@ -69,7 +69,7 @@ describe('generateTempId (kontrak [Temuan #3])', () => {
     expect(next).toBeGreaterThan(inSecond[inSecond.length - 1]!)
   })
 
-  it('headroom 80 tahun: masih JS-safe di tahun 2105', async () => {
+  it('80-year headroom: still JS-safe in 2105', async () => {
     vi.setSystemTime(Date.UTC(2105, 0, 1))
     const { generateTempId, __tempIdInternals } = await importFresh()
 
@@ -80,7 +80,7 @@ describe('generateTempId (kontrak [Temuan #3])', () => {
     }
   })
 
-  it('burst 4000 pemanggilan dalam 1 detik (mendekati kapasitas skema) tanpa duplikat', async () => {
+  it('burst of 4000 calls in 1 second (near the scheme capacity) with no duplicates', async () => {
     vi.setSystemTime(1_791_000_000_000)
     const { generateTempId } = await importFresh()
 

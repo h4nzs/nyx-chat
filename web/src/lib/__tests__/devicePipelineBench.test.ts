@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, it, vi } from 'vitest';
@@ -14,10 +14,10 @@ vi.mock('@lib/crypto-worker-proxy', () => ({
     return `SEAL:${key.length}:${Buffer.from(plaintext, 'utf8').toString('base64')}`;
   }),
   workerXChaChaOpen: vi.fn(async (_key: string, sealed: string) => {
-    if (!sealed.startsWith('SEAL:')) throw new Error('stub: envelope tidak dikenal');
+    if (!sealed.startsWith('SEAL:')) throw new Error('stub: unknown envelope');
     const rest = sealed.slice('SEAL:'.length);
     const separator = rest.indexOf(':');
-    if (separator < 0) throw new Error('stub: format salah');
+    if (separator < 0) throw new Error('stub: wrong format');
     return Buffer.from(rest.slice(separator + 1), 'base64').toString('utf8');
   }),
 }));
@@ -31,7 +31,7 @@ import {
 } from '../devicePipelineBench';
 
 describe('runWorkerPipelineBench', () => {
-  it('mengukur seal+open untuk 256 B dan payload traffic-cover 8 KB', async () => {
+  it('measures seal+open for 256 B and an 8 KB traffic-cover payload', async () => {
     const result = await runWorkerPipelineBench({ messages: 6, concurrency: 3 });
 
     expect(result.messages).toBe(6);
@@ -54,7 +54,7 @@ describe('runWorkerPipelineBench', () => {
     expect(result.operationsPerSecond).toBeGreaterThan(0);
   });
 
-  it('menjaga jumlah permintaan in-flight sesuai concurrency', async () => {
+  it('keeps the number of in-flight requests within concurrency', async () => {
     inflight.current = 0;
     inflight.peak = 0;
 
@@ -64,14 +64,14 @@ describe('runWorkerPipelineBench', () => {
     expect(inflight.peak).toBeLessThanOrEqual(PIPELINE_CONCURRENCY);
   });
 
-  it('tidak pernah memakai lebih banyak lane daripada jumlah pesan', async () => {
+  it('never uses more lanes than the message count', async () => {
     const result = await runWorkerPipelineBench({ messages: 2, concurrency: 8 });
     expect(result.concurrency).toBe(2);
   });
 });
 
 describe('runRealPathBench', () => {
-  it('menjalankan pipeline worker untuk ukuran pesan nyata', async () => {
+  it('runs the worker pipeline for real message sizes', async () => {
     const pipeline = await runRealPathBench({ messages: 3 });
 
     expect(pipeline.messages).toBe(3);

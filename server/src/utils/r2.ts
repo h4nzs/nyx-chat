@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand, DeleteObjectCommand, DeleteObjectsCommand, ListObjectsV2Command, PutObjectCommandInput } from '@aws-sdk/client-s3'
@@ -133,7 +133,7 @@ export function deleteObjectsFailure(
     .filter((key): key is string => typeof key === 'string' && key.length > 0)
     .slice(0, 5)
   return new Error(
-    `R2 delete gagal untuk ${errors.length} objek${keys.length ? `: ${keys.join(', ')}` : ''}`
+    `R2 delete failed for ${errors.length} objects${keys.length ? `: ${keys.join(', ')}` : ''}`
   )
 }
 

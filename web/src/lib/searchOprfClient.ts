@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import {
@@ -21,7 +21,7 @@ export function isRawIdentifierHash(value: string): boolean {
 }
 
 function decodeBase64Url(value: string, label: string): Uint8Array {
-  if (!BASE64URL_RE.test(value)) throw new Error(`${label} bukan base64url`);
+  if (!BASE64URL_RE.test(value)) throw new Error(`${label} is not base64url`);
   const normalized = value.replace(/-/g, '+').replace(/_/g, '/');
   const padded = normalized + '='.repeat((4 - (normalized.length % 4)) % 4);
   const binary = atob(padded);
@@ -39,7 +39,7 @@ function encodeBase64Url(bytes: Uint8Array): string {
 export async function oprfSearchIndex(identifierHash: string): Promise<string> {
   const identifier = decodeBase64Url(identifierHash, 'identifier');
   if (identifier.length !== 32 || encodeBase64Url(identifier) !== identifierHash) {
-    throw new Error('identifier harus base64url dari 32 byte');
+    throw new Error('identifier must be base64url of 32 bytes');
   }
 
   const { input, blind, blinded } = blindSearchIdentifier(identifier);
@@ -49,10 +49,10 @@ export async function oprfSearchIndex(identifierHash: string): Promise<string> {
   });
 
   if (response.suite !== SEARCH_OPRF_SUITE || typeof response.evaluated !== 'string') {
-    throw new Error('respons OPRF tidak valid');
+    throw new Error('invalid OPRF response');
   }
   const evaluated = decodeBase64Url(response.evaluated, 'evaluated');
-  if (evaluated.length !== 32) throw new Error('evaluated OPRF harus 32 byte');
+  if (evaluated.length !== 32) throw new Error('evaluated OPRF must be 32 bytes');
   const index = finalizeSearchOprfIndex(input, blind, evaluated);
   void import('./privacyEvidence')
     .then(({ recordPrivacyRoundTrip }) => recordPrivacyRoundTrip('oprf'))

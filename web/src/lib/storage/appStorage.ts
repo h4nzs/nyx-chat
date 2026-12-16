@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { openSqliteKvStore } from './sqliteMessages';
@@ -51,7 +51,7 @@ export async function putAppRows<T>(table: AppTable, rows: T[]): Promise<void> {
     const id = (row as { id?: string; storyId?: string; tempId?: number }).id
       ?? (row as { storyId?: string }).storyId
       ?? (row as { tempId?: number }).tempId;
-    if (id === undefined) throw new TypeError(`Baris ${table} tanpa id`);
+    if (id === undefined) throw new TypeError(`Row ${table} without an id`);
     await kv.put({ key: `${PREFIX[table]}${id}`, value: row });
   }
 }

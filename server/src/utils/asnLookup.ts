@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { readFileSync } from 'node:fs'
@@ -177,7 +177,7 @@ export function loadAsnIndex(filePath: string | undefined = process.env.ASN_DB_F
     const index = buildAsnIndex(parseAsnTable(readFileSync(filePath, 'utf8')))
     return index.size > 0 ? index : null
   } catch (e) {
-    console.warn(`[ASN] Tabel ASN tidak bisa dibaca (${filePath}) — lapisan kuota per-ASN nonaktif:`, e)
+    console.warn(`[ASN] ASN table cannot be read (${filePath}) — the per-ASN quota layer is inactive:`, e)
     return null
   }
 }

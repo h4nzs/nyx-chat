@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import './zodSetup';
@@ -138,7 +138,7 @@ if (navigator.storage && navigator.storage.persist) {
       console.warn("Storage may be cleared by the UA under storage pressure.");
     }
   }).catch(err => {
-    console.warn("Persistent storage request ditolak (best-effort, diabaikan):", err);
+    console.warn("Persistent storage request rejected (best-effort, ignored):", err);
   });
 }
 

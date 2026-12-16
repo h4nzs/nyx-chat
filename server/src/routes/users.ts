@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import { sendJsonToUser, emitEventToUser, emitEventToUsers } from '../network/redisBridge.js';
 import { clearAuthCookies } from '../utils/sessionUtils.js';
@@ -360,7 +360,7 @@ router.delete('/me', zodValidate({
       try {
         await purgeUserCloudObjects(prisma as unknown as UploadLedgerDb, userId)
       } catch (error) {
-        console.error('[Users] gagal menghapus objek awan saat hapus akun:', sanitizeForLog(String(error)))
+        console.error('[Users] failed to delete cloud objects on account deletion:', sanitizeForLog(String(error)))
         throw new ApiError(503, 'ACCOUNT_DELETE_STORAGE_UNAVAILABLE')
       }
 
@@ -383,7 +383,7 @@ router.delete('/me', zodValidate({
           where: { id: userId },
           data: { deletionStartedAt: null },
         }).catch((resetError: unknown) => {
-          console.error('[Users] gagal mereset penanda hapus akun:', sanitizeForLog(String(resetError)))
+          console.error('[Users] failed to reset the account deletion marker:', sanitizeForLog(String(resetError)))
         })
       }
     }

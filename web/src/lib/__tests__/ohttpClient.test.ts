@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -50,7 +50,7 @@ describe('ohttpClient', () => {
     _resetOhttpClientForTests();
   });
 
-  it('memilih key id tertinggi dan mem-pin public key-nya', async () => {
+  it('selects the highest key id and pins its public key', async () => {
     const bytes = collectionBytes(1, 3);
     const fetchMock = mockConfigResponse(bytes);
     vi.stubGlobal('fetch', fetchMock);
@@ -64,20 +64,20 @@ describe('ohttpClient', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it('menolak config yang kuncinya berubah dan tidak mengadopsinya (fail-closed)', async () => {
+  it('rejects a config whose key changed and does not adopt it (fail-closed)', async () => {
     const fetchMock = mockConfigResponse(collectionBytes(1, 9));
     vi.stubGlobal('fetch', fetchMock);
-    localStorage.setItem(OHTTP_CONFIG_PIN_KEY, JSON.stringify({ '1': 'pin-lama' }));
+    localStorage.setItem(OHTTP_CONFIG_PIN_KEY, JSON.stringify({ '1': 'pin-old' }));
 
     await expect(loadOhttpConfig()).rejects.toThrow(OhttpPinError);
     await expect(loadOhttpConfig()).rejects.toThrow('OHTTP_CONFIG_CHANGED');
     expect(JSON.parse(localStorage.getItem(OHTTP_CONFIG_PIN_KEY) ?? '{}')).toEqual({
-      '1': 'pin-lama',
+      '1': 'pin-old',
     });
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it('menerima config yang sama dengan pin tersimpan', async () => {
+  it('accepts a config matching the stored pin', async () => {
     const bytes = collectionBytes(1, 7);
     vi.stubGlobal('fetch', mockConfigResponse(bytes));
     await loadOhttpConfig();
@@ -91,7 +91,7 @@ describe('ohttpClient', () => {
     expect(localStorage.getItem(OHTTP_CONFIG_PIN_KEY)).toBe(pinned);
   });
 
-  it('meminta suite hybrid dan mem-pin X-Wing secara terpisah', async () => {
+  it('requests the hybrid suite and pins X-Wing separately', async () => {
     const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
       const headers = (init?.headers ?? {}) as Record<string, string>;
       expect(headers.accept).toBe(OHTTP_XWING_ACCEPT);
@@ -113,15 +113,15 @@ describe('ohttpClient', () => {
     expect(localStorage.getItem(OHTTP_CONFIG_PIN_KEY)).toBeNull();
   });
 
-  it('menolak downgrade ke P-256 setelah kunci hybrid pernah dipin', async () => {
+  it('rejects a downgrade to P-256 once a hybrid key was pinned', async () => {
     vi.stubGlobal('fetch', mockConfigResponse(collectionBytes(1, 5)));
-    localStorage.setItem(OHTTP_HYBRID_PIN_KEY, JSON.stringify({ '3': 'pin-hybrid-lama' }));
+    localStorage.setItem(OHTTP_HYBRID_PIN_KEY, JSON.stringify({ '3': 'pin-hybrid-old' }));
 
     await expect(loadOhttpConfig()).rejects.toThrow('OHTTP_HYBRID_REMOVED');
-    expect(localStorage.getItem(OHTTP_HYBRID_PIN_KEY)).toBe(JSON.stringify({ '3': 'pin-hybrid-lama' }));
+    expect(localStorage.getItem(OHTTP_HYBRID_PIN_KEY)).toBe(JSON.stringify({ '3': 'pin-hybrid-old' }));
   });
 
-  it('menolak target di luar allowlist sebelum worker/fetch dibuat', async () => {
+  it('rejects targets outside the allowlist before the worker/fetch is created', async () => {
     vi.stubEnv('VITE_OHTTP_ENABLED', '1');
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
@@ -133,7 +133,7 @@ describe('ohttpClient', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('menolak semua request saat fitur mati (default)', async () => {
+  it('rejects all requests when the feature is off (default)', async () => {
     vi.stubEnv('VITE_OHTTP_ENABLED', '0');
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);

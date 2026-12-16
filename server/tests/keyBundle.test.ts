@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { test } from 'node:test';
@@ -21,20 +21,20 @@ import {
 
 const B = (s: string) => Buffer.from(s, 'utf8');
 
-test('toBase64Url menerima Buffer, Uint8Array, dan string', () => {
+test('toBase64Url accepts Buffer, Uint8Array, and string', () => {
   const expected = B('hello').toString('base64url');
   assert.equal(toBase64Url(B('hello')), expected);
   assert.equal(toBase64Url(new Uint8Array(B('hello'))), expected);
   assert.equal(toBase64Url('abc-_'), 'abc-_');
 });
 
-test('toOptionalBase64Url: null/undefined → null, nilai → base64url', () => {
+test('toOptionalBase64Url: null/undefined → null, value → base64url', () => {
   assert.equal(toOptionalBase64Url(null), null);
   assert.equal(toOptionalBase64Url(undefined), null);
   assert.equal(toOptionalBase64Url(B('x')), B('x').toString('base64url'));
 });
 
-test('toDeviceTemplate memetakan identitas PQ + signed pre-key PQ', () => {
+test('toDeviceTemplate maps the PQ identity + PQ signed pre-key', () => {
   const template = toDeviceTemplate({
     id: 'dev-1',
     pqPublicKey: B('pqpk'),
@@ -73,7 +73,7 @@ const TEMPLATE = {
   signedPreKey: { pqKey: 'pqspk' },
 };
 
-test('toOneTimePreKey: biner → base64url, string apa adanya', () => {
+test('toOneTimePreKey: binary → base64url, string as-is', () => {
   const mapped = toOneTimePreKey({
     id: 'otpk-1',
     keyId: 7,
@@ -88,7 +88,7 @@ test('toOneTimePreKey: biner → base64url, string apa adanya', () => {
   assert.equal(toOneTimePreKey({ id: 'x', keyId: 1, pqPublicKey: Buffer.alloc(0) }).pqKey, '');
 });
 
-test('toPreKeyBundle: OTPK disertakan bila ada, field-nya hilang bila habis', () => {
+test('toPreKeyBundle: OTPK included when present, field gone when exhausted', () => {
   const withOtpk = toPreKeyBundle(TEMPLATE, {
     id: 'otpk-1',
     keyId: 3,
@@ -100,12 +100,12 @@ test('toPreKeyBundle: OTPK disertakan bila ada, field-nya hilang bila habis', ()
 
   for (const empty of [null, undefined]) {
     const bundle = toPreKeyBundle(TEMPLATE, empty);
-    assert.ok(!('oneTimePreKey' in bundle), 'field tidak boleh muncul saat OTPK habis');
+    assert.ok(!('oneTimePreKey' in bundle), 'the field must not appear when OTPK is exhausted');
     assert.equal(bundle.pqIdentityKey, 'pqidk');
   }
 });
 
-test('requireBundleDevice: pilih yang pertama, dua kondisi 404 dibedakan', () => {
+test('requireBundleDevice: picks the first, the two 404 conditions are distinguished', () => {
   const device = { id: 'dev-1', pqPublicKey: B('pqpk'), signingKeyV2: B('skv2') };
   assert.equal(requireBundleDevice([device]), device);
 
@@ -166,12 +166,12 @@ test('wiring preKeyPage.ts: the claim is one atomic UPDATE over a page', () => {
   assert.ok(!source.includes('"OneTimePreKey"'), 'the per-key table is gone');
 });
 
-test('[docs/35 Fase 4] parseOtpkMode: default consume, hanya `read` yang melewati konsumsi', () => {
-  assert.equal(parseOtpkMode(undefined), 'consume', 'klien lama tidak berubah');
+test('[docs/35 Phase 4] parseOtpkMode: default consume, only `read` skips consumption', () => {
+  assert.equal(parseOtpkMode(undefined), 'consume', 'old clients are unchanged');
   assert.equal(parseOtpkMode('consume'), 'consume');
   assert.equal(parseOtpkMode('read'), 'read');
-  assert.equal(parseOtpkMode('READ'), 'consume', 'nilai tak dikenal = perilaku aman (konsumsi)');
-  assert.equal(parseOtpkMode(['read']), 'consume', 'array query tidak lolos');
+  assert.equal(parseOtpkMode('READ'), 'consume', 'unknown value = safe behaviour (consume)');
+  assert.equal(parseOtpkMode(['read']), 'consume', 'query arrays do not pass');
   assert.equal(parseOtpkMode(1), 'consume');
 });
 
@@ -184,7 +184,7 @@ test('[docs/35 Fase 4] wiring keys.ts: read mode returns WITHOUT consuming an OT
   assert.match(source, /toPreKeyBundle\(deviceTemplate, null\)/, 'read mode sends no oneTimePreKey');
 });
 
-test('toPublicDeviceBundle memakai deviceId dan tanpa signed pre-key', () => {
+test('toPublicDeviceBundle uses deviceId and no signed pre-key', () => {
   const bundle = toPublicDeviceBundle({
     id: 'dev-3',
     pqPublicKey: B('pqpk'),

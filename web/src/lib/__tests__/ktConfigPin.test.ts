@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, it } from 'vitest';
@@ -11,8 +11,8 @@ const MLDSA_AUDITOR_2 = 'd'.repeat(3904);
 const ED25519_A = 'a'.repeat(64);
 const ED25519_B = 'b'.repeat(64);
 
-describe('ktConfigPin — validasi bentuk', () => {
-  it('menerima konfigurasi ABI 2 (ML-DSA 1952 byte) dan menormalkan huruf besar', () => {
+describe('ktConfigPin — shape validation', () => {
+  it('accepts ABI 2 config (ML-DSA 1952 bytes) and normalizes upper case', () => {
     const pin = parseKtConfigPin({
       abiVersion: 2,
       mode: 1,
@@ -27,7 +27,7 @@ describe('ktConfigPin — validasi bentuk', () => {
     });
   });
 
-  it('menolak pin ABI 1 (tidak ada lagi jalur inferensi)', () => {
+  it('rejects an ABI 1 pin (no inference path anymore)', () => {
     expect(
       parseKtConfigPin({ abiVersion: 1, mode: 1, signatureKey: ED25519_A, vrfKey: ED25519_B })
     ).toBeUndefined();
@@ -36,13 +36,13 @@ describe('ktConfigPin — validasi bentuk', () => {
     ).toBeUndefined();
   });
 
-  it('menolak ABI 2 yang masih membawa vrfKey (bentuk campuran)', () => {
+  it('rejects ABI 2 that still carries vrfKey (mixed shape)', () => {
     expect(
       parseKtConfigPin({ abiVersion: 2, mode: 1, signatureKey: MLDSA_A, vrfKey: ED25519_B })
     ).toBeUndefined();
   });
 
-  it('menolak panjang/tipe/ABI yang salah', () => {
+  it('rejects wrong length/type/ABI', () => {
     expect(parseKtConfigPin(undefined)).toBeUndefined();
     expect(parseKtConfigPin({})).toBeUndefined();
     expect(parseKtConfigPin({ abiVersion: 2, mode: 1, signatureKey: 'abc' })).toBeUndefined();
@@ -51,7 +51,7 @@ describe('ktConfigPin — validasi bentuk', () => {
     expect(parseKtConfigPin({ abiVersion: '2', mode: 1, signatureKey: MLDSA_A })).toBeUndefined();
   });
 
-  it('menolak auditor yang bukan hex 1952 byte', () => {
+  it('rejects an auditor that is not 1952-byte hex', () => {
     expect(
       parseKtConfigPin({ abiVersion: 2, mode: 1, signatureKey: MLDSA_A, auditorKeys: ['nope'] })
     ).toBeUndefined();
@@ -63,7 +63,7 @@ describe('ktConfigPin — validasi bentuk', () => {
     ).toBeUndefined();
   });
 
-  it('auditor yang tidak disebut dianggap daftar kosong', () => {
+  it('an omitted auditor is treated as an empty list', () => {
     expect(parseKtConfigPin({ abiVersion: 2, mode: 1, signatureKey: MLDSA_A })?.auditorKeys).toEqual([]);
   });
 });
@@ -90,7 +90,7 @@ describe('ktConfigPin — ktConfigPinMatches', () => {
     ).toBe(true);
   });
 
-  it('kunci tanda tangan berubah → tidak cocok (server menukar kunci)', () => {
+  it('signature key changes → no match (the server swaps keys)', () => {
     expect(
       ktConfigPinMatches(
         base,
@@ -99,7 +99,7 @@ describe('ktConfigPin — ktConfigPinMatches', () => {
     ).toBe(false);
   });
 
-  it('mode berubah → tidak cocok', () => {
+  it('mode changes → no match', () => {
     expect(
       ktConfigPinMatches(
         base,
@@ -108,7 +108,7 @@ describe('ktConfigPin — ktConfigPinMatches', () => {
     ).toBe(false);
   });
 
-  it('auditor ditambah/hilang/berbeda urutan → tidak cocok', () => {
+  it('auditors added/removed/reordered → no match', () => {
     expect(
       ktConfigPinMatches(base, parseKtConfigPin({ abiVersion: 2, mode: 1, signatureKey: MLDSA_A, auditorKeys: [MLDSA_AUDITOR_1] })!)
     ).toBe(false);

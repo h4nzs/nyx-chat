@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -85,7 +85,7 @@ beforeEach(() => {
 });
 
 describe('issuance', () => {
-  it('mengirim komitmen, bukan token, lalu menyimpan token 256-bit', async () => {
+  it('sends a commitment, not the token, then stores the 256-bit token', async () => {
     expect(await issuePrivacyPassTokens('conv-1', 3)).toBe(3);
 
     const body = lastIssueBody();
@@ -101,7 +101,7 @@ describe('issuance', () => {
     }
   });
 
-  it('tidak mengirim apa pun tanpa group token atau member token', async () => {
+  it('sends nothing without a group token or member token', async () => {
     groupTokens.group = undefined;
     expect(await issuePrivacyPassTokens('conv-1')).toBe(0);
     groupTokens.group = 'GROUP_TOKEN';
@@ -110,13 +110,13 @@ describe('issuance', () => {
     expect(apiMock).not.toHaveBeenCalled();
   });
 
-  it('menolak suite lain dan tidak menyimpan token', async () => {
+  it('rejects other suites and does not store a token', async () => {
     installIssue(undefined, 'RSABSSA-SHA384-PSS-Deterministic');
     await expect(issuePrivacyPassTokens('conv-1', 1)).rejects.toThrow('PP_SUITE_MISMATCH');
     expect(storedTokens()).toEqual([]);
   });
 
-  it('menolak issuance parsial dan tidak menyimpan token setengah jadi', async () => {
+  it('rejects partial issuance and does not store a half-finished token', async () => {
     installIssue(() => 1);
     await expect(issuePrivacyPassTokens('conv-1', 3)).rejects.toThrow('PP_ISSUE_MALFORMED');
     expect(storedTokens()).toEqual([]);
@@ -124,7 +124,7 @@ describe('issuance', () => {
 });
 
 describe('redemption', () => {
-  it('mengambil satu bukti, dan membuangnya setelah diterima server', async () => {
+  it('takes one proof, and discards it after the server accepts it', async () => {
     await issuePrivacyPassTokens('conv-1', 2);
 
     const first = await takePrivacyPassProof('conv-1');
@@ -136,7 +136,7 @@ describe('redemption', () => {
     expect(second).not.toBe(first);
   });
 
-  it('stok kosong: sync tidak menunggu, issuance jalan di latar', async () => {
+  it('empty stock: sync does not wait, issuance runs in the background', async () => {
     expect(await takePrivacyPassProof('conv-1')).toBeUndefined();
 
     await vi.waitFor(async () => {
@@ -145,18 +145,18 @@ describe('redemption', () => {
     }, { timeout: 10_000, interval: 100 });
   });
 
-  it('drop menghapus seluruh stok grup', async () => {
+  it('drop deletes the group\'s entire stock', async () => {
     await issuePrivacyPassTokens('conv-1', 2);
     await dropPrivacyPassTokens('conv-1');
     expect(storedTokens()).toEqual([]);
   });
 
-  it('issuance yang gagal tidak melempar ke pemanggil sync', async () => {
+  it('a failed issuance does not throw to the sync caller', async () => {
     apiMock.mockRejectedValue(new Error('network'));
     expect(await takePrivacyPassProof('conv-1')).toBeUndefined();
   });
 
-  it('ensurePrivacyPassProof menerbitkan secara sinkron saat stok kosong', async () => {
+  it('ensurePrivacyPassProof issues synchronously when the stock is empty', async () => {
     const proof = await ensurePrivacyPassProof('conv-1');
     expect(proof).toBeTypeOf('string');
 

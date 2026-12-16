@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect } from 'vitest';
@@ -28,7 +28,7 @@ function sig(): Uint8Array {
 }
 
 describe('pqHandshake v2 — wire serialize/deserialize', () => {
-  it('round-trip tanpa OTPK: header, ciphertext, dan flag benar', () => {
+  it('round-trip without OTPK: header, ciphertext, and flag are correct', () => {
     const ctId = ct(0x11);
     const ctSpk = ct(0x22);
     const bytes = serializeHandshakeV2({ ctId, ctSpk, signature: sig() });
@@ -45,7 +45,7 @@ describe('pqHandshake v2 — wire serialize/deserialize', () => {
     expect(parsed.signature.length).toBe(ML_DSA_65_SIGNATURE_BYTES);
   });
 
-  it('round-trip dengan OTPK: flag diset dan ctOtpk dikembalikan', () => {
+  it('round-trip with OTPK: flag is set and ctOtpk is returned', () => {
     const bytes = serializeHandshakeV2({ ctId: ct(1), ctSpk: ct(2), ctOtpk: ct(3), signature: sig() });
     expect((bytes[2] ?? 0) & HANDSHAKE_V2_FLAG_OTPK).toBe(HANDSHAKE_V2_FLAG_OTPK);
     expect(bytes.length).toBe(4 + 3 * CT_BYTES + ML_DSA_65_SIGNATURE_BYTES);
@@ -54,7 +54,7 @@ describe('pqHandshake v2 — wire serialize/deserialize', () => {
     expect(parsed.ctOtpk).toEqual(ct(3));
   });
 
-  it('menolak magic, versi, dan panjang yang tidak sah', () => {
+  it('rejects invalid magic, version, and length', () => {
     const good = serializeHandshakeV2({ ctId: ct(1), ctSpk: ct(2), signature: sig() });
 
     const badMagic = good.slice();
@@ -68,14 +68,14 @@ describe('pqHandshake v2 — wire serialize/deserialize', () => {
     expect(() => deserializeHandshakeV2(good.slice(0, good.length - 1))).toThrow();
   });
 
-  it('serialize menolak ciphertext/tanda tangan dengan panjang salah', () => {
+  it('serialize rejects ciphertext/signature with the wrong length', () => {
     expect(() => serializeHandshakeV2({ ctId: ct(1).slice(0, 10), ctSpk: ct(2), signature: sig() })).toThrow();
     expect(() => serializeHandshakeV2({ ctId: ct(1), ctSpk: ct(2), signature: sig().slice(0, 5) })).toThrow();
   });
 });
 
-describe('pqHandshake v2 — transkrip tanda tangan', () => {
-  it('mengikat kedua identitas + ciphertext: tanda tangan valid hanya pada transkrip identik', () => {
+describe('pqHandshake v2 — signature transcript', () => {
+  it('binds both identities + ciphertext: the signature is valid only on an identical transcript', () => {
     const initiator = mlDsaKeygen(new Uint8Array(32).fill(7));
     const initiatorPub = mlDsaGetPublicKey(initiator.secretKey);
     const responderIdentity = new Uint8Array(1216).fill(9);
@@ -113,7 +113,7 @@ describe('pqHandshake v2 — transkrip tanda tangan', () => {
     expect(mlDsaVerify(signature, transcript, impostorPub, PQ_V2_DOMAINS.HANDSHAKE)).toBe(false);
   });
 
-  it('membedakan transkrip ber-OTPK dari yang tanpa OTPK', () => {
+  it('distinguishes a transcript with OTPK from one without', () => {
     const key = mlDsaKeygen(new Uint8Array(32).fill(1));
     const pub = mlDsaGetPublicKey(key.secretKey);
     const base = {

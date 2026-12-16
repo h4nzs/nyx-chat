@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
@@ -64,7 +64,7 @@ function findConv(id: string) {
   return useConversationStore.getState().conversations.find(c => c.id === id)!
 }
 
-describe('updateParticipantDetails — profil peer sampai ke daftar chat/story tray', () => {
+describe('updateParticipantDetails — peer profile reaches the chat list/story tray', () => {
   beforeEach(() => {
     saveConversationMock.mockClear()
     decryptAndCacheMock.mockClear()
@@ -93,7 +93,7 @@ describe('updateParticipantDetails — profil peer sampai ke daftar chat/story t
     } as never)
   })
 
-  it('1:1: encryptedProfile participant diganti, didekripsi, dan kontak disegarkan', async () => {
+  it('1:1: the participant\'s encryptedProfile is replaced, decrypted, and the contact refreshed', async () => {
     useConversationStore.getState().updateParticipantDetails({ id: asUserId('peer'), encryptedProfile: 'NEW-DIRECT' })
     await flushAsync()
 
@@ -110,7 +110,7 @@ describe('updateParticipantDetails — profil peer sampai ke daftar chat/story t
     expect(findConv(groupId).participants[0]!.encryptedProfile).toBe('OLD-GROUP')
   })
 
-  it('grup v2: participant pseudonym diperbarui tanpa menimpa id pseudonym', async () => {
+  it('group v2: participant pseudonym is updated without overwriting the pseudonym id', async () => {
     pseudonymMaps.set(groupId, { 'pseudo-peer': 'peer' })
 
     useConversationStore.getState().updateParticipantDetails({ id: asUserId('peer'), encryptedProfile: 'NEW-GROUP' })
@@ -122,7 +122,7 @@ describe('updateParticipantDetails — profil peer sampai ke daftar chat/story t
     expect(decryptAndCacheMock).toHaveBeenCalledWith('peer', 'NEW-GROUP')
   })
 
-  it('user di luar conversation mana pun → tidak ada perubahan / persist', async () => {
+  it('user outside any conversation → no change / persist', async () => {
     useConversationStore.getState().updateParticipantDetails({ id: asUserId('stranger'), encryptedProfile: 'NEW-X' })
     await flushAsync()
 

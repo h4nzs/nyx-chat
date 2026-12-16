@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 const SUBJECT_CACHE_MAX = 500;
@@ -73,7 +73,7 @@ async function findUsername(userId: string, deps: KtSubjectDeps): Promise<string
     const fromComposite = normalize(composite?.[1]?.username);
     if (fromComposite) return fromComposite;
   } catch (error) {
-    warnings.push(`profil-cache: ${(error as Error).message}`);
+    warnings.push(`profile-cache: ${(error as Error).message}`);
   }
 
   let participant: { username?: string; encryptedProfile?: string | null } | undefined;
@@ -95,12 +95,12 @@ async function findUsername(userId: string, deps: KtSubjectDeps): Promise<string
       const username = normalize(decrypted?.username);
       if (username) return username;
     } catch (error) {
-      warnings.push(`dekripsi: ${(error as Error).message}`);
+      warnings.push(`decrypt: ${(error as Error).message}`);
     }
   }
 
   if (warnings.length > 0) {
-    console.warn('[KT] Username peer belum bisa diturunkan:', { userId, warnings });
+    console.warn('[KT] Peer username cannot be derived yet:', { userId, warnings });
   }
   return undefined;
 }
@@ -110,7 +110,7 @@ async function contactCiphertext(userId: string, deps: KtSubjectDeps): Promise<s
     const contactProfile = deps.contactProfile ?? defaultContactProfile;
     return await contactProfile(userId);
   } catch (error) {
-    console.warn('[KT] Gagal membaca kontak untuk subjek log:', (error as Error).message);
+    console.warn('[KT] Failed to read contacts for the log subject:', (error as Error).message);
     return undefined;
   }
 }

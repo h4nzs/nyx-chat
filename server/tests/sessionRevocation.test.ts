@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { test } from 'node:test';
@@ -37,7 +37,7 @@ function fakeDb(opts: { token: RevocableToken | null; family: Array<{ jti: strin
   return { db, updateManyCalls };
 }
 
-test('menolak jti milik user lain dengan 404 dan tanpa mutasi', async () => {
+test('rejects another user\'s jti with 404 and no mutation', async () => {
   const { db, updateManyCalls } = fakeDb({
     token: { jti: 'j1', familyId: 'f1', deviceId: 'd1', expiresAt: NOW + 1000, device: { userId: 'other-user' } },
     family: [],
@@ -52,19 +52,19 @@ test('menolak jti milik user lain dengan 404 dan tanpa mutasi', async () => {
       return true;
     }
   );
-  assert.equal(updateManyCalls.length, 0, 'tidak boleh ada updateMany');
-  assert.equal(blacklisted, 0, 'tidak boleh ada blacklist');
+  assert.equal(updateManyCalls.length, 0, 'there must be no updateMany');
+  assert.equal(blacklisted, 0, 'there must be no blacklist');
 });
 
-test('jti tidak ditemukan → 404', async () => {
+test('jti not found → 404', async () => {
   const { db } = fakeDb({ token: null, family: [] });
   await assert.rejects(
-    () => revokeSessionFamily(db, { jti: 'hilang', userId: 'me', now: NOW }, async () => {}),
+    () => revokeSessionFamily(db, { jti: 'missing', userId: 'me', now: NOW }, async () => {}),
     (err: unknown) => (err as { status?: number }).status === 404
   );
 });
 
-test('sukses: revoke seluruh family & blacklist hanya JTI belum kedaluwarsa', async () => {
+test('success: revoke the whole family & blacklist only non-expired JTIs', async () => {
   const { db, updateManyCalls } = fakeDb({
     token: { jti: 'j1', familyId: 'f1', deviceId: 'd1', expiresAt: NOW + 1000, device: { userId: 'me' } },
     family: [

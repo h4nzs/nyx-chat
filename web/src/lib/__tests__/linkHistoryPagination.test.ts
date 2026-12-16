@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect, vi } from 'vitest';
@@ -60,7 +60,7 @@ function historyTables(): HistoryTables {
     messages: Array.from({ length: IMPORTED_TO - IMPORTED_FROM + 1 }, (_, i) => ({
       id: `msg-${IMPORTED_FROM + i}`,
       conversationId: CONV,
-      content: `lama ${IMPORTED_FROM + i}`,
+      content: `old ${IMPORTED_FROM + i}`,
       senderId: 'peer-a',
       sender: { id: 'peer-a', name: 'Peer A' },
       createdAt: new Date(base + (IMPORTED_FROM + i) * 1000).toISOString(),
@@ -107,8 +107,8 @@ async function importBackToVault(): Promise<Message[]> {
   return imported.sort(compareMessagesByOrder);
 }
 
-describe('paginasi setelah impor arsip riwayat', () => {
-  it('kursor = seq pesan TERTUA hasil impor, bukan pesan terbaru', async () => {
+describe('pagination after history archive import', () => {
+  it('cursor = seq of the OLDEST imported message, not the newest', async () => {
     const local = await importBackToVault();
 
     expect(local).toHaveLength(IMPORTED_TO - IMPORTED_FROM + 1);
@@ -117,7 +117,7 @@ describe('paginasi setelah impor arsip riwayat', () => {
     expect(olderPageCursor(local[local.length - 1])).not.toBe(String(IMPORTED_FROM));
   });
 
-  it('halaman berikutnya menyambung tanpa duplikat dan tanpa lompatan', async () => {
+  it('the next page continues without duplicates and without gaps', async () => {
     const local = await importBackToVault();
     const importedIds = new Set(local.map((m) => String(m.id)));
 
@@ -152,7 +152,7 @@ describe('paginasi setelah impor arsip riwayat', () => {
     expect(new Set(seen).size).toBe(seen.length);
   });
 
-  it('baris legacy tanpa seq memakai createdAt; tanpa keduanya tidak ada kursor', () => {
+  it('legacy rows without seq use createdAt; without either there is no cursor', () => {
     expect(
       olderPageCursor({ createdAt: '2026-09-30T10:00:00.000Z' })
     ).toBe('2026-09-30T10:00:00.000Z');

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { SPQR_MAX_FRAMES_PER_MESSAGE } from './spqrWire';
@@ -17,7 +17,7 @@ export function initSpqrSession(
   ratchet: SpqrRatchet,
   input: { authKey: Uint8Array; direction: SpqrDirection }
 ): Uint8Array {
-  if (input.authKey.length === 0) throw new SpqrSessionError('spqr-session: authKey kosong');
+  if (input.authKey.length === 0) throw new SpqrSessionError('spqr-session: authKey is empty');
   return ratchet.initialState({ authKey: input.authKey, direction: input.direction });
 }
 
@@ -37,14 +37,14 @@ export function spqrSendStep(ratchet: SpqrRatchet, state: Uint8Array): SpqrSendS
     if (result.msg.length > 0) frames.push(result.msg);
     if (result.key && result.key.length > 0) {
       if (frames.length === 0) {
-        throw new SpqrSessionError('spqr-session: key tersedia tanpa frame braid');
+        throw new SpqrSessionError('spqr-session: key available without a braid frame');
       }
       return { state: current, frames, key: result.key };
     }
   }
 
   throw new SpqrSessionError(
-    `spqr-session: message key tidak tersedia setelah ${SPQR_MAX_STEPS_PER_MESSAGE} langkah`
+    `spqr-session: message key not available after ${SPQR_MAX_STEPS_PER_MESSAGE} steps`
   );
 }
 
@@ -57,9 +57,9 @@ export function spqrRecvStep(
   ratchet: SpqrRatchet,
   input: { state: Uint8Array; frames: Uint8Array[] }
 ): SpqrRecvStep {
-  if (input.frames.length === 0) throw new SpqrSessionError('spqr-session: tidak ada frame untuk diterapkan');
+  if (input.frames.length === 0) throw new SpqrSessionError('spqr-session: no frames to apply');
   if (input.frames.length > SPQR_MAX_STEPS_PER_MESSAGE) {
-    throw new SpqrSessionError(`spqr-session: terlalu banyak frame (${input.frames.length})`);
+    throw new SpqrSessionError(`spqr-session: too many frames (${input.frames.length})`);
   }
 
   let current = input.state;

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { test } from 'node:test';
@@ -86,7 +86,7 @@ const validUpload = {
   signingKeyV2: SIGNER_KEY,
 };
 
-test('validateHistoryUpload menerima isian yang sah', () => {
+test('validateHistoryUpload accepts a valid payload', () => {
   const result = validateHistoryUpload(validUpload);
   assert.equal(result.ok, true);
   if (result.ok) {
@@ -95,46 +95,46 @@ test('validateHistoryUpload menerima isian yang sah', () => {
   }
 });
 
-test('validateHistoryUpload menolak size, digest, dan sealedKey yang tidak sah', () => {
+test('validateHistoryUpload rejects an invalid size, digest, and sealedKey', () => {
   for (const size of [0, -1, 1.5, '4096', null, undefined]) {
     const result = validateHistoryUpload({ ...validUpload, size });
-    assert.equal(result.ok, false, `size ${String(size)} harus ditolak`);
+    assert.equal(result.ok, false, `size ${String(size)} must be rejected`);
   }
   for (const digest of ['', 'B'.repeat(64), 'b'.repeat(63), 'z'.repeat(64), 123]) {
     const result = validateHistoryUpload({ ...validUpload, digest });
-    assert.equal(result.ok, false, `digest ${String(digest)} harus ditolak`);
+    assert.equal(result.ok, false, `digest ${String(digest)} must be rejected`);
   }
   for (const sealedKey of ['', 'A'.repeat(HISTORY_SEALED_KEY_MAX_CHARS + 1), 'not base64url!', 42]) {
     const result = validateHistoryUpload({ ...validUpload, sealedKey });
-    assert.equal(result.ok, false, 'sealedKey tidak sah harus ditolak');
+    assert.equal(result.ok, false, 'an invalid sealedKey must be rejected');
   }
   for (const records of [0, -1, 1.5, '4', null]) {
     const result = validateHistoryUpload({ ...validUpload, records });
-    assert.equal(result.ok, false, `records ${String(records)} harus ditolak`);
+    assert.equal(result.ok, false, `records ${String(records)} must be rejected`);
   }
   for (const signature of ['', 'A'.repeat(4411), 'A'.repeat(4413), 'not base64url!', 42]) {
     const result = validateHistoryUpload({ ...validUpload, signature });
-    assert.equal(result.ok, false, 'signature tidak sah harus ditolak');
+    assert.equal(result.ok, false, 'an invalid signature must be rejected');
   }
   for (const signingKeyV2 of ['', 'A'.repeat(2602), 'not base64url!', 42]) {
     const result = validateHistoryUpload({ ...validUpload, signingKeyV2 });
-    assert.equal(result.ok, false, 'signingKeyV2 tidak sah harus ditolak');
+    assert.equal(result.ok, false, 'an invalid signingKeyV2 must be rejected');
   }
 });
 
-test('pola digest yang dipakai route = 64 hex huruf kecil', () => {
+test('the digest pattern used by the route = 64 lowercase hex characters', () => {
   assert.equal(HISTORY_DIGEST_PATTERN.test('a1'.repeat(32)), true);
   assert.equal(HISTORY_DIGEST_PATTERN.test('A1'.repeat(32)), false);
 });
 
-test('ready tanpa presign ditolak', async () => {
+test('ready without presign is rejected', async () => {
   const store = makeStore();
   const result = await markHistoryReady(store, sealer, DEVICE, validUpload);
   assert.deepEqual(result, { ok: false, reason: 'no_presign' });
   assert.equal(store.data.has(historyStateKey(DEVICE)), false);
 });
 
-test('ready dengan ukuran berbeda dari presign ditolak', async () => {
+test('ready with a size different from presign is rejected', async () => {
   const store = makeStore();
   await recordHistoryPresign(store, sealer, DEVICE, 1024);
   const result = await markHistoryReady(store, sealer, DEVICE, validUpload);
@@ -142,7 +142,7 @@ test('ready dengan ukuran berbeda dari presign ditolak', async () => {
   assert.equal(store.data.has(historyStateKey(DEVICE)), false);
 });
 
-test('ready yang sah menyimpan state ter-seal + TTL 30 menit', async () => {
+test('a valid ready stores sealed state + 30 minute TTL', async () => {
   const store = makeStore();
   await recordHistoryPresign(store, sealer, DEVICE, validUpload.size);
 
@@ -165,11 +165,11 @@ test('ready yang sah menyimpan state ter-seal + TTL 30 menit', async () => {
   assert.equal(state.signingKeyV2, SIGNER_KEY);
 });
 
-test('readHistoryState mengembalikan null untuk state rusak / tidak ada', async () => {
+test('readHistoryState returns null for a broken / missing state', async () => {
   const store = makeStore();
   assert.equal(await readHistoryState(store, sealer, DEVICE), null);
 
-  store.data.set(historyStateKey(DEVICE), 'bukan-sealed');
+  store.data.set(historyStateKey(DEVICE), 'not-sealed');
   assert.equal(await readHistoryState(store, sealer, DEVICE), null);
 
   store.data.set(
@@ -179,7 +179,7 @@ test('readHistoryState mengembalikan null untuk state rusak / tidak ada', async 
   assert.equal(await readHistoryState(store, sealer, DEVICE), null);
 });
 
-test('burnHistory menghapus state + presign + intent, idempoten', async () => {
+test('burnHistory deletes state + presign + intent, idempotent', async () => {
   const store = makeStore();
   await markHistoryIntent(store, DEVICE);
   await recordHistoryPresign(store, sealer, DEVICE, validUpload.size);
@@ -194,7 +194,7 @@ test('burnHistory menghapus state + presign + intent, idempoten', async () => {
   assert.equal(await burnHistory(store, sealer, DEVICE), null);
 });
 
-test('intent memakai TTL sendiri dan hilang saat dibakar', async () => {
+test('intent uses its own TTL and disappears when burned', async () => {
   const store = makeStore();
   assert.equal(await hasHistoryIntent(store, DEVICE), false);
 
@@ -206,7 +206,7 @@ test('intent memakai TTL sendiri dan hilang saat dibakar', async () => {
   assert.equal(await hasHistoryIntent(store, DEVICE), false);
 });
 
-test('kunci objek deterministik, tanpa deviceId, domain terpisah dari backup', () => {
+test('object keys are deterministic, without deviceId, domain separate from backup', () => {
   const secret = 'test-secret';
   const key = deriveLinkHistoryObjectKey(secret, DEVICE);
 
@@ -219,12 +219,12 @@ test('kunci objek deterministik, tanpa deviceId, domain terpisah dari backup', (
   assert.match(key, /^link-history\/[0-9a-f]{64}\.nyxhist$/);
 });
 
-test('kunci objek menolak deviceId/rahasia kosong', () => {
+test('object keys reject an empty deviceId/secret', () => {
   assert.throws(() => deriveLinkHistoryObjectKey('secret', ''));
   assert.throws(() => deriveLinkHistoryObjectKey('', DEVICE));
 });
 
-test('checkHistoryObject menolak objek hilang atau berukuran lain', () => {
+test('checkHistoryObject rejects a missing or differently sized object', () => {
   assert.deepEqual(checkHistoryObject(null, 1024), {
     ok: false,
     status: 409,

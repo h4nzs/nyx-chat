@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { existsSync, readFileSync } from 'node:fs';
@@ -18,10 +18,10 @@ const instantiate = (bytes: Uint8Array<ArrayBuffer>, randomBytes: (length: numbe
 
 const withSkip = HAS_WASM ? describe : describe.skip;
 
-withSkip(`spqr bench: ${STEPS} langkah/arah`, () => {
+withSkip(`spqr bench: ${STEPS} steps/direction`, () => {
   const wasmBytes = HAS_WASM ? new Uint8Array(readFileSync(WASM_PATH)) : new Uint8Array();
 
-  it('mengukur ukuran pesan & CPU per langkah ratchet', () => {
+  it('measures message size & CPU per ratchet step', () => {
     const result = runSpqrBenchmark({ wasmBytes, instantiate, steps: STEPS });
     console.log(formatSpqrBenchmark(result));
 
@@ -32,7 +32,7 @@ withSkip(`spqr bench: ${STEPS} langkah/arah`, () => {
     expect(result.recv.p95Ms).toBeLessThan(SPQR_BENCH_BUDGET.recvMsPerStep);
   });
 
-  it('dua arah tetap sepakat selama benchmark (bukan cuma mengukur waktu)', () => {
+  it('both directions stay in agreement during the benchmark (not just timing)', () => {
     const result = runSpqrBenchmark({ wasmBytes, instantiate, steps: 5 });
     expect(result.steps).toBe(5);
     expect(result.bytesPerStep.msg).toBeGreaterThan(0);

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // RP ID must match the browser origin; never hardcode the production domain.
@@ -8,7 +8,7 @@ export interface WebAuthnConfig {
   origins: string[];
 }
 
-const DEFAULT_ORIGIN = 'https://app.nyx-app.my.id';
+const DEFAULT_ORIGIN = 'https://app.nyx.example';
 
 function splitList(raw: string | undefined): string[] {
   return (raw ?? '')
@@ -26,13 +26,13 @@ function parseOrigin(raw: string): URL {
   try {
     url = new URL(raw);
   } catch {
-    throw new Error(`WEBAUTHN_ORIGIN bukan URL yang valid: ${raw}`);
+    throw new Error(`WEBAUTHN_ORIGIN is not a valid URL: ${raw}`);
   }
   if (url.protocol !== 'https:' && !(url.protocol === 'http:' && isLoopback(url.hostname))) {
-    throw new Error(`WEBAUTHN_ORIGIN harus https (kecuali localhost): ${raw}`);
+    throw new Error(`WEBAUTHN_ORIGIN must be https (except localhost): ${raw}`);
   }
   if (url.pathname !== '/' || url.search || url.hash) {
-    throw new Error(`WEBAUTHN_ORIGIN harus origin tanpa path/query: ${raw}`);
+    throw new Error(`WEBAUTHN_ORIGIN must be an origin without path/query: ${raw}`);
   }
   return url;
 }
@@ -56,7 +56,7 @@ function commonRpID(hosts: string[]): string {
 
   if (common.length < 2) {
     throw new Error(
-      'Beberapa origin WebAuthn tidak berbagi domain induk; set WEBAUTHN_RP_ID eksplisit.',
+      'Several WebAuthn origins do not share a parent domain; set WEBAUTHN_RP_ID explicitly.',
     );
   }
   return common.reverse().join('.');
@@ -90,7 +90,7 @@ export function resolveWebAuthnConfig(env: NodeJS.ProcessEnv = process.env): Web
         : parsed.map((url) => url.hostname),
   );
   if (!rpID || rpID.includes('/') || rpID.includes(':')) {
-    throw new Error('WEBAUTHN_RP_ID harus berupa domain tanpa protokol/port');
+    throw new Error('WEBAUTHN_RP_ID must be a domain without protocol/port');
   }
 
   const origins = Array.from(new Set(
@@ -103,8 +103,8 @@ export function resolveWebAuthnConfig(env: NodeJS.ProcessEnv = process.env): Web
   ));
   if (origins.length === 0) {
     throw new Error(
-      `WEBAUTHN_RP_ID (${rpID}) tidak mencakup satu pun origin yang dikonfigurasi; ` +
-        'RP ID harus domain origin itu atau domain induknya.',
+      `WEBAUTHN_RP_ID (${rpID}) covers none of the configured origins; ` +
+        'the RP ID must be that origin domain or its parent domain.',
     );
   }
 

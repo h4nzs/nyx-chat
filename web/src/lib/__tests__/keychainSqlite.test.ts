@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -57,14 +57,14 @@ describe('keychain di KeyStore SQLite', () => {
     keyStore = null;
   });
 
-  it('session key: get, latest = nama terbesar, dan delete per percakapan', async () => {
+  it('session key: get, latest = largest name, and delete per conversation', async () => {
     await addSessionKey('c1', 's2', bytes(2));
     await addSessionKey('c1', 's1', bytes(1));
     await addSessionKey('c1', 's10', bytes(10));
     await addSessionKey('c2', 's1', bytes(9));
 
     expect(await getSessionKey('c1', 's1')).toEqual(bytes(1));
-    expect(await getSessionKey('c1', 'tidak-ada')).toBeNull();
+    expect(await getSessionKey('c1', 'missing')).toBeNull();
 
     const latest = await getLatestSessionKey('c1');
     expect(latest?.sessionId).toBe('s2');
@@ -77,14 +77,14 @@ describe('keychain di KeyStore SQLite', () => {
     expect(await getSessionKey('c2', 's1')).toEqual(bytes(9));
   });
 
-  it('group key: simpan, baca, hapus', async () => {
+  it('group key: store, read, delete', async () => {
     await storeGroupKey('g1', bytes(1, 2, 3));
     expect(await getGroupKey('g1')).toEqual(bytes(1, 2, 3));
     await deleteGroupKey('g1');
     expect(await getGroupKey('g1')).toBeNull();
   });
 
-  it('ratchet: state aktif + arsip FIFO 3 slot, dan hapus membersihkan semuanya', async () => {
+  it('ratchet: active state + 3-slot FIFO archive, and delete clears everything', async () => {
     await storeRatchetSession('r1', bytes(1));
     await storeRatchetSession('r1', bytes(2));
     await storeRatchetSession('r1', bytes(3));
@@ -106,7 +106,7 @@ describe('keychain di KeyStore SQLite', () => {
     expect(await getArchivedRatchetSessions('r1')).toEqual([]);
   });
 
-  it('skipped key: cap 200 per percakapan, yang tertua dibuang', async () => {
+  it('skipped key: cap 200 per conversation, the oldest is dropped', async () => {
     for (let index = 0; index < 205; index += 1) {
       await storeSkippedKey(`sk1_dev_${index}`, bytes(index % 256));
     }
@@ -117,7 +117,7 @@ describe('keychain di KeyStore SQLite', () => {
     expect(await getSkippedKey('sk1_dev_5')).not.toBeNull();
   });
 
-  it('group skipped key: exact, fallback tanpa keyId, scan suffix, dan hapus', async () => {
+  it('group skipped key: exact, fallback without keyId, suffix scan, and delete', async () => {
     await keyStore!.put('gskip:c1_sender_dev1_7', utf8('mk-exact'));
 
     expect(await getGroupSkippedKey('c1', 'sender', 'dev1', 7)).toBe('mk-exact');

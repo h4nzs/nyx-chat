@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 /**
@@ -40,7 +40,7 @@ export const OHTTP_GATEWAY_KEY_BYTES = 65; // uncompressed P-256 point
 export const OHTTP_PRIVATE_KEY_BYTES = 32;
 export const OHTTP_ENC_BYTES = 65;
 export const OHTTP_HEADER_BYTES = 7;
-export const OHTTP_RESPONSE_NONCE_BYTES = 32; // max(Nk, Nn) untuk AES-256-GCM
+export const OHTTP_RESPONSE_NONCE_BYTES = 32; // max(Nk, Nn) for AES-256-GCM
 export const OHTTP_MAX_MESSAGE_BYTES = 8 * 1024 * 1024;
 
 export class OhttpError extends Error {
@@ -67,13 +67,13 @@ export function ohttpKemSizes(kemId: number): { publicKey: number; privateKey: n
       enc: OHTTP_XWING_ENC_BYTES,
     };
   }
-  throw new OhttpError(`ohttp: KEM tidak didukung (0x${kemId.toString(16)})`);
+  throw new OhttpError(`ohttp: unsupported KEM (0x${kemId.toString(16)})`);
 }
 
 function ohttpKem(kemId: number): KemInterface {
   if (kemId === OHTTP_KEM_P256_SHA256) return new DhkemP256HkdfSha256();
   if (kemId === OHTTP_KEM_XWING) return new XWing();
-  throw new OhttpError(`ohttp: KEM tidak didukung (0x${kemId.toString(16)})`);
+  throw new OhttpError(`ohttp: unsupported KEM (0x${kemId.toString(16)})`);
 }
 
 /** Suite per KEM, built lazily; safe in both the browser and Node. */
@@ -92,13 +92,13 @@ export function ohttpSuite(kemId: number = OHTTP_KEM_P256_SHA256): CipherSuite {
 /** Encode an integer as a minimal-length QUIC varint. */
 export function encodeVarint(value: number): Uint8Array {
   if (!Number.isInteger(value) || value < 0 || value > 0xffffffff) {
-    throw new OhttpError(`varint di luar rentang: ${value}`);
+    throw new OhttpError(`varint out of range: ${value}`);
   }
   if (value < 0x40) return Uint8Array.of(value);
   if (value < 0x4000) return Uint8Array.of(0x40 | (value >> 8), value & 0xff);
   // Hard limit: a PIR query can be several MB, so an 8-byte varint is never
   // needed and is rejected instead of encoded half-correct.
-  if (value > 0x3fffffff) throw new OhttpError(`varint terlalu besar: ${value}`);
+  if (value > 0x3fffffff) throw new OhttpError(`varint too large: ${value}`);
   return Uint8Array.of(0x80 | (value >> 24), (value >> 16) & 0xff, (value >> 8) & 0xff, value & 0xff);
 }
 
@@ -109,13 +109,13 @@ export interface VarintResult {
 
 /** Decode a QUIC varint. Throws on a truncated buffer. */
 export function decodeVarint(bytes: Uint8Array, offset = 0): VarintResult {
-  if (offset >= bytes.length) throw new OhttpError('varint: buffer habis');
+  if (offset >= bytes.length) throw new OhttpError('varint: buffer exhausted');
   const first = bytes[offset]!;
   const length = 1 << (first >> 6); // 1, 2, 4, 8
-  if (offset + length > bytes.length) throw new OhttpError('varint: buffer terpotong');
+  if (offset + length > bytes.length) throw new OhttpError('varint: truncated buffer');
   let value = first & 0x3f;
   for (let i = 1; i < length; i += 1) value = value * 256 + bytes[offset + i]!;
-  if (!Number.isSafeInteger(value)) throw new OhttpError('varint: nilai terlalu besar');
+  if (!Number.isSafeInteger(value)) throw new OhttpError('varint: value too large');
   return { value, bytesRead: length };
 }
 
@@ -157,7 +157,7 @@ function encodeFieldSection(headers: readonly OhttpHeader[]): Uint8Array {
   const parts: Uint8Array[] = [];
   for (const [name, value] of headers) {
     const lower = name.toLowerCase();
-    if (!lower) throw new OhttpError('bhttp: nama field kosong');
+    if (!lower) throw new OhttpError('bhttp: empty field name');
     parts.push(encodeLengthPrefixed(lower), encodeLengthPrefixed(value));
   }
   return concatBytes(...parts);
@@ -176,7 +176,7 @@ class Reader {
 
   bytesOf(length: number): Uint8Array {
     if (length < 0 || this.offset + length > this.bytes.length) {
-      throw new OhttpError('bhttp: buffer terpotong');
+      throw new OhttpError('bhttp: truncated buffer');
     }
     const out = this.bytes.slice(this.offset, this.offset + length);
     this.offset += length;
@@ -203,11 +203,11 @@ function decodeFieldSection(reader: Reader): OhttpHeader[] {
   while (reader.position < end) {
     const name = reader.string();
     const value = reader.string();
-    if (!name) throw new OhttpError('bhttp: nama field kosong');
+    if (!name) throw new OhttpError('bhttp: empty field name');
     headers.push([name, value]);
-    if (headers.length > 128) throw new OhttpError('bhttp: terlalu banyak field');
+    if (headers.length > 128) throw new OhttpError('bhttp: too many fields');
   }
-  if (reader.position !== end) throw new OhttpError('bhttp: field section tidak konsisten');
+  if (reader.position !== end) throw new OhttpError('bhttp: inconsistent field section');
   return headers;
 }
 
@@ -224,13 +224,13 @@ export function encodeBinaryHttpRequest(request: OhttpRequest): Uint8Array {
     headerSection,
     encodeVarint(request.content.length),
     request.content,
-    encodeVarint(0), // trailer section kosong
+    encodeVarint(0), // empty trailer section
   );
 }
 
 export function decodeBinaryHttpRequest(bytes: Uint8Array): OhttpRequest {
   const reader = new Reader(bytes);
-  if (reader.varint() !== 0) throw new OhttpError('bhttp: framing request harus 0');
+  if (reader.varint() !== 0) throw new OhttpError('bhttp: request framing must be 0');
   const method = reader.string();
   const scheme = reader.string();
   const authority = reader.string();
@@ -239,9 +239,9 @@ export function decodeBinaryHttpRequest(bytes: Uint8Array): OhttpRequest {
   const content = reader.bytesOf(reader.varint());
   if (!reader.done) {
     const trailerLength = reader.varint();
-    if (trailerLength !== 0) throw new OhttpError('bhttp: trailer tidak didukung');
+    if (trailerLength !== 0) throw new OhttpError('bhttp: trailers not supported');
   }
-  if (!method || !scheme || !path) throw new OhttpError('bhttp: request tidak lengkap');
+  if (!method || !scheme || !path) throw new OhttpError('bhttp: incomplete request');
   return { method, scheme, authority, path, headers, content };
 }
 
@@ -261,14 +261,14 @@ export function encodeBinaryHttpResponse(response: OhttpResponse): Uint8Array {
 
 export function decodeBinaryHttpResponse(bytes: Uint8Array): OhttpResponse {
   const reader = new Reader(bytes);
-  if (reader.varint() !== 1) throw new OhttpError('bhttp: framing response harus 1');
+  if (reader.varint() !== 1) throw new OhttpError('bhttp: response framing must be 1');
   const status = reader.varint();
-  if (status < 200 || status > 599) throw new OhttpError(`bhttp: status tidak sah (${status})`);
+  if (status < 200 || status > 599) throw new OhttpError(`bhttp: invalid status (${status})`);
   const headers = decodeFieldSection(reader);
   const content = reader.bytesOf(reader.varint());
   if (!reader.done) {
     const trailerLength = reader.varint();
-    if (trailerLength !== 0) throw new OhttpError('bhttp: trailer tidak didukung');
+    if (trailerLength !== 0) throw new OhttpError('bhttp: trailers not supported');
   }
   return { status, headers, content };
 }
@@ -285,14 +285,14 @@ export interface OhttpKeyConfig {
 export function encodeOhttpKeyConfig(config: OhttpKeyConfig): Uint8Array {
   const sizes = ohttpKemSizes(config.kemId);
   if (config.publicKey.length !== sizes.publicKey) {
-    throw new OhttpError(`ohttp: public key KEM 0x${config.kemId.toString(16)} harus ${sizes.publicKey} byte`);
+    throw new OhttpError(`ohttp: KEM public key 0x${config.kemId.toString(16)} must be ${sizes.publicKey} bytes`);
   }
   const out = new Uint8Array(1 + 2 + sizes.publicKey + 2 + 4);
   const view = new DataView(out.buffer);
   out[0] = config.keyId;
   view.setUint16(1, config.kemId, false);
   out.set(config.publicKey, 3);
-  view.setUint16(3 + sizes.publicKey, 4, false); // panjang algoritma simetris
+  view.setUint16(3 + sizes.publicKey, 4, false); // symmetric algorithm length
   view.setUint16(3 + sizes.publicKey + 2, config.kdfId, false);
   view.setUint16(3 + sizes.publicKey + 4, config.aeadId, false);
   return out;
@@ -300,16 +300,16 @@ export function encodeOhttpKeyConfig(config: OhttpKeyConfig): Uint8Array {
 
 /** Decode one key config, without the collection length prefix. */
 export function decodeOhttpKeyConfig(config: Uint8Array): OhttpKeyConfig {
-  if (config.length < 3) throw new OhttpError('ohttp: key config terlalu pendek');
+  if (config.length < 3) throw new OhttpError('ohttp: key config is too short');
   const view = new DataView(config.buffer, config.byteOffset, config.byteLength);
   const kemId = view.getUint16(1, false);
   const sizes = ohttpKemSizes(kemId);
   if (config.length < 3 + sizes.publicKey + 6) {
-    throw new OhttpError('ohttp: key config terlalu pendek');
+    throw new OhttpError('ohttp: key config is too short');
   }
   const publicKey = config.slice(3, 3 + sizes.publicKey);
   const symLength = view.getUint16(3 + sizes.publicKey, false);
-  if (symLength < 4) throw new OhttpError('ohttp: algoritma simetris tidak ada');
+  if (symLength < 4) throw new OhttpError('ohttp: no symmetric algorithm');
   return {
     keyId: config[0]!,
     kemId,
@@ -328,9 +328,9 @@ export function encodeOhttpKeyConfigCollection(
   input: OhttpKeyConfig | readonly OhttpKeyConfig[],
 ): Uint8Array {
   const configs = Array.isArray(input) ? input : [input as OhttpKeyConfig];
-  if (configs.length === 0) throw new OhttpError('ohttp: collection kosong');
+  if (configs.length === 0) throw new OhttpError('ohttp: collection is empty');
   if (configs.length > OHTTP_MAX_KEY_CONFIGS) {
-    throw new OhttpError(`ohttp: maksimal ${OHTTP_MAX_KEY_CONFIGS} key config`);
+    throw new OhttpError(`ohttp: at most ${OHTTP_MAX_KEY_CONFIGS} key configs`);
   }
   const ids = new Set<number>();
   const encoded: Uint8Array[] = [];
@@ -354,24 +354,24 @@ export function encodeOhttpKeyConfigCollection(
 
 /** Decode a collection; returns every config (needed for rotation). */
 export function decodeOhttpKeyConfigCollection(bytes: Uint8Array): OhttpKeyConfig[] {
-  if (bytes.length < 2) throw new OhttpError('ohttp: key collection terlalu pendek');
+  if (bytes.length < 2) throw new OhttpError('ohttp: key collection is too short');
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const configs: OhttpKeyConfig[] = [];
   let offset = 0;
   while (offset < bytes.length) {
-    if (offset + 2 > bytes.length) throw new OhttpError('ohttp: panjang config terpotong');
+    if (offset + 2 > bytes.length) throw new OhttpError('ohttp: truncated config length');
     const length = view.getUint16(offset, false);
     offset += 2;
     if (length < 3 || offset + length > bytes.length) {
-      throw new OhttpError('ohttp: panjang config tidak sah');
+      throw new OhttpError('ohttp: invalid config length');
     }
     configs.push(decodeOhttpKeyConfig(bytes.slice(offset, offset + length)));
     offset += length;
     if (configs.length > OHTTP_MAX_KEY_CONFIGS) {
-      throw new OhttpError('ohttp: terlalu banyak key config');
+      throw new OhttpError('ohttp: too many key configs');
     }
   }
-  if (configs.length === 0) throw new OhttpError('ohttp: collection kosong');
+  if (configs.length === 0) throw new OhttpError('ohttp: collection is empty');
   return configs;
 }
 
@@ -380,7 +380,7 @@ export function decodeOhttpKeyConfigCollection(bytes: Uint8Array): OhttpKeyConfi
  * server decides which key is active, and RFC 9458 defines no priority.
  */
 export function selectOhttpKeyConfig(configs: readonly OhttpKeyConfig[]): OhttpKeyConfig {
-  if (configs.length === 0) throw new OhttpError('ohttp: collection kosong');
+  if (configs.length === 0) throw new OhttpError('ohttp: collection is empty');
   return configs.reduce((best, item) => (item.keyId > best.keyId ? item : best));
 }
 
@@ -597,7 +597,7 @@ async function encapsulateOhttpRequestInternal(
 ): Promise<OhttpClientSealedRequest> {
   const sizes = ohttpKemSizes(config.kemId);
   if (config.publicKey.length !== sizes.publicKey) {
-    throw new OhttpError('ohttp: public key gateway tidak sah');
+    throw new OhttpError('ohttp: invalid gateway public key');
   }
   const cs = ohttpSuite(config.kemId);
   const kem = ohttpKem(config.kemId);
@@ -605,7 +605,7 @@ async function encapsulateOhttpRequestInternal(
   const randomness = encapsulationRandomness;
   if (randomness) {
     if (config.kemId !== OHTTP_KEM_XWING || randomness.length !== 64) {
-      throw new OhttpError('ohttp: encapsulationRandomness hanya untuk X-Wing (64 byte)');
+      throw new OhttpError('ohttp: encapsulationRandomness is only for X-Wing (64 bytes)');
     }
   }
   const senderParams = {
@@ -628,15 +628,15 @@ async function encapsulateOhttpRequestInternal(
     Uint8Array.of((config.aeadId >> 8) & 0xff, config.aeadId & 0xff),
   );
   const enc = new Uint8Array(context.enc);
-  if (enc.length !== sizes.enc) throw new OhttpError('ohttp: panjang enc KEM tidak sah');
+  if (enc.length !== sizes.enc) throw new OhttpError('ohttp: invalid KEM enc length');
   const body = concatBytes(header, enc, ciphertext);
-  if (body.length > OHTTP_MAX_MESSAGE_BYTES) throw new OhttpError('ohttp: request terlalu besar');
+  if (body.length > OHTTP_MAX_MESSAGE_BYTES) throw new OhttpError('ohttp: request too large');
 
   return {
     body,
     openResponse: async (encapsulatedResponse) => {
       if (encapsulatedResponse.length < OHTTP_RESPONSE_NONCE_BYTES + 16) {
-        throw new OhttpError('ohttp: response terpotong');
+        throw new OhttpError('ohttp: truncated response');
       }
       const responseNonce = encapsulatedResponse.slice(0, OHTTP_RESPONSE_NONCE_BYTES);
       const ct = encapsulatedResponse.slice(OHTTP_RESPONSE_NONCE_BYTES);
@@ -645,7 +645,7 @@ async function encapsulateOhttpRequestInternal(
         const opened = await aesGcmOpen(key, nonce, ct);
         return decodeBinaryHttpResponse(opened);
       } catch {
-        throw new OhttpError('ohttp: dekripsi response gagal');
+        throw new OhttpError('ohttp: response decryption failed');
       }
     },
   };
@@ -665,23 +665,23 @@ export async function decapsulateOhttpRequest(input: {
 }): Promise<OhttpGatewaySealedRequest> {
   const bytes = input.encapsulatedRequest;
   if (bytes.length < OHTTP_HEADER_BYTES + 16) {
-    throw new OhttpError('ohttp: encapsulated request terpotong');
+    throw new OhttpError('ohttp: truncated encapsulated request');
   }
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const keyId = bytes[0]!;
-  if (keyId !== input.keyId) throw new OhttpError('ohttp: key id tidak dikenal');
+  if (keyId !== input.keyId) throw new OhttpError('ohttp: unknown key id');
   const kemId = view.getUint16(1, false);
   const kdfId = view.getUint16(3, false);
   const aeadId = view.getUint16(5, false);
   if (kdfId !== OHTTP_KDF_SHA256 || aeadId !== OHTTP_AEAD_AES256_GCM) {
-    throw new OhttpError('ohttp: parameter HPKE tidak didukung');
+    throw new OhttpError('ohttp: unsupported HPKE parameters');
   }
   const sizes = ohttpKemSizes(kemId);
   if (bytes.length < OHTTP_HEADER_BYTES + sizes.enc + 16) {
-    throw new OhttpError('ohttp: encapsulated request terpotong');
+    throw new OhttpError('ohttp: truncated encapsulated request');
   }
   if (input.privateKey.length !== sizes.privateKey) {
-    throw new OhttpError('ohttp: private key gateway tidak sah');
+    throw new OhttpError('ohttp: invalid gateway private key');
   }
   const header = bytes.slice(0, OHTTP_HEADER_BYTES);
   const enc = bytes.slice(OHTTP_HEADER_BYTES, OHTTP_HEADER_BYTES + sizes.enc);
@@ -701,7 +701,7 @@ export async function decapsulateOhttpRequest(input: {
     plaintext = new Uint8Array(await context.open(ciphertext));
   } catch {
     // One public error class only; never leak HPKE detail to the caller.
-    throw new OhttpError('ohttp: dekripsi request gagal');
+    throw new OhttpError('ohttp: request decryption failed');
   }
   const request = decodeBinaryHttpRequest(plaintext);
 

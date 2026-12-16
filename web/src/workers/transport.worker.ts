@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { TransportOpCode, MainToTransportWorker, TransportWorkerToMain } from '@nyx/shared';
@@ -296,7 +296,7 @@ async function readIncomingDatagrams(readable: ReadableStream<Uint8Array>) {
         try {
           processChunk(value);
         } catch (error) {
-          console.warn('[transport] datagram ditolak', error);
+          console.warn('[transport] datagram rejected', error);
         }
       }
     }
@@ -403,7 +403,7 @@ self.onmessage = async (event: MessageEvent<MainToTransportWorker>) => {
             }
           }
         } catch (e) {
-          console.debug('Transport: HELLO kapabilitas gagal dikirim:', e instanceof Error ? e.message : e);
+          console.debug('Transport: capability HELLO failed to send:', e instanceof Error ? e.message : e);
         }
       }
       break;

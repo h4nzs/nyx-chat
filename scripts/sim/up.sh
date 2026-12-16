@@ -65,7 +65,7 @@ BACKUP_KEY_SECRET=$(rand_hex 32)
 VAPID_SUBJECT=mailto:sim@localhost
 EOF
   chmod 600 "$ENV_FILE"
-  echo "🔑 .sim/env dibuat (rahasia acak, mode 0600)."
+  echo "🔑 .sim/env created (random secrets, mode 0600)."
 fi
 
 set -a
@@ -80,7 +80,7 @@ WEB_MODE="${SIM_WEB_MODE:-dev}"
 case "$WEB_MODE" in
   dev|prod) ;;
   *)
-    echo "❌ SIM_WEB_MODE harus 'dev' atau 'prod' (diberikan: $WEB_MODE)" >&2
+    echo "❌ SIM_WEB_MODE must be 'dev' or 'prod' (given: $WEB_MODE)" >&2
     exit 1
     ;;
 esac
@@ -140,7 +140,7 @@ fi
 # every WebTransport connection, so align them here; this also fixes old `.sim/env`
 # files that ended up with two values.
 if [[ "${JWT_SECRET:-}" != "${SIM_JWT_SECRET:-}" ]]; then
-  set_env JWT_SECRET "${SIM_JWT_SECRET:?SIM_JWT_SECRET kosong}"
+  set_env JWT_SECRET "${SIM_JWT_SECRET:?SIM_JWT_SECRET is empty}"
 fi
 
 echo "🏗️  Build image Node (API/relay WSS/OHTTP/alat)..."
@@ -148,13 +148,13 @@ echo "🏗️  Build image Node (API/relay WSS/OHTTP/alat)..."
 
 # OHTTP keys (P-256)
 if [[ -z "${OHTTP_PRIVATE_KEY:-}" || -z "${OHTTP_PUBLIC_KEY:-}" ]]; then
-  echo "🔐 Membuat kunci gateway OHTTP..."
+  echo "🔐 Generating OHTTP gateway key..."
   OHTTP_OUT="$("${COMPOSE[@]}" run --rm --no-deps -T server \
     pnpm exec tsx scripts/ohttp-key.ts)"
   OHTTP_PRIVATE_KEY="$(printf '%s\n' "$OHTTP_OUT" | sed -n 's/^OHTTP_PRIVATE_KEY=//p')"
   OHTTP_PUBLIC_KEY="$(printf '%s\n' "$OHTTP_OUT" | sed -n 's/^OHTTP_PUBLIC_KEY=//p')"
   [[ -n "$OHTTP_PRIVATE_KEY" && -n "$OHTTP_PUBLIC_KEY" ]] || {
-    echo "❌ Gagal membuat kunci OHTTP" >&2
+    echo "❌ Failed to generate OHTTP key" >&2
     exit 1
   }
   set_env OHTTP_PRIVATE_KEY "$OHTTP_PRIVATE_KEY"
@@ -166,13 +166,13 @@ fi
 # collection only, so this stack never tests the suite production uses and the hybrid
 # assertion in web/e2e/ohttp.spec.ts cannot pass.
 if [[ -z "${OHTTP_XWING_PRIVATE_KEY:-}" || -z "${OHTTP_XWING_PUBLIC_KEY:-}" ]]; then
-  echo "🔐 Membuat kunci gateway OHTTP X-Wing..."
+  echo "🔐 Generating OHTTP X-Wing gateway key..."
   XWING_OUT="$("${COMPOSE[@]}" run --rm --no-deps -T server \
     pnpm exec tsx scripts/ohttp-key.ts --suite=xwing)"
   OHTTP_XWING_PRIVATE_KEY="$(printf '%s\n' "$XWING_OUT" | sed -n 's/^OHTTP_XWING_PRIVATE_KEY=//p')"
   OHTTP_XWING_PUBLIC_KEY="$(printf '%s\n' "$XWING_OUT" | sed -n 's/^OHTTP_XWING_PUBLIC_KEY=//p')"
   [[ -n "$OHTTP_XWING_PRIVATE_KEY" && -n "$OHTTP_XWING_PUBLIC_KEY" ]] || {
-    echo "❌ Gagal membuat kunci OHTTP X-Wing" >&2
+    echo "❌ Failed to generate OHTTP key X-Wing" >&2
     exit 1
   }
   set_env OHTTP_XWING_PRIVATE_KEY "$OHTTP_XWING_PRIVATE_KEY"
@@ -193,7 +193,7 @@ pir_keys_shared() {
   '
 }
 if [[ -z "${SIM_PIR_MANIFEST_KEYS:-}" || -z "${PIR_SIGNING_KEYS:-}" ]] || pir_keys_shared; then
-  echo "🔐 Membuat kunci manifest PIR..."
+  echo "🔐 Generating PIR manifest key..."
   # The target mount MUST differ from the `server` service `/keys:ro`; a second mount
   # on the same path makes `:ro` win and keygen fails with EROFS. The printed file
   # path is not used: PIR_SIGNING_KEYS points at the read-only `/keys/...` mount.
@@ -216,13 +216,13 @@ fi
 # build, but without keys the server warns and the app is unready when a build with a
 # service worker is tested. These keys are local only; never use them in production.
 if [[ -z "${VAPID_PUBLIC_KEY:-}" || -z "${VAPID_PRIVATE_KEY:-}" ]]; then
-  echo "🔐 Membuat kunci VAPID..."
+  echo "🔐 Generating VAPID key..."
   VAPID_OUT="$("${COMPOSE[@]}" run --rm --no-deps -T server \
     node -e "const w=require('web-push');const k=w.generateVAPIDKeys();console.log('VAPID_PUBLIC_KEY='+k.publicKey);console.log('VAPID_PRIVATE_KEY='+k.privateKey)")"
   VAPID_PUBLIC_KEY="$(printf '%s\n' "$VAPID_OUT" | sed -n 's/^VAPID_PUBLIC_KEY=//p')"
   VAPID_PRIVATE_KEY="$(printf '%s\n' "$VAPID_OUT" | sed -n 's/^VAPID_PRIVATE_KEY=//p')"
   [[ -n "$VAPID_PUBLIC_KEY" && -n "$VAPID_PRIVATE_KEY" ]] || {
-    echo "❌ Gagal membuat kunci VAPID" >&2
+    echo "❌ Failed to generate VAPID key" >&2
     exit 1
   }
   set_env VAPID_PUBLIC_KEY "$VAPID_PUBLIC_KEY"
@@ -236,7 +236,7 @@ echo "🏗️  Build sidecar transport + PIR + KT..."
 # The `ktauditorkey` volume only appears once the auditor stops mounting `ktdata`.
 # Run the bootstrap here so an existing stack gets its key copy without a manual
 # `--force-recreate`; the command is idempotent and never overwrites a config.
-echo "🔑 Menyiapkan salinan kunci auditor (volume terpisah)..."
+echo "🔑 Preparing auditor key copy (separate volume)..."
 "${COMPOSE[@]}" run --rm --no-deps kt-init
 
 echo "🚀 Starting Postgres, Redis HA, and the sidecar (to create the certificate)..."
@@ -250,7 +250,7 @@ for _ in $(seq 1 90); do
 done
 CERT_HASH="$("${COMPOSE[@]}" exec -T sidecar sha256sum /certs/transport_cert.der 2>/dev/null | cut -d' ' -f1 || true)"
 if [[ ! "$CERT_HASH" =~ ^[0-9a-f]{64}$ ]]; then
-  echo "❌ Sertifikat sidecar tidak terbaca; cek 'docker compose logs sidecar'" >&2
+  echo "❌ Sidecar certificate could not be read; check 'docker compose logs sidecar'" >&2
   exit 1
 fi
 set_env SIM_TRANSPORT_CERT_HASH "$CERT_HASH"
@@ -260,14 +260,14 @@ echo "🔏 WebTransport cert SHA-256: $CERT_HASH"
 echo "🏗️  Build web (image Vite dev server)..."
 "${COMPOSE[@]}" build web
 
-echo "🚀 Menyalakan seluruh stack..."
+echo "🚀 Starting the whole stack..."
 "${COMPOSE[@]}" up -d --remove-orphans
 
 # The sidecar holds long-lived Redis connections. `compose up` does not always
 # recreate dependents when Redis is recreated, and an old connection can point at a
 # gone container IP (symptom: WT events vanish, chat and device links never arrive).
 # A recreate is cheap and the certificate lives in a volume.
-echo "🔁 Menyegarkan sidecar (koneksi Redis) dan edge (config nginx)..."
+echo "🔁 Refreshing sidecar (Redis connection) and edge (nginx config)..."
 # nginx files are mounted, so Compose never sees them change. Without a recreate, a
 # new route (for example /api/ohttp/relay-a) stays 404 after `up.sh`.
 "${COMPOSE[@]}" up -d --no-deps --force-recreate sidecar edge
@@ -290,7 +290,7 @@ wait_service() {
     sleep 2
   done
   echo ""
-  echo "❌ Service '$svc' tidak siap (status: ${status:-tidak ada}). Log terakhir:" >&2
+  echo "❌ Service '$svc' is not ready (status: ${status:-none}). Last log:" >&2
   "${COMPOSE[@]}" logs --tail=80 "$svc" >&2 || true
   return 1
 }
@@ -303,28 +303,28 @@ for svc in postgres postgres-b pgbouncer redis redis-b redis-ha sentinel-a senti
 done
 
 if ! curl -fsS "$HEALTH_URL" >/dev/null 2>&1; then
-  echo "❌ API health tidak menjawab di $HEALTH_URL" >&2
+  echo "❌ API health did not respond at $HEALTH_URL" >&2
   "${COMPOSE[@]}" logs --tail=60 server migrate >&2 || true
   exit 1
 fi
 
 echo ""
-echo "✅ Stack simulasi hidup:"
+echo "✅ Simulation stack is up:"
 if [[ "${SIM_SPLIT_ORIGIN:-0}" == "1" ]]; then
-  echo "   app        http://app.localhost:8080  (tanpa /api)"
+  echo "   app        http://app.localhost:8080  (without /api)"
   echo "   API        http://api.localhost:8081/api"
-  echo "   mode       SPLIT-ORIGIN (mirip app.* / api.* produksi)"
+  echo "   mode       SPLIT-ORIGIN (like app.* / api.* in production)"
 else
   echo "   app        http://localhost:8080"
   echo "   API        http://localhost:8080/api"
 fi
 if [[ "$WEB_MODE" == "prod" ]]; then
-  echo "   web        bundle produksi (vite build + nginx statis)"
+  echo "   web        production bundle (vite build + static nginx)"
 else
-  echo "   web        Vite dev (modul /src untuk E2E; bukan bundle produksi)"
+  echo "   web        Vite dev (/src modules for E2E; not a production bundle)"
 fi
 echo "   WebTransport UDP 33333 (pin $CERT_HASH)"
 echo "   WSS relay  internal :4001 via nginx /socket.io"
-echo "   PIR client $([[ "${SIM_PIR_CLIENT:-1}" == "1" ]] && echo 'AKTIF (index menyusul ≤3 menit)' || echo 'mati')"
+echo "   PIR client $([[ "${SIM_PIR_CLIENT:-1}" == "1" ]] && echo 'ENABLED (index follows within ≤3 minutes)' || echo 'off')"
 echo ""
 "${COMPOSE[@]}" ps

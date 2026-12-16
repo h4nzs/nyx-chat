@@ -69,7 +69,7 @@ Database shard = `S` slot, each record slot has a fixed size of `R` bytes. Empty
 **Query.** Client wants slot `i`:
 
 ```
-q1 ← {0,1}^S   (acak seragam)
+q1 ← {0,1}^S   (uniformly random)
 q2  = q1 ⊕ e_i        (e_i = vektor basis)
 ```
 
@@ -111,9 +111,9 @@ Fixed padding `R` bytes (default 2048, same as now). Layout:
 |---|---|
 | 0 | version (1 B) = `2` |
 | 1..33 | `ix` = first 32 bytes of `SHA-256(oprfIndex)` |
-| 33..35 | panjang body (u16 BE) |
+| 33..35 | body length (u16 BE) |
 | 35.. | JSON body (profile) |
-| sisa | padding nol |
+| rest | zero padding |
 | `R-16..R` | `ck` = first 16 bytes of `SHA-256(record[0..R-16])` |
 
 The client rejects the record if `ix` ≠ the index it calculated, `ck` is wrong, version is not
@@ -140,7 +140,7 @@ dependencies `server` and `web`; no new classical algorithm):
   "recordBytes": 2048,
   "epoch": 41,
   "entryCount": 3187,
-  "dbRoot": "<sha256 atas slot terurut>",
+  "dbRoot": "<sha256 over ordered slots>",
   "operator": "nyx-a",
   "keyId": "<sha256 of the ML-DSA public key>"
 }

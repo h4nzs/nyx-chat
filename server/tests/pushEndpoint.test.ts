@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { test } from 'node:test';
@@ -9,7 +9,7 @@ import {
   PUSH_ENDPOINT_MAX_LENGTH,
 } from '../src/utils/pushEndpoint.js';
 
-test('menerima endpoint provider push yang dikenal', () => {
+test('accepts known push provider endpoints', () => {
   for (const endpoint of [
     'https://fcm.googleapis.com/fcm/send/abc123',
     'https://updates.push.services.mozilla.com/wpush/v2/abc123',
@@ -20,13 +20,13 @@ test('menerima endpoint provider push yang dikenal', () => {
   }
 });
 
-test('menolak protokol selain HTTPS', () => {
+test('rejects protocols other than HTTPS', () => {
   assert.equal(isAllowedPushEndpoint('http://fcm.googleapis.com/fcm/send/abc123'), false);
   assert.equal(isAllowedPushEndpoint('file:///etc/passwd'), false);
   assert.equal(isAllowedPushEndpoint('not a url'), false);
 });
 
-test('menolak host internal, IP, dan host asing', () => {
+test('rejects internal hosts, IPs, and foreign hosts', () => {
   for (const endpoint of [
     'https://127.0.0.1/push',
     'https://169.254.169.254/latest/meta-data',
@@ -39,7 +39,7 @@ test('menolak host internal, IP, dan host asing', () => {
   }
 });
 
-test('menolak userinfo, port non-443, dan endpoint kepanjangan', () => {
+test('rejects userinfo, non-443 ports, and overly long endpoints', () => {
   assert.equal(isAllowedPushEndpoint('https://user:pass@fcm.googleapis.com/push'), false);
   assert.equal(isAllowedPushEndpoint('https://fcm.googleapis.com:8443/push'), false);
   assert.equal(
@@ -48,7 +48,7 @@ test('menolak userinfo, port non-443, dan endpoint kepanjangan', () => {
   );
 });
 
-test('normalisasi hostname tidak membuka suffix palsu', () => {
+test('hostname normalization does not open a fake suffix', () => {
   assert.equal(isAllowedPushEndpoint('https://WNS2-SG2P.NOTIFY.WINDOWS.COM./w/?token=abc'), true);
   assert.equal(isAllowedPushEndpoint('https://notify.windows.com.evil.example/w/'), false);
 });

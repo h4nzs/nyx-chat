@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import * as dotenv from 'dotenv';
@@ -14,7 +14,7 @@ dotenv.config({ path: path.resolve(__dirname, '../.env') });
 async function main(): Promise<void> {
   const config = loadPirRefreshConfig();
   if (!config) {
-    throw new Error('PIR tidak aktif: butuh PIR_ENABLED=1, PIR_SERVERS, dan PIR_ADMIN_TOKEN');
+    throw new Error('PIR is not active: needs PIR_ENABLED=1, PIR_SERVERS, and PIR_ADMIN_TOKEN');
   }
   const { prisma } = await import('../src/lib/prisma.js');
   try {
@@ -29,6 +29,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((error) => {
-  console.error('PIR shard gagal:', error instanceof Error ? error.message : error);
+  console.error('PIR shard failed:', error instanceof Error ? error.message : error);
   process.exitCode = 1;
 });

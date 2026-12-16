@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -44,7 +44,7 @@ beforeEach(() => {
 });
 
 describe('syncGroupMemberships', () => {
-  it('langsung ke API saat OHTTP mati — tanpa cookie, bukti ikut dan dibuang', async () => {
+  it('goes straight to the API when OHTTP is off — no cookie, the proof is sent and discarded', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse({ conversations: [], memberships: [] }));
 
     await syncGroupMemberships(['TOK-1'], { conversationId: 'conv-1' });
@@ -58,7 +58,7 @@ describe('syncGroupMemberships', () => {
     expect(consumed).toEqual(['PROOF-1']);
   });
 
-  it('memakai OHTTP POST tanpa token carriage saat aktif', async () => {
+  it('uses OHTTP POST without token carriage when enabled', async () => {
     ohttpState.enabled = true;
     ohttpMock.mockResolvedValue({
       status: 200,
@@ -78,7 +78,7 @@ describe('syncGroupMemberships', () => {
     expect(consumed).toEqual(['PROOF-1']);
   });
 
-  it('kegagalan di amplop adalah error, bukan jalur langsung (fail-closed)', async () => {
+  it('a failure in the envelope is an error, not a direct path (fail-closed)', async () => {
     ohttpState.enabled = true;
     ohttpMock.mockRejectedValue(new Error('relay down'));
 
@@ -88,7 +88,7 @@ describe('syncGroupMemberships', () => {
     expect(consumed).toEqual([]);
   });
 
-  it('tanpa bukti tetap mengirim sync (server yang memutuskan wajib/tidak)', async () => {
+  it('without a proof still sends sync (the server decides if it is required)', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse({ conversations: [], memberships: [] }));
 
     await syncGroupMemberships(['TOK-1']);
@@ -97,7 +97,7 @@ describe('syncGroupMemberships', () => {
     expect(consumed).toEqual([]);
   });
 
-  it('status refresh memperpanjang token anggota tanpa cookie', async () => {
+  it('refresh status extends the member token without a cookie', async () => {
     fetchMock
       .mockResolvedValueOnce(jsonResponse({
         conversations: [],
@@ -114,7 +114,7 @@ describe('syncGroupMemberships', () => {
     expect(JSON.parse(init?.body as string)).toEqual({ token: 'TOK-1' });
   });
 
-  it('403 PP_PROOF_REQUIRED → terbitkan bukti baru lalu ulangi SEKALI', async () => {
+  it('403 PP_PROOF_REQUIRED → issue a new proof then retry ONCE', async () => {
     fetchMock
       .mockResolvedValueOnce(jsonResponse({ error: 'PP_PROOF_REQUIRED' }, 403))
       .mockResolvedValueOnce(jsonResponse({ conversations: [], memberships: [] }));
@@ -129,7 +129,7 @@ describe('syncGroupMemberships', () => {
     expect(consumed).toEqual(['PROOF-2']);
   });
 
-  it('403 kedua kalinya tetap dilempar (tidak ada loop)', async () => {
+  it('a second 403 is still thrown (no loop)', async () => {
     fetchMock
       .mockResolvedValueOnce(jsonResponse({ error: 'PP_PROOF_REQUIRED' }, 403))
       .mockResolvedValueOnce(jsonResponse({ error: 'PP_PROOF_REQUIRED' }, 403));
@@ -140,7 +140,7 @@ describe('syncGroupMemberships', () => {
     expect(consumed).toEqual([]);
   });
 
-  it('memecah >200 token jadi batch dan menggeser indeks membership', async () => {
+  it('splits >200 tokens into batches and shifts the membership index', async () => {
     const tokens = Array.from({ length: 201 }, (_, i) => `TOK-${i}`);
     const bodies: string[][] = [];
     fetchMock.mockImplementation(async (_url, init) => {
@@ -166,7 +166,7 @@ describe('syncGroupMemberships', () => {
     expect(result.truncated).toBe(false);
   });
 
-  it('mengembalikan batch yang berhasil bila batch berikutnya gagal', async () => {
+  it('returns the successful batches when a later batch fails', async () => {
     const tokens = Array.from({ length: 201 }, (_, i) => `TOK-${i}`);
     fetchMock
       .mockImplementationOnce(async (_url, init) => {

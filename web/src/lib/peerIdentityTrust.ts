@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { getKvStore } from './storage/appKv';
@@ -20,7 +20,7 @@ function emitKtVerdict(peerId: string): void {
     try {
       listener(peerId);
     } catch (error) {
-      console.warn('[PeerIdentityTrust] Listener verdict KT gagal:', error);
+      console.warn('[PeerIdentityTrust] KT verdict listener failed:', error);
     }
   }
 }
@@ -76,7 +76,7 @@ async function loadMap(): Promise<Record<string, PeerIdentityTrust>> {
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
     return parsed as Record<string, PeerIdentityTrust>;
   } catch (e) {
-    console.warn('[PeerIdentityTrust] Gagal membaca pin identitas (fail-open, tanpa pin):', e);
+    console.warn('[PeerIdentityTrust] Failed to read the identity pin (fail-open, no pin):', e);
     return {};
   }
 }
@@ -85,7 +85,7 @@ async function saveMap(map: Record<string, PeerIdentityTrust>): Promise<void> {
   try {
     await (await getKvStore()).put({ key: KV_KEY, value: await encryptValueAtRest(JSON.stringify(map)) });
   } catch (e) {
-    console.error('[PeerIdentityTrust] Gagal menyimpan pin identitas:', e);
+    console.error('[PeerIdentityTrust] Failed to save the identity pin:', e);
   }
 }
 
@@ -225,7 +225,7 @@ async function checkLog(input: {
       logPqIdentityKey: verdict.logPqIdentityKey,
     };
   } catch (error) {
-    console.warn('[PeerIdentityTrust] Pemeriksaan log KT gagal:', error);
+    console.warn('[PeerIdentityTrust] KT log check failed:', error);
     return { verdict: 'unavailable' };
   }
 }
@@ -241,7 +241,7 @@ async function resolveUsernameFor(input: {
     const resolve = input.resolveUsername ?? (await import('@lib/ktSubject')).resolvePeerUsername;
     return await resolve(input.peerId);
   } catch (error) {
-    console.warn('[PeerIdentityTrust] Gagal menurunkan username peer untuk log KT:', error);
+    console.warn('[PeerIdentityTrust] Failed to derive the peer username for the KT log:', error);
     return undefined;
   }
 }
@@ -348,7 +348,7 @@ export async function clearPeerIdentityTrust(): Promise<void> {
     try {
       await (await getKvStore()).delete(KV_KEY);
     } catch (e) {
-      console.warn('[PeerIdentityTrust] Gagal menghapus pin identitas:', e);
+      console.warn('[PeerIdentityTrust] Failed to delete the identity pin:', e);
     }
   });
 }

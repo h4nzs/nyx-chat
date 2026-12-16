@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import { defineConfig, devices } from '@playwright/test';
 import crypto from 'node:crypto';
@@ -51,7 +51,7 @@ function ohttpTestKeys(): { privateKey: string; publicKey: string } {
   const privateJwk = privateKey.export({ format: 'jwk' }) as { d?: string };
   const publicJwk = publicKey.export({ format: 'jwk' }) as { x?: string; y?: string };
   if (!privateJwk.d || !publicJwk.x || !publicJwk.y) {
-    throw new Error('OHTTP E2E: gagal mengekspor kunci P-256');
+    throw new Error('OHTTP E2E: failed to export the P-256 key');
   }
   const x = Buffer.from(publicJwk.x, 'base64url');
   const y = Buffer.from(publicJwk.y, 'base64url');

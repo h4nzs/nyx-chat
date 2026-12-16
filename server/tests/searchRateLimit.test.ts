@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { test } from 'node:test';
@@ -16,22 +16,22 @@ function fakeRequest(userId?: string, ip = '203.0.113.9'): Request {
   } as unknown as Request;
 }
 
-test('[docs/35 Fase 4] searchRateKey: per akun, memakai HMAC bukan userId mentah', () => {
+test('[docs/35 Phase 4] searchRateKey: per account, uses HMAC not raw userId', () => {
   const key = searchRateKey(fakeRequest('user-1'));
   assert.equal(key, identityTag('user-1'));
-  assert.equal(key.includes('user-1'), false, 'userId mentah tidak boleh muncul di key Redis');
+  assert.equal(key.includes('user-1'), false, 'raw userId must not appear in the Redis key');
   assert.match(key, /^[a-f0-9]{64}$/);
 });
 
-test('[docs/35 Fase 4] searchRateKey: akun berbeda → kunci berbeda walau IP sama', () => {
+test('[docs/35 Phase 4] searchRateKey: different accounts → different keys even with the same IP', () => {
   const a = searchRateKey(fakeRequest('user-1'));
   const b = searchRateKey(fakeRequest('user-2'));
   assert.notEqual(a, b);
 });
 
-test('[docs/35 Fase 4] searchRateKey: tanpa akun → tag IP (bukan alamat mentah)', () => {
+test('[docs/35 Phase 4] searchRateKey: no account → IP tag (not the raw address)', () => {
   const req = fakeRequest(undefined);
   const key = searchRateKey(req);
   assert.equal(key, clientIpTag(req));
-  assert.equal(key.includes('203.0.113.9'), false, 'IP mentah tidak boleh muncul di key Redis');
+  assert.equal(key.includes('203.0.113.9'), false, 'raw IP must not appear in the Redis key');
 });

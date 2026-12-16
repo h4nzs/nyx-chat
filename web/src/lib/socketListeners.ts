@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import {transportClient} from './transportClient';
 import { useMessageStore } from '../store/message';
@@ -78,7 +78,7 @@ export async function doSyncMessages() {
           }, 5000);
         }
       } else {
-        console.warn(`[Offline Sync] Batas ${MAX_SYNC_FAILURE_RETRIES} retry gagal tercapai — menunggu reconnect berikutnya.`);
+        console.warn(`[Offline Sync] Limit of ${MAX_SYNC_FAILURE_RETRIES} failed retries reached — waiting for the next reconnect.`);
       }
     } else {
       syncCompleted = true;
@@ -136,7 +136,7 @@ export function initSocketListeners() {
   });
 
   transportClient.on('connect_error', (message) => {
-    console.warn(`[Transport] Realtime tidak terautentikasi: ${message}`);
+    console.warn(`[Transport] Realtime is not authenticated: ${message}`);
     useConnectionStore.setState({ status: 'disconnected' });
   });
 
@@ -220,7 +220,7 @@ export function initSocketListeners() {
       .find((conversation) => conversation.id === data.conversationId)?.isGroup === true;
     void import('@lib/deliveryReceipts')
       .then((module) => module.applyIncomingReceipt(data, isGroup))
-      .catch((error: unknown) => console.warn('[Receipt] batch ditolak:', error));
+      .catch((error: unknown) => console.warn('[Receipt] batch rejected:', error));
   });
 
   transportClient.on('conversation:new', (conversation: Conversation) => {
@@ -228,7 +228,7 @@ export function initSocketListeners() {
     if (!conversation.isGroup && conversation.participants?.length) {
       void import('@lib/contactStore')
         .then(({ seedContactsFromConversation }) => seedContactsFromConversation(conversation))
-        .catch((e) => console.warn('[ContactStore] Seed dari conversation:new gagal:', e));
+        .catch((e) => console.warn('[ContactStore] Seed from conversation:new failed:', e));
     }
   });
 
@@ -276,7 +276,7 @@ export function initSocketListeners() {
      if ((auth.loginGeneration ?? 0) > connectionLoginGeneration) return;
      const localDeviceId = typeof localStorage !== 'undefined' ? localStorage.getItem('deviceId') : null;
      if (!isForceLogoutForThisDevice(data?.deviceId, localDeviceId)) {
-       console.info('[Auth] force_logout untuk device lain diabaikan');
+       console.info('[Auth] force_logout for another device ignored');
        return;
      }
      const { logout } = auth;
@@ -302,7 +302,7 @@ export function initSocketListeners() {
     const { conversationId, sessionId, requesterId, requesterPqPublicKey } = data ?? {};
     if (typeof conversationId !== 'string' || typeof sessionId !== 'string' || typeof requesterId !== 'string') return;
     if (typeof requesterPqPublicKey !== 'string') {
-      console.warn('[Session] Permintaan kunci tanpa PQ public key peminta — dilewati.');
+      console.warn('[Session] Key request without the requester PQ public key — skipped.');
       return;
     }
     import('../utils/crypto')
@@ -328,7 +328,7 @@ export function initSocketListeners() {
     if (!roomId) {
       const onlySession = sessionIds.length === 1 ? sessionIds[0] : undefined;
       if (onlySession === undefined) {
-        console.warn(`[Burner] Pesan tanpa roomId & ${sessionIds.length} sesi aktif — di-drop (routing ambigu).`);
+        console.warn(`[Burner] Message without roomId & ${sessionIds.length} active sessions — dropped (ambiguous routing).`);
         return;
       }
       roomId = onlySession;

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 export const SPQR_RATCHET_WIRE_VERSION = 2;
@@ -31,15 +31,15 @@ export function parseSpqrHeader(raw: unknown): SpqrDrHeader | null {
 }
 
 export function buildSpqrHeader(input: { frames: Uint8Array[] }): SpqrDrHeader {
-  if (input.frames.length === 0) throw new Error('spqr-wire: tidak ada frame braid');
+  if (input.frames.length === 0) throw new Error('spqr-wire: no braid frame');
   if (input.frames.length > SPQR_MAX_FRAMES_PER_MESSAGE) {
-    throw new Error(`spqr-wire: terlalu banyak frame (${input.frames.length})`);
+    throw new Error(`spqr-wire: too many frames (${input.frames.length})`);
   }
   const b = input.frames.map((frame) => {
-    if (frame.length === 0) throw new Error('spqr-wire: frame kosong');
+    if (frame.length === 0) throw new Error('spqr-wire: frame is empty');
     const encoded = base64UrlFromBytes(frame);
     if (encoded.length > SPQR_MAX_FRAME_B64_CHARS) {
-      throw new Error(`spqr-wire: frame terlalu besar (${encoded.length} karakter)`);
+      throw new Error(`spqr-wire: frame is too large (${encoded.length} characters)`);
     }
     return encoded;
   });

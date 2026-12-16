@@ -2,7 +2,7 @@
 
 This stack powers **all** NYX services with the same topology as
 deployment: web (Vite dev or production bundle, see *Web mode* below) on
-belakang nginx, API, **relay WSS (`nyx-relay`)
+behind nginx, the API, and the **WSS relay (`nyx-relay`)
 separate process and three OHTTP relays (one common path + one per share PIR)**,
 sidecar WebTransport (QUIC/UDP), two XOR-PIR sidecars, the KT v2 log + auditor,
 Postgres, Redis, and coturn. API
@@ -33,7 +33,7 @@ Without it `${SIM_*}` falls to compose's default `not-for-prod`: JWT sidecar
 ≠ JWT API, WebTransport cert hash is empty, missing PIR manifest key, and token
 PIR admin is different. The stack remains "alive", but WebTransport/PIR silently turns off.
 
-Split-origin profile (meniru `app.*` / `api.*` produksi, docs/10 §10.20):
+Split-origin profile (mimicking `app.*` / `api.*` production, docs/10 §10.20):
 
 ```bash
 SIM_SPLIT_ORIGIN=1 bash scripts/sim/up.sh   # app.localhost:8080, api.localhost:8081
@@ -80,7 +80,7 @@ calculate the certificate pin before `build web`. Consequences to keep in mind:
 - **browser state is bound to the account, not to the stack.** Vault SQLite/IndexedDB
   sealed with account `masterSeed`. If the stack is rebuilt (DB is empty)
   or you change mode/account on the same origin, the old line won't work
-decrypted (`Kunci database SQLite tidak dapat dibuka`, `ciphertext cannot be decrypted using that key`) and the pre-key bundle failed to upload. Before
+decrypted (`Cannot open the SQLite database`, `ciphertext cannot be decrypted using that key`) and the pre-key bundle failed to upload. Before
   register a new account, delete site data `localhost:8080` (IndexedDB, OPFS,
   localStorage, sessionStorage, service worker, cookie) or use
   clean profile/incognito.
@@ -94,7 +94,7 @@ host log" and "PIR A ≠ PIR B" cannot disappear silently when compose is change
 | `nyx.host` | Service |
 |---|---|
 | `core` | postgres (primary), pgbouncer + exporter, redis (master), redis-ha (HAProxy), sentinel-a, migrate, server (API), relay (WSS `:4001`), web, edge (nginx) |
-| `core-b` | postgres-b (streaming standby), redis-b (Redis replica), sentinel-b, server-b (API kedua) |
+| `core-b` | postgres-b (streaming standby), redis-b (Redis replica), sentinel-b, server-b (second API) |
 | `edge` | sidecar WebTransport, ohttp-relay, ohttp-relay-a, coturn |
 | `kt` | kt-init, kt-query (log KT + snapshot), sentinel-c (odd quorum member outside the two DB hosts) |
 | `pir-a` | pir-a |
@@ -173,7 +173,7 @@ published to the host on a regular `up.sh`. The client reaches the WSS relay via
 
 ## Network limits
 
-- `edge` — web, API, relay WSS, relay OHTTP umum/A/B, sidecar, coturn (ingress nginx).
+- `edge` — web, API, relay WSS, general/A/B OHTTP relays, sidecar, coturn (ingress nginx).
 - `appnet` (internal) — API ↔ relay OHTTP ↔ PIR ↔ KT.
 - `data` (internal) — Postgres/Redis; only API, WSS relay, and sidecar.
 - `split` (profile `SIM_SPLIT_ORIGIN=1`) — nginx exposes two server blocks:
@@ -232,7 +232,7 @@ published to the host on a regular `up.sh`. The client reaches the WSS relay via
 
 `scripts/sim/e2e.sh` uses `web/playwright.stack.config.ts`:
 
-- project `chrome` (WebTransport/QUIC nyata), `workers: 1`;
+- project `chrome` (real WebTransport/QUIC), `workers: 1`;
 - no `webServer` — page served Vite dev in container `web`
   (nginx stack proxies `/`); API, coturn, WebTransport, OHTTP, PIR, and KT
   is a real service on the Compose network;

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { Helmet } from 'react-helmet-async';
@@ -12,7 +12,7 @@ interface SEOProps {
 
 export default function SEO({ title, description, canonicalUrl, schemaMarkup }: SEOProps) {
   const fullTitle = title === 'NYX' ? 'NYX \u2014 Secure & Private Messaging' : `${title} | NYX`;
-  const domain = 'https://nyx-app.my.id';
+  const domain = 'https://nyx.example';
   const fullCanonical = `${domain}${canonicalUrl}`;
   const defaultImage = `${domain}/normal-desktop-dark.png`;
 

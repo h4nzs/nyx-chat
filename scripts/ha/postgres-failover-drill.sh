@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copyright (c) 2026 [han]. All rights reserved.
+# Copyright (c) 2026 Dehan Amada. All rights reserved.
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # PostgreSQL failover drill with a REAL Patroni cluster.
@@ -27,7 +27,7 @@ fail() { echo "❌ $*" >&2; exit 1; }
 cleanup() {
   local status=$?
   if [[ $status -ne 0 ]]; then
-    echo "— log terakhir (untuk diagnosis) —" >&2
+    echo "— last logs (for diagnosis) —" >&2
     "${COMPOSE[@]}" logs --tail=80 >&2 || true
   fi
   "${COMPOSE[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
@@ -83,57 +83,57 @@ wait_role() {
   done
 }
 
-log "menyalakan dua node Patroni + etcd"
+log "starting two Patroni nodes + etcd"
 "${COMPOSE[@]}" up -d --build
 
-log "menunggu leader pertama"
+log "waiting for the first leader"
 FIRST_PORT="$(wait_leader_except '' || true)"
-[[ -n "$FIRST_PORT" ]] || fail "tidak ada leader setelah ${DEADLINE}s"
+[[ -n "$FIRST_PORT" ]] || fail "no leader after ${DEADLINE}s"
 FIRST_SVC="$(svc_for_port "$FIRST_PORT")"
 OTHER_SVC="$([[ "$FIRST_SVC" == "patroni-a" ]] && echo patroni-b || echo patroni-a)"
 OTHER_PORT="$(port_for "$OTHER_SVC")"
-log "leader awal: $FIRST_SVC (REST :$FIRST_PORT)"
+log "initial leader: $FIRST_SVC (REST :$FIRST_PORT)"
 
-wait_role "$OTHER_PORT" replica || fail "node kedua tidak menjadi replica"
-log "replica awal: $OTHER_SVC"
+wait_role "$OTHER_PORT" replica || fail "the second node did not become a replica"
+log "initial replica: $OTHER_SVC"
 
 psql_svc "$FIRST_SVC" "create table if not exists ha_drill (id int primary key, note text); insert into ha_drill (id, note) values (1, 'before-failover') on conflict (id) do update set note = excluded.note;" >/dev/null
-log "baris 1 ditulis di $FIRST_SVC"
+log "row 1 written on $FIRST_SVC"
 
 started=$(date +%s)
 while [[ "$(psql_svc "$OTHER_SVC" "select count(*) from ha_drill where id = 1;" | tr -d '[:space:]')" != "1" ]]; do
-  (( $(date +%s) - started < DEADLINE )) || fail "replica tidak menerima baris 1"
+  (( $(date +%s) - started < DEADLINE )) || fail "replica did not receive row 1"
   sleep 1
 done
 
-log "menghentikan leader $FIRST_SVC (simulasi host mati)"
+log "stopping leader $FIRST_SVC (simulated host failure)"
 "${COMPOSE[@]}" stop "$FIRST_SVC" >/dev/null
 
 NEW_PORT="$(wait_leader_except "$FIRST_PORT" || true)"
-[[ -n "$NEW_PORT" ]] || fail "tidak ada promosi setelah leader berhenti"
+[[ -n "$NEW_PORT" ]] || fail "no promotion after the leader stopped"
 NEW_SVC="$(svc_for_port "$NEW_PORT")"
-log "leader baru: $NEW_SVC (REST :$NEW_PORT)"
+log "new leader: $NEW_SVC (REST :$NEW_PORT)"
 
 psql_svc "$NEW_SVC" "insert into ha_drill (id, note) values (2, 'after-failover');" >/dev/null
-log "baris 2 ditulis di primary baru"
+log "row 2 written on the new primary"
 
-log "menghidupkan kembali host lama ($FIRST_SVC)"
+log "bringing the old host back up ($FIRST_SVC)"
 "${COMPOSE[@]}" start "$FIRST_SVC" >/dev/null
-wait_role "$FIRST_PORT" replica || fail "host lama tidak rejoined sebagai replica (pg_rewind?)"
+wait_role "$FIRST_PORT" replica || fail "old host did not rejoin as a replica (pg_rewind?)"
 
 # Wait for catch-up, then check both rows on both sides.
 started=$(date +%s)
 while [[ "$(psql_svc "$FIRST_SVC" "select count(*) from ha_drill;" | tr -d '[:space:]')" != "2" ]]; do
-  (( $(date +%s) - started < DEADLINE )) || fail "replica lama tidak mengejar baris 2"
+  (( $(date +%s) - started < DEADLINE )) || fail "old replica did not catch up to row 2"
   sleep 1
 done
 
 for svc in "$NEW_SVC" "$FIRST_SVC"; do
   count="$(psql_svc "$svc" "select count(*) from ha_drill;" | tr -d '[:space:]')"
-  [[ "$count" == "2" ]] || fail "$svc hanya punya $count baris (harus 2)"
+  [[ "$count" == "2" ]] || fail "$svc has only $count rows (must be 2)"
 done
 
-log "RPO terpenuhi: baris sebelum failover tidak hilang, baris sesudahnya juga ada"
-log "host lama rejoined sebagai replica"
+log "RPO met: rows before the failover are not lost, and the rows after it exist too"
+log "old host rejoined as a replica"
 echo
 echo "🎉 Drill failover lulus (REST $FIRST_PORT → $NEW_PORT, pg_rewind + catch-up)."

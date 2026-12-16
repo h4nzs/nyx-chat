@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect } from 'vitest';
@@ -18,7 +18,7 @@ function bytes(length: number, fill: number): Uint8Array {
 }
 
 describe('pqSeal v2 (X-Wing-only sealed box)', () => {
-  it('round-trip serialize/deserialize tanpa kehilangan byte', () => {
+  it('serialize/deserialize round-trip without losing bytes', () => {
     const ciphertext = bytes(PQ_SEAL_V2_CT_BYTES, 0x11);
     const nonce = bytes(PQ_SEAL_V2_NONCE_BYTES, 0x22);
     const sealed = bytes(48, 0x33);
@@ -34,7 +34,7 @@ describe('pqSeal v2 (X-Wing-only sealed box)', () => {
     expect(parsed.sealed).toEqual(sealed);
   });
 
-  it('isPqSealV2 menerima envelope v2 dan menolak buffer pendek/non-magic', () => {
+  it('isPqSealV2 accepts a v2 envelope and rejects short/non-magic buffers', () => {
     const envelope = serializePqSealV2({
       ciphertext: bytes(PQ_SEAL_V2_CT_BYTES, 0x01),
       nonce: bytes(PQ_SEAL_V2_NONCE_BYTES, 0x02),
@@ -49,7 +49,7 @@ describe('pqSeal v2 (X-Wing-only sealed box)', () => {
     expect(isPqSealV2(new Uint8Array(PQ_SEAL_V2_MIN_BYTES - 1))).toBe(false);
   });
 
-  it('menolak ciphertext/nonce dengan panjang salah saat serialisasi', () => {
+  it('rejects ciphertext/nonce with the wrong length at serialization', () => {
     expect(() =>
       serializePqSealV2({ ciphertext: bytes(PQ_SEAL_V2_CT_BYTES - 1, 0), nonce: bytes(24, 0), sealed: bytes(16, 0) })
     ).toThrow();
@@ -61,7 +61,7 @@ describe('pqSeal v2 (X-Wing-only sealed box)', () => {
     ).toThrow();
   });
 
-  it('deserializePqSealV2 menolak buffer pendek dan magic salah', () => {
+  it('deserializePqSealV2 rejects short buffers and wrong magic', () => {
     expect(() => deserializePqSealV2(new Uint8Array(PQ_SEAL_V2_MIN_BYTES - 1))).toThrow();
     const wrongMagic = serializePqSealV2({
       ciphertext: bytes(PQ_SEAL_V2_CT_BYTES, 0),

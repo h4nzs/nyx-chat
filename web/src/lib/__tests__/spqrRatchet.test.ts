@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect, beforeAll } from 'vitest';
@@ -43,14 +43,14 @@ beforeAll(() => {
 const withSkip = HAS_WASM ? describe : describe.skip;
 if (!HAS_WASM) {
   describe('artefak spqr.wasm', () => {
-    it('packages/spqr-wasm/dist/spqr.wasm wajib ada — suite kripto v2 tidak boleh di-skip diam-diam', () => {
+    it('packages/spqr-wasm/dist/spqr.wasm must exist — the v2 crypto suite must not be skipped silently', () => {
       expect(HAS_WASM).toBe(true);
     });
   });
 }
 
-withSkip('spqr wasm: modul & ABI', () => {
-  it('modul tanpa import dan mengekspor seluruh ABI', () => {
+withSkip('spqr wasm: module & ABI', () => {
+  it('module has no imports and exports the whole ABI', () => {
     const module = new WebAssembly.Module(wasmBytes);
     expect(WebAssembly.Module.imports(module)).toEqual([]);
 
@@ -71,14 +71,14 @@ withSkip('spqr wasm: modul & ABI', () => {
     }
   });
 
-  it('state kosong & state awal berbeda', () => {
+  it('empty state and initial state differ', () => {
     const empty = ratchet.emptyState();
     const initial = ratchet.initialState({ authKey: AUTH_KEY, direction: 'A2B' });
     expect(empty.length).toBeGreaterThanOrEqual(0);
     expect(initial.length).toBeGreaterThan(empty.length);
   });
 
-  it('negosiasi versi selesai setelah pertukaran pertama', () => {
+  it('version negotiation finishes after the first exchange', () => {
     const sender = instantiateSpqrRatchet(wasmBytes);
     const receiver = instantiateSpqrRatchet(wasmBytes);
 
@@ -98,7 +98,7 @@ withSkip('spqr wasm: modul & ABI', () => {
 });
 
 withSkip('spqr wasm: ratchet', () => {
-  it('send/recv: kesepakatan message key dan state yang maju', () => {
+  it('send/recv: message key agreement and state advance', () => {
     const alice = instantiateSpqrRatchet(wasmBytes);
     const bob = instantiateSpqrRatchet(wasmBytes);
 
@@ -127,7 +127,7 @@ withSkip('spqr wasm: ratchet', () => {
     expect(third.key).not.toEqual(first.key);
   });
 
-  it('entropi dari host: sumber tetap → pesan deterministik', () => {
+  it('entropy from host: fixed source → deterministic messages', () => {
     const fixed = new Uint8Array(128).fill(0x5a);
     const a = instantiateSpqrRatchet(wasmBytes, { randomBytes: () => fixed });
     const b = instantiateSpqrRatchet(wasmBytes, { randomBytes: () => fixed });
@@ -142,7 +142,7 @@ withSkip('spqr wasm: ratchet', () => {
     expect(sendA.state).toEqual(sendB.state);
   });
 
-  it('entropi kurang → SpqrError(4), bukan trap', () => {
+  it('insufficient entropy → SpqrError(4), not a trap', () => {
     const stingy = instantiateSpqrRatchet(wasmBytes, {
       entropyBytes: 64,
       randomBytes: () => new Uint8Array(8),
@@ -152,13 +152,13 @@ withSkip('spqr wasm: ratchet', () => {
     expect(() => stingy.send(state)).toThrow(SpqrError);
     try {
       stingy.send(state);
-      throw new Error('seharusnya melempar');
+      throw new Error('should have thrown');
     } catch (error) {
       expect((error as SpqrError).code).toBe(SPQR_ERR_ENTROPY);
     }
   });
 
-  it('kehilangan 1..N−1 pesan: pesan berikutnya tetap sepakat & ratchet menyembuhkan', () => {
+  it('losing 1..N−1 messages: the next message still agrees & the ratchet heals', () => {
     const N = 8;
 
     for (let drop = 1; drop < N; drop++) {
@@ -190,7 +190,7 @@ withSkip('spqr wasm: ratchet', () => {
     }
   });
 
-  it('pengiriman keluar urutan: key tiap pesan tetap sama (skipped key)', () => {
+  it('out-of-order sending: each message\'s key stays the same (skipped key)', () => {
     const alice = instantiateSpqrRatchet(wasmBytes, { randomBytes: seededRandomBytes(0x00c0ffee) });
     const bob = instantiateSpqrRatchet(wasmBytes, { randomBytes: seededRandomBytes(0xfeedface) });
 
@@ -217,7 +217,7 @@ withSkip('spqr wasm: ratchet', () => {
     }
   });
 
-  it('kehilangan dua arah bergantian: state tetap sinkron', () => {
+  it('alternating losses in both directions: state stays in sync', () => {
     const alice = instantiateSpqrRatchet(wasmBytes, { randomBytes: seededRandomBytes(0x1a2b3c4d) });
     const bob = instantiateSpqrRatchet(wasmBytes, { randomBytes: seededRandomBytes(0x4d3c2b1a) });
 
@@ -249,7 +249,7 @@ withSkip('spqr wasm: ratchet', () => {
     expect(normalRecv.key).toEqual(normal.key);
   });
 
-  it('input acak tidak merusak instance (fuzz + instance tetap bisa dipakai)', () => {
+  it('random input does not break the instance (fuzz + instance still usable)', () => {
     const victim = instantiateSpqrRatchet(wasmBytes);
     let failures = 0;
 

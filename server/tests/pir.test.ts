@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { test } from 'node:test';
@@ -88,17 +88,17 @@ function envFor(config: PirConfig, env: NodeJS.ProcessEnv = {}): NodeJS.ProcessE
   };
 }
 
-test('PIR config: mati secara default, dan hidup tanpa dua server = gagal boot', () => {
+test('PIR config: off by default, and on without two servers = boot failure', () => {
   assert.equal(isPirEnabled({}), false);
   assert.equal(loadPirConfig({}), null);
   assert.throws(() => loadPirConfig({ PIR_ENABLED: '1' }), /PIR_SERVERS/);
 
   const config = baseConfig();
   const one = { ...config, servers: [config.servers[0]!] };
-  assert.throws(() => loadPirConfig(envFor(one)), /minimal 2 server/);
+  assert.throws(() => loadPirConfig(envFor(one)), /needs at least 2 servers/);
 });
 
-test('PIR config: URL sidecar dibatasi (loopback http atau https)', () => {
+test('PIR config: sidecar URLs are limited (loopback http or https)', () => {
   const config = baseConfig();
   const ok = loadPirConfig(envFor(config, { PIR_RECORD_BYTES: '4096' }));
   assert.ok(ok);
@@ -123,7 +123,7 @@ test('PIR config: URL sidecar dibatasi (loopback http atau https)', () => {
       { id: 'b', url: 'http://pir-b:9471' },
     ],
   });
-  assert.throws(() => loadPirConfig(envFor(insecure)), /non-loopback harus https/);
+  assert.throws(() => loadPirConfig(envFor(insecure)), /must be https/);
   assert.ok(loadPirConfig(envFor(insecure, { PIR_ALLOW_INSECURE_HTTP: '1' })));
 
   for (const url of [
@@ -137,13 +137,13 @@ test('PIR config: URL sidecar dibatasi (loopback http atau https)', () => {
   }
 });
 
-test('PIR config: kunci manifest wajib untuk setiap server dan harus ML-DSA-65', () => {
+test('PIR config: manifest key required for every server and must be ML-DSA-65', () => {
   const config = baseConfig();
   const missing = envFor(config);
   const keys = JSON.parse(missing.PIR_MANIFEST_KEYS!) as Record<string, string>;
   delete keys.b;
   missing.PIR_MANIFEST_KEYS = JSON.stringify(keys);
-  assert.throws(() => loadPirConfig(missing), /kunci manifest untuk server b tidak ada/);
+  assert.throws(() => loadPirConfig(missing), /no manifest key for server b/);
 
   const short = envFor(config);
   const shortKeys = JSON.parse(short.PIR_MANIFEST_KEYS!) as Record<string, string>;
@@ -155,7 +155,7 @@ test('PIR config: kunci manifest wajib untuk setiap server dan harus ML-DSA-65',
   const duplicateKeys = JSON.parse(duplicate.PIR_MANIFEST_KEYS!) as Record<string, string>;
   duplicateKeys.b = duplicateKeys.a;
   duplicate.PIR_MANIFEST_KEYS = JSON.stringify(duplicateKeys);
-  assert.throws(() => loadPirConfig(duplicate), /sama dengan server a/);
+  assert.throws(() => loadPirConfig(duplicate), /equals server a/);
 
   const noSigning = envFor(config);
   delete noSigning.PIR_SIGNING_KEYS;
@@ -165,7 +165,7 @@ test('PIR config: kunci manifest wajib untuk setiap server dan harus ML-DSA-65',
   assert.throws(() => loadPirConfig(badSuite), /PIR_SUITE/);
 });
 
-test('PIR config: findPirServer hanya menerima id yang terdaftar', () => {
+test('PIR config: findPirServer only accepts registered ids', () => {
   const config = baseConfig();
   assert.equal(findPirServer(config, 'b')?.url, 'http://127.0.0.1:9471');
   assert.equal(findPirServer(config, 'z'), null);
@@ -192,7 +192,7 @@ async function startRouter(
   };
 }
 
-test('PIR manifest: diteruskan hanya setelah tanda tangan kunci ter-pin valid', async (t) => {
+test('PIR manifest: forwarded only after a valid pinned-key signature', async (t) => {
   const payload = { manifest: manifest(), signature: signPirManifest(manifest(), KEY_A) };
   let upstreamUrl = '';
   const app = await startRouter(baseConfig(), async (input) => {
@@ -213,7 +213,7 @@ test('PIR manifest: diteruskan hanya setelah tanda tangan kunci ter-pin valid', 
   assert.equal(body.signature, payload.signature);
 });
 
-test('PIR manifest: tanda tangan salah atau server tak dikenal ditolak', async (t) => {
+test('PIR manifest: wrong signature or unknown server rejected', async (t) => {
   const app = await startRouter(
     baseConfig(),
     async () => {
@@ -262,7 +262,7 @@ test('PIR manifest: tanda tangan salah atau server tak dikenal ditolak', async (
   assert.deepEqual(await summary.json(), { shardCount: 2, epoch: 1, suite: 'xor-pir-v1' });
 });
 
-test('PIR manifest: sidecar 404/500 dan fetch gagal dipetakan tanpa bocor detail', async (t) => {
+test('PIR manifest: sidecar 404/500 and fetch failures mapped without leaking details', async (t) => {
   const notFound = await startRouter(
     baseConfig(),
     async () => new Response('{}', { status: 404 }),
@@ -290,7 +290,7 @@ test('PIR manifest: sidecar 404/500 dan fetch gagal dipetakan tanpa bocor detail
   assert.deepEqual(await failed.json(), { error: 'PIR_UNAVAILABLE' });
 });
 
-test('PIR query: diteruskan opaque ke server yang diminta saja', async (t) => {
+test('PIR query: forwarded opaquely to the requested server only', async (t) => {
   const calls: string[] = [];
   const app = await startRouter(baseConfig(), async (input, init) => {
     calls.push(String(input));
@@ -315,7 +315,7 @@ test('PIR query: diteruskan opaque ke server yang diminta saja', async (t) => {
   assert.deepEqual(calls, ['http://127.0.0.1:9471/query?shard=1']);
 });
 
-test('PIR query: body kosong, shard hilang, dan penolakan sidecar dipetakan', async (t) => {
+test('PIR query: empty body, missing shard, and sidecar rejections are mapped', async (t) => {
   const app = await startRouter(
     baseConfig(),
     async () => new Response('{"error":"PIR_SHARE_INVALID"}', { status: 400 }),

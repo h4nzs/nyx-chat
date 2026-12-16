@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Usage: node ops/cloudflare/worker/build.mjs
@@ -10,14 +10,14 @@ import { createHash } from 'node:crypto';
 const statusUrl = process.env.STATUS_URL ?? '';
 let html = readFileSync(new URL('./src/fallback.html', import.meta.url), 'utf8');
 if (statusUrl) {
-  if (!/^https:\/\//.test(statusUrl)) throw new Error('STATUS_URL harus diawali https://');
+  if (!/^https:\/\//.test(statusUrl)) throw new Error('STATUS_URL must start with https://');
   html = html.replace('href="__STATUS_URL__"', `href="${statusUrl.replace(/"/g, '&quot;')}"`);
 }
 
 const sha = (s) => createHash('sha256').update(s, 'utf8').digest('base64');
 const one = (tag) => {
   const found = [...html.matchAll(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`, 'g'))];
-  if (!found.length) throw new Error(`<${tag}> tidak ditemukan`);
+  if (!found.length) throw new Error(`<${tag}> not found`);
   return found[0][1];
 };
 const styleHash = sha(one('style'));

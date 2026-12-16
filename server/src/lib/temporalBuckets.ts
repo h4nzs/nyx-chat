@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import {
@@ -78,24 +78,24 @@ export const DERIVED_TIME_MODELS = ['Message', 'Story', 'ReceiptBatch'] as const
 
 export const TEMPORAL_EXCEPTIONS: Record<string, Record<string, string>> = {
   RefreshToken: {
-    expiresAt: 'masa berlaku token: harus tepat createdAt + TTL, kalau tidak sesi kedaluwarsa tidak konsisten dengan cookie',
+    expiresAt: 'token expiry: must be exactly createdAt + TTL, otherwise the session expiry is inconsistent with the cookie',
   },
   SessionKey: {
-    expiresAt: 'masa berlaku kunci sesi: sama seperti RefreshToken.expiresAt',
+    expiresAt: 'session key expiry: same as RefreshToken.expiresAt',
   },
   Conversation: {
-    groupTokenExpiresAt: 'diturunkan dari waktu rotasi era + TTL; memotongnya memisahkan TTL dari rotasi',
+    groupTokenExpiresAt: 'derived from the era rotation time + TTL; truncating it separates the TTL from rotation',
   },
   Report: {
-    createdAt: 'waktu laporan dipakai operator untuk menindak abuse; pelapor/terlapor tersimpan ter-seal, jadi presisi tidak mengidentifikasi user',
-    expiresAt: 'retention deadline = createdAt + REPORT_RETENTION_DAYS; presisi bukan aktivitas user',
+    createdAt: 'report time is used by the operator to act on abuse; reporter/reported are stored sealed, so the precision does not identify a user',
+    expiresAt: 'retention deadline = createdAt + REPORT_RETENTION_DAYS; the precision is not user activity',
   },
   DeletedAccount: {
-    deletedAt: 'penanda waktu hapus akun; hanya blind index yang disimpan',
-    expiresAt: 'batas reservasi username = waktu hapus + TTL; memotongnya mengubah lama blokir',
+    deletedAt: 'account deletion timestamp; only the blind index is stored',
+    expiresAt: 'username reservation limit = deletion time + TTL; truncating it changes how long the block lasts',
   },
   UploadedObject: {
-    deleteAt: 'batas retensi per objek harus sama dengan metadata delete-at yang ditandatangani saat presign; memotongnya mengubah janji retensi ke pengguna',
+    deleteAt: 'per-object retention limit must equal the signed delete-at metadata from presign; truncating it changes the retention promise to users',
   },
 };
 

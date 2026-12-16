@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import fs from 'fs';
@@ -14,7 +14,7 @@ const newVersion = pkg.version;
     // Rewrite with clean formatting (2-space indent)
     fs.writeFileSync(path, JSON.stringify(subPkg, null, 2) + '\n');
 });
-console.log(`✅ Workspaces berhasil disinkronisasi ke versi ${newVersion}!`);
+console.log(`✅ Workspaces synced to version ${newVersion}!`);
 
 // 3. Shields.io format for the README
 const badgeVersion = newVersion.replace(/-/g, '--');
@@ -26,13 +26,13 @@ const badgeRegex = /https:\/\/img\.shields\.io\/badge\/version-(.*?)-blue\?style
 readme = readme.replace(badgeRegex, `https://img.shields.io/badge/version-${badgeVersion}-blue?style=for-the-badge`);
 
 fs.writeFileSync(readmePath, readme);
-console.log(`✅ Badge README.md berhasil di-update ke versi ${newVersion}!`);
+console.log(`✅ README.md badges updated to version ${newVersion}!`);
 
 // 5. STATUS.md carries the version checked by scripts/check-status.mjs
 const statusPath = './STATUS.md';
 const status = fs.readFileSync(statusPath, 'utf8');
 if (!/^- app: .*$/m.test(status)) {
-    throw new Error('STATUS.md: baris "- app: <versi>" tidak ditemukan');
+    throw new Error('STATUS.md: line "- app: <version>" not found');
 }
 fs.writeFileSync(statusPath, status.replace(/^- app: .*$/m, `- app: ${newVersion}`));
-console.log(`✅ STATUS.md berhasil di-update ke versi ${newVersion}!`);
+console.log(`✅ STATUS.md updated to version ${newVersion}!`);

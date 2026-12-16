@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import { Router, Request, Response } from "express";
 
@@ -8,48 +8,48 @@ router.get("/api-catalog", (_req: Request, res: Response) => {
   res.type("application/linkset+json").json({
     linkset: [
       {
-        anchor: "https://api.nyx-app.my.id",
+        anchor: "https://api.nyx.example",
         "service-doc": [
-          { href: "https://nyx-app.my.id/api-docs" }
+          { href: "https://nyx.example/api-docs" }
         ],
         "status": [
-          { href: "https://api.nyx-app.my.id/health" }
+          { href: "https://api.nyx.example/health" }
         ]
       },
       {
-        anchor: "https://api.nyx-app.my.id/api/auth",
+        anchor: "https://api.nyx.example/api/auth",
         "service-doc": [
-          { href: "https://nyx-app.my.id/api-docs" }
+          { href: "https://nyx.example/api-docs" }
         ],
         "status": [
-          { href: "https://api.nyx-app.my.id/health" }
+          { href: "https://api.nyx.example/health" }
         ]
       },
       {
-        anchor: "https://api.nyx-app.my.id/api/users",
+        anchor: "https://api.nyx.example/api/users",
         "service-doc": [
-          { href: "https://nyx-app.my.id/api-docs" }
+          { href: "https://nyx.example/api-docs" }
         ],
         "status": [
-          { href: "https://api.nyx-app.my.id/health" }
+          { href: "https://api.nyx.example/health" }
         ]
       },
       {
-        anchor: "https://api.nyx-app.my.id/api/conversations",
+        anchor: "https://api.nyx.example/api/conversations",
         "service-doc": [
-          { href: "https://nyx-app.my.id/api-docs" }
+          { href: "https://nyx.example/api-docs" }
         ],
         "status": [
-          { href: "https://api.nyx-app.my.id/health" }
+          { href: "https://api.nyx.example/health" }
         ]
       },
       {
-        anchor: "https://api.nyx-app.my.id/api/messages",
+        anchor: "https://api.nyx.example/api/messages",
         "service-doc": [
-          { href: "https://nyx-app.my.id/api-docs" }
+          { href: "https://nyx.example/api-docs" }
         ],
         "status": [
-          { href: "https://api.nyx-app.my.id/health" }
+          { href: "https://api.nyx.example/health" }
         ]
       }
     ]
@@ -58,10 +58,10 @@ router.get("/api-catalog", (_req: Request, res: Response) => {
 
 router.get("/openid-configuration", (_req: Request, res: Response) => {
   res.json({
-    issuer: "https://api.nyx-app.my.id",
-    authorization_endpoint: "https://api.nyx-app.my.id/api/auth/login",
-    token_endpoint: "https://api.nyx-app.my.id/api/auth/refresh",
-    registration_endpoint: "https://api.nyx-app.my.id/api/auth/register",
+    issuer: "https://api.nyx.example",
+    authorization_endpoint: "https://api.nyx.example/api/auth/login",
+    token_endpoint: "https://api.nyx.example/api/auth/refresh",
+    registration_endpoint: "https://api.nyx.example/api/auth/register",
     scopes_supported: ["openid", "profile"],
     response_types_supported: ["token"],
     grant_types_supported: [
@@ -72,30 +72,30 @@ router.get("/openid-configuration", (_req: Request, res: Response) => {
       "client_secret_post"
     ],
     subject_types_supported: ["public"],
-    service_documentation: "https://nyx-app.my.id/api-docs"
+    service_documentation: "https://nyx.example/api-docs"
   });
 });
 
 router.get("/oauth-authorization-server", (_req: Request, res: Response) => {
   res.json({
-    issuer: "https://api.nyx-app.my.id",
-    authorization_endpoint: "https://api.nyx-app.my.id/api/auth/login",
-    token_endpoint: "https://api.nyx-app.my.id/api/auth/refresh",
-    registration_endpoint: "https://api.nyx-app.my.id/api/auth/register",
+    issuer: "https://api.nyx.example",
+    authorization_endpoint: "https://api.nyx.example/api/auth/login",
+    token_endpoint: "https://api.nyx.example/api/auth/refresh",
+    registration_endpoint: "https://api.nyx.example/api/auth/register",
     scopes_supported: ["openid", "profile"],
     response_types_supported: ["token"],
     grant_types_supported: ["password", "refresh_token"],
     token_endpoint_auth_methods_supported: ["client_secret_post"],
     subject_types_supported: ["public"],
-    service_documentation: "https://nyx-app.my.id/api-docs",
+    service_documentation: "https://nyx.example/api-docs",
     agent_auth: {
       skill: "https://isitagentready.com/.well-known/agent-skills/auth-md/SKILL.md",
-      register_uri: "https://app.nyx-app.my.id/register",
+      register_uri: "https://app.nyx.example/register",
       identity_types_supported: ["identity_assertion"],
       identity_assertion: {
         assertion_types_supported: ["verified_email"],
         credential_types_supported: ["urn:ietf:params:oauth:token-type:access_token"],
-        claim_uri: "https://api.nyx-app.my.id/api/users/me"
+        claim_uri: "https://api.nyx.example/api/users/me"
       }
     }
   });
@@ -103,9 +103,9 @@ router.get("/oauth-authorization-server", (_req: Request, res: Response) => {
 
 router.get("/oauth-protected-resource", (_req: Request, res: Response) => {
   res.json({
-    resource: "https://nyx-app.my.id",
+    resource: "https://nyx.example",
     authorization_servers: [
-      "https://api.nyx-app.my.id"
+      "https://api.nyx.example"
     ],
     scopes_supported: [
       "openid",
@@ -115,7 +115,7 @@ router.get("/oauth-protected-resource", (_req: Request, res: Response) => {
       "header",
       "cookie"
     ],
-    resource_documentation: "https://nyx-app.my.id/api-docs"
+    resource_documentation: "https://nyx.example/api-docs"
   });
 });
 
@@ -175,7 +175,7 @@ router.get("/mcp/server-card.json", (_req: Request, res: Response) => {
     },
     authentication: {
       type: "bearer-token",
-      endpoint: "https://api.nyx-app.my.id/api/auth/login"
+      endpoint: "https://api.nyx.example/api/auth/login"
     }
   });
 });

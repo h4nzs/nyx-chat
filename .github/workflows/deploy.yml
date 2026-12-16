@@ -38,7 +38,7 @@ jobs:
           cache: 'pnpm'
           cache-dependency-path: 'pnpm-lock.yaml'
 
-      - name: 🦀 Setup Rust (Untuk WebTransport Sidecar)
+      - name: 🦀 Setup Rust (for WebTransport Sidecar)
         uses: actions-rust-lang/setup-rust-toolchain@v2
 
       # PHASE 1: INSTALL EVERYTHING (ROOT)
@@ -96,7 +96,7 @@ jobs:
           go-version-file: server/kt-query/go.mod
           cache-dependency-path: server/kt-query/go.sum
 
-      - name: 🐹 Build nyx-kt-query-v2 (Go, dari vendor)
+      - name: 🐹 Build nyx-kt-query-v2 (Go, from vendor)
         run: bash server/kt-query/build.sh
 
       # PHASE 5: PACKAGING
@@ -138,13 +138,13 @@ jobs:
           # path. Otherwise the deploy copies a binary to one place while the unit runs
           # another, and the failure only shows up as "nyx-kt-query-v2 failed to start"
           # on the VPS, not here.
-          [ -x server/kt-query/nyx-kt-query-v2 ] || { echo "::error::binary nyx-kt-query-v2 tidak terbangun (build.sh gagal?)"; exit 1; }
-          [ -x server/kt-query/nyx-kt-auditor-v2 ] || { echo "::error::binary nyx-kt-auditor-v2 tidak terbangun (build.sh gagal?)"; exit 1; }
-          [ -x server/kt-query/nyx-kt-v2-init ] || { echo "::error::binary nyx-kt-v2-init tidak terbangun (build.sh gagal?)"; exit 1; }
+          [ -x server/kt-query/nyx-kt-query-v2 ] || { echo "::error::nyx-kt-query-v2 binary was not built (build.sh failed?)"; exit 1; }
+          [ -x server/kt-query/nyx-kt-auditor-v2 ] || { echo "::error::nyx-kt-auditor-v2 binary was not built (build.sh failed?)"; exit 1; }
+          [ -x server/kt-query/nyx-kt-v2-init ] || { echo "::error::nyx-kt-v2-init binary was not built (build.sh failed?)"; exit 1; }
           grep -q 'ExecStart=/root/nyx-app/server/kt-query/nyx-kt-query-v2 ' ops/systemd/nyx-kt-query-v2.service \
-            || { echo "::error::ops/systemd/nyx-kt-query-v2.service tidak menunjuk /root/nyx-app/server/kt-query/nyx-kt-query-v2 — samakan unit dengan langkah deploy"; exit 1; }
+            || { echo "::error::ops/systemd/nyx-kt-query-v2.service does not point at /root/nyx-app/server/kt-query/nyx-kt-query-v2 — align the unit with the deploy step"; exit 1; }
           grep -q 'ExecStart=/root/nyx-app/server/kt-query/nyx-kt-auditor-v2' ops/systemd/nyx-kt-auditor-v2.service \
-            || { echo "::error::ops/systemd/nyx-kt-auditor-v2.service tidak menunjuk /root/nyx-app/server/kt-query/nyx-kt-auditor-v2 — samakan unit dengan langkah deploy"; exit 1; }
+            || { echo "::error::ops/systemd/nyx-kt-auditor-v2.service does not point at /root/nyx-app/server/kt-query/nyx-kt-auditor-v2 — align the unit with the deploy step"; exit 1; }
           mkdir -p deploy_package/server/kt-query
           cp server/kt-query/nyx-kt-query-v2 server/kt-query/nyx-kt-auditor-v2 \
              server/kt-query/nyx-kt-v2-init deploy_package/server/kt-query/
@@ -228,7 +228,7 @@ jobs:
             if [ -f "$TARGET_DIR/.env" ]; then
                 cp $TARGET_DIR/.env $TARGET_DIR/server/.env
             else
-                echo "⚠️ WARNING: File .env server Production tidak ditemukan di root aplikasi! Pastikan DATABASE_URL & JWT_SECRET sudah ada di .env"
+                echo "⚠️ WARNING: server Production .env file not found in the app root! Make sure DATABASE_URL & JWT_SECRET exist in .env"
             fi
             
             # 5. GENERATE THE PRISMA ENGINE + SYNC THE SCHEMA (must run inside server/)
@@ -242,14 +242,14 @@ jobs:
             # is right.
             echo "🗄️ Syncing Prisma schema (additive; failure aborts the deploy)..."
             if ! PRISMA_USER_CONSENT_FOR_DANGEROUS_AI_ACTION="consent for production schema sync via deploy workflow" pnpm exec prisma db push; then
-              echo "::error::prisma db push gagal — skema DB tidak cocok dengan build ini; pm2 TIDAK direstart"
+              echo "::error::prisma db push failed — DB schema does not match this build; pm2 NOT restarted"
               exit 1
             fi
 
             # A successful `db push` is no proof that the column exists. Check
             # information_schema directly for the columns/tables this build uses; do not
             # let a new client discover them through a 500.
-            echo "🔎 Verifikasi skema yang dibutuhkan build ini (fail-closed)..."
+            echo "🔎 Verify the schema required by this build (fail-closed)..."
             # Written INSIDE server/ (not /tmp): ESM resolution of `pg`/`dotenv` follows
             # the file location, not the cwd, so a script in /tmp cannot find the monorepo
             # node_modules.
@@ -259,7 +259,7 @@ jobs:
 
             const raw = process.env.DIRECT_URL || process.env.DATABASE_URL;
             if (!raw) {
-              console.error('::error::DIRECT_URL/DATABASE_URL kosong di server/.env — tidak bisa memverifikasi skema');
+              console.error('::error::DIRECT_URL/DATABASE_URL is empty in server/.env — cannot verify the schema');
               process.exit(1);
             }
             // Same as lib/prisma.ts: the local (VPS) DB stays plaintext, other hosts use
@@ -282,7 +282,7 @@ jobs:
                   [table, column],
                 );
                 if (rows.length === 0) {
-                  console.error(`::error::skema DB tidak cocok: ${table}.${column} tidak ada — deploy dihentikan sebelum pm2 restart`);
+                  console.error(`::error::DB schema mismatch: ${table}.${column} is missing — deploy stopped before pm2 restart`);
                   process.exit(1);
                 }
               }
@@ -316,19 +316,19 @@ jobs:
             # consequence is that config.ts may refuse to boot → pm2 crash-loop, so the
             # secrets are checked FIRST, before the old process is removed. A deploy that
             # fails here does not take the running service down.
-            echo "🔐 Verifikasi rahasia produksi sebelum restart..."
+            echo "🔐 Verify production secrets before restart..."
             node --input-type=module -e "
             import 'dotenv/config';
             const jwt = (process.env.JWT_SECRET || '').trim();
             const csrf = (process.env.CSRF_SECRET || '').trim();
             const cookieDomain = (process.env.COOKIE_DOMAIN || '').trim();
             if (!jwt || jwt === 'dev-secret' || jwt.length < 32) {
-              console.error('::error::JWT_SECRET kosong/placeholder/<32 karakter — NODE_ENV=production akan crash-loop');
+              console.error('::error::JWT_SECRET empty/placeholder/<32 characters — NODE_ENV=production will crash-loop');
               process.exit(1);
             }
-            if (!csrf) console.warn('⚠️  CSRF_SECRET kosong: jatuh ke JWT_SECRET (tidak fail-closed, tapi rahasia terpisah lebih baik).');
-            if (!cookieDomain) console.warn('⚠️  COOKIE_DOMAIN kosong: cookie host-only — gateway realtime di host lain akan menolak sesi.');
-            console.log('✅ JWT_SECRET lolos guard produksi.');
+            if (!csrf) console.warn('⚠️  CSRF_SECRET is empty: falling back to JWT_SECRET (not fail-closed, but a separate secret is better).');
+            if (!cookieDomain) console.warn('⚠️  COOKIE_DOMAIN is empty: host-only cookie — the realtime gateway on another host will reject the session.');
+            console.log('✅ JWT_SECRET passed the production guard.');
             "
             # The check above reads `server/.env` (dotenv, cwd = server/) — the same file
             # the nyx-api process uses after the restart, because step 4 copies
@@ -355,7 +355,7 @@ jobs:
                 --node-args="--max-old-space-size=512" \
                 --cwd $TARGET_DIR/server
             else
-              echo "⚠️  dist/realtime/relay.js tidak ada — relay WSS tidak dijalankan."
+              echo "⚠️  dist/realtime/relay.js is missing — WSS relay not started."
             fi
 
             echo "🦀 Starting Rust WebTransport Sidecar..."
@@ -381,7 +381,7 @@ jobs:
                 --workers 1 \
                 --out /etc/prometheus/file_sd/nyx-relay.json
             else
-              echo "ℹ️  /etc/prometheus tidak ada — target metrics tidak dibuat."
+              echo "ℹ️  /etc/prometheus not found — metrics targets not written."
             fi
 
             # 7b. RETIRING KT v1 — the `nyx-kt-query` and `nyx-kt-auditor` units are gone
@@ -419,17 +419,17 @@ jobs:
             fi
             if [ -f "$KT_V2_UNIT" ] && [ ! -f /etc/nyx/kt-v2/config.yaml ]; then
                 if [ ! -x "$KT_V2_INIT" ]; then
-                    echo "::error::binary nyx-kt-v2-init tidak ada di $KT_V2_INIT — bootstrap log v2 tidak bisa dijalankan"
+                    echo "::error::nyx-kt-v2-init binary missing at $KT_V2_INIT — v2 log bootstrap cannot run"
                     exit 1
                 fi
-                echo "🔑 Bootstrap log KT v2 (kunci ML-DSA lahir di VPS ini)..."
+                echo "🔑 Bootstrap KT v2 log (ML-DSA keys generated on this VPS)..."
                 "$KT_V2_INIT" -config-dir /etc/nyx/kt-v2 -db /var/lib/nyx/kt-v2/tree.db
                 install -d -m 700 /var/lib/nyx/kt-v2 /var/lib/nyx/kt-v2-snapshots /var/lib/nyx/kt-auditor-v2
                 [ -f /etc/nyx/kt-v2/nyx-kt-query.env ] \
                     || install -m 600 "$TARGET_DIR/ops/systemd/nyx-kt-query-v2.env.example" /etc/nyx/kt-v2/nyx-kt-query.env
                 [ -f /etc/nyx/kt-v2/nyx-kt-auditor.env ] \
                     || install -m 600 "$TARGET_DIR/ops/systemd/nyx-kt-auditor-v2.env.example" /etc/nyx/kt-v2/nyx-kt-auditor.env
-                echo "✅ Config, kunci log, dan kunci auditor v2 dibuat"
+                echo "✅ Config, log key, and v2 auditor key created"
             fi
             if [ -f "$KT_V2_UNIT" ] && [ -f /etc/nyx/kt-v2/config.yaml ]; then
                 systemctl enable nyx-kt-query-v2 nyx-kt-auditor-v2
@@ -439,12 +439,12 @@ jobs:
                     printf '\n# [docs/35 §35.7] Log Key Transparency v2 (ML-DSA); satu-satunya log sejak docs/38.\nKT_V2_SERVER_URL=http://127.0.0.1:8088\n' >> "$TARGET_DIR/.env"
                     cp "$TARGET_DIR/.env" "$TARGET_DIR/server/.env"
                     pm2 restart nyx-api --update-env
-                    echo "✅ KT_V2_SERVER_URL ditambahkan — penulisan log KT v2 aktif setelah API restart"
+                    echo "✅ KT_V2_SERVER_URL added — KT v2 log writes active after API restart"
                 fi
             fi
             if systemctl is-enabled --quiet nyx-kt-query-v2 2>/dev/null; then
                 if [ ! -x "$KT_V2_BIN" ]; then
-                    echo "::error::binary nyx-kt-query-v2 tidak ada di $KT_V2_BIN — layanan log KT v2 tidak bisa dijalankan"
+                    echo "::error::nyx-kt-query-v2 binary missing at $KT_V2_BIN — KT v2 log service cannot run"
                     exit 1
                 fi
                 systemctl restart nyx-kt-query-v2
@@ -454,11 +454,11 @@ jobs:
                     curl -fsS --max-time 5 http://127.0.0.1:8089/healthz; echo
                 else
                     systemctl status nyx-kt-query-v2 --no-pager -l || true
-                    echo "::error::nyx-kt-query-v2 gagal start setelah deploy — log KT v2 berhenti"
+                    echo "::error::nyx-kt-query-v2 failed to start after deploy — KT v2 log stopped"
                     exit 1
                 fi
             else
-                echo "ℹ️  nyx-kt-query-v2.service belum di-enable — pemasangan pertama ada di ops/systemd/README.md"
+                echo "ℹ️  nyx-kt-query-v2.service is not enabled yet — first install is in ops/systemd/README.md"
             fi
 
             # 11. KT v2 AUDITOR (`nyx-kt-auditor-v2`) — ML-DSA, separate from the log and
@@ -471,7 +471,7 @@ jobs:
             fi
             if systemctl is-enabled --quiet nyx-kt-auditor-v2 2>/dev/null; then
                 if [ ! -x "$AUDITOR_V2_BIN" ]; then
-                    echo "::error::binary nyx-kt-auditor-v2 tidak ada di $AUDITOR_V2_BIN — auditor v2 tidak bisa dijalankan"
+                    echo "::error::nyx-kt-auditor-v2 binary missing at $AUDITOR_V2_BIN — v2 auditor cannot run"
                     exit 1
                 fi
                 systemctl restart nyx-kt-auditor-v2
@@ -480,11 +480,11 @@ jobs:
                     echo "✅ nyx-kt-auditor-v2 aktif — tree head v2 diaudit"
                 else
                     systemctl status nyx-kt-auditor-v2 --no-pager -l || true
-                    echo "::error::nyx-kt-auditor-v2 gagal start setelah deploy — log v2 berhenti ditandatangani auditor"
+                    echo "::error::nyx-kt-auditor-v2 failed to start after deploy — v2 log stopped being signed by the auditor"
                     exit 1
                 fi
             else
-                echo "ℹ️  nyx-kt-auditor-v2.service belum di-enable — auditor v2 belum dipasang (ops/systemd/README.md)"
+                echo "ℹ️  nyx-kt-auditor-v2.service not enabled yet — v2 auditor not installed (ops/systemd/README.md)"
             fi
 
             # 12. OHTTP RELAY AS A SEPARATE PROCESS
@@ -497,7 +497,7 @@ jobs:
             fi
             if systemctl is-enabled --quiet nyx-ohttp-relay 2>/dev/null; then
                 if [ ! -f "$TARGET_DIR/server/dist/ohttp/relay.js" ]; then
-                    echo "::error::dist/ohttp/relay.js tidak ada — relay OHTTP tidak bisa dijalankan"
+                    echo "::error::dist/ohttp/relay.js is missing — OHTTP relay cannot run"
                     exit 1
                 fi
                 systemctl restart nyx-ohttp-relay
@@ -507,11 +507,11 @@ jobs:
                     curl -fsS --max-time 5 http://127.0.0.1:4100/healthz; echo
                 else
                     systemctl status nyx-ohttp-relay --no-pager -l || true
-                    echo "::error::nyx-ohttp-relay gagal start setelah deploy"
+                    echo "::error::nyx-ohttp-relay failed to start after deploy"
                     exit 1
                 fi
             else
-                echo "ℹ️  nyx-ohttp-relay.service belum di-enable — relay masih dilayani API (OHTTP_RELAY_EXTERNAL tidak diset)"
+                echo "ℹ️  nyx-ohttp-relay.service not enabled yet — the relay is still served by the API (OHTTP_RELAY_EXTERNAL not set)"
             fi
 
             # 13. VERIFY THE SELFHOST COPY (non-blocking): the nginx config and systemd
@@ -521,7 +521,7 @@ jobs:
             if [ -d /root/nyx-selfhost ] && [ -f "$TARGET_DIR/scripts/sync-selfhost.sh" ]; then
                 echo "🔍 Checking selfhost copy drift..."
                 SELFHOST_DIR=/root/nyx-selfhost bash "$TARGET_DIR/scripts/sync-selfhost.sh" --check \
-                    || echo "::warning::Salinan ops di /root/nyx-selfhost berbeda dari repo — jalankan scripts/sync-selfhost.sh --apply"
+                    || echo "::warning::Ops copy in /root/nyx-selfhost differs from the repo — run scripts/sync-selfhost.sh --apply"
             fi
 
             echo "✅ Deployment Success!"

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -29,7 +29,7 @@ let storeAvailable = true;
 
 vi.mock('@lib/storage/sqliteMessages', () => ({
   openSqliteKvStore: async () => {
-    if (!storeAvailable) throw new Error('SQLite tidak tersedia');
+    if (!storeAvailable) throw new Error('SQLite not available');
     return kv;
   },
 }));
@@ -89,7 +89,7 @@ beforeEach(() => {
 });
 
 describe('field gossip di payload ter-seal', () => {
-  it('round-trip lewat payload pesan yang sebenarnya (kontrak dengan crypto.ts)', () => {
+  it('round-trip through the real message payload (contract with crypto.ts)', () => {
     const payload = JSON.stringify({
       content: 'hai',
       senderId: 'u1',
@@ -101,7 +101,7 @@ describe('field gossip di payload ter-seal', () => {
     expect(JSON.parse(payload)).toMatchObject({ content: 'hai', senderId: 'u1' });
   });
 
-  it('tanpa jangkar → tidak ada field sama sekali (klien baru tidak berubah)', () => {
+  it('no anchor → no field at all (new clients unchanged)', () => {
     expect(treeHeadField(null)).toEqual({});
     expect(treeHeadField(undefined)).toEqual({});
     expect(treeHeadField({ root: ROOT_A.toUpperCase(), treeSize: 1 })).toEqual({});
@@ -109,9 +109,9 @@ describe('field gossip di payload ter-seal', () => {
     expect(JSON.parse(JSON.stringify({ content: 'x', ...treeHeadField(null) }))).toEqual({ content: 'x' });
   });
 
-  it('pembacaan defensive: payload peer yang aneh berarti "tidak ada gossip"', () => {
+  it('defensive read: an odd peer payload means "no gossip"', () => {
     const cases = [
-      'bukan json',
+      'not json',
       '',
       'null',
       '[]',
@@ -130,7 +130,7 @@ describe('field gossip di payload ter-seal', () => {
     for (const value of cases) expect(extractTreeHeadField(value)).toBeUndefined();
   });
 
-  it('parseHeadAnchor menolak bentuk yang tidak mungkin jadi tree head', () => {
+  it('parseHeadAnchor rejects shapes that cannot be a tree head', () => {
     expect(parseHeadAnchor({ r: ROOT_A, s: 7 })).toEqual({ root: ROOT_A, treeSize: 7 });
     expect(parseHeadAnchor(null)).toBeUndefined();
     expect(parseHeadAnchor({ r: ROOT_A, s: 7, extra: 1 })).toEqual({ root: ROOT_A, treeSize: 7 });
@@ -138,20 +138,20 @@ describe('field gossip di payload ter-seal', () => {
 });
 
 describe('evaluateGossipHead', () => {
-  it('ukuran sama + root sama = consistent', () => {
+  it('same size + same root = consistent', () => {
     expect(evaluateGossipHead({ root: ROOT_A, treeSize: 10 }, { root: ROOT_A, treeSize: 10 })).toBe('consistent');
   });
 
-  it('ukuran sama + root beda = split-view (satu pohon, satu root per ukuran)', () => {
+  it('same size + different root = split-view (one tree, one root per size)', () => {
     expect(evaluateGossipHead({ root: ROOT_A, treeSize: 10 }, { root: ROOT_B, treeSize: 10 })).toBe('split-view');
   });
 
-  it('ukuran berbeda = informasi saja, bukan tuduhan', () => {
+  it('different sizes = information only, not an accusation', () => {
     expect(evaluateGossipHead({ root: ROOT_A, treeSize: 10 }, { root: ROOT_B, treeSize: 11 })).toBe('peer-ahead');
     expect(evaluateGossipHead({ root: ROOT_A, treeSize: 10 }, { root: ROOT_B, treeSize: 9 })).toBe('peer-stale');
   });
 
-  it('tanpa jangkar lokal (atau head peer tidak sah) tidak menyimpulkan apa pun', () => {
+  it('without a local anchor (or an invalid peer head) it concludes nothing', () => {
     expect(evaluateGossipHead(null, { root: ROOT_A, treeSize: 1 })).toBe('no-anchor');
     expect(evaluateGossipHead({ root: ROOT_A, treeSize: 1 }, null)).toBe('no-anchor');
     expect(evaluateGossipHead({ root: ROOT_A, treeSize: 1 }, { root: 'zz', treeSize: 1 })).toBe('no-anchor');
@@ -159,7 +159,7 @@ describe('evaluateGossipHead', () => {
 });
 
 describe('createKtGossip', () => {
-  it('mencatat head peer dan membandingkannya dengan jangkar lokal', async () => {
+  it('records the peer head and compares it with the local anchor', async () => {
     const { storage } = memoryStorage();
     const store = createKtGossip({ storage });
     setLocalAnchor({ root: ROOT_A, treeSize: 10 });
@@ -172,7 +172,7 @@ describe('createKtGossip', () => {
     expect(await store.splitViews()).toHaveLength(1);
   });
 
-  it('head yang tidak berubah tidak ditulis ulang (pesan beruntun tidak menulis DB)', async () => {
+  it('an unchanged head is not rewritten (consecutive messages do not write the DB)', async () => {
     const { storage, state } = memoryStorage();
     const store = createKtGossip({ storage });
     setLocalAnchor({ root: ROOT_A, treeSize: 10 });
@@ -187,7 +187,7 @@ describe('createKtGossip', () => {
     expect(state.writes).toBe(2);
   });
 
-  it('melaporkan split-view ke pendengar, sekali per perubahan', async () => {
+  it('reports split-view to listeners, once per change', async () => {
     const { storage } = memoryStorage();
     const onSplitView = vi.fn();
     const store = createKtGossip({ storage, onSplitView });
@@ -203,16 +203,16 @@ describe('createKtGossip', () => {
     expect(onSplitView).toHaveBeenCalledTimes(1);
   });
 
-  it('head yang tidak sah tidak masuk penyimpanan', async () => {
+  it('an invalid head does not enter storage', async () => {
     const { storage, state } = memoryStorage();
     const store = createKtGossip({ storage });
-    expect(await store.recordPeerHead('conv-1', { r: 'bukan-hex', s: 1 })).toBe('no-anchor');
+    expect(await store.recordPeerHead('conv-1', { r: 'not-hex', s: 1 })).toBe('no-anchor');
     expect(await store.recordPeerHead('conv-1', null)).toBe('no-anchor');
     expect(state.writes).toBe(0);
     expect(await store.list()).toEqual([]);
   });
 
-  it('membatasi jumlah peer yang disimpan (peer lama dibuang)', async () => {
+  it('limits the number of stored peers (old peers dropped)', async () => {
     const { storage, state } = memoryStorage();
     const store = createKtGossip({ storage, maxPeers: 2, now: () => 1 });
     setLocalAnchor({ root: ROOT_A, treeSize: 1 });
@@ -228,7 +228,7 @@ describe('createKtGossip', () => {
     expect(Object.keys(JSON.parse(state.value!))).toEqual(['a', 'p']);
   });
 
-  it('forget/clear bekerja, dan baris rusak tidak melempar', async () => {
+  it('forget/clear work, and a corrupt row does not throw', async () => {
     const { storage, state } = memoryStorage();
     const store = createKtGossip({ storage });
     setLocalAnchor({ root: ROOT_A, treeSize: 10 });
@@ -241,12 +241,12 @@ describe('createKtGossip', () => {
     await store.clear();
     expect(await store.list()).toEqual([]);
 
-    state.value = 'bukan json';
+    state.value = 'not json';
     expect(await store.list()).toEqual([]);
     expect(await store.recordPeerHead('conv-3', { r: ROOT_A, s: 10 })).toBe('consistent');
   });
 
-  it('jangkar bertahan antar-instance (reload tidak menghapus jangkar)', async () => {
+  it('the anchor survives across instances (reload does not delete the anchor)', async () => {
     const { storage, state } = memoryStorage();
     const first = createKtGossip({ storage });
     await first.setAnchor({ root: ROOT_A, treeSize: 10 });
@@ -263,8 +263,8 @@ describe('createKtGossip', () => {
   });
 });
 
-describe('adapter produksi (KvStore SQLite, ter-seal)', () => {
-  it('menyimpan satu baris ter-seal dan memuat jangkarnya kembali', async () => {
+describe('production adapter (SQLite KvStore, sealed)', () => {
+  it('stores one sealed row and loads the anchor back', async () => {
     await storeAnchor({ root: ROOT_A, treeSize: 42 });
 
     const row = rows.get(`${KT_GOSSIP_PREFIX}${KT_GOSSIP_ROW_ID}`)!;
@@ -276,7 +276,7 @@ describe('adapter produksi (KvStore SQLite, ter-seal)', () => {
     expect(await loadStoredAnchor()).toEqual({ root: ROOT_A, treeSize: 42 });
   });
 
-  it('recordPeerTreeHead mencatat verdict dan tetap fail-open tanpa tabel', async () => {
+  it('recordPeerTreeHead records the verdict and stays fail-open without a table', async () => {
     await storeAnchor({ root: ROOT_A, treeSize: 10 });
     expect(await recordPeerTreeHead('conv-1', { r: ROOT_B, s: 10 })).toBe('split-view');
     expect(await ktGossip().splitViews()).toHaveLength(1);

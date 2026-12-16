@@ -1,9 +1,9 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { test, expect } from '@playwright/test';
 
-test('chunk halaman gagal diunduh → layar pemulihan, bukan halaman putih', async ({ page }) => {
+test('page chunk fails to download → recovery screen, not a blank page', async ({ page }) => {
   await page.route('**/src/pages/Register.tsx*', (route) => route.abort('failed'));
 
   await page.goto('/register');

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 /**
@@ -32,12 +32,12 @@ let rootPkg;
 try {
   rootPkg = JSON.parse(read('package.json'));
 } catch (error) {
-  console.error(`package.json tidak bisa dibaca: ${error.message}`);
+  console.error(`package.json is not readable: ${error.message}`);
   process.exit(1);
 }
 if (rootPkg.resolutions && Object.keys(rootPkg.resolutions).length > 0) {
   problems.push(
-    'package.json masih memuat `resolutions` — pnpm 11 mengabaikannya; pindahkan ke `overrides:` di pnpm-workspace.yaml'
+    'package.json still contains `resolutions` — pnpm 11 ignores it; move it to `overrides:` in pnpm-workspace.yaml'
   );
 }
 
@@ -61,12 +61,12 @@ for (const line of workspaceLines) {
   } else if (section === 'allowBuilds') {
     const match = /^\s{2}'?([^':]+)'?:\s*(.*)$/.exec(line);
     if (match && match[2].trim() !== 'true' && match[2].trim() !== 'false') {
-      problems.push(`allowBuilds.${match[1]} bukan boolean (${match[2].trim() || 'kosong'})`);
+      problems.push(`allowBuilds.${match[1]} is not a boolean (${match[2].trim() || 'empty'})`);
     }
   }
 }
 
-if (overrides.length === 0) problems.push('pnpm-workspace.yaml tidak punya satu pun entri `overrides:`');
+if (overrides.length === 0) problems.push('pnpm-workspace.yaml has no `overrides:` entries');
 
 // 3. Every override must appear in the lockfile. A pin the lock does not use changes
 //    no resolution, which is exactly the failure being audited.
@@ -75,16 +75,16 @@ for (const { name } of overrides) {
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const entry = new RegExp(`^ {2}'?${escaped}@`, 'm');
   if (!entry.test(lock)) {
-    problems.push(`override \`${name}\` tidak ada di pnpm-lock.yaml (pin tidak berlaku — hapus atau jalankan pnpm install)`);
+    problems.push(`override \`${name}\` is missing from pnpm-lock.yaml (the pin does not apply — remove it or run pnpm install)`);
   }
 }
 
 if (problems.length > 0) {
-  console.error('Gate override pnpm gagal:');
+  console.error('pnpm override gate failed:');
   for (const problem of problems) console.error(`  - ${problem}`);
   process.exit(1);
 }
 
 console.log(
-  `Gate override pnpm lulus (${overrides.length} override berlaku, tanpa \`resolutions\`, allowBuilds boolean).`
+  `pnpm override gate passed (${overrides.length} active overrides, no \`resolutions\`, boolean allowBuilds).`
 );

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -20,7 +20,7 @@ const store: KvStore = {
 
 vi.mock('../sqliteMessages', () => ({
   openSqliteKvStore: async (): Promise<KvStore> => {
-    if (failOpen) throw new Error('OPFS tidak tersedia');
+    if (failOpen) throw new Error('OPFS not available');
     return store;
   },
 }));
@@ -33,7 +33,7 @@ describe('appKv', () => {
     failOpen = false;
   });
 
-  it('mendelegasikan seluruh operasi ke KvStore SQLite', async () => {
+  it('delegates every operation to the SQLite KvStore', async () => {
     const kv = await getKvStore();
     await kv.put({ key: 'nyx_panic_hash', value: 'sealed' });
     await kv.put({ key: 'skipped:1', value: true });
@@ -43,8 +43,8 @@ describe('appKv', () => {
     expect(await kv.keys()).toEqual(['nyx_panic_hash']);
   });
 
-  it('meneruskan kegagalan membuka SQLite ke pemanggil (tidak ada fallback)', async () => {
+  it('forwards the SQLite open failure to the caller (no fallback)', async () => {
     failOpen = true;
-    await expect(getKvStore()).rejects.toThrow('OPFS tidak tersedia');
+    await expect(getKvStore()).rejects.toThrow('OPFS not available');
   });
 });

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import type {UserId, ConversationId, MessageSendPayload, SystemMessagePayload} from '@nyx/shared';
 import { asUserId, asConversationId, asMessageId, getParticipantUserId } from '@nyx/shared';
@@ -571,7 +571,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         if (await hasPendingIdentityChangeForConversation(conversationId)) {
           const blockedText = i18n.t(
             'errors:identity_changed_blocked',
-            'Kunci keamanan kontak ini berubah. Verifikasi di Info Kontak sebelum mengirim pesan.'
+            'This contact security key changed. Verify it in Contact Info before sending a message.'
           );
           toast.error(blockedText, { icon: '🛡️', duration: 8000 });
 
@@ -579,7 +579,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
           return;
         }
       } catch (e) {
-        console.warn('[Security] Gagal memeriksa pin identitas (gate dilewati):', e);
+        console.warn('[Security] Failed to check the identity pin (gate skipped):', e);
       }
     }
 
@@ -1505,7 +1505,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                         }
                         continue;
                       }
-                      console.debug('[Offline Sync] Memproses Kunci Distribusi untuk conversation:', message.conversationId || payload.conversationId);
+                      console.debug('[Offline Sync] Processing Distribution Key for conversation:', message.conversationId || payload.conversationId);
 
                       const { getMyPqIdentityKeyB64 } = await import('@utils/crypto');
                       const myIdentityKeyB64 = await getMyPqIdentityKeyB64();
@@ -1557,7 +1557,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                             || (targetIdentityKey !== undefined && myIdentityKeyB64 !== null && targetIdentityKey === myIdentityKeyB64)
                             || (myIdentityKeyB64 !== null && targetKey === myIdentityKeyB64);
                         if (!addressedToMe) {
-                            console.debug(`[Offline Sync] Skip GROUP_KEY envelope untuk device lain (${String(targetKey).slice(0, 8)}…)`);
+                            console.debug(`[Offline Sync] Skip GROUP_KEY envelope for another device (${String(targetKey).slice(0, 8)}…)`);
                             continue;
                         }
                         try {
@@ -1576,7 +1576,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                             });
                             success = true;
                         } catch(e) {
-                            console.warn(`[Offline Sync] Gagal decrypt key for conv ${message.conversationId || payload.conversationId}: senderId=${payload.senderId}, senderDeviceKey=${payload.senderDeviceKey}, hasDrHeader=${!!payload.drHeader}`, e);
+                            console.warn(`[Offline Sync] Failed to decrypt key for conv ${message.conversationId || payload.conversationId}: senderId=${payload.senderId}, senderDeviceKey=${payload.senderDeviceKey}, hasDrHeader=${!!payload.drHeader}`, e);
                         }
                     }
 
@@ -1584,7 +1584,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                           useKeychainStore.getState().keysUpdated();
                           await new Promise(r => setTimeout(r, 50));
                       } else {
-                          console.warn(`[Offline Sync] Kunci tidak dapat di-unseal. Mungkin dienkripsi untuk device lain.`);
+                          console.warn(`[Offline Sync] Key cannot be unsealed. It may be encrypted for another device.`);
                       }
                     }
                   } catch (e) {
@@ -1597,7 +1597,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                   try {
                       const payload = JSON.parse(message.content);
                       if (payload.encryptedMetadata) {
-                          console.debug(`[Offline Sync] Memproses Metadata Update untuk conversation: ${message.conversationId}`);
+                          console.debug(`[Offline Sync] Processing Metadata Update for conversation: ${message.conversationId}`);
                           const { useConversationStore } = await import('@store/conversation');
                           await useConversationStore.getState().updateConversation(message.conversationId, {
                               encryptedMetadata: payload.encryptedMetadata
@@ -1612,7 +1612,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
             const localMessage = await shadowVault.getMessage(message.id);
             const isLocalValid = localMessage && localMessage.content && !localMessage.error &&
               !['waiting_for_key', '[Decryption Failed: Key out of sync]', '🔒 Decryption Error', '<Decryption Failed>', '[Message too old to decrypt]'].includes(localMessage.content || '') &&
-              !(typeof localMessage.content === 'string' && localMessage.content.includes('Pesan gagal didekripsi'));
+              !(typeof localMessage.content === 'string' && localMessage.content.includes('Failed to decrypt message'));
             
             if (isLocalValid) {
               processedMessages.push({ ...message, ...localMessage });
@@ -1742,7 +1742,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                 const sender = m.senderId as string;
                 return resolvePseudonymToUserId(id, sender) ?? sender;
               },
-            ).catch((error: unknown) => console.warn('[Receipt] batch DELIVERED gagal:', error));
+            ).catch((error: unknown) => console.warn('[Receipt] batch DELIVERED failed:', error));
           };
           if (receiptable.length > 0 && isEphemeralReceipts(id)) {
             scheduleEphemeralReceipt(id, RECEIPT_JITTER_MAX_MS, sendReceiptBatch);
@@ -1853,7 +1853,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                     });
                     useKeychainStore.getState().keysUpdated();
                   } catch (e) {
-                    console.warn('[Scroll Pagination] Gagal decrypt key:', e);
+                    console.warn('[Scroll Pagination] Failed to decrypt key:', e);
                   }
                 } else if (payload.encryptedMetadata) {
                   const { useConversationStore } = await import('@store/conversation');
@@ -1862,7 +1862,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                   });
                 }
               } catch (e) {
-                console.error('[Scroll Pagination] Gagal memproses pesan kontrol:', e);
+                console.error('[Scroll Pagination] Failed to process control message:', e);
               }
               continue;
             }
@@ -1870,7 +1870,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
             const localMessage = await shadowVault.getMessage(message.id);
             const isLocalValid = localMessage && localMessage.content && !localMessage.error &&
               !['waiting_for_key', '[Decryption Failed: Key out of sync]', '🔒 Decryption Error', '<Decryption Failed>', '[Message too old to decrypt]'].includes(localMessage.content || '') &&
-              !(typeof localMessage.content === 'string' && localMessage.content.includes('Pesan gagal didekripsi'));
+              !(typeof localMessage.content === 'string' && localMessage.content.includes('Failed to decrypt message'));
             if (isLocalValid) {
               processed.push({ ...message, ...localMessage });
               continue;
@@ -1939,7 +1939,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
       const targetMessage = await shadowVault.getMessage(messageId);
       
       if (!targetMessage || !targetMessage.conversationId) {
-        console.warn(`[Local Vault] Pesan ${messageId} tidak ditemukan di database lokal.`);
+        console.warn(`[Local Vault] Message ${messageId} not found in the local database.`);
         return;
       }
 
@@ -2051,7 +2051,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                   }
               }
           } catch (e) {
-              console.warn('[ContactStore] Gagal mencatat kontak dari pesan masuk:', e);
+              console.warn('[ContactStore] Failed to record contact from an incoming message:', e);
           }
       })();
 
@@ -2151,7 +2151,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
               sessionStorage.setItem(failCountKey, newFailCount.toString());
 
               if (newFailCount > 3) {
-                  console.error(`[Auto-Heal] Kritis! Dekripsi gagal >3x untuk percakapan ${conversationId}. Memicu PROTOCOL_RESET penuh...`);
+                  console.error(`[Auto-Heal] Critical! Decryption failed >3x for conversation ${conversationId}. Triggering a full PROTOCOL_RESET...`);
                   sessionStorage.setItem(failCountKey, '0');
 
                   get().sendMessage(conversationId, {
@@ -2165,14 +2165,14 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                       const { resolvePseudonymToUserId } = await import('@utils/crypto');
                       const targetUserId = resolvePseudonymToUserId(conversationId, failedSenderId);
                       if (targetUserId) {
-                          console.warn(`[Auto-Heal] Kunci tidak sinkron (Gagal ${newFailCount}x). Request ter-target ke pengirim ${targetUserId.slice(0, 8)}…`);
+                          console.warn(`[Auto-Heal] Key out of sync (Failed ${newFailCount}x). Targeted request to sender ${targetUserId.slice(0, 8)}…`);
                           emitGroupKeyRequest(conversationId, targetUserId);
                       } else {
-                          console.warn(`[Auto-Heal] Kunci tidak sinkron (Gagal ${newFailCount}x). Pseudonym tak ada di peta — fallback broadcast.`);
+                          console.warn(`[Auto-Heal] Key out of sync (Failed ${newFailCount}x). Pseudonym not in the map — broadcast fallback.`);
                           emitGroupKeyRequest(conversationId);
                       }
                   } else {
-                      console.warn(`[Auto-Heal] Kunci tidak sinkron (Gagal ${newFailCount}x). Pengirim tak dikenal — fallback broadcast.`);
+                      console.warn(`[Auto-Heal] Key out of sync (Failed ${newFailCount}x). Unknown sender — broadcast fallback.`);
                       emitGroupKeyRequest(conversationId);
                   }
               }
@@ -2241,10 +2241,10 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                   const existing = await import('@lib/keychainDb').then(m => m.getProfileKey(canonicalId));
                   if (!existing) {
                       await saveProfileKey(canonicalId, String(silentPayload.profileKey));
-                      console.debug(`[ProfileSync] Kunci profil ${canonicalId} tersimpan (fallback silent)`);
+                      console.debug(`[ProfileSync] Profile key ${canonicalId} saved (silent fallback)`);
                   }
               } catch (e) {
-                  console.warn('[ProfileSync] Gagal menyimpan kunci profil:', e);
+                  console.warn('[ProfileSync] Failed to save the profile key:', e);
               }
               return decrypted;
           }
@@ -2401,7 +2401,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                               const sender = m.senderId as string;
                               return resolvePseudonymToUserId(conversationId, sender) ?? sender;
                           },
-                      ).catch((error: unknown) => console.warn('[Receipt] live DELIVERED gagal:', error));
+                      ).catch((error: unknown) => console.warn('[Receipt] live DELIVERED failed:', error));
                   };
                 
                   if (isEphemeralReceipts(conversationId)) {

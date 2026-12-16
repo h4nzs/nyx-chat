@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, it } from 'vitest';
@@ -15,7 +15,7 @@ const SEED = new Uint8Array(32).fill(0x42);
 const MESSAGE = new TextEncoder().encode('nyx pq v2 message');
 
 describe('mlDsa (ML-DSA-65)', () => {
-  it('menghasilkan keypair deterministik dari seed', () => {
+  it('produces a deterministic keypair from the seed', () => {
     const a = mlDsaKeygen(SEED);
     const b = mlDsaKeygen(SEED);
 
@@ -26,7 +26,7 @@ describe('mlDsa (ML-DSA-65)', () => {
     expect(Array.from(mlDsaGetPublicKey(a.secretKey))).toEqual(Array.from(a.publicKey));
   });
 
-  it('menandatangani dan memverifikasi tanpa context', () => {
+  it('signs and verifies without context', () => {
     const { publicKey, secretKey } = mlDsaKeygen(SEED);
     const signature = mlDsaSign(MESSAGE, secretKey);
 
@@ -34,7 +34,7 @@ describe('mlDsa (ML-DSA-65)', () => {
     expect(mlDsaVerify(signature, MESSAGE, publicKey)).toBe(true);
   });
 
-  it('memverifikasi dengan context domain dan menolak context yang salah', () => {
+  it('verifies with a domain context and rejects the wrong context', () => {
     const { publicKey, secretKey } = mlDsaKeygen(SEED);
     const signature = mlDsaSign(MESSAGE, secretKey, PQ_V2_DOMAINS.BUNDLE);
 
@@ -43,7 +43,7 @@ describe('mlDsa (ML-DSA-65)', () => {
     expect(mlDsaVerify(signature, MESSAGE, publicKey)).toBe(false);
   });
 
-  it('menolak pesan, kunci, dan tanda tangan yang dimodifikasi', () => {
+  it('rejects modified messages, keys, and signatures', () => {
     const { publicKey, secretKey } = mlDsaKeygen(SEED);
     const other = mlDsaKeygen(new Uint8Array(32).fill(0x43));
     const signature = mlDsaSign(MESSAGE, secretKey);

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { KvItem, KvStore } from './types';
@@ -22,7 +22,7 @@ function open(): Promise<IDBDatabase> {
     };
     request.onerror = () => {
       opening = null;
-      reject(request.error ?? new Error('IndexedDB key vault tidak bisa dibuka'));
+      reject(request.error ?? new Error('IndexedDB key vault cannot be opened'));
     };
   });
   return opening;
@@ -32,7 +32,7 @@ function request<T>(store: IDBObjectStore, fn: (store: IDBObjectStore) => IDBReq
   return new Promise<T>((resolve, reject) => {
     const req = fn(store);
     req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error ?? new Error('Operasi IndexedDB gagal'));
+    req.onerror = () => reject(req.error ?? new Error('IndexedDB operation failed'));
   });
 }
 
@@ -42,8 +42,8 @@ async function withStore<T>(mode: IDBTransactionMode, fn: (store: IDBObjectStore
   const result = await fn(tx.objectStore(STORE));
   await new Promise<void>((resolve, reject) => {
     tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error ?? new Error('Transaksi IndexedDB gagal'));
-    tx.onabort = () => reject(tx.error ?? new Error('Transaksi IndexedDB dibatalkan'));
+    tx.onerror = () => reject(tx.error ?? new Error('IndexedDB transaction failed'));
+    tx.onabort = () => reject(tx.error ?? new Error('IndexedDB transaction aborted'));
   });
   return result;
 }

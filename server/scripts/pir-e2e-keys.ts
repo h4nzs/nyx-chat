@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -8,7 +8,7 @@ import { mlDsaKeygen } from '@nyx/shared';
 
 // Writes one 32-byte seed per role (0600) and prints the base64url public keys.
 const outDir = process.env.OUT_DIR;
-if (!outDir) throw new Error('OUT_DIR wajib diisi');
+if (!outDir) throw new Error('OUT_DIR is required');
 
 mkdirSync(outDir, { recursive: true });
 const result: Record<string, { publicKey: string; file: string }> = {};

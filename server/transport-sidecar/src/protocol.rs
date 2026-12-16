@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 use serde::{Deserialize, Serialize};
@@ -223,31 +223,31 @@ mod tests {
 
     #[test]
     fn parse_transport_hello_rejects_malformed_payload() {
-        assert!(parse_transport_hello(b"").is_none(), "kosong");
-        assert!(parse_transport_hello(b"bukan-json").is_none(), "bukan JSON");
+        assert!(parse_transport_hello(b"").is_none(), "empty");
+        assert!(parse_transport_hello(b"not-json").is_none(), "not JSON");
         assert!(
             parse_transport_hello(br#"[1,2,3]"#).is_none(),
-            "array, bukan object"
+            "array, not object"
         );
         assert!(
             parse_transport_hello(br#"{"v":0,"caps":[]}"#).is_none(),
-            "versi 0"
+            "version 0"
         );
         assert!(
             parse_transport_hello(br#"{"v":70000,"caps":[]}"#).is_none(),
-            "versi di luar batas"
+            "version out of range"
         );
         assert!(
             parse_transport_hello(br#"{"v":"1","caps":[]}"#).is_none(),
-            "versi bukan angka"
+            "version is not a number"
         );
         assert!(
             parse_transport_hello(br#"{"v":1,"caps":"hello"}"#).is_none(),
-            "caps bukan array"
+            "caps not an array"
         );
         assert!(
             parse_transport_hello(br#"{"v":1,"caps":[""]}"#).is_none(),
-            "cap kosong"
+            "empty cap"
         );
         let long_cap = format!(
             r#"{{"v":1,"caps":["{}"]}}"#,
@@ -255,7 +255,7 @@ mod tests {
         );
         assert!(
             parse_transport_hello(long_cap.as_bytes()).is_none(),
-            "cap > batas"
+            "cap > limit"
         );
         let many: Vec<String> = (0..HELLO_MAX_CAPS + 1)
             .map(|i| format!("\"c{i}\""))
@@ -263,10 +263,10 @@ mod tests {
         let many_payload = format!(r#"{{"v":1,"caps":[{}]}}"#, many.join(","));
         assert!(
             parse_transport_hello(many_payload.as_bytes()).is_none(),
-            "caps > batas"
+            "caps > limit"
         );
         let huge = vec![b' '; 4097];
-        assert!(parse_transport_hello(&huge).is_none(), "payload > batas");
+        assert!(parse_transport_hello(&huge).is_none(), "payload > limit");
     }
 
     #[test]
@@ -300,7 +300,7 @@ mod tests {
             vec!["hello-v1".to_string()]
         );
         let payload = hello_reply_payload(&modern);
-        let parsed = parse_transport_hello(&payload).expect("balasan HELLO sah");
+        let parsed = parse_transport_hello(&payload).expect("valid HELLO reply");
         assert!(parsed.caps.iter().any(|c| c == "spqr-ratchet"));
     }
 
@@ -310,7 +310,7 @@ mod tests {
         let frame_out = hello_reply_frame(&payload);
         assert_eq!(
             frame_out[0], HELLO_OPCODE,
-            "balasan memakai opcode HELLO, bukan ACK"
+            "reply uses the HELLO opcode, not ACK"
         );
         let len =
             u32::from_be_bytes([frame_out[1], frame_out[2], frame_out[3], frame_out[4]]) as usize;
@@ -423,7 +423,7 @@ mod tests {
         assert_eq!(
             downstream_user_ids("u1", Some(&[])),
             vec!["u1".to_string()],
-            "daftar kosong harus fallback ke user_id, bukan broadcast kosong"
+            "an empty list must fall back to user_id, not an empty broadcast"
         );
         assert!(downstream_user_ids("", Some(&[])).is_empty());
     }

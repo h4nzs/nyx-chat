@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect } from 'vitest';
@@ -24,21 +24,21 @@ const rfcParams = {
     outputType: 'hex' as const,
 };
 
-describe('KAT Argon2id (RFC 9106 §5.3 params) — hash-wasm vs implementasi referensi', () => {
-    it('tanpa secret/associated data: sama dengan node-argon2 (dan nilai penengah RFC)', async () => {
+describe('KAT Argon2id (RFC 9106 §5.3 params) — hash-wasm vs the reference implementation', () => {
+    it('without secret/associated data: matches node-argon2 (and the RFC intermediate values)', async () => {
         expect(await argon2id(rfcParams)).toBe(REFERENCE_NO_SECRET);
     });
 
-    it('dengan secret: sama dengan node-argon2 (binding `secret` benar-benar dipakai)', async () => {
+    it('with secret: matches node-argon2 (the `secret` binding is really used)', async () => {
         expect(await argon2id({ ...rfcParams, secret: RFC9106_SECRET })).toBe(REFERENCE_WITH_SECRET);
     });
 
-    it('associated data TIDAK didukung — harus dianggap diabaikan, bukan diterapkan', async () => {
+    it('associated data is NOT supported — it must be ignored, not applied', async () => {
         const withAd = { ...rfcParams, associatedData: RFC9106_ASSOCIATED_DATA } as unknown as IArgon2Options;
         expect(await argon2id(withAd)).toBe(REFERENCE_NO_SECRET);
     });
 
-    it('parameternya benar-benar dipakai (bukan konstanta tersembunyi)', async () => {
+    it('the parameters are really used (not hidden constants)', async () => {
         const tag = await argon2id(rfcParams);
         for (const override of [
             { iterations: 4 },
@@ -54,15 +54,15 @@ describe('KAT Argon2id (RFC 9106 §5.3 params) — hash-wasm vs implementasi ref
     });
 });
 
-describe('konfigurasi produksi tidak boleh berubah tanpa sadar', () => {
+describe('production configuration must not change by accident', () => {
     const worker = readFileSync(resolve(process.cwd(), 'src/workers/crypto.worker.ts'), 'utf8');
     const configOf = (name: string) => {
         const m = worker.match(new RegExp(`const ${name} = \\{([^}]*)\\}`));
-        expect(m, `${name} tidak ditemukan`).not.toBeNull();
+        expect(m, `${name} not found`).not.toBeNull();
         return m![1]!;
     };
 
-    it('ARGON_INDEX_CONFIG (blind index username) tetap kokoh & stabil', () => {
+    it('ARGON_INDEX_CONFIG (username blind index) stays strong & stable', () => {
         const cfg = configOf('ARGON_INDEX_CONFIG');
         expect(cfg).toMatch(/memorySize:\s*65536/);
         expect(cfg).toMatch(/iterations:\s*3/);
@@ -70,7 +70,7 @@ describe('konfigurasi produksi tidak boleh berubah tanpa sadar', () => {
         expect(cfg).toMatch(/hashLength:\s*32/);
     });
 
-    it('ARGON_VAULT_CONFIG (vault unlock) tetap kokoh & stabil', () => {
+    it('ARGON_VAULT_CONFIG (vault unlock) stays strong & stable', () => {
         const cfg = configOf('ARGON_VAULT_CONFIG');
         expect(cfg).toMatch(/memorySize:\s*131072/);
         expect(cfg).toMatch(/iterations:\s*4/);
@@ -78,7 +78,7 @@ describe('konfigurasi produksi tidak boleh berubah tanpa sadar', () => {
         expect(cfg).toMatch(/hashLength:\s*32/);
     });
 
-    it('salt blind index tetap literal yang sama (kalau berubah, semua lookup gagal)', () => {
+    it('the blind-index salt stays the same literal (if it changes, all lookups fail)', () => {
         expect(worker).toContain('NYX_BLIND_IDX_V1');
     });
 });

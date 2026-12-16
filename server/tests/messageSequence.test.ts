@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { test } from 'node:test';
@@ -20,21 +20,21 @@ function fakeSeqClient(start = 0): SeqPrismaClient & { current: number } {
   };
 }
 
-test('B1: reserveMessageSeq menaikkan counter dan mengembalikan nilai baru', async () => {
+test('B1: reserveMessageSeq increments the counter and returns the new value', async () => {
   const client = fakeSeqClient(0);
   assert.equal(await reserveMessageSeq(client, 'c1'), 1);
   assert.equal(await reserveMessageSeq(client, 'c1'), 2);
   assert.equal(await reserveMessageSeq(client, 'c1'), 3);
 });
 
-test('B1: dua pemanggil bersamaan mendapat seq berbeda (tidak ada tabrakan)', async () => {
+test('B1: two concurrent callers get different seqs (no collision)', async () => {
   const client = fakeSeqClient(0);
   const results = await Promise.all([
     reserveMessageSeq(client, 'c1'),
     reserveMessageSeq(client, 'c1'),
     reserveMessageSeq(client, 'c1'),
   ]);
-  assert.equal(new Set(results).size, 3, 'setiap pesan dapat seq unik');
+  assert.equal(new Set(results).size, 3, 'each message gets a unique seq');
   assert.deepEqual([...results].sort((a, b) => a - b), [1, 2, 3]);
 });
 
@@ -43,24 +43,24 @@ test('B1: parseMessageCursor — seq numerik', () => {
   assert.deepEqual(parseMessageCursor('  7 '), { kind: 'seq', seq: 7 });
 });
 
-test('B1: parseMessageCursor — seq 0 bukan kursor sah (halaman pertama, bukan halaman kosong)', () => {
+test('B1: parseMessageCursor — seq 0 is not a valid cursor (first page, not an empty page)', () => {
   assert.deepEqual(parseMessageCursor('0'), { kind: 'none' });
   assert.deepEqual(parseMessageCursor('000'), { kind: 'none' });
 });
 
-test('B1: parseMessageCursor — kursor ISO date ditolak (legacy dibuang)', () => {
+test('B1: parseMessageCursor — ISO date cursors rejected (legacy removed)', () => {
   const iso = '2026-10-08T00:00:00.000Z';
   assert.deepEqual(parseMessageCursor(iso), { kind: 'none' });
 });
 
-test('B1: parseMessageCursor — kosong / invalid', () => {
+test('B1: parseMessageCursor — empty / invalid', () => {
   assert.deepEqual(parseMessageCursor(''), { kind: 'none' });
   assert.deepEqual(parseMessageCursor(undefined), { kind: 'none' });
-  assert.deepEqual(parseMessageCursor('bukan-kursor'), { kind: 'none' });
+  assert.deepEqual(parseMessageCursor('not-a-cursor'), { kind: 'none' });
   assert.deepEqual(parseMessageCursor('99999999999999999999'), { kind: 'none' });
 });
 
-test('B1: mapper meneruskan seq yang ditetapkan server', () => {
+test('B1: the mapper forwards the server-assigned seq', () => {
   const base: PrismaMessageInput = {
     id: 'm1',
     conversationId: 'c1',
@@ -69,7 +69,7 @@ test('B1: mapper meneruskan seq yang ditetapkan server', () => {
     createdAt: '2026-10-08T00:00:00.000Z',
   };
   assert.equal(toRawServerMessage({ ...base, seq: 12 }).seq, 12);
-  assert.equal(toRawServerMessage({ ...base, seq: 0 }).seq, 0, 'angka apa pun diteruskan (bukan dipetakan ulang)');
-  assert.equal(toRawServerMessage({ ...base, seq: null }).seq, undefined, 'null = tidak ada seq');
+  assert.equal(toRawServerMessage({ ...base, seq: 0 }).seq, 0, 'any number is forwarded (not remapped)');
+  assert.equal(toRawServerMessage({ ...base, seq: null }).seq, undefined, 'null = no seq');
   assert.equal(toRawServerMessage(base).seq, undefined, 'field absen = undefined');
 });

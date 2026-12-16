@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -29,7 +29,7 @@ afterEach(() => {
 });
 
 describe('getCsrfToken single-flight', () => {
-  it('pemanggil paralel berbagi SATU request (cookie tidak ter-rotate berkali-kali)', async () => {
+  it('parallel callers share ONE request (the cookie is not rotated repeatedly)', async () => {
     const { getCsrfToken } = await loadApi();
 
     let resolveFetch: ((res: Response) => void) | null = null;
@@ -50,7 +50,7 @@ describe('getCsrfToken single-flight', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it('cache dipakai ulang setelah token terisi (tidak ada request baru)', async () => {
+  it('the cache is reused once the token is filled (no new request)', async () => {
     const { getCsrfToken } = await loadApi();
     fetchMock.mockResolvedValue(okResponse({ csrfToken: 'token-B' }));
 
@@ -60,7 +60,7 @@ describe('getCsrfToken single-flight', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it('kegagalan tidak menyimpan promise mati — panggilan berikutnya mencoba lagi', async () => {
+  it('a failure does not store a dead promise — the next call tries again', async () => {
     const { getCsrfToken } = await loadApi();
     fetchMock.mockRejectedValueOnce(new Error('offline'));
 
@@ -72,8 +72,8 @@ describe('getCsrfToken single-flight', () => {
   });
 });
 
-describe('[AUDIT U-01] mutasi tidak dikirim tanpa token CSRF', () => {
-  it('berhenti lebih awal dengan CSRF_UNAVAILABLE dan tidak menyentuh endpoint tujuan', async () => {
+describe('[AUDIT U-01] a mutation is not sent without a CSRF token', () => {
+  it('stops early with CSRF_UNAVAILABLE and does not touch the target endpoint', async () => {
     const { api } = await loadApi();
     fetchMock.mockRejectedValue(new Error('offline'));
 
@@ -86,7 +86,7 @@ describe('[AUDIT U-01] mutasi tidak dikirim tanpa token CSRF', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it('pemanggil anonim (token di body) tidak terkena gate CSRF', async () => {
+  it('anonymous callers (token in body) are not affected by the CSRF gate', async () => {
     const { api } = await loadApi();
     fetchMock.mockResolvedValue(okResponse({ ok: true }));
 

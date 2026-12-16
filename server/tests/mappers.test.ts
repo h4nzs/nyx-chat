@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -12,23 +12,23 @@ const baseMsg: PrismaMessageInput = {
   createdAt: '2026-08-15T00:00:00.000Z'
 }
 
-test('toRawServerMessage mempertahankan content', () => {
+test('toRawServerMessage keeps content', () => {
   const out = toRawServerMessage(baseMsg)
   assert.equal(out.content, 'ciphertext-blob-encoded')
 })
 
-test('TD-13 REGRESSION: field ciphertext (duplikat content) TIDAK boleh dikirim lagi', () => {
+test('TD-13 REGRESSION: the ciphertext field (duplicate content) must NOT be sent again', () => {
   const out = toRawServerMessage(baseMsg) as Record<string, unknown>
   assert.equal('ciphertext' in out, false)
 })
 
-test('type SYSTEM & USER dipetakan; nilai lain jatuh ke USER', () => {
+test('SYSTEM & USER types are mapped; other values fall back to USER', () => {
   assert.equal(toRawServerMessage({ ...baseMsg, type: 'SYSTEM' }).type, 'SYSTEM')
   assert.equal(toRawServerMessage({ ...baseMsg, type: 'USER' }).type, 'USER')
   assert.equal(toRawServerMessage({ ...baseMsg, type: 'ANEH' }).type, 'USER')
 })
 
-test('senderId null → string kosong', () => {
+test('senderId null → string empty', () => {
   const out = toRawServerMessage({ ...baseMsg, senderId: null })
   assert.equal(out.senderId, '')
 })

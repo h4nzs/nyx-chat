@@ -16,7 +16,7 @@
     "title": "Reportar una Vulnerabilidad",
     "warning": "NO ABRIR UN ISSUE PÚBLICO",
     "p1": "Bajo ninguna circunstancia debe reportar vulnerabilidades críticas a través de GitHub Issues públicos. Hacerlo compromete a todos los usuarios de NYX.",
-    "p2": "Por favor, reporte cualquier vulnerabilidad sospechosa directamente a <strong>admin@nyx-app.my.id</strong>. Acusaremos recibo en 48 horas e iniciaremos un parche en un entorno privado."
+    "p2": "Por favor, reporte cualquier vulnerabilidad sospechosa directamente a <strong>admin@nyx.example</strong>. Acusaremos recibo en 48 horas e iniciaremos un parche en un entorno privado."
   },
   "scope": {
     "badge": "REGLAS DE COMPROMISO",

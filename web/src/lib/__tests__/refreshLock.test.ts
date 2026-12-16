@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect, beforeEach } from 'vitest'
@@ -9,7 +9,7 @@ describe('runExclusive (localStorage fallback)', () => {
     localStorage.clear()
   })
 
-  it('menserialkan tugas yang dipanggil bersamaan (tidak pernah overlap)', async () => {
+  it('serializes concurrently called tasks (never overlap)', async () => {
     let active = 0
     let maxActive = 0
     const task = async () => {
@@ -24,7 +24,7 @@ describe('runExclusive (localStorage fallback)', () => {
     expect(maxActive).toBe(1)
   })
 
-  it('melepas kunci setelah selesai sehingga tugas berikutnya bisa masuk', async () => {
+  it('releases the lock when done so the next task can enter', async () => {
     const order: string[] = []
 
     await runExclusive(async () => {
@@ -39,9 +39,9 @@ describe('runExclusive (localStorage fallback)', () => {
     expect(localStorage.getItem('nyx_refresh_lock')).toBeNull()
   })
 
-  it('mengambil alih lock basi (melewati stale window) tanpa menunggu', async () => {
+  it('takes over a stale lock (past the stale window) without waiting', async () => {
     const staleTs = Date.now() - 20_000
-    localStorage.setItem('nyx_refresh_lock', `pemilik-lama|${staleTs}`)
+    localStorage.setItem('nyx_refresh_lock', `owner-old|${staleTs}`)
 
     let ran = false
     await runExclusive(async () => {
@@ -52,7 +52,7 @@ describe('runExclusive (localStorage fallback)', () => {
     expect(localStorage.getItem('nyx_refresh_lock')).toBeNull()
   })
 
-  it('hanya melepas lock yang masih miliknya (tidak menghapus milik tab lain)', async () => {
+  it('only releases its own lock (does not delete another tab\'s)', async () => {
     let valueDuringFn: string | null = null
     await runExclusive(async () => {
       localStorage.setItem('nyx_refresh_lock', `tab-lain|${Date.now()}`)
@@ -62,7 +62,7 @@ describe('runExclusive (localStorage fallback)', () => {
     expect(localStorage.getItem('nyx_refresh_lock')).toBe(valueDuringFn)
   })
 
-  it('kegagalan fn tetap melepas lock (finally) dan error diteruskan', async () => {
+  it('a failing fn still releases the lock (finally) and the error propagates', async () => {
     await expect(
       runExclusive(async () => {
         throw new Error('boom')

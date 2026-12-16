@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect } from 'vitest';
@@ -19,8 +19,8 @@ const REQ = <T extends MutexRequest['type']>(
   now: number
 ): Extract<MutexRequest, { type: T }> => ({ type, lockName, holderId, now }) as Extract<MutexRequest, { type: T }>;
 
-describe('swMutexCore — exclusion sejati lintas-tab', () => {
-  it('ACQUIRE kedua dari tab berbeda DITOLAK selagi pemegang masih fresh', () => {
+describe('swMutexCore — true cross-tab exclusion', () => {
+  it('a second ACQUIRE from another tab is REJECTED while the holder is still fresh', () => {
     const reg = createMutexRegistry();
     const t0 = 1000;
 
@@ -31,7 +31,7 @@ describe('swMutexCore — exclusion sejati lintas-tab', () => {
     expect(b).toEqual({ granted: false, holder: 'other' });
   });
 
-  it('re-entrant per tab: pemegang yang sama acquire ulang tetap granted', () => {
+  it('re-entrant per tab: the same holder acquiring again is still granted', () => {
     const reg = createMutexRegistry();
     const t0 = 1000;
 
@@ -39,7 +39,7 @@ describe('swMutexCore — exclusion sejati lintas-tab', () => {
     expect(acquireLock(reg, REQ('ACQUIRE', 'L', 'tab-A', t0 + 500)).granted).toBe(true);
   });
 
-  it('heartbeat mencegah lock di-sweep sebagai basi', () => {
+  it('heartbeat prevents the lock being swept as stale', () => {
     const reg = createMutexRegistry();
     const t0 = 1000;
 
@@ -50,7 +50,7 @@ describe('swMutexCore — exclusion sejati lintas-tab', () => {
     expect(b.granted).toBe(false);
   });
 
-  it('pemegang yang crash (tanpa heartbeat > LOCK_STALE_MS) kehilangan lock', () => {
+  it('a crashed holder (no heartbeat > LOCK_STALE_MS) loses the lock', () => {
     const reg = createMutexRegistry();
     const t0 = 1000;
 
@@ -59,7 +59,7 @@ describe('swMutexCore — exclusion sejati lintas-tab', () => {
     expect(b).toEqual({ granted: true, holder: 'you' });
   });
 
-  it('RELEASE dari pihak lain TIDAK melepas lock milik pemegang sah', () => {
+  it('RELEASE from another party does NOT release the legitimate holder\'s lock', () => {
     const reg = createMutexRegistry();
     const t0 = 1000;
 
@@ -70,7 +70,7 @@ describe('swMutexCore — exclusion sejati lintas-tab', () => {
     expect(acquireLock(reg, REQ('ACQUIRE', 'L', 'tab-B', t0 + 200)).granted).toBe(false);
   });
 
-  it('RELEASE oleh pemegang sah melepas lock → pemohon berikutnya granted', () => {
+  it('RELEASE by the legitimate holder frees the lock → the next requester is granted', () => {
     const reg = createMutexRegistry();
     const t0 = 1000;
 
@@ -79,7 +79,7 @@ describe('swMutexCore — exclusion sejati lintas-tab', () => {
     expect(acquireLock(reg, REQ('ACQUIRE', 'L', 'tab-B', t0 + 200)).granted).toBe(true);
   });
 
-  it('sweep stale tidak mempengaruhi lock lain yang masih fresh', () => {
+  it('sweep stale does not affect other fresh locks', () => {
     const reg = createMutexRegistry();
     const t0 = 1000;
 
@@ -90,7 +90,7 @@ describe('swMutexCore — exclusion sejati lintas-tab', () => {
     expect(handleMutexRequest(reg, REQ('ACQUIRE', 'L-stale', 'tab-B', t0 + 10000)).granted).toBe(true);
   });
 
-  it('handleMutexRequest men-dispatch ketiga aksi', () => {
+  it('handleMutexRequest dispatches all three actions', () => {
     const reg = createMutexRegistry();
     const t0 = 1000;
 

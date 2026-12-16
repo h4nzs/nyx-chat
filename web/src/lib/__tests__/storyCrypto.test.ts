@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { beforeAll, describe, expect, it, vi } from 'vitest';
@@ -51,31 +51,31 @@ beforeAll(async () => {
 const { generateStoryKey, encryptStoryPayload, decryptStoryPayload } = await import('@lib/storyCrypto');
 
 describe('storyCrypto', () => {
-    it('round-trip payload JSON (nested + unicode) mengembalikan objek yang sama', async () => {
+    it('JSON payload round-trip (nested + unicode) returns the same object', async () => {
         const key = await generateStoryKey();
-        const payload = { text: 'cerita ✨ rahasia', media: { url: 'r2://x', size: 42 }, tags: ['a', 'b'] };
+        const payload = { text: 'story ✨ secret', media: { url: 'r2://x', size: 42 }, tags: ['a', 'b'] };
 
         const sealed = await encryptStoryPayload(payload, key);
-        expect(sealed).not.toContain('rahasia');
+        expect(sealed).not.toContain('secret');
         expect(await decryptStoryPayload(sealed, key)).toEqual(payload);
     });
 
-    it('kunci yang dihasilkan 32 byte, base64url tanpa padding', async () => {
+    it('generated key is 32 bytes, base64url without padding', async () => {
         const key = await generateStoryKey();
         expect(key).toMatch(/^[A-Za-z0-9_-]{43}$/);
         expect(Buffer.from(key.replace(/-/g, '+').replace(/_/g, '/'), 'base64')).toHaveLength(32);
     });
 
-    it('dua story memakai kunci berbeda', async () => {
+    it('two stories use different keys', async () => {
         expect(await generateStoryKey()).not.toBe(await generateStoryKey());
     });
 
-    it('kunci salah tidak bisa membuka story (fail-closed)', async () => {
+    it('a wrong key cannot open the story (fail-closed)', async () => {
         const sealed = await encryptStoryPayload({ text: 'x' }, await generateStoryKey());
         await expect(decryptStoryPayload(sealed, await generateStoryKey())).rejects.toThrow();
     });
 
-    it('ciphertext yang diubah ditolak AEAD', async () => {
+    it('modified ciphertext is rejected by AEAD', async () => {
         const key = await generateStoryKey();
         const sealed = await encryptStoryPayload({ text: 'x' }, key);
         const bytes = Buffer.from(sealed.replace(/-/g, '+').replace(/_/g, '/'), 'base64');

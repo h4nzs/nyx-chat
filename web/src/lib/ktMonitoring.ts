@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { KtMonitoringRecord } from './storage/types';
@@ -204,7 +204,7 @@ export async function loadKtStates(): Promise<KtStoredState[]> {
 }
 
 export function hexToBytes(hex: string): Uint8Array {
-  if (hex.length % 2 !== 0 || !/^[0-9a-f]*$/i.test(hex)) throw new Error('kt: hex tidak sah');
+  if (hex.length % 2 !== 0 || !/^[0-9a-f]*$/i.test(hex)) throw new Error('kt: invalid hex');
   const out = new Uint8Array(hex.length / 2);
   for (let index = 0; index < out.length; index++) {
     out[index] = Number.parseInt(hex.slice(index * 2, index * 2 + 2), 16);

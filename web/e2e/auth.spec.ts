@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { test, expect } from './helpers/engine';
@@ -25,7 +25,7 @@ test.describe('Authentication & Onboarding', () => {
   test('Login with correct password', async ({ page }) => {
     test.skip(
       test.info().project.name === 'webkit',
-      'WebKit: SQLite worker timeout setelah login (OPFS sync access handle)',
+      'WebKit: SQLite worker timeout after login (OPFS sync access handle)',
     );
     test.setTimeout(240000);
 
@@ -47,11 +47,11 @@ test.describe('Authentication & Onboarding', () => {
     });
     page.on('pageerror', (err) => console.log(`[auth.spec][page pageerror] ${err.message}`));
 
-    await test.step('registrasi akun uji', async () => {
+    await test.step('register a test account', async () => {
       await registerUser(page, 'Test Login User', username);
     });
 
-    await test.step('logout benar-benar memutus sesi server', async () => {
+    await test.step('logout really ends the server session', async () => {
       const attempts: Array<{ attempt: number; ok: boolean; error?: string }> = [];
 
       for (let attempt = 1; attempt <= 2; attempt++) {
@@ -74,7 +74,7 @@ test.describe('Authentication & Onboarding', () => {
 
         const stillLoggedIn = await hasRefreshCookie();
         console.log(
-          `[auth.spec] logout percobaan ${attempt}: ${stillLoggedIn ? 'cookie rt MASIH ADA' : 'cookie rt hilang'}` +
+          `[auth.spec] logout attempt ${attempt}: ${stillLoggedIn ? 'rt cookie STILL PRESENT' : 'rt cookie gone'}` +
             (result.ok ? '' : ` (store melempar: ${result.error})`)
         );
         if (!stillLoggedIn) break;
@@ -84,13 +84,13 @@ test.describe('Authentication & Onboarding', () => {
       const refreshCookie = (await page.context().cookies()).find((c) => c.name === 'rt');
       expect(
         refreshCookie,
-        'logout tidak memutus sesi di server (cookie refresh HttpOnly `rt` masih ada setelah 2 percobaan). ' +
-          'Halaman /login akan langsung dialihkan ke /chat dan form login tidak pernah dirender. ' +
-          `Percobaan: ${JSON.stringify(attempts)}`
+        'logout did not end the session on the server (the HttpOnly refresh cookie `rt` is still present after 2 attempts). ' +
+          'The /login page will immediately redirect to /chat and the login form is never rendered. ' +
+          `Attempts: ${JSON.stringify(attempts)}`
       ).toBeUndefined();
     });
 
-    await test.step('kosongkan state lokal (localStorage/sessionStorage/IndexedDB)', async () => {
+    await test.step('clear local state (localStorage/sessionStorage/IndexedDB)', async () => {
       await loginPage.goto('/login');
       const localState = await loginPage.evaluate(async () => {
         localStorage.clear();
@@ -106,31 +106,31 @@ test.describe('Authentication & Onboarding', () => {
         return {
           localStorageKeys: localStorage.length,
           sessionStorageKeys: sessionStorage.length,
-          databases: dbs.map((d) => d.name ?? '(tanpa nama)'),
+          databases: dbs.map((d) => d.name ?? '(unnamed)'),
         };
       });
-      console.log(`[auth.spec] state lokal dibersihkan: ${JSON.stringify(localState)}`);
-      expect(localState.localStorageKeys, 'localStorage harus kosong sebelum login ulang').toBe(0);
-      expect(localState.sessionStorageKeys, 'sessionStorage harus kosong sebelum login ulang').toBe(0);
+      console.log(`[auth.spec] local state cleared: ${JSON.stringify(localState)}`);
+      expect(localState.localStorageKeys, 'localStorage must be empty before logging in again').toBe(0);
+      expect(localState.sessionStorageKeys, 'sessionStorage must be empty before logging in again').toBe(0);
     });
 
-    await test.step('halaman /login merender form (gagal cepat bila sesi masih hidup)', async () => {
+    await test.step('/login page renders the form (fails fast if the session is still alive)', async () => {
       await loginPage.goto('/login');
 
       await expect(
         loginPage,
-        '/login tidak mempertahankan URL-nya — kemungkinan besar sesi belum benar-benar logout sehingga dialihkan ke /chat'
+        '/login did not keep its URL — most likely the session did not really log out and was redirected to /chat'
       ).toHaveURL(/\/login(\?|$)/, { timeout: 20000 });
       await expect(loginPage.getByRole('textbox', { name: /Username/i })).toBeVisible({ timeout: 20000 });
     });
 
-    await test.step('login dengan password yang benar', async () => {
+    await test.step('login with the correct password', async () => {
       await loginPage.getByRole('textbox', { name: /Username/i }).fill(username);
       await loginPage.getByRole('textbox', { name: /Password/i }).fill('StrongPass123!');
       await loginPage.getByRole('button', { name: /Login/i }).click();
     });
 
-    await test.step('modal New Device Detected muncul dan bisa ditutup', async () => {
+    await test.step('New Device Detected modal appears and can be closed', async () => {
       await expect(loginPage.getByRole('heading', { name: /New Device Detected/i })).toBeVisible({ timeout: 30000 });
       const closeNewDeviceBtn = loginPage.getByRole('button', { name: /Close modal/i });
       await closeNewDeviceBtn.click();
@@ -138,13 +138,13 @@ test.describe('Authentication & Onboarding', () => {
       await expect(loginPage.getByText('Internal server error')).toBeHidden();
     });
 
-    await test.step('lewati modal System Init / Quick Tour', async () => {
+    await test.step('skip the System Init / Quick Tour modal', async () => {
       const skipSystemInitBtn = loginPage.getByRole('button', { name: /Skip for now/i });
       try {
         await skipSystemInitBtn.waitFor({ state: 'visible', timeout: 5000 });
         await skipSystemInitBtn.click();
       } catch {
-        console.log('[auth.spec] modal System Init tidak muncul (boleh dilewati)');
+        console.log('[auth.spec] System Init modal did not appear (optional)');
       }
 
       const closeTourBtn = loginPage.getByRole('button', { name: /Close modal/i });
@@ -152,7 +152,7 @@ test.describe('Authentication & Onboarding', () => {
         await closeTourBtn.waitFor({ state: 'visible', timeout: 5000 });
         await closeTourBtn.click();
       } catch {
-        console.log('[auth.spec] modal Quick Tour tidak muncul (boleh dilewati)');
+        console.log('[auth.spec] Quick Tour modal did not appear (optional)');
       }
     });
   });

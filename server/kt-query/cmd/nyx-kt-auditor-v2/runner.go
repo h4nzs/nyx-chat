@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // State is saved only after SetAuditorHead succeeds, so an unsigned head never advances the auditor.
@@ -58,19 +58,19 @@ func newAuditorRunner(
 	logf func(format string, args ...any),
 ) (*auditorRunner, error) {
 	if name == "" {
-		return nil, errors.New("nama auditor wajib diisi")
+		return nil, errors.New("auditor name is required")
 	}
 	if batchSize == 0 || batchSize > auditMaxBatchSize {
-		return nil, fmt.Errorf("batch size harus 1..%d, dapat %d", auditMaxBatchSize, batchSize)
+		return nil, fmt.Errorf("batch size must be 1..%d, got %d", auditMaxBatchSize, batchSize)
 	}
 	if config == nil || config.Mode != transparency.ThirdPartyAuditing {
-		return nil, errors.New("config layanan bukan mode ThirdPartyAuditing (3) — auditor tidak akan bisa mengirim tree head")
+		return nil, errors.New("service config is not ThirdPartyAuditing (3) — the auditor cannot send a tree head")
 	}
 	if config.AuditorKeys[name] == nil {
-		return nil, fmt.Errorf("kunci publik auditor %q tidak ada di config layanan", name)
+		return nil, fmt.Errorf("auditor public key %q is not in the service config", name)
 	}
 	if interval <= 0 {
-		return nil, errors.New("interval audit harus lebih besar dari 0")
+		return nil, errors.New("audit interval must be greater than 0")
 	}
 
 	runner := &auditorRunner{
@@ -98,19 +98,19 @@ func (a *auditorRunner) loadState() error {
 		return err
 	}
 	if stored == nil {
-		a.logf("state: belum ada state tersimpan — mulai dari pohon kosong")
+		a.logf("state: no saved state yet — starting from an empty tree")
 		return nil
 	}
 
 	tree, err := newCondensedLogTree(stored.logTreeNodes, stored.totalUpdatesProcessed)
 	if err != nil {
-		return fmt.Errorf("state tersimpan tidak konsisten: %w", err)
+		return fmt.Errorf("stored state is inconsistent: %w", err)
 	}
 	a.log = *tree
 	a.prefix = condensedPrefixTree{rootHash: stored.prefixTreeRootHash}
 	a.totalUpdatesProcessed = stored.totalUpdatesProcessed
 	a.metrics.set(metricTreeSize, nil, float64(a.totalUpdatesProcessed))
-	a.logf("state: dipulihkan treeSize=%d rootPrefix=%x simpul=%d",
+	a.logf("state: restored treeSize=%d rootPrefix=%x nodes=%d",
 		a.totalUpdatesProcessed, stored.prefixTreeRootHash, len(a.log.nodes))
 	return nil
 }
@@ -153,7 +153,7 @@ func (a *auditorRunner) runOnceWith(ctx context.Context, forceHead bool) (int, e
 			break
 		}
 		if len(updates) == 0 {
-			return processed, errors.New("layanan log menjawab more=true tanpa satu pun update")
+			return processed, errors.New("log service answered more=true with zero updates")
 		}
 	}
 
@@ -178,7 +178,7 @@ func (a *auditorRunner) applyUpdate(raw *tpb.AuditorUpdate) error {
 		return fmt.Errorf("update ke-%d (%s): %w", position, update, err)
 	}
 	if len(a.prefix.rootHash) != 32 {
-		return fmt.Errorf("update ke-%d: root prefix tree tidak 32 byte setelah verifikasi", position)
+		return fmt.Errorf("update %d: prefix tree root is not 32 bytes after verification", position)
 	}
 	if err := a.log.addLeafNode(update.commitment, a.prefix.rootHash, position); err != nil {
 		return fmt.Errorf("update ke-%d: %w", position, err)
@@ -200,7 +200,7 @@ func (a *auditorRunner) maybeSendHead(ctx context.Context) error {
 
 func (a *auditorRunner) sendHead(ctx context.Context) error {
 	if a.totalUpdatesProcessed == 0 {
-		a.logf("tree head belum bisa dikirim: belum ada update terverifikasi")
+		a.logf("cannot send the tree head yet: no verified update")
 		return nil
 	}
 
@@ -229,12 +229,12 @@ func (a *auditorRunner) sendHead(ctx context.Context) error {
 		prefixTreeRootHash:    a.prefix.rootHash,
 		logTreeNodes:          a.log.nodes,
 	}); err != nil {
-		return fmt.Errorf("simpan state setelah tree head diterima: %w", err)
+		return fmt.Errorf("save state after tree head accepted: %w", err)
 	}
 
 	a.lastHeadSent = a.now()
 	a.updatesSinceHead = 0
-	a.logf("tree head DIKIRIM treeSize=%d timestamp=%d root=%s (panjang tbs=%d)",
+	a.logf("tree head SENT treeSize=%d timestamp=%d root=%s (tbs length=%d)",
 		head.TreeSize, head.Timestamp, shortHex(root), len(raw))
 	return nil
 }
@@ -243,7 +243,7 @@ func (a *auditorRunner) run(ctx context.Context) error {
 	if err := a.loadState(); err != nil {
 		return err
 	}
-	a.logf("auditor %q aktif — treeSize awal=%d batch=%d interval=%s irama-tanda-tangan=%s",
+	a.logf("auditor %q active — initial treeSize=%d batch=%d interval=%s sign-cadence=%s",
 		a.name, a.totalUpdatesProcessed, a.batchSize, a.interval, a.signatureInterval)
 
 	for {
@@ -255,15 +255,15 @@ func (a *auditorRunner) run(ctx context.Context) error {
 			result := resultError
 			if errors.Is(err, errInvalidProof) {
 				result = resultInconsistent
-				a.logf("TIDAK KONSISTEN — tree head tidak dikirim: %v", err)
+				a.logf("INCONSISTENT — tree head not sent: %v", err)
 			} else {
-				a.logf("putaran audit gagal (tree head tidak dikirim): %v", err)
+				a.logf("audit round failed (tree head not sent): %v", err)
 			}
 			a.metrics.recordRound(a.now(), result)
 		} else {
 			a.metrics.recordRound(a.now(), resultOK)
 			if processed > 0 {
-				a.logf("putaran audit selesai: %d update diverifikasi, treeSize=%d", processed, a.totalUpdatesProcessed)
+				a.logf("audit round complete: %d updates verified, treeSize=%d", processed, a.totalUpdatesProcessed)
 			}
 		}
 
@@ -271,7 +271,7 @@ func (a *auditorRunner) run(ctx context.Context) error {
 		select {
 		case <-ctx.Done():
 			timer.Stop()
-			a.logf("auditor berhenti (sinyal)")
+			a.logf("auditor stopped (signal)")
 			return nil
 		case <-timer.C:
 		}

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, it, vi } from 'vitest';
@@ -36,7 +36,7 @@ function peer(pqFill: number, sigFill: number) {
 }
 
 describe('computeSafetyNumberParts', () => {
-    it('menggabungkan kunci PQ lalu kunci verifikasi, untuk kedua pihak', async () => {
+    it('combines the PQ keys then the verification key, for both sides', async () => {
         const myPq = key(PQ_LEN, 1);
         const mySig = key(SIG_LEN, 2);
         const theirPq = key(PQ_LEN, 3);
@@ -52,7 +52,7 @@ describe('computeSafetyNumberParts', () => {
         expect(parts.myPublicKeyCombined.length).toBe(PQ_LEN + SIG_LEN);
     });
 
-    it('komutatif: A memverifikasi B menghasilkan pasangan kunci yang sama dengan B memverifikasi A (tertukar)', async () => {
+    it('commutative: A verifying B yields the same key pair as B verifying A (swapped)', async () => {
         const aPq = key(PQ_LEN, 7);
         const aSig = key(SIG_LEN, 8);
         const bPq = key(PQ_LEN, 9);
@@ -71,7 +71,7 @@ describe('computeSafetyNumberParts', () => {
         expect(Array.from(aSeesB.theirPublicKeyCombined)).toEqual(Array.from(bSeesA.myPublicKeyCombined));
     });
 
-    it('fail-closed: panjang kunci salah ditolak, bukan di-hash sebagian', async () => {
+    it('fail-closed: wrong key length is rejected, not partially hashed', async () => {
         const myPq = key(PQ_LEN, 1);
         const mySig = key(SIG_LEN, 2);
 
@@ -92,15 +92,15 @@ describe('computeSafetyNumberParts', () => {
         ).rejects.toThrow(/mySigningV2Key/);
     });
 
-    it('peer tanpa kunci PQ lengkap ditolak (bukan angka kosong)', async () => {
+    it('a peer without complete PQ keys is rejected (not a blank number)', async () => {
         await expect(
             computeSafetyNumberParts(key(PQ_LEN, 1), key(SIG_LEN, 2), { pqPublicKey: toB64(key(PQ_LEN, 3)) })
-        ).rejects.toThrow(/kunci PQ lengkap/);
+        ).rejects.toThrow(/full PQ keys/);
     });
 });
 
-describe('worker: pengurutan kunci sebelum hash', () => {
-    it('generateSafetyNumber mengurutkan kedua kunci (komutatif)', () => {
+describe('worker: key ordering before hashing', () => {
+    it('generateSafetyNumber sorts both keys (commutative)', () => {
         const worker = readFileSync('src/workers/crypto.worker.ts', 'utf8');
         const start = worker.indexOf('function generateSafetyNumber');
         expect(start).toBeGreaterThan(0);

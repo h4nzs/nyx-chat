@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 use std::env;
@@ -41,7 +41,7 @@ fn main() {
     match transport_sidecar::fuzz::run_campaign(seed, iterations, seconds, progress_every) {
         Ok(stats) => {
             println!(
-                "[fuzz-framing] selesai tanpa temuan: {} iterasi dalam {} ms ({} iterasi/detik)",
+                "[fuzz-framing] finished with no findings: {} iterations in {} ms ({} iterations/second)",
                 stats.iterations,
                 stats.ms,
                 stats.per_second()
@@ -49,7 +49,7 @@ fn main() {
         }
         Err(repro) => {
             eprintln!("TEMUAN: {repro}");
-            eprintln!("[fuzz-framing] ulangi dengan: NYX_FUZZ_SEED=<seed di atas> cargo run --release --bin fuzz-framing");
+            eprintln!("[fuzz-framing] reproduce with: NYX_FUZZ_SEED=<seed above> cargo run --release --bin fuzz-framing");
             std::process::exit(1);
         }
     }

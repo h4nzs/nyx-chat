@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect } from 'vitest'
@@ -20,12 +20,12 @@ const existing = {
 }
 
 describe('buildRotatedGroupMetadata', () => {
-  it('membuang pseudonymMap lama supaya peta diregenerasi untuk roster baru', () => {
+  it('drops the old pseudonymMap so the map regenerates for the new roster', () => {
     const { metadata } = buildRotatedGroupMetadata(existing, ['me', 'peer', 'newbie'])
     expect(metadata.pseudonymMap).toBeUndefined()
   })
 
-  it('memasukkan anggota baru ke participants + members (MEMBER, generation baru)', () => {
+  it('adds a new member to participants + members (MEMBER, new generation)', () => {
     const { metadata, generation } = buildRotatedGroupMetadata(existing, ['me', 'peer', 'newbie'], {
       newbie: 'tok-newbie',
     })
@@ -41,7 +41,7 @@ describe('buildRotatedGroupMetadata', () => {
     })
   })
 
-  it('mempertahankan role anggota lama dan membuang anggota yang keluar', () => {
+  it('keeps roles of old members and drops members who left', () => {
     const { metadata } = buildRotatedGroupMetadata(existing, ['me', 'newbie'])
     const members = metadata.members as GroupMemberEntry[]
     expect(members).toEqual([
@@ -51,14 +51,14 @@ describe('buildRotatedGroupMetadata', () => {
     expect(metadata.participants).toEqual(['me', 'newbie'])
   })
 
-  it('tidak menaikkan generation di metadata (encrypt menaikkan tepat sekali)', () => {
+  it('does not raise generation in metadata (encrypt raises it exactly once)', () => {
     const { metadata, generation } = buildRotatedGroupMetadata(existing, ['me'])
     expect(metadata.generation).toBe(5)
     expect(generation).toBe(6)
     expect(metadata.v).toBe(3)
   })
 
-  it('menggabungkan delivery token invite dan mempertahankan token lama', () => {
+  it('merges invite delivery tokens and keeps old tokens', () => {
     const { metadata } = buildRotatedGroupMetadata(existing, ['me', 'peer', 'newbie'], {
       newbie: 'tok-newbie',
     })
@@ -69,7 +69,7 @@ describe('buildRotatedGroupMetadata', () => {
     })
   })
 
-  it('token baru menang bila id sama (re-invite)', () => {
+  it('new token wins when the id matches (re-invite)', () => {
     const { metadata } = buildRotatedGroupMetadata(existing, ['me', 'peer'], { peer: 'tok-peer-2' })
     expect((metadata.deliveryTokenMap as Record<string, string>).peer).toBe('tok-peer-2')
   })

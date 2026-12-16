@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import { createWithEqualityFn } from "zustand/traditional";
 import {authFetch} from "@lib/api";
@@ -343,7 +343,7 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
         try {
           const { seedContactsFromConversations, restoreContactsFromBundle, buildPeerParticipantsFromContacts } = await import('@lib/contactStore');
           const restored = await restoreContactsFromBundle();
-          if (restored > 0) console.info(`[ContactStore] ${restored} kontak dipulihkan dari backup server`);
+          if (restored > 0) console.info(`[ContactStore] ${restored} contacts restored from the server backup`);
           const currentConversations = useConversationStore.getState().conversations;
           await seedContactsFromConversations(currentConversations);
           for (const c of currentConversations) {
@@ -354,7 +354,7 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
             }
           }
         } catch (e) {
-          console.warn('[ContactStore] Warm/restore kontak gagal (non-fatal):', e);
+          console.warn('[ContactStore] Contact warm/restore failed (non-fatal):', e);
         }
       })();
 
@@ -447,7 +447,7 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
           localSession = { sessionId: built.sessionId, sessionKey: built.sessionKey };
         }
       } catch (e) {
-        console.warn('[Session] Kunci sesi awal tidak bisa disiapkan:', e);
+        console.warn('[Session] Initial session key cannot be prepared:', e);
       }
 
       const conv = await authFetch<Conversation>("/api/conversations", {
@@ -464,7 +464,7 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
           const { storeSessionKeySecurely } = await import('@utils/crypto');
           await storeSessionKeySecurely(conv.id, localSession.sessionId, localSession.sessionKey);
         } catch (e) {
-          console.warn('[Session] Gagal menyimpan kunci sesi awal secara lokal:', e);
+          console.warn('[Session] Failed to save the initial session key locally:', e);
         }
       }
       

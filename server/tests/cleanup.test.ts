@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import test from 'node:test';
@@ -56,14 +56,14 @@ function makeDb(options: FakeOptions = {}): { db: CleanupDb; rec: Recorder } {
   const db: CleanupDb = {
     refreshToken: {
       async deleteMany(args) {
-        if (options.failStep === 'refresh_token') throw new Error('refresh token table tidak ada');
+        if (options.failStep === 'refresh_token') throw new Error('refresh token table missing');
         rec.refreshTokenWhere = args.where as Where;
         return { count: options.refreshTokens ?? 0 };
       },
     },
     sessionKey: {
       async deleteMany(args) {
-        if (options.failStep === 'session_key') throw new Error('session key table tidak ada');
+        if (options.failStep === 'session_key') throw new Error('session key table missing');
         rec.sessionKeyWhere = args.where as Where;
         return { count: options.sessionKeys ?? 0 };
       },
@@ -89,7 +89,7 @@ function makeDb(options: FakeOptions = {}): { db: CleanupDb; rec: Recorder } {
     },
     groupMailboxItem: {
       async deleteMany(args) {
-        if (options.failStep === 'group_mailbox') throw new Error('mailbox table tidak ada');
+        if (options.failStep === 'group_mailbox') throw new Error('mailbox table missing');
         rec.mailboxWhere = args.where as Where;
         return { count: options.mailboxItems ?? 0 };
       },
@@ -131,12 +131,12 @@ function makeDb(options: FakeOptions = {}): { db: CleanupDb; rec: Recorder } {
     },
     story: {
       async findMany(args) {
-        if (options.failStep === 'story') throw new Error('story table tidak ada');
+        if (options.failStep === 'story') throw new Error('story table missing');
         rec.storyFindWhere = args.where as Where;
         return options.storyMedia ?? [];
       },
       async deleteMany(args) {
-        if (options.failStep === 'story') throw new Error('story table tidak ada');
+        if (options.failStep === 'story') throw new Error('story table missing');
         rec.storyWhere = args.where as Where;
         return { count: options.stories ?? 0 };
       },
@@ -148,7 +148,7 @@ function makeDb(options: FakeOptions = {}): { db: CleanupDb; rec: Recorder } {
 
 const NOW = new Date('2026-10-14T00:00:00.000Z');
 
-test('runCleanup: refresh token kedaluwarsa dihapus; revoked hanya setelah masa retensi', async () => {
+test('runCleanup: expired refresh tokens are deleted; revoked only after the retention period', async () => {
   const { db, rec } = makeDb({ refreshTokens: 3 });
   const report = await runCleanup(db, { now: NOW });
 
@@ -163,7 +163,7 @@ test('runCleanup: refresh token kedaluwarsa dihapus; revoked hanya setelah masa 
   assert.deepEqual(report.errors, []);
 });
 
-test('runCleanup: session key pakai ambang eksplisit + basi 30 hari dari `now`', async () => {
+test('runCleanup: session keys use the explicit threshold + 30-day staleness from `now`', async () => {
   const { db, rec } = makeDb({ sessionKeys: 5 });
   const report = await runCleanup(db, { now: NOW });
 
@@ -177,7 +177,7 @@ test('runCleanup: session key pakai ambang eksplisit + basi 30 hari dari `now`',
   assert.equal(STALE_SESSION_KEY_MS, 30 * 24 * 60 * 60 * 1000);
 });
 
-test('runCleanup: reservasi username lewat retensi dihapus', async () => {
+test('runCleanup: username reservations past retention are deleted', async () => {
   const { db, rec } = makeDb({ deletedAccounts: 2 });
   const report = await runCleanup(db, { now: NOW });
 
@@ -185,7 +185,7 @@ test('runCleanup: reservasi username lewat retensi dihapus', async () => {
   assert.deepEqual(rec.deletedAccountWhere, { expiresAt: { lte: NOW } });
 });
 
-test('runCleanup: laporan lewat retensi dihapus, bukan disimpan abadi', async () => {
+test('runCleanup: reports past retention are deleted, not kept forever', async () => {
   const { db, rec } = makeDb({ reports: 3 });
   const report = await runCleanup(db, { now: NOW });
 
@@ -217,7 +217,7 @@ test('runCleanup: membership rows past the grace window are removed', async () =
   });
 });
 
-test('runCleanup: story kadaluarsa dihapus fisik', async () => {
+test('runCleanup: expired stories are physically deleted', async () => {
   const { db, rec } = makeDb({ stories: 4 });
   const report = await runCleanup(db, { now: NOW });
 
@@ -225,7 +225,7 @@ test('runCleanup: story kadaluarsa dihapus fisik', async () => {
   assert.deepEqual(rec.storyWhere, { expiresAt: { lte: NOW } });
 });
 
-test('runCleanup: story kedaluwarsa menghapus objek R2 sebelum baris DB', async () => {
+test('runCleanup: an expired story deletes the R2 object before the DB row', async () => {
   const { db, rec } = makeDb({
     stories: 2,
     storyMedia: [
@@ -246,18 +246,18 @@ test('runCleanup: story kedaluwarsa menghapus objek R2 sebelum baris DB', async 
   assert.deepEqual(deletedObjects, [[
     'misc/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
     'misc/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
-  ]], 'hanya key yang ada yang dihapus');
+  ]], 'only existing keys are deleted');
   assert.deepEqual(order, ['objects']);
 });
 
-test('runCleanup: tanpa media, langkah story tidak memanggil R2', async () => {
+test('runCleanup: without media, the story step does not call R2', async () => {
   const { db } = makeDb({ stories: 1, storyMedia: [{ mediaObjectKey: null }] });
   let called = 0;
   await runCleanup(db, { now: NOW, deleteObjects: async () => { called += 1; } });
   assert.equal(called, 0);
 });
 
-test('runCleanup: dead man switch menghapus objek R2 SEBELUM baris ter-seal', async () => {
+test('runCleanup: the dead man switch deletes the R2 object BEFORE the sealed row', async () => {
   const due = { id: 'user-due', lastActiveDay: new Date('2026-09-01T00:00:00.000Z'), autoDestructDays: 30 };
   const { db } = makeDb({ users: [due] });
   const order: string[] = [];
@@ -269,10 +269,10 @@ test('runCleanup: dead man switch menghapus objek R2 SEBELUM baris ter-seal', as
   });
 
   assert.deepEqual(order, ['objects', 'sealed-rows'],
-    'ledger R2 harus dihapus dulu; kalau R2 gagal, pemetaan objek tidak hilang');
+    'the R2 ledger must be deleted first; if R2 fails, the object mapping is not lost');
 });
 
-test('runCleanup: kegagalan R2 menahan penghapusan akun untuk retry', async () => {
+test('runCleanup: an R2 failure holds the account deletion for retry', async () => {
   const users = [{ id: 'user-r2-fail', lastActiveDay: new Date('2026-08-01T00:00:00.000Z'), autoDestructDays: 7 }];
   const { db, rec } = makeDb({ users });
   let purged = false;
@@ -283,12 +283,12 @@ test('runCleanup: kegagalan R2 menahan penghapusan akun untuk retry', async () =
   });
 
   assert.equal(report.accounts, 0);
-  assert.equal(purged, false, 'baris ter-seal tidak dihapus sebelum objek berhasil');
-  assert.deepEqual(rec.deletedUserIds, [], 'akun tidak dihapus saat media belum bersih');
+  assert.equal(purged, false, 'the sealed row is not deleted before the object succeeds');
+  assert.deepEqual(rec.deletedUserIds, [], 'the account is not deleted while media is not clean');
   assert.match(report.errors[0]!, /^account: R2 down$/);
 });
 
-test('runCleanup: dead man switch hanya untuk akun yang lewat tenggat', async () => {
+test('runCleanup: the dead man switch only handles past-due accounts', async () => {
   const due = { id: 'user-due', lastActiveDay: new Date('2026-09-01T00:00:00.000Z'), autoDestructDays: 30 };
   const notDue = { id: 'user-fresh', lastActiveDay: new Date('2026-10-13T00:00:00.000Z'), autoDestructDays: 30 };
   const noSwitch = { id: 'user-keep', lastActiveDay: new Date('2020-01-01T00:00:00.000Z'), autoDestructDays: null };
@@ -302,12 +302,12 @@ test('runCleanup: dead man switch hanya untuk akun yang lewat tenggat', async ()
 
   assert.equal(report.accounts, 1);
   assert.deepEqual(purged, ['user-due']);
-  assert.deepEqual(rec.markedUserIds, ['user-due'], 'presign harus ditolak sejak purge dimulai');
+  assert.deepEqual(rec.markedUserIds, ['user-due'], 'presign must be rejected once purge starts');
   assert.deepEqual(rec.deletedUserIds, ['user-due']);
   assert.deepEqual(rec.userFindWhere, { autoDestructDays: { not: null } });
 });
 
-test('runCleanup: kegagalan purge satu akun tidak menahan akun lain dan tidak membocorkan id', async () => {
+test('runCleanup: one account\'s purge failure does not hold other accounts and does not leak ids', async () => {
   const users = [
     { id: 'user-broken', lastActiveDay: new Date('2026-08-01T00:00:00.000Z'), autoDestructDays: 7 },
     { id: 'user-ok', lastActiveDay: new Date('2026-08-01T00:00:00.000Z'), autoDestructDays: 7 },
@@ -316,22 +316,22 @@ test('runCleanup: kegagalan purge satu akun tidak menahan akun lain dan tidak me
   const report = await runCleanup(db, {
     now: NOW,
     purgeUser: async (id) => {
-      if (id === 'user-broken') throw new Error('baris ter-seal rusak');
+      if (id === 'user-broken') throw new Error('sealed row broken');
     },
   });
 
   assert.equal(report.accounts, 1);
   assert.deepEqual(rec.deletedUserIds, ['user-ok']);
   assert.equal(report.errors.length, 1);
-  assert.match(report.errors[0]!, /^account: baris ter-seal rusak$/);
+  assert.match(report.errors[0]!, /^account: sealed row broken$/);
   assert.ok(!report.errors.join(' ').includes('user-broken'));
 });
 
-test('runCleanup: kegagalan satu langkah tidak menghentikan langkah berikutnya', async () => {
+test('runCleanup: one step\'s failure does not stop the next step', async () => {
   const { db, rec } = makeDb({ refreshTokens: 1, sessionKeys: 1, stories: 1, failStep: 'refresh_token' });
   const report = await runCleanup(db, { now: NOW });
 
-  assert.equal(report.refreshTokens, 0, 'langkah yang gagal tidak melaporkan hitungan palsu');
+  assert.equal(report.refreshTokens, 0, 'a failed step does not report a fake count');
   assert.equal(report.sessionKeys, 1);
   assert.equal(report.stories, 1);
   assert.equal(report.errors.length, 1);
@@ -339,7 +339,7 @@ test('runCleanup: kegagalan satu langkah tidak menghentikan langkah berikutnya',
   assert.deepEqual(rec.deletedUserIds, []);
 });
 
-test('runCleanup: database bersih → nol, tanpa error', async () => {
+test('runCleanup: clean database → zero, no errors', async () => {
   const { db } = makeDb();
   const report = await runCleanup(db, { now: NOW });
 
@@ -373,7 +373,7 @@ test('runCleanup: database bersih → nol, tanpa error', async () => {
   );
 });
 
-test('runCleanup: objek ber-deleteAt dihapus fisik, bukan baris permanen', async () => {
+test('runCleanup: objects with deleteAt are physically deleted, not permanent rows', async () => {
   const keys = ['attachments/expired-a', 'attachments/expired-b'];
   const { db, rec } = makeDb({ expiredObjectKeys: keys });
   const order: string[] = [];
@@ -390,14 +390,14 @@ test('runCleanup: objek ber-deleteAt dihapus fisik, bukan baris permanen', async
   assert.deepEqual(rec.ledgerWhere, { objectKey: { in: keys } });
 });
 
-test('runCleanup: objek kedaluwarsa tidak dihapus bila R2 deleter tidak tersedia', async () => {
+test('runCleanup: expired objects are not deleted when the R2 deleter is unavailable', async () => {
   const { db } = makeDb({ expiredObjectKeys: ['attachments/expired'] });
   const report = await runCleanup(db, { now: NOW });
   assert.equal(report.uploadedObjects, 0);
-  assert.match(report.errors[0]!, /^upload_expiry: object deleter tidak tersedia/);
+  assert.match(report.errors[0]!, /^upload_expiry: object deleter is unavailable/);
 });
 
-test('isDeadManSwitchDue: batas tepat di tenggat belum dihancurkan', () => {
+test('isDeadManSwitchDue: exactly at the deadline is not destroyed yet', () => {
   const user = { lastActiveDay: new Date('2026-09-14T00:00:00.000Z'), autoDestructDays: 30 };
   assert.equal(isDeadManSwitchDue(user, new Date('2026-10-14T00:00:00.000Z')), false);
   assert.equal(isDeadManSwitchDue(user, new Date('2026-10-14T00:00:00.001Z')), true);

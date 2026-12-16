@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { argon2id } from 'hash-wasm';
@@ -98,7 +98,7 @@ export async function deriveBackupKey(
   salt: Uint8Array,
   params: BackupKdfParams = BACKUP_KDF_PARAMS
 ): Promise<Uint8Array> {
-  if (salt.length < 8) throw new BackupFormatError('Salt KDF minimal 8 byte');
+  if (salt.length < 8) throw new BackupFormatError('KDF salt must be at least 8 bytes');
   const key = await argon2id({
     password: recoveryPhrase.normalize('NFKD'),
     salt,
@@ -110,7 +110,7 @@ export async function deriveBackupKey(
 
 export function padBackupPayload(payload: Uint8Array): Uint8Array {
   if (payload.length > BACKUP_MAX_PAYLOAD_BYTES) {
-    throw new BackupFormatError('Payload terlalu besar untuk satu frame');
+    throw new BackupFormatError('Payload too large for one frame');
   }
   const block = BACKUP_PADDING_BLOCK_BYTES;
   const total = Math.max(block, Math.ceil((BACKUP_FRAME_LENGTH_BYTES + payload.length) / block) * block);
@@ -123,15 +123,15 @@ export function padBackupPayload(payload: Uint8Array): Uint8Array {
 
 export function unpadBackupPayload(padded: Uint8Array): Uint8Array {
   if (padded.length < BACKUP_FRAME_LENGTH_BYTES || padded.length % BACKUP_PADDING_BLOCK_BYTES !== 0) {
-    throw new BackupFormatError('Payload ter-pad tidak berukuran blok');
+    throw new BackupFormatError('Padded payload is not a block multiple');
   }
   const length = new DataView(padded.buffer, padded.byteOffset, padded.byteLength).getUint32(0, false);
   if (length > padded.length - BACKUP_FRAME_LENGTH_BYTES) {
-    throw new BackupFormatError('Panjang payload melebihi frame');
+    throw new BackupFormatError('Payload length exceeds the frame size');
   }
   const payload = padded.slice(BACKUP_FRAME_LENGTH_BYTES, BACKUP_FRAME_LENGTH_BYTES + length);
   for (let i = BACKUP_FRAME_LENGTH_BYTES + length; i < padded.length; i++) {
-    if (padded[i] !== 0) throw new BackupFormatError('Padding frame tidak nol');
+    if (padded[i] !== 0) throw new BackupFormatError('Frame padding is not zero');
   }
   return payload;
 }
@@ -168,12 +168,12 @@ export function buildBackupArchive(opts: {
   salt?: Uint8Array;
 }): BackupArchive {
   const { frames, key, crypto } = opts;
-  if (frames.length === 0) throw new BackupFormatError('Arsip backup tanpa frame tidak sah');
-  if (frames.length > BACKUP_MAX_FRAMES) throw new BackupFormatError('Terlalu banyak frame');
-  if (key.length !== BACKUP_KDF_PARAMS.hashLength) throw new BackupFormatError('Panjang kunci backup salah');
+  if (frames.length === 0) throw new BackupFormatError('Backup archive with no frames is invalid');
+  if (frames.length > BACKUP_MAX_FRAMES) throw new BackupFormatError('Too many frames');
+  if (key.length !== BACKUP_KDF_PARAMS.hashLength) throw new BackupFormatError('Wrong backup key length');
 
   const salt = opts.salt ?? crypto.randomBytes(BACKUP_SALT_BYTES);
-  if (salt.length !== BACKUP_SALT_BYTES) throw new BackupFormatError('Panjang salt salah');
+  if (salt.length !== BACKUP_SALT_BYTES) throw new BackupFormatError('Wrong salt length');
 
   const encodedFrames = frames.map((frame, index) => {
     const padded = padBackupPayload(frame.payload);
@@ -226,23 +226,23 @@ export interface ParsedBackup {
 }
 
 export function readBackupHeader(bytes: Uint8Array): { frameCount: number; salt: Uint8Array; formatVersion: number } {
-  if (bytes.length < BACKUP_HEADER_BYTES) throw new BackupFormatError('Berkas terlalu pendek');
+  if (bytes.length < BACKUP_HEADER_BYTES) throw new BackupFormatError('File too short');
   const magic = asciiBytes(BACKUP_MAGIC);
   for (let i = 0; i < magic.length; i++) {
-    if (bytes[i] !== magic[i]) throw new BackupFormatError('Bukan berkas backup NYX');
+    if (bytes[i] !== magic[i]) throw new BackupFormatError('Not a NYX backup file');
   }
   const formatVersion = bytes[4]!;
   if (formatVersion !== BACKUP_FORMAT_VERSION) {
-    throw new BackupFormatError(`Versi format backup tidak didukung: ${formatVersion}`);
+    throw new BackupFormatError(`Backup format version not supported: ${formatVersion}`);
   }
   const frameCount = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint16(6, false);
-  if (frameCount === 0) throw new BackupFormatError('Arsip backup tanpa frame');
+  if (frameCount === 0) throw new BackupFormatError('Backup archive has no frames');
   return { frameCount, salt: bytes.slice(8, 8 + BACKUP_SALT_BYTES), formatVersion };
 }
 
 export function parseBackupArchive(bytes: Uint8Array, key: Uint8Array, crypto: BackupCryptoBackend): ParsedBackup {
   const { frameCount, salt, formatVersion } = readBackupHeader(bytes);
-  if (key.length !== BACKUP_KDF_PARAMS.hashLength) throw new BackupFormatError('Panjang kunci backup salah');
+  if (key.length !== BACKUP_KDF_PARAMS.hashLength) throw new BackupFormatError('Wrong backup key length');
 
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const frames: BackupFrameOutput[] = [];
@@ -250,12 +250,12 @@ export function parseBackupArchive(bytes: Uint8Array, key: Uint8Array, crypto: B
 
   for (let expectedIndex = 0; expectedIndex < frameCount; expectedIndex++) {
     if (offset + 1 + 4 + BACKUP_NONCE_BYTES + 4 > bytes.length) {
-      throw new BackupFormatError('Frame terpotong');
+      throw new BackupFormatError('Truncated frame');
     }
     const type = bytes[offset]! as BackupFrameType;
     const index = view.getUint32(offset + 1, false);
-    if (index !== expectedIndex) throw new BackupFormatError('Urutan frame tidak sah (reorder/insert)');
-    if (!(type in BackupFrameType)) throw new BackupFormatError(`Jenis frame tidak dikenal: ${type}`);
+    if (index !== expectedIndex) throw new BackupFormatError('Invalid frame order (reorder/insert)');
+    if (!(type in BackupFrameType)) throw new BackupFormatError(`Unknown frame type: ${type}`);
     offset += 5;
 
     const nonce = bytes.slice(offset, offset + BACKUP_NONCE_BYTES);
@@ -264,19 +264,19 @@ export function parseBackupArchive(bytes: Uint8Array, key: Uint8Array, crypto: B
     const ciphertextLength = view.getUint32(offset, false);
     offset += 4;
     if (ciphertextLength < BACKUP_TAG_BYTES || offset + ciphertextLength > bytes.length) {
-      throw new BackupFormatError('Panjang ciphertext frame tidak sah');
+      throw new BackupFormatError('Invalid frame ciphertext length');
     }
     const ciphertext = bytes.slice(offset, offset + ciphertextLength);
     offset += ciphertextLength;
 
     const aad = frameAad(type, index, frameCount);
     const padded = crypto.aeadOpen({ key, nonce, ciphertext, aad });
-    if (!padded) throw new BackupFormatError('Autentikasi frame gagal (tamper atau kunci salah)');
+    if (!padded) throw new BackupFormatError('Frame authentication failed (tamper or wrong key)');
 
     frames.push({ type, payload: unpadBackupPayload(padded) });
   }
 
-  if (offset !== bytes.length) throw new BackupFormatError('Ada data berlebih setelah frame terakhir');
+  if (offset !== bytes.length) throw new BackupFormatError('Extra data after the last frame');
 
   return { frames, salt, formatVersion };
 }

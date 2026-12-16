@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 export interface ClientVersionPolicy {
@@ -92,11 +92,11 @@ export function evaluateClientVersion(
 }
 
 export function clientVersionRejectionMessage(decision: ClientVersionDecision): string {
-  const minimum = decision.minimumVersion ?? 'terbaru'
+  const minimum = decision.minimumVersion ?? 'latest'
   if (decision.reason === 'strict-no-header') {
-    return `Versi NYX ini tidak bisa diverifikasi — minimal ${minimum}. `
-      + 'Muat ulang halaman; bila masih sama, tutup dan buka lagi aplikasi (PWA) atau pasang ulang dari situs NYX.'
+    return `This NYX version cannot be verified — minimum ${minimum}. `
+      + 'Reload the page; if it is the same, close and reopen the app (PWA) or reinstall it from the NYX site.'
   }
-  return `Versi NYX ini (${decision.clientVersion ?? 'tidak diketahui'}) tidak lagi didukung — minimal ${minimum}. `
-    + 'Muat ulang halaman; bila masih sama, tutup dan buka lagi aplikasi (PWA) atau pasang ulang dari situs NYX.'
+  return `This NYX version (${decision.clientVersion ?? 'unknown'}) is no longer supported — minimum ${minimum}. `
+    + 'Reload the page; if it is the same, close and reopen the app (PWA) or reinstall it from the NYX site.'
 }

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect } from 'vitest';
@@ -20,9 +20,9 @@ function matchesSubstring(index: MessageSearchIndex, conversationId: string, que
 }
 
 describe('tokenizeSearchText', () => {
-  it('memecah huruf/angka Unicode dan menormalkan ke huruf kecil', () => {
-    expect(tokenizeSearchText('Halo, Dunia!')).toEqual(['halo', 'dunia']);
-    expect(tokenizeSearchText('jalan-jalan_2x')).toEqual(['jalan', 'jalan', '2x']);
+  it('splits Unicode letters/digits and normalizes to lowercase', () => {
+    expect(tokenizeSearchText('Hello, World!')).toEqual(['hello', 'world']);
+    expect(tokenizeSearchText('walk-walk_2x')).toEqual(['walk', 'walk', '2x']);
     expect(tokenizeSearchText('café')).toEqual(['café']);
     expect(tokenizeSearchText('!!!')).toEqual([]);
     expect(tokenizeSearchText('')).toEqual([]);
@@ -30,7 +30,7 @@ describe('tokenizeSearchText', () => {
 });
 
 describe('searchRowFingerprint', () => {
-  it('berubah saat isi berubah, stabil saat sama', () => {
+  it('changes when content changes, stable when the same', () => {
     const a = searchRowFingerprint({ content: 'ENC1:aaaa' });
     const b = searchRowFingerprint({ content: 'ENC1:aaaa' });
     const c = searchRowFingerprint({ content: 'ENC1:bbbb' });
@@ -38,7 +38,7 @@ describe('searchRowFingerprint', () => {
     expect(a).not.toBe(c);
   });
 
-  it('membedakan tombstone / view-once tanpa dekripsi', () => {
+  it('distinguishes tombstone / view-once without decryption', () => {
     const plain = searchRowFingerprint({ content: 'ENC1:aaaa' });
     const tombstone = searchRowFingerprint({ content: 'ENC1:aaaa', isDeletedLocal: 'ENC1:dHJ1ZQ==' });
     const viewOnce = searchRowFingerprint({ content: 'ENC1:aaaa', isViewOnce: 'ENC1:dHJ1ZQ==' });
@@ -61,13 +61,13 @@ describe('MessageSearchIndex', () => {
     return index;
   };
 
-  it('menemukan pesan dengan AND antar token (semua token harus ada)', () => {
+  it('finds messages with AND across tokens (all tokens must be present)', () => {
     const index = build();
     expect(index.candidates('c1', 'hello world').sort()).toEqual(['m1', 'm2']);
     expect(index.candidates('c1', 'hello unrelated').sort()).toEqual([]);
   });
 
-  it('tetap cocok untuk query yang memotong batas kata (semantik substring lama)', () => {
+  it('still matches queries cutting across word boundaries (old substring semantics)', () => {
     const index = build();
     for (const query of ['o wor', 'llo wo', 'LO WO']) {
       matchesSubstring(index, 'c1', query, texts);
@@ -78,12 +78,12 @@ describe('MessageSearchIndex', () => {
     }
   });
 
-  it('tidak peka huruf besar/kecil', () => {
+  it('case-insensitive', () => {
     const index = build();
     expect(index.candidates('c1', 'WoRlD').sort()).toEqual(['m1', 'm2', 'm4']);
   });
 
-  it('tidak mencampur percakapan', () => {
+  it('does not mix conversations', () => {
     const index = new MessageSearchIndex();
     index.add('m1', 'c1', 'hello world');
     index.add('m2', 'c2', 'hello world');
@@ -91,7 +91,7 @@ describe('MessageSearchIndex', () => {
     expect(index.candidates('c2', 'hello')).toEqual(['m2']);
   });
 
-  it('menghapus pesan yang di-unsend/hilang dari indeks', () => {
+  it('removes unsent/missing messages from the index', () => {
     const index = build();
     index.remove('m1');
     expect(index.candidates('c1', 'alice')).toEqual([]);
@@ -99,23 +99,23 @@ describe('MessageSearchIndex', () => {
     expect(index.size).toBe(3);
   });
 
-  it('idempoten saat pesan yang sama ditambahkan ulang', () => {
+  it('idempotent when the same message is re-added', () => {
     const index = build();
     index.add('m1', 'c1', 'Hello world from Alice');
     expect(index.size).toBe(4);
   });
 
-  it('menghormati limit kandidat untuk query sangat umum', () => {
+  it('respects the candidate limit for very common queries', () => {
     const index = build();
     expect(index.candidates('c1', 'e', 2)).toHaveLength(2);
   });
 
-  it('menghasilkan kandidat urut sesuai urutan indeks (lama→baru)', () => {
+  it('returns candidates in index order (old→new)', () => {
     const index = build();
     expect(index.candidates('c1', 'world')).toEqual(['m1', 'm2', 'm4']);
   });
 
-  it('membuang percakapan paling lama saat lewat batas memori', () => {
+  it('drops the oldest conversation when over the memory limit', () => {
     const index = new MessageSearchIndex({ maxMessages: 3 });
     index.add('a1', 'c1', 'alpha one');
     index.add('a2', 'c1', 'alpha two');
@@ -130,7 +130,7 @@ describe('MessageSearchIndex', () => {
     expect(index.size).toBeLessThanOrEqual(3);
   });
 
-  it('clear mengosongkan seluruh indeks', () => {
+  it('clear empties the whole index', () => {
     const index = build();
     index.clear();
     expect(index.size).toBe(0);
@@ -138,7 +138,7 @@ describe('MessageSearchIndex', () => {
     expect(index.candidates('c1', 'hello')).toEqual([]);
   });
 
-  it('batas produksi tetap sama dengan konstanta yang didokumentasikan', () => {
+  it('production limits match the documented constants', () => {
     expect(SEARCH_INDEX_MAX_MESSAGES).toBe(20_000);
   });
 });

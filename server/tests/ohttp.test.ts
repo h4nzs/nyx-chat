@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -58,7 +58,7 @@ import { env } from '../src/config.js';
 const sampleRequest: OhttpRequest = {
   method: 'GET',
   scheme: 'https',
-  authority: 'nyx-app.my.id',
+  authority: 'nyx.example',
   path: '/api/users/search?q=abc',
   headers: [
     ['cookie', 'session=secret'],
@@ -104,7 +104,7 @@ test('binary HTTP: request known-length round-trip (method/scheme/authority/path
   const decoded = decodeBinaryHttpRequest(encodeBinaryHttpRequest(sampleRequest));
   assert.equal(decoded.method, 'GET');
   assert.equal(decoded.scheme, 'https');
-  assert.equal(decoded.authority, 'nyx-app.my.id');
+  assert.equal(decoded.authority, 'nyx.example');
   assert.equal(decoded.path, '/api/users/search?q=abc');
   assert.deepEqual(decoded.headers, sampleRequest.headers);
   assert.equal(decoded.content.length, 0);
@@ -120,14 +120,14 @@ test('binary HTTP: response known-length round-trip', () => {
   assert.deepEqual(Array.from(decoded.content), Array.from(body));
 });
 
-test('binary HTTP: framing indicator salah ditolak', () => {
+test('binary HTTP: wrong framing indicator rejected', () => {
   const responseBytes = encodeBinaryHttpResponse({ status: 200, headers: [], content: new Uint8Array() });
   assert.throws(() => decodeBinaryHttpRequest(responseBytes), OhttpError);
   const requestBytes = encodeBinaryHttpRequest(sampleRequest);
   assert.throws(() => decodeBinaryHttpResponse(requestBytes), OhttpError);
 });
 
-test('key config: collection round-trip mempertahankan key id + public key', async () => {
+test('key config: collection round-trip keeps key id + public key', async () => {
   const config = await makeConfig();
   const [decoded] = decodeOhttpKeyConfigCollection(
     encodeOhttpKeyConfigCollection(config.publicConfigs),
@@ -139,7 +139,7 @@ test('key config: collection round-trip mempertahankan key id + public key', asy
   assert.deepEqual(Array.from(decoded.publicKey), Array.from(config.publicConfigs[0]!.publicKey));
 });
 
-test('key config: X-Wing round-trip memakai public key 1216 byte', async () => {
+test('key config: X-Wing round-trip uses a 1216-byte public key', async () => {
   const config = await makeConfig(1, true);
   const [decoded] = decodeOhttpKeyConfigCollection(
     encodeOhttpKeyConfigCollection(config.pqPublicConfigs),
@@ -150,7 +150,7 @@ test('key config: X-Wing round-trip memakai public key 1216 byte', async () => {
   assert.equal(decoded.publicKey.length, 1216);
 });
 
-test('key config: rotasi dua slot dipublikasikan dan bisa dipakai keduanya', async () => {
+test('key config: two-slot rotation is published and both can be used', async () => {
   const config = await makeConfig(2);
   const collection = encodeOhttpKeyConfigCollection(config.publicConfigs);
   const decoded = decodeOhttpKeyConfigCollection(collection);
@@ -184,17 +184,17 @@ test('gateway: X-Wing request/response round-trip (enc 1120 byte)', async () => 
   assert.equal(new TextDecoder().decode(response.content), '{"pq":true}');
 });
 
-test('gateway: key id yang tidak dikenal ditolak sebagai request tidak sah', async () => {
+test('gateway: unknown key id rejected as an invalid request', async () => {
   const config = await makeConfig();
   const staleKey = await generateOhttpKeyPair();
   const client = await encapsulateOhttpRequest(publicConfigFor(OHTTP_KEY_ID + 7, staleKey.publicKey), sampleRequest);
   await assert.rejects(
     () => handleOhttpGateway(config, client.body, async () => ({ status: 200, headers: [], content: new Uint8Array() })),
-    /key id tidak dikenal/,
+    /unknown key id/,
   );
 });
 
-test('allowlist: hanya target sempit yang boleh lewat gateway', () => {
+test('allowlist: only narrow targets may pass the gateway', () => {
   assert.equal(isOhttpTargetAllowed('GET', '/api/users/search'), true);
   assert.equal(isOhttpTargetAllowed('GET', '/api/keys/prekey-bundle/user-1'), true);
   assert.equal(isOhttpTargetAllowed('POST', '/api/users/search'), false);
@@ -225,7 +225,7 @@ test('allowlist: hanya target sempit yang boleh lewat gateway', () => {
   assert.equal(isOhttpTargetAllowed('POST', '/api/presence/c1/typing/extra'), false);
 });
 
-test('gateway: body sync di atas 64 KB ditolak 413 terenkripsi', async () => {
+test('gateway: sync body over 64 KB rejected with encrypted 413', async () => {
   const config = await makeConfig();
   const client = await encapsulateOhttpRequest(config.publicConfigs[0]!, {
     ...sampleRequest,
@@ -244,7 +244,7 @@ test('gateway: body sync di atas 64 KB ditolak 413 terenkripsi', async () => {
   assert.match(new TextDecoder().decode(response.content), /OHTTP_BODY_TOO_LARGE/);
 });
 
-test('gateway: body search KT di atas 4 KB ditolak 413 terenkripsi', async () => {
+test('gateway: KT search body over 4 KB rejected with encrypted 413', async () => {
   const config = await makeConfig();
   const client = await encapsulateOhttpRequest(config.publicConfigs[0]!, {
     ...sampleRequest,
@@ -263,7 +263,7 @@ test('gateway: body search KT di atas 4 KB ditolak 413 terenkripsi', async () =>
   assert.match(new TextDecoder().decode(response.content), /OHTTP_BODY_TOO_LARGE/);
 });
 
-test('gateway: header identitas jaringan dibuang sebelum dispatch', () => {
+test('gateway: network identity headers are stripped before dispatch', () => {
   const filtered = sanitizeOhttpForwardHeaders([
     ['cookie', 'session=secret'],
     ['x-forwarded-for', '203.0.113.9'],
@@ -276,11 +276,11 @@ test('gateway: header identitas jaringan dibuang sebelum dispatch', () => {
   ]);
 });
 
-test('config: default mati, dan miskonfigurasi saat hidup gagal keras', async () => {
+test('config: off by default, and misconfiguration when on fails hard', async () => {
   assert.equal(loadOhttpConfig({}), null);
   assert.throws(
     () => loadOhttpConfig({ OHTTP_ENABLED: '1' }),
-    /OHTTP_PRIVATE_KEY wajib diisi/,
+    /OHTTP_PRIVATE_KEY is required/,
   );
   const keyPair = await generateOhttpKeyPair();
   const config = loadOhttpConfig({
@@ -317,7 +317,7 @@ test('config: default mati, dan miskonfigurasi saat hidup gagal keras', async ()
       OHTTP_PUBLIC_KEY: Buffer.from(keyPair.publicKey).toString('base64url'),
       OHTTP_XWING_PRIVATE_KEY: Buffer.from(xwing.privateKey).toString('base64url'),
     }),
-    /OHTTP_XWING_PRIVATE_KEY dan OHTTP_XWING_PUBLIC_KEY/,
+    /OHTTP_XWING_PRIVATE_KEY and OHTTP_XWING_PUBLIC_KEY/,
   );
 
   assert.throws(
@@ -327,7 +327,7 @@ test('config: default mati, dan miskonfigurasi saat hidup gagal keras', async ()
       OHTTP_PUBLIC_KEY: Buffer.from(keyPair.publicKey).toString('base64url'),
       OHTTP_NEXT_PRIVATE_KEY: Buffer.from(keyPair.privateKey).toString('base64url'),
     }),
-    /harus diisi bersama/,
+    /must be set together/,
   );
 
   const next = await generateOhttpKeyPair();
@@ -342,14 +342,14 @@ test('config: default mati, dan miskonfigurasi saat hidup gagal keras', async ()
   assert.deepEqual(rotated.publicConfigs.map((item) => item.keyId), [OHTTP_KEY_ID, OHTTP_KEY_ID + 1]);
 });
 
-test('config: token internal token-off deterministik lintas worker (F-06)', async () => {
+test('config: the token-off internal token is deterministic across workers (F-06)', async () => {
   const keyPair = await generateOhttpKeyPair();
   const base = {
     OHTTP_ENABLED: '1',
     OHTTP_PRIVATE_KEY: Buffer.from(keyPair.privateKey).toString('base64url'),
     OHTTP_PUBLIC_KEY: Buffer.from(keyPair.publicKey).toString('base64url'),
     OHTTP_TOKEN_MODE: 'off',
-    JWT_SECRET: 'jwt-secret-yang-sama-di-semua-worker',
+    JWT_SECRET: 'jwt-secret-the-same-on-every-worker',
   };
 
   const a = loadOhttpConfig(base);
@@ -362,18 +362,18 @@ test('config: token internal token-off deterministik lintas worker (F-06)', asyn
 
   assert.throws(
     () => loadOhttpConfig({ ...base, JWT_SECRET: '' }),
-    /OHTTP_INTERNAL_TOKEN atau JWT_SECRET/,
+    /OHTTP_INTERNAL_TOKEN or JWT_SECRET/,
   );
   assert.throws(
-    () => loadOhttpConfig({ ...base, OHTTP_INTERNAL_TOKEN: 'pendek' }),
-    /minimal 32 karakter/,
+    () => loadOhttpConfig({ ...base, OHTTP_INTERNAL_TOKEN: 'short' }),
+    /must be at least 32 characters/,
   );
 
   const on = loadOhttpConfig({ ...base, OHTTP_TOKEN_MODE: 'on' });
   assert.equal(on!.internalToken, undefined);
 });
 
-test('gateway: request terenkripsi dibuka, di-dispatch, dan response bisa dibuka klien', async () => {
+test('gateway: encrypted request opened, dispatched, and the response can be opened by the client', async () => {
   const config = await makeConfig();
   const client = await encapsulateOhttpRequest(config.publicConfigs[0]!, sampleRequest);
   assert.ok(client.body.length > 0);
@@ -396,7 +396,7 @@ test('gateway: request terenkripsi dibuka, di-dispatch, dan response bisa dibuka
   assert.equal(new TextDecoder().decode(response.content), '{"users":[]}');
 });
 
-test('gateway: target di luar allowlist dijawab 403 terenkripsi dan dispatch tidak dipanggil', async () => {
+test('gateway: a target outside the allowlist gets an encrypted 403 and dispatch is not called', async () => {
   const config = await makeConfig();
   const client = await encapsulateOhttpRequest(config.publicConfigs[0]!, {
     ...sampleRequest,
@@ -413,7 +413,7 @@ test('gateway: target di luar allowlist dijawab 403 terenkripsi dan dispatch tid
   assert.match(new TextDecoder().decode(response.content), /OHTTP_TARGET_NOT_ALLOWED/);
 });
 
-test('gateway: amplop yang diubah ditolak (fail-closed)', async () => {
+test('gateway: a modified envelope is rejected (fail-closed)', async () => {
   const config = await makeConfig();
   const client = await encapsulateOhttpRequest(config.publicConfigs[0]!, sampleRequest);
   const tampered = client.body.slice();
@@ -424,7 +424,7 @@ test('gateway: amplop yang diubah ditolak (fail-closed)', async () => {
   );
 });
 
-test('config route: klien lama tetap P-256, klien hybrid mendapat X-Wing', async () => {
+test('config route: old clients stay P-256, hybrid clients get X-Wing', async () => {
   const config = await makeConfig(1, true);
   const app = express();
   app.use('/api/ohttp', createOhttpRouter(config));
@@ -455,7 +455,7 @@ test('config route: klien lama tetap P-256, klien hybrid mendapat X-Wing', async
   }
 });
 
-test('token carriage: umur pendek, scope ohttp, hanya untuk target allowlist GET', () => {
+test('token carriage: short-lived, ohttp scope, only for allowlisted GET targets', () => {
   const token = signOhttpToken({ userId: 'user-1', deviceId: 'dev-1', jti: 'jti-1' });
   const payload = jwt.verify(token, env.jwtSecret) as Record<string, unknown>;
   assert.equal(payload.scope, 'ohttp');
@@ -476,7 +476,7 @@ test('token carriage: umur pendek, scope ohttp, hanya untuk target allowlist GET
   assert.equal(isOhttpScopeRequestAllowed('POST', '/api/groups/sync/other'), false);
 });
 
-test('relay nyata: klien → relay → gateway → dispatch → response terbuka', async () => {
+test('real relay: client → relay → gateway → dispatch → response opened', async () => {
   const config = await makeConfig();
   let received: OhttpRequest | null = null;
   const app = express();
@@ -537,7 +537,7 @@ test('relay nyata: klien → relay → gateway → dispatch → response terbuka
   }
 });
 
-test('relay token-off: guard auth, token dicetak server, cookie klien tidak diteruskan', async () => {
+test('relay token-off: auth guard, server prints the token, client cookies not forwarded', async () => {
   const config: OhttpConfig = {
     ...(await makeConfig()),
     tokenMode: 'off',
@@ -615,7 +615,7 @@ test('relay token-off: guard auth, token dicetak server, cookie klien tidak dite
   }
 });
 
-test('gateway: tag klien relay diteruskan, klaim dari dalam amplop dibuang', async () => {
+test('gateway: the relay client tag is forwarded, claims from inside the envelope are dropped', async () => {
   const config: OhttpConfig = {
     ...(await makeConfig()),
     internalToken: 'internal-secret',
@@ -624,7 +624,7 @@ test('gateway: tag klien relay diteruskan, klaim dari dalam amplop dibuang', asy
     ...sampleRequest,
     headers: [
       [OHTTP_INTERNAL_HEADER, 'internal-palsu'],
-      [OHTTP_CLIENT_TAG_HEADER, 'tag-palsu-dari-amplop'],
+      [OHTTP_CLIENT_TAG_HEADER, 'fake-tag-from-envelope'],
     ],
   });
 
@@ -637,20 +637,20 @@ test('gateway: tag klien relay diteruskan, klaim dari dalam amplop dibuang', asy
       return { status: 200, headers: [], content: new Uint8Array() };
     },
     undefined,
-    { clientTag: 'tag-dari-relay' },
+    { clientTag: 'tag-from-relay' },
   );
 
   const headers = (received as OhttpRequest).headers;
   const matching = (name: string) => headers.filter(([key]) => key.toLowerCase() === name);
   assert.deepEqual(matching(OHTTP_CLIENT_TAG_HEADER), [
-    [OHTTP_CLIENT_TAG_HEADER, 'tag-dari-relay'],
+    [OHTTP_CLIENT_TAG_HEADER, 'tag-from-relay'],
   ]);
   assert.deepEqual(matching(OHTTP_INTERNAL_HEADER), [
     [OHTTP_INTERNAL_HEADER, 'internal-secret'],
   ]);
 });
 
-test('gateway: tag klien tidak diteruskan bila relay tidak menandatanganinya', async () => {
+test('gateway: the client tag is not forwarded when the relay does not sign it', async () => {
   const config = await makeConfig();
   const client = await encapsulateOhttpRequest(config.publicConfigs[0]!, {
     ...sampleRequest,
@@ -689,7 +689,7 @@ async function postGateway(
   return statuses;
 }
 
-test('limiter gateway: bucket per tag relay, bukan satu loopback', async () => {
+test('gateway limiter: bucket per relay tag, not one shared loopback', async () => {
   const secret = 'internal-limiter-secret';
   setOhttpInternalToken(secret);
   const config: OhttpConfig = { ...(await makeConfig()), internalToken: secret };
@@ -719,7 +719,7 @@ test('limiter gateway: bucket per tag relay, bukan satu loopback', async () => {
     assert.deepEqual(
       mixed.filter((status) => status === 429),
       [],
-      'limiter gateway masih memakai satu bucket bersama',
+      'the gateway limiter still uses one shared bucket',
     );
 
     const single = await postGateway(base, signed(`tag-c-${'c'.repeat(20)}`), 121);
@@ -731,7 +731,7 @@ test('limiter gateway: bucket per tag relay, bukan satu loopback', async () => {
   }
 });
 
-test('limiter relay: 140 klien berbeda tidak kena 429, satu klien tetap dibatasi', async () => {
+test('relay limiter: 140 different clients do not hit 429, one client is still limited', async () => {
   const stub = express();
   stub.post('/relay', express.raw({ type: () => true }), (_req, res) => {
     res.type('message/ohttp-res').send(Buffer.alloc(0));
@@ -780,7 +780,7 @@ test('limiter relay: 140 klien berbeda tidak kena 429, satu klien tetap dibatasi
   }
 });
 
-test('alamat relay: CF-Connecting-IP diabaikan bila hop bukan proxy tepercaya', () => {
+test('relay address: CF-Connecting-IP is ignored when the hop is not a trusted proxy', () => {
   const addressOf = (peer: string, options?: { trustedProxies: readonly string[] }) =>
     ohttpClientAddress(
       {
@@ -804,21 +804,21 @@ test('alamat relay: CF-Connecting-IP diabaikan bila hop bukan proxy tepercaya', 
   assert.equal(addressOf('172.18.0.5', { trustedProxies: ['0.0.0.0/0'] }), '203.0.113.9');
 });
 
-test('OHTTP_TRUSTED_PROXIES: entri tidak sah dilaporkan, bukan diabaikan diam-diam', () => {
+test('OHTTP_TRUSTED_PROXIES: invalid entries are reported, not silently ignored', () => {
   assert.equal(invalidTrustedProxyReason('172.16.0.0/12'), null);
   assert.equal(invalidTrustedProxyReason('fd00::/8'), null);
   assert.equal(invalidTrustedProxyReason('::1'), null);
   assert.match(invalidTrustedProxyReason('fd00::/129') ?? '', /IPv6/);
   assert.match(invalidTrustedProxyReason('172.16.0.0/33') ?? '', /IPv4/);
-  assert.equal(invalidTrustedProxyReason('nginx.internal'), 'bukan alamat IP');
-  assert.match(invalidTrustedProxyReason('10.0.0.0/') ?? '', /prefix kosong/);
-  assert.match(invalidTrustedProxyReason('fd00::/') ?? '', /prefix kosong/);
-  assert.match(invalidTrustedProxyReason('10.0.0.0/8/8') ?? '', /garis miring/);
-  assert.match(invalidTrustedProxyReason('10.0.0.0/eight') ?? '', /bukan angka/);
+  assert.equal(invalidTrustedProxyReason('nginx.internal'), 'not an IP address');
+  assert.match(invalidTrustedProxyReason('10.0.0.0/') ?? '', /empty prefix after the slash/);
+  assert.match(invalidTrustedProxyReason('fd00::/') ?? '', /empty prefix after the slash/);
+  assert.match(invalidTrustedProxyReason('10.0.0.0/8/8') ?? '', /more than one slash/);
+  assert.match(invalidTrustedProxyReason('10.0.0.0/eight') ?? '', /is not a number/);
   assert.equal(invalidTrustedProxyReason('0.0.0.0/0'), null);
 });
 
-test('X-Wing: Encapsulated Request dari rust-hpke dapat didekapsulasi gateway', async () => {
+test('X-Wing: an Encapsulated Request from rust-hpke can be decapsulated by the gateway', async () => {
   const vector = JSON.parse(
     readFileSync(new URL('./fixtures/hpke-xwing-ohttp.json', import.meta.url), 'utf8'),
   ) as {
@@ -840,7 +840,7 @@ test('X-Wing: Encapsulated Request dari rust-hpke dapat didekapsulasi gateway', 
   });
   assert.equal(opened.request.method, 'GET');
   assert.equal(opened.request.scheme, 'https');
-  assert.equal(opened.request.authority, 'nyx-app.my.id');
+  assert.equal(opened.request.authority, 'nyx.example');
   assert.equal(opened.request.path, '/api/users/search?q=xwing-vector');
   assert.deepEqual(opened.request.headers, [['accept', 'application/json']]);
   assert.deepEqual(Array.from(opened.request.content), []);
@@ -851,7 +851,7 @@ test('X-Wing: Encapsulated Request dari rust-hpke dapat didekapsulasi gateway', 
   assert.equal(sealed.length, 32 + encodeBinaryHttpResponse(empty204).length + 16);
 });
 
-test('X-Wing: enkapsulasi klien TS identik dengan rust-hpke saat ekm tetap', async () => {
+test('X-Wing: TS client encapsulation matches rust-hpke with fixed ekm', async () => {
   const vector = JSON.parse(
     readFileSync(new URL('./fixtures/hpke-xwing-ohttp.json', import.meta.url), 'utf8'),
   ) as {
@@ -880,6 +880,6 @@ test('X-Wing: enkapsulasi klien TS identik dengan rust-hpke saat ekm tetap', asy
   assert.equal(
     Buffer.from(sealed.body).toString('hex'),
     vector.encapsulatedRequest,
-    'body TS harus sama persis dengan body rust-hpke',
+    'the TS body must exactly match the rust-hpke body',
   );
 });

@@ -112,7 +112,7 @@ verifier module; do not re-add the route before both exist.
 ### 16.7.1 The four era invariants (2026-10, libsignal-derived)
 
 Adopted after comparing the group pipeline against libsignal's `SenderKeyRecord` /
-`process_sender_key_distribution_message` (`~/signal/libsignal/.../sender_keys.rs`,
+`process_sender_key_distribution_message` (`libsignal/.../sender_keys.rs`,
 `group_cipher.rs`). These invariants eliminate the whole class of
 "decrypted-then-failed-again" bugs (reload / relogin / kick+re-add):
 

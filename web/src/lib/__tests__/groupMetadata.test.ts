@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect, vi } from 'vitest'
@@ -18,7 +18,7 @@ function withDeps(deps: ReturnType<typeof makeDeps>): ResolveGroupMetadataDeps {
 }
 
 describe('resolveGroupMetadata', () => {
-  it('pakai cache bila decryptedMetadata sudah ada (tidak pernah dekripsi ulang)', async () => {
+  it('uses the cache when decryptedMetadata exists (never re-decrypts)', async () => {
     const deps = makeDeps()
     const res = await resolveGroupMetadata(
       { id: 'g1', isGroup: true, encryptedMetadata: 'enc', decryptedMetadata: { title: 'Team' } },
@@ -29,7 +29,7 @@ describe('resolveGroupMetadata', () => {
     expect(deps.save).not.toHaveBeenCalled()
   })
 
-  it('mendekripsi lalu MEMPERSIST hasilnya (regresi "Unknown Group" setelah reload)', async () => {
+  it('decrypts then PERSISTS the result (regression for "Unknown Group" after reload)', async () => {
     const deps = makeDeps({
       decrypt: vi.fn().mockResolvedValue({ title: 'Team', participants: ['a', 'b'] }),
     })
@@ -45,7 +45,7 @@ describe('resolveGroupMetadata', () => {
     expect(saved).toMatchObject({ id: 'g1', encryptedMetadata: 'enc', decryptedMetadata: { title: 'Team', participants: ['a', 'b'] } })
   })
 
-  it('non-grup → tanpa metadata, tanpa dekripsi', async () => {
+  it('non-group → no metadata, no decryption', async () => {
     const deps = makeDeps()
     const res = await resolveGroupMetadata({ id: 'c1', isGroup: false, encryptedMetadata: 'enc' }, withDeps(deps))
     expect(res).toBeUndefined()
@@ -53,7 +53,7 @@ describe('resolveGroupMetadata', () => {
     expect(deps.save).not.toHaveBeenCalled()
   })
 
-  it('dekripsi gagal (throw) → undefined, tanpa persist', async () => {
+  it('decryption fails (throw) → undefined, no persist', async () => {
     const deps = makeDeps({ decrypt: vi.fn().mockRejectedValue(new Error('ratchet advanced')) })
     const res = await resolveGroupMetadata({ id: 'g1', isGroup: true, encryptedMetadata: 'enc' }, withDeps(deps))
     expect(res).toBeUndefined()

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copyright (c) 2026 [han]. All rights reserved.
+# Copyright (c) 2026 Dehan Amada. All rights reserved.
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # KT v2 LOG RECOVERY DRILL.
@@ -58,32 +58,32 @@ while [[ $# -gt 0 ]]; do
     --bundle) BUNDLE="${2:-}"; shift 2 ;;
     --age-key) AGE_KEY="${2:-}"; shift 2 ;;
     -h|--help) sed -n '2,40p' "${BASH_SOURCE[0]}"; exit 0 ;;
-    *) echo "argumen tidak dikenal: $1" >&2; exit 2 ;;
+    *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
 
-# 11 steps. The initial status is TIDAK DIJALANKAN on purpose: never a false pass.
+# 11 steps. The initial status is NOT RUN on purpose: never a false pass.
 STEP_LABELS=(
-  "tulis lewat jalur penulis produksi"
-  "snapshot terverifikasi (latest.json = pohon hidup)"
-  "bukti pra-bencana lolos verifier + auditor head"
-  "bencana: proses mati, DB hidup dihapus"
-  "pulih HANYA dari arsip; head identik"
-  "instance pulih melayani bukti yang lolos verifier"
-  "tumbuh tanpa percabangan (anchor pra-bencana)"
-  "auditor v2 menyelesaikan satu putaran di instance pulih"
-  "kontrol negatif (root palsu, nilai palsu, kunci salah, arsip rusak)"
-  "skenario rollback: perilaku klien + auditor dicatat"
-  "metrik pasca-pulih tanpa label identitas"
+  "write through the production writer path"
+  "verified snapshot (latest.json = live tree)"
+  "pre-disaster proof passes verifier + auditor head"
+  "disaster: processes stopped, live DB deleted"
+  "recover ONLY from the archive; identical head"
+  "recovered instance serves proofs that pass the verifier"
+  "grows without a fork (pre-disaster anchor)"
+  "v2 auditor completes one round on the recovered instance"
+  "negative controls (fake root, fake value, wrong key, corrupted archive)"
+  "rollback scenario: client + auditor behavior recorded"
+  "post-recovery metrics without identity labels"
 )
 declare -a STEP_STATUS
-for i in $(seq 0 10); do STEP_STATUS[$i]="⏭️ TIDAK DIJALANKAN"; done
+for i in $(seq 0 10); do STEP_STATUS[$i]="⏭️ NOT RUN"; done
 CURRENT=-1
 
 summary() {
   local failed=0
   echo
-  echo "── ringkasan drill ──"
+  echo "── drill summary ──"
   for i in $(seq 0 10); do
     local status="${STEP_STATUS[$i]}"
     printf '%-24s %2d. %s\n' "$status" "$((i + 1))" "${STEP_LABELS[$i]}"
@@ -95,7 +95,7 @@ summary() {
   done
   if [[ "$failed" -eq 1 ]]; then
     echo
-    echo "❌ DRILL TIDAK LULUS — ada langkah yang gagal/tidak dijalankan."
+    echo "❌ DRILL FAILED — a step failed or did not run."
     return 1
   fi
 }
@@ -103,7 +103,7 @@ trap 'summary || exit 1' EXIT
 
 fail() {
   STEP_STATUS[$CURRENT]="❌"
-  echo "❌ DRILL GAGAL (langkah $((CURRENT + 1))): $*" >&2
+  echo "❌ DRILL FAILED (step $((CURRENT + 1))): $*" >&2
   exit 1
 }
 step() {
@@ -119,21 +119,21 @@ pass() { STEP_STATUS[$CURRENT]="✅"; }
 
 # Prerequisites
 for tool in go jq tar curl od dd; do
-  command -v "$tool" >/dev/null 2>&1 || { echo "❌ '$tool' tidak ada di PATH" >&2; exit 1; }
+  command -v "$tool" >/dev/null 2>&1 || { echo "❌ '$tool' is not on PATH" >&2; exit 1; }
 done
 [[ -x "$ROOT/server/node_modules/.bin/tsx" ]] || {
-  echo "❌ server/node_modules/.bin/tsx tidak ada — jalankan pnpm install" >&2
+  echo "❌ server/node_modules/.bin/tsx is missing — run pnpm install" >&2
   exit 1
 }
 if [[ -n "$BUNDLE" ]]; then
-  command -v age >/dev/null 2>&1 || { echo "❌ mode --bundle butuh 'age'" >&2; exit 1; }
-  [[ -n "$AGE_KEY" && -f "$AGE_KEY" ]] || { echo "❌ mode --bundle butuh --age-key/NYX_AGE_IDENTITY" >&2; exit 1; }
-  [[ -f "$BUNDLE" ]] || { echo "❌ bundle tidak ada: $BUNDLE" >&2; exit 1; }
+  command -v age >/dev/null 2>&1 || { echo "❌ --bundle mode needs 'age'" >&2; exit 1; }
+  [[ -n "$AGE_KEY" && -f "$AGE_KEY" ]] || { echo "❌ --bundle mode needs --age-key/NYX_AGE_IDENTITY" >&2; exit 1; }
+  [[ -f "$BUNDLE" ]] || { echo "❌ bundle is missing: $BUNDLE" >&2; exit 1; }
 fi
 # Never overwrite a live service binary.
 case "$WORK" in
   "$HOME/nyx-selfhost"*|/etc/*|/var/lib/*)
-    echo "❌ NYX_KT_DRILL_DIR=$WORK menunjuk lokasi produksi — pilih path lain." >&2
+    echo "❌ NYX_KT_DRILL_DIR=$WORK points at the production location — pick another path." >&2
     exit 1 ;;
 esac
 
@@ -177,14 +177,14 @@ OPENING_KEY="$(rand_hex 32)"
 rand_hex 32 > "$WORK/auditor.key"
 chmod 600 "$WORK/auditor.key"
 
-echo "── membangun binary ke \$WORK/bin (binary layanan hidup tidak disentuh) ──"
+echo "── building binaries into \$WORK/bin (live service binaries untouched) ──"
 NYX_KT_V2_BINARY="$WORK/bin/nyx-kt-query-v2" \
 NYX_KT_V2_AUDITOR_BINARY="$WORK/bin/nyx-kt-auditor-v2" \
 NYX_KT_V2_INIT_BINARY="$WORK/bin/nyx-kt-v2-init" \
 NYX_KT_V2_CHECK_BINARY="$WORK/bin/nyx-kt-v2-check" \
   "$ROOT/server/kt-query/build.sh" >"$WORK/build.log" 2>&1 || {
     tail -30 "$WORK/build.log" >&2
-    echo "❌ build gagal" >&2
+    echo "❌ build failed" >&2
     exit 1
   }
 QUERY="$WORK/bin/nyx-kt-query-v2"
@@ -192,7 +192,7 @@ AUDITOR="$WORK/bin/nyx-kt-auditor-v2"
 CHECK="$WORK/bin/nyx-kt-v2-check"
 
 AUDITOR_PUB="$("$AUDITOR" -name "$AUDITOR_NAME" -key-file "$WORK/auditor.key" -print-public-key | head -1)"
-[[ ${#AUDITOR_PUB} -eq 3904 ]] || { echo "❌ kunci publik auditor bukan 1952 byte hex (${#AUDITOR_PUB})" >&2; exit 1; }
+[[ ${#AUDITOR_PUB} -eq 3904 ]] || { echo "❌ auditor public key is not 1952 bytes of hex (${#AUDITOR_PUB})" >&2; exit 1; }
 
 write_config() {
   local path="$1" db="$2" signing="$3"
@@ -234,12 +234,12 @@ start_query() {
     fi
     if ! kill -0 "$QUERY_PID" 2>/dev/null; then
       tail -20 "$WORK/server.log" >&2
-      fail "nyx-kt-query-v2 mati saat start"
+      fail "nyx-kt-query-v2 died at start"
     fi
     sleep 0.5
   done
   tail -20 "$WORK/server.log" >&2
-  fail "nyx-kt-query-v2 tidak siap dalam 40 detik"
+  fail "nyx-kt-query-v2 not ready within 40 seconds"
 }
 
 # auditor_once <state-file>
@@ -310,9 +310,9 @@ wait_snapshot() {
 
 # `--bundle` mode: run by the OPERATOR, not by CI.
 bundle_mode() {
-  echo "⚠️  mode --bundle: skrip ini membuka KUNCI LOG (config.yaml + auditor.key)"
-  echo "    dari bundle terenkripsi, menyalinnya ke direktori sementara di /tmp,"
-  echo "    dan menghapusnya di akhir. Hanya jalankan di mesin yang Anda percaya."
+  echo "⚠️  --bundle mode: this script opens LOG KEYS (config.yaml + auditor.key)"
+  echo "    from an encrypted bundle, copies them to a temporary directory in /tmp,"
+  echo "    and deletes it at the end. Only run this on a machine you trust."
 
   TMP_BUNDLE="$(mktemp -d "${TMPDIR:-/tmp}/nyx-kt-bundle-XXXXXX")"
   # A copy of the key must not be left in /tmp when the script fails midway.
@@ -330,38 +330,38 @@ bundle_mode() {
   # negative control runs.
   for i in 0 1 2 3 8 9; do STEP_STATUS[$i]="➖ mode --bundle"; done
 
-  age -d -i "$AGE_KEY" "$BUNDLE" >"$TMP_BUNDLE/bundle.tar.gz" || fail "dekripsi bundle gagal (kunci age salah?)"
-  tar -C "$TMP_BUNDLE" -xzf "$TMP_BUNDLE/bundle.tar.gz" || fail "arsip bundle rusak"
+  age -d -i "$AGE_KEY" "$BUNDLE" >"$TMP_BUNDLE/bundle.tar.gz" || fail "bundle decryption failed (wrong age key?)"
+  tar -C "$TMP_BUNDLE" -xzf "$TMP_BUNDLE/bundle.tar.gz" || fail "bundle archive is corrupted"
   STAGE="$(find "$TMP_BUNDLE" -maxdepth 1 -type d -name 'nyx-backup-*' | head -1)"
-  [[ -n "$STAGE" ]] || fail "struktur bundle tidak dikenal (tidak ada nyx-backup-*/)"
-  [[ -f "$STAGE/kt/kt-v2.tgz" ]] || fail "bundle tidak memuat kt/kt-v2.tgz — backup.sh tidak menyertakan log KT?"
+  [[ -n "$STAGE" ]] || fail "unknown bundle structure (no nyx-backup-*/)"
+  [[ -f "$STAGE/kt/kt-v2.tgz" ]] || fail "the bundle has no kt/kt-v2.tgz — did backup.sh skip the KT log?"
 
   mkdir -p "$WORK/bundle"
-  tar -C "$WORK/bundle" -xzf "$STAGE/kt/kt-v2.tgz" || fail "kt-v2.tgz rusak"
+  tar -C "$WORK/bundle" -xzf "$STAGE/kt/kt-v2.tgz" || fail "kt-v2.tgz is corrupt"
 
   local kt_dir="$WORK/bundle/v2"
-  [[ -f "$kt_dir/etc/config.yaml" ]] || fail "bundle tidak memuat v2/etc/config.yaml (kunci log hilang — temuan)"
-  [[ -f "$kt_dir/etc/auditor.key" ]] || fail "bundle tidak memuat v2/etc/auditor.key (kunci auditor hilang — temuan)"
-  [[ -d "$kt_dir/db" ]] || fail "bundle tidak memuat v2/db"
+  [[ -f "$kt_dir/etc/config.yaml" ]] || fail "bundle does not contain v2/etc/config.yaml (log key missing — finding)"
+  [[ -f "$kt_dir/etc/auditor.key" ]] || fail "bundle does not contain v2/etc/auditor.key (auditor key missing — finding)"
+  [[ -d "$kt_dir/db" ]] || fail "bundle does not contain v2/db"
 
   CONFIG="$kt_dir/etc/config.yaml"
   cp -a "$kt_dir/db" "$WORK/live/restored"
   cp -a "$kt_dir/snapshots" "$WORK/bundle-snapshots" 2>/dev/null || true
   local state="$kt_dir/auditor-state.json"
-  [[ -f "$state" ]] || fail "bundle tidak memuat auditor-state.json — auditor tidak bisa melanjutkan (temuan)"
+  [[ -f "$state" ]] || fail "the bundle has no auditor-state.json — the auditor cannot resume (finding)"
 
   step 4
-  "$QUERY" -check -config "$CONFIG" -db "$WORK/live/restored" || fail "-check pada DB dari bundle gagal"
+  "$QUERY" -check -config "$CONFIG" -db "$WORK/live/restored" || fail "-check on the DB from the bundle failed"
   start_query "$WORK/live/restored" "$WORK/snap"
   "$CHECK" head -url "$BASE" | tee "$WORK/bundle-head.txt"
-  ok "(-check) DB dari bundle terbuka, instance menyajikan head"
+  ok "(-check) DB from the bundle opens, instance serves the head"
 
   step 5
-  "$CHECK" config -url "$BASE" -expect-abi 2 || fail "/config bukan abiVersion 2"
+  "$CHECK" config -url "$BASE" -expect-abi 2 || fail "/config is not abiVersion 2"
   "$CHECK" verify-search -url "$BASE" -key "$DISTINGUISHED_KEY_B64" \
     -config "$CONFIG" -anchor "$WORK/bundle-anchor.json" \
-    || fail "bukti distinguished dari bundle tidak lolos verifier"
-  ok "bukti distinguished lolos verifikasi (anchor dibuat)"
+    || fail "the distinguished proof from the bundle failed the verifier"
+  ok "distinguished proof passed verification (anchor created)"
 
   step 6
   local grow
@@ -369,37 +369,37 @@ bundle_mode() {
   echo "$grow" | tail -3
   "$CHECK" verify-search -url "$BASE" -key "$DISTINGUISHED_KEY_B64" \
     -config "$CONFIG" -anchor "$WORK/bundle-anchor.json" \
-    || fail "log dari bundle tidak bisa tumbuh tanpa memutus anchor"
-  ok "log tumbuh dan anchor lama tetap bisa diverifikasi"
+    || fail "the log from the bundle cannot grow without breaking the anchor"
+  ok "log grows and the old anchor can still be verified"
 
   step 7
   cp "$state" "$WORK/bundle-auditor-state.json"
   auditor_once "$WORK/bundle-auditor-state.json" \
-    || fail "auditor tidak bisa melanjutkan dari state di bundle"
-  ok "auditor melanjutkan state dari bundle"
+    || fail "the auditor cannot resume from the state in the bundle"
+  ok "auditor resumes state from the bundle"
 
   step 10
   assert_metrics
   pass
 
   echo
-  echo "✅ MODE BUNDLE LULUS untuk $BUNDLE (langkah 1–4, 9, 10 tidak berlaku)."
+  echo "✅ BUNDLE MODE PASSED for $BUNDLE (steps 1–4, 9, 10 do not apply)."
 }
 
 # assert_metrics: post-recovery metrics carry no identity label.
 assert_metrics() {
   local body
   body="$(curl -fsS --max-time 5 "http://127.0.0.1:${METRICS_PORT}/metrics" 2>/dev/null || true)"
-  [[ -n "$body" ]] || fail "/metrics instance pulih tidak menjawab di :${METRICS_PORT}"
-  echo "$body" | grep -q '^nyx_kt_query_tree_size ' || fail "nyx_kt_query_tree_size tidak ada"
-  echo "$body" | grep -q '^nyx_kt_query_reads_total{' || fail "nyx_kt_query_reads_total tidak ada"
+  [[ -n "$body" ]] || fail "/metrics on the recovered instance did not respond at :${METRICS_PORT}"
+  echo "$body" | grep -q '^nyx_kt_query_tree_size ' || fail "nyx_kt_query_tree_size is missing"
+  echo "$body" | grep -q '^nyx_kt_query_reads_total{' || fail "nyx_kt_query_reads_total is missing"
   if echo "$body" | grep -Eq '="[0-9a-fA-F]{32,}"'; then
-    fail "ada label metrik berbentuk hash panjang (indikasi kebocoran identitas)"
+    fail "a metric label looks like a long hash (possible identity leak)"
   fi
   if echo "$body" | grep -Eq '="[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}'; then
-    fail "ada label metrik berbentuk UUID (indikasi kebocoran identitas)"
+    fail "a metric label looks like a UUID (identity-leak indicator)"
   fi
-  ok "$(echo "$body" | grep -c '^nyx_kt_query_') seri nyx_kt_query_* tanpa label identitas"
+  ok "$(echo "$body" | grep -c '^nyx_kt_query_') nyx_kt_query_* series without identity labels"
 }
 
 trap 'cleanup; summary || exit 1' EXIT
@@ -414,88 +414,88 @@ step 0
 start_query "$WORK/live" "$WORK/snap"
 echo "   query PID=$QUERY_PID (workspace drill, port $READ_PORT/$WRITE_PORT/$AUDITOR_PORT)"
 
-WRITE_OUT="$(write_entries "$ENTRIES" 1 0)" || fail "penulis produksi gagal"
+WRITE_OUT="$(write_entries "$ENTRIES" 1 0)" || fail "production writer failed"
 # DRILL_FIRST_VALUE is 3238 hex bytes; it is never printed in full.
 echo "$WRITE_OUT" | grep -v '^DRILL_FIRST_VALUE=' | sed 's/^/   /'
 FIRST_HASH="$(echo "$WRITE_OUT" | sed -n 's/^DRILL_FIRST_HASH=//p' | tail -1)"
 FIRST_VALUE="$(echo "$WRITE_OUT" | sed -n 's/^DRILL_FIRST_VALUE=//p' | tail -1)"
-[[ -n "$FIRST_HASH" && -n "$FIRST_VALUE" ]] || fail "penulis tidak mengembalikan hash/nilai entri"
-ok "$ENTRIES entri tertulis lewat publishKeyTransparencyEntry → gRPC Update"
+[[ -n "$FIRST_HASH" && -n "$FIRST_VALUE" ]] || fail "writer did not return the entry hash/value"
+ok "$ENTRIES entries written through publishKeyTransparencyEntry → gRPC Update"
 
 # 2. Verified snapshot
 step 1
 read -r SIZE_BEFORE ROOT_BEFORE <<<"$(head_fields)"
-[[ -n "${SIZE_BEFORE:-}" && -n "${ROOT_BEFORE:-}" ]] || fail "tidak bisa membaca tree head"
+[[ -n "${SIZE_BEFORE:-}" && -n "${ROOT_BEFORE:-}" ]] || fail "cannot read the tree head"
 
 ARCHIVE="$(wait_snapshot "$WORK/snap" "$SIZE_BEFORE" "$ROOT_BEFORE")" \
-  || { jq . "$WORK/snap/latest.json" 2>/dev/null || true; fail "snapshot treeSize=$SIZE_BEFORE tidak muncul"; }
-[[ -f "$WORK/snap/$ARCHIVE" ]] || fail "arsip $ARCHIVE disebut latest.json tapi tidak ada"
+  || { jq . "$WORK/snap/latest.json" 2>/dev/null || true; fail "snapshot treeSize=$SIZE_BEFORE did not appear"; }
+[[ -f "$WORK/snap/$ARCHIVE" ]] || fail "archive $ARCHIVE is named by latest.json but is missing"
 # The copy is taken OUTSIDE the snapshot directory: the log process trims old
 # archives on every round (`-snapshot-keep 3`), so a pre-disaster archive read
 # straight from $WORK/snap can vanish mid-drill.
 mkdir -p "$WORK/archive"
 cp -p "$WORK/snap/$ARCHIVE" "$WORK/archive/$ARCHIVE"
 ARCHIVE_PATH="$WORK/archive/$ARCHIVE"
-echo "   arsip: $ARCHIVE ($(stat -c%s "$ARCHIVE_PATH") byte)"
+echo "   archive: $ARCHIVE ($(stat -c%s "$ARCHIVE_PATH") bytes)"
 echo "   head : size=$SIZE_BEFORE root=$ROOT_BEFORE"
 # The auditor has signed nothing yet, so the manifest MUST have empty auditor
 # fields; otherwise those fields cannot be trusted.
 [[ "$(jq -r '.auditorTreeSize // 0' "$WORK/snap/latest.json")" == "0" ]] \
-  || fail "manifes mengaku punya auditor head padahal auditor belum berjalan"
-ok "latest.json = pohon hidup (size + root), tanpa auditor head (jujur)"
+  || fail "manifest claims an auditor head even though the auditor has not run"
+ok "latest.json = live tree (size + root), without auditor head (honest)"
 
 # 3. Pre-disaster proof passes the verifier plus auditor head
 step 2
 # Mode 3 (ThirdPartyAuditing): the client MUST receive a fresh auditor head, so the
 # auditor must finish one round before a proof can verify. That is exactly what
 # production does with `api.auditors` filled.
-auditor_once "$WORK/auditor-state.json" || { tail -20 "$WORK/auditor.log" >&2; fail "auditor -once gagal"; }
-ok "auditor menandatangani tree head (mode 3 aktif)"
+auditor_once "$WORK/auditor-state.json" || { tail -20 "$WORK/auditor.log" >&2; fail "auditor -once failed"; }
+ok "auditor signed the tree head (mode 3 active)"
 
 # The next snapshot MUST record the auditor head in its manifest. That is the
 # normal production archive (hourly signing, daily snapshot): self-contained, while
 # $ARCHIVE is the deliberate worst case.
 AUDITED_ARCHIVE="$(wait_snapshot_auditor "$WORK/snap" "$SIZE_BEFORE")" \
-  || { jq . "$WORK/snap/latest.json" 2>/dev/null || true; fail "snapshot setelah auditor tidak mencatat auditorTreeSize=$SIZE_BEFORE"; }
+  || { jq . "$WORK/snap/latest.json" 2>/dev/null || true; fail "the snapshot after the auditor does not record auditorTreeSize=$SIZE_BEFORE"; }
 AUDITED_NAME="$(jq -r '.auditorName' "$WORK/snap/latest.json")"
-ok "snapshot $AUDITED_ARCHIVE mencatat auditor head $AUDITED_NAME (treeSize=$SIZE_BEFORE)"
+ok "snapshot $AUDITED_ARCHIVE records auditor head $AUDITED_NAME (treeSize=$SIZE_BEFORE)"
 
 ANCHOR="$WORK/anchor.json"
 "$CHECK" verify-search -url "$BASE" -hash "$FIRST_HASH" -expect-value "$FIRST_VALUE" \
-  -config "$CONFIG" -anchor "$ANCHOR" || fail "bukti pra-bencana tidak lolos verifier"
-[[ "$(jq -r '.treeSize' "$ANCHOR")" == "$SIZE_BEFORE" ]] || fail "anchor tidak mencatat ukuran pohon pra-bencana"
-"$CHECK" config -url "$BASE" -expect-abi 2 || fail "/config bukan abiVersion 2"
-"$CHECK" tree-size -addr "127.0.0.1:${AUDITOR_PORT}" || fail "layanan auditor tidak menjawab TreeSize"
-"$CHECK" audit -addr "127.0.0.1:${AUDITOR_PORT}" -start 0 -limit 100 || fail "layanan auditor tidak menjawab Audit"
-ok "VerifySearch lulus, abiVersion=2, TreeSize+Audit menjawab"
+  -config "$CONFIG" -anchor "$ANCHOR" || fail "pre-disaster proof did not pass the verifier"
+[[ "$(jq -r '.treeSize' "$ANCHOR")" == "$SIZE_BEFORE" ]] || fail "anchor did not record the pre-disaster tree size"
+"$CHECK" config -url "$BASE" -expect-abi 2 || fail "/config is not abiVersion 2"
+"$CHECK" tree-size -addr "127.0.0.1:${AUDITOR_PORT}" || fail "auditor service did not answer TreeSize"
+"$CHECK" audit -addr "127.0.0.1:${AUDITOR_PORT}" -start 0 -limit 100 || fail "auditor service did not answer Audit"
+ok "VerifySearch passed, abiVersion=2, TreeSize+Audit respond"
 
 # 4. Disaster
 step 3
 stop_query
 stop_auditor
 rm -rf "$WORK/live" "$WORK/snap"
-[[ ! -e "$WORK/live" ]] || fail "basis data hidup masih ada"
+[[ ! -e "$WORK/live" ]] || fail "live database still exists"
 # The snapshot directory goes too: no other archive may rescue the drill, and none
 # may be newer than this one.
-ok "proses drill mati, DB hidup dihapus; satu-satunya salinan = $ARCHIVE_PATH"
+ok "drill processes stopped, live DB deleted; the only copy = $ARCHIVE_PATH"
 
 # 5. Restore from the archive and config only
 step 4
 mkdir -p "$WORK/live"
-tar -xzf "$ARCHIVE_PATH" -C "$WORK/live" || fail "ekstraksi arsip gagal"
+tar -xzf "$ARCHIVE_PATH" -C "$WORK/live" || fail "archive extraction failed"
 # `-check` with an expected head: exit 0 alone is not enough, because LevelDB
 # recovers from a partial copy, so the numbers are compared with the manifest.
 "$QUERY" -check -config "$CONFIG" -db "$WORK/live" \
   -expect-size "$SIZE_BEFORE" -expect-root "$ROOT_BEFORE" \
-  || fail "-check: hasil ekstrak tidak cocok dengan manifes (arsip tidak layak disebut backup)"
+  || fail "-check: the extracted result does not match the manifest (the archive is not a valid backup)"
 start_query "$WORK/live" "$WORK/snap"
 "$CHECK" head -url "$BASE" -expect-size "$SIZE_BEFORE" -expect-root "$ROOT_BEFORE" \
-  || fail "tree head hasil pemulihan berbeda dari sebelum bencana"
-ok "head identik dengan manifes (size=$SIZE_BEFORE) dan -check lulus"
+  || fail "the recovered tree head differs from the one before the disaster"
+ok "head identical to manifest (size=$SIZE_BEFORE) and -check passed"
 
 # 6. The restored instance serves a proof that passes the verifier
 step 5
-"$CHECK" config -url "$BASE" -expect-abi 2 || fail "/config instance pulih bukan abiVersion 2"
+"$CHECK" config -url "$BASE" -expect-abi 2 || fail "/config of the restored instance is not abiVersion 2"
 
 # DRILL FINDING (first run): an archive made BEFORE the auditor signed a tree head
 # holds no auditor head, so the restored instance answers `auditor tree head not
@@ -504,29 +504,29 @@ step 5
 # -> auditor -> proofs. The lines below follow that order.
 if ! "$CHECK" verify-search -url "$BASE" -hash "$FIRST_HASH" -config "$CONFIG" \
      -anchor "$WORK/pre-auditor-anchor.json" >/dev/null 2>&1; then
-  echo "   ℹ️  tanpa auditor head, verifikasi ditolak (perilaku mode 3 yang benar)"
+  echo "   ℹ️  without an auditor head, verification is rejected (correct mode 3 behavior)"
 fi
-auditor_once "$WORK/auditor-state.json" || { tail -20 "$WORK/auditor.log" >&2; fail "auditor tidak bisa melanjutkan di instance pulih"; }
-ok "auditor menandatangani ulang tree head pada instance pulih"
+auditor_once "$WORK/auditor-state.json" || { tail -20 "$WORK/auditor.log" >&2; fail "the auditor cannot resume on the recovered instance"; }
+ok "auditor re-signed the tree head on the recovered instance"
 
 # The pre-disaster anchor is reused as is: a client that survived knows nothing about
 # the disaster, so this request must pass on its old anchor.
 "$CHECK" verify-search -url "$BASE" -hash "$FIRST_HASH" -expect-value "$FIRST_VALUE" \
-  -config "$CONFIG" -anchor "$ANCHOR" || fail "bukti entri lama tidak lolos verifier setelah pemulihan"
-ok "bukti entri lama lolos VerifySearch dengan anchor pra-bencana"
+  -config "$CONFIG" -anchor "$ANCHOR" || fail "old entry proof failed the verifier after recovery"
+ok "old entry proof passed VerifySearch with the pre-disaster anchor"
 
 # 7. Growth without a fork
 step 6
-GROW_OUT="$(write_entries 1 2 "$ENTRIES")" || fail "penulisan entri baru setelah pemulihan gagal"
+GROW_OUT="$(write_entries 1 2 "$ENTRIES")" || fail "writing a new entry after recovery failed"
 echo "$GROW_OUT" | tail -2 | sed 's/^/   /'
 read -r SIZE_AFTER ROOT_AFTER <<<"$(head_fields)"
-[[ -n "${SIZE_AFTER:-}" ]] || fail "tidak bisa membaca tree head setelah tumbuh"
-[[ "$SIZE_AFTER" -gt "$SIZE_BEFORE" ]] || fail "log tidak tumbuh ($SIZE_AFTER ≤ $SIZE_BEFORE)"
+[[ -n "${SIZE_AFTER:-}" ]] || fail "cannot read the tree head after growth"
+[[ "$SIZE_AFTER" -gt "$SIZE_BEFORE" ]] || fail "log did not grow ($SIZE_AFTER ≤ $SIZE_BEFORE)"
 "$CHECK" verify-search -url "$BASE" -hash "$FIRST_HASH" -expect-value "$FIRST_VALUE" \
   -config "$CONFIG" -anchor "$ANCHOR" \
-  || fail "bukti konsistensi dari anchor pra-bencana ditolak setelah pemulihan"
-[[ "$(jq -r '.treeSize' "$ANCHOR")" == "$SIZE_AFTER" ]] || fail "anchor tidak maju ke ukuran pohon terbaru"
-ok "size $SIZE_BEFORE → $SIZE_AFTER (root ${ROOT_AFTER:0:16}…), anchor maju tanpa percabangan"
+  || fail "consistency proof from the pre-disaster anchor was rejected after recovery"
+[[ "$(jq -r '.treeSize' "$ANCHOR")" == "$SIZE_AFTER" ]] || fail "anchor did not advance to the latest tree size"
+ok "size $SIZE_BEFORE → $SIZE_AFTER (root ${ROOT_AFTER:0:16}…), anchor advanced without a fork"
 
 # 8. Auditor v2 on the restored instance, including an auditor that LOST its state
 step 7
@@ -535,27 +535,27 @@ step 7
 # may only have the snapshot archive.
 rm -f "$WORK/auditor-fresh-state.json"
 auditor_once "$WORK/auditor-fresh-state.json" \
-  || { tail -20 "$WORK/auditor.log" >&2; fail "auditor dengan state kosong gagal mengaudit instance pulih"; }
+  || { tail -20 "$WORK/auditor.log" >&2; fail "auditor with empty state failed to audit the recovered instance"; }
 ok "$(tail -1 "$WORK/auditor.log")"
-ok "auditor bootstrap dari state kosong (audit ulang seluruh log) selesai"
+ok "auditor bootstrap from empty state (re-audit of the whole log) complete"
 
 # 9. Negative controls
 step 8
 # (a) forged root
 if "$CHECK" head -url "$BASE" -expect-root "$(printf '0%.0s' {1..64})" >/dev/null 2>&1; then
-  fail "head -expect-root menerima root palsu"
+  fail "head -expect-root accepted a fake root"
 fi
 # (b) forged expectation
 if "$CHECK" verify-search -url "$BASE" -hash "$FIRST_HASH" -expect-value "00" \
      -config "$CONFIG" -anchor "$ANCHOR" >/dev/null 2>&1; then
-  fail "verify-search menerima nilai harapan palsu"
+  fail "verify-search accepted a fake expected value"
 fi
 # (c) wrong log key: proof that a snapshot without its key is useless
 write_config "$WORK/wrong-config.yaml" "$WORK/live/tree.db" "$(rand_hex 32)"
 WRONG_OUT="$("$CHECK" verify-search -url "$BASE" -hash "$FIRST_HASH" -expect-value "$FIRST_VALUE" \
   -config "$WORK/wrong-config.yaml" -anchor "$WORK/nonexistent-anchor.json" 2>&1)" && \
-  fail "verify-search menerima tree head yang ditandatangani kunci lain"
-echo "   kunci salah ditolak: $(echo "$WRONG_OUT" | head -1)"
+  fail "verify-search accepted a tree head signed by another key"
+echo "   wrong key rejected: $(echo "$WRONG_OUT" | head -1)"
 # (d) archive damaged by one byte
 CORRUPT="$WORK/corrupt.tar.gz"
 cp "$ARCHIVE_PATH" "$CORRUPT"
@@ -564,10 +564,10 @@ ORIG_BYTE="$(dd if="$CORRUPT" bs=1 skip="$OFFSET" count=1 2>/dev/null | od -An -
 FLIP_BYTE=$(( (ORIG_BYTE + 128) % 256 ))
 printf "\\$(printf '%03o' "$FLIP_BYTE")" | dd of="$CORRUPT" bs=1 seek="$OFFSET" count=1 conv=notrunc 2>/dev/null
 NEW_BYTE="$(dd if="$CORRUPT" bs=1 skip="$OFFSET" count=1 2>/dev/null | od -An -tu1 | tr -d ' \n')"
-[[ "$NEW_BYTE" != "$ORIG_BYTE" ]] || fail "gagal merusak satu byte arsip (offset $OFFSET)"
+[[ "$NEW_BYTE" != "$ORIG_BYTE" ]] || fail "failed to corrupt one archive byte (offset $OFFSET)"
 mkdir -p "$WORK/corrupt"
 if tar -xzf "$CORRUPT" -C "$WORK/corrupt" 2>/dev/null; then
-  fail "tar menerima arsip yang dirusak (byte $ORIG_BYTE→$NEW_BYTE @ $OFFSET)"
+  fail "tar accepted the corrupted archive (byte $ORIG_BYTE→$NEW_BYTE @ $OFFSET)"
 fi
 # LevelDB can RECOVER from a partial copy, so `-check` exiting 0 is NOT proof of a
 # valid archive; it only builds a tree from the files present. What decides it: the
@@ -576,16 +576,16 @@ fi
 CORRUPT_OUT="$("$QUERY" -check -config "$CONFIG" -db "$WORK/corrupt" 2>&1)" && CORRUPT_RC=0 || CORRUPT_RC=1
 CORRUPT_SIZE="$(echo "$CORRUPT_OUT" | sed -n 's/.*treeSize=\([0-9]*\).*/\1/p' | tail -1)"
 if [[ "$CORRUPT_RC" -eq 0 ]]; then
-  echo "   ℹ️  -check polos pada sisa ekstraksi exit 0 (treeSize=${CORRUPT_SIZE:-?}) — pemulihan parsial LevelDB; inilah sebabnya exit code tidak dipakai sebagai bukti"
+  echo "   ℹ️  plain -check on the extraction leftovers exits 0 (treeSize=${CORRUPT_SIZE:-?}) — partial LevelDB recovery; that is why the exit code is not used as proof"
 fi
 # The right gate: the expected head. It must REJECT the leftover extraction.
 if "$QUERY" -check -config "$CONFIG" -db "$WORK/corrupt" \
      -expect-size "$SIZE_AFTER" -expect-root "$ROOT_AFTER" >/dev/null 2>&1; then
-  fail "arsip rusak lolos -check -expect-size/-expect-root (gerbang verifikasi bocor)"
+  fail "corrupted archive passed -check -expect-size/-expect-root (verification gate leaks)"
 fi
 "$CHECK" head -url "$BASE" -expect-size "$SIZE_AFTER" >/dev/null \
-  || fail "instance drill tidak lagi sehat setelah kontrol negatif"
-ok "root palsu, nilai palsu, kunci salah, dan arsip rusak semuanya ditolak"
+  || fail "the drill instance is no longer healthy after the negative control"
+ok "fake root, fake value, wrong key, and corrupted archive are all rejected"
 
 # 10. Rollback scenario (observation, not policy)
 step 9
@@ -595,36 +595,36 @@ remove_rb
 mkdir -p "$WORK/rb/live" "$WORK/rb/snap"
 
 start_query "$WORK/rb/live" "$WORK/rb/snap"
-RB_A="$(write_entries 3 1 0)" || fail "rollback: penulisan batch pertama gagal"
+RB_A="$(write_entries 3 1 0)" || fail "rollback: first batch write failed"
 echo "$RB_A" | grep -v '^DRILL_FIRST_VALUE=' | tail -2 | sed 's/^/   /'
 RB_HASH="$(echo "$RB_A" | sed -n 's/^DRILL_FIRST_HASH=//p' | tail -1)"
 read -r RB_SIZE_N RB_ROOT_N <<<"$(head_fields)"
 RB_ARCHIVE="$(wait_snapshot "$WORK/rb/snap" "$RB_SIZE_N" "$RB_ROOT_N")" \
-  || fail "rollback: snapshot pada size=$RB_SIZE_N tidak muncul"
+  || fail "rollback: snapshot at size=$RB_SIZE_N did not appear"
 # As in step 2, the old archive is copied out because the snapshotter trims it on the
 # next write.
 mkdir -p "$WORK/rb/archive"
 cp -p "$WORK/rb/snap/$RB_ARCHIVE" "$WORK/rb/archive/$RB_ARCHIVE"
 RB_ARCHIVE_PATH="$WORK/rb/archive/$RB_ARCHIVE"
-echo "   snapshot lama: $RB_ARCHIVE (size=$RB_SIZE_N)"
+echo "   old snapshot: $RB_ARCHIVE (size=$RB_SIZE_N)"
 
-write_entries 2 3 3 >/dev/null || fail "rollback: penulisan batch kedua gagal"
+write_entries 2 3 3 >/dev/null || fail "rollback: second batch write failed"
 read -r RB_SIZE_NM RB_ROOT_NM <<<"$(head_fields)"
-[[ "$RB_SIZE_NM" -gt "$RB_SIZE_N" ]] || fail "rollback: pohon tidak bertambah"
-echo "   pohon: size=$RB_SIZE_N → $RB_SIZE_NM (root ${RB_ROOT_NM:0:16}…)"
-auditor_once "$WORK/rb/auditor-state.json" || fail "rollback: auditor -once (pra-bencana) gagal"
+[[ "$RB_SIZE_NM" -gt "$RB_SIZE_N" ]] || fail "rollback: tree did not grow"
+echo "   tree: size=$RB_SIZE_N → $RB_SIZE_NM (root ${RB_ROOT_NM:0:16}…)"
+auditor_once "$WORK/rb/auditor-state.json" || fail "rollback: auditor -once (pre-disaster) failed"
 "$CHECK" verify-search -url "$BASE" -hash "$RB_HASH" -config "$CONFIG" -anchor "$WORK/rb/anchor.json" \
-  || fail "rollback: verifikasi pra-bencana gagal"
-echo "   klien + auditor sudah melihat size=$RB_SIZE_NM"
+  || fail "rollback: pre-disaster verification failed"
+echo "   client + auditor already saw size=$RB_SIZE_NM"
 
 stop_query
 rm -rf "$WORK/rb/live" "$WORK/rb/snap"
 mkdir -p "$WORK/rb/live"
-tar -xzf "$RB_ARCHIVE_PATH" -C "$WORK/rb/live" || fail "rollback: ekstraksi arsip lama gagal"
+tar -xzf "$RB_ARCHIVE_PATH" -C "$WORK/rb/live" || fail "rollback: old archive extraction failed"
 start_query "$WORK/rb/live" "$WORK/rb/snap"
 read -r RB_RESTORED RB_ROOT_RESTORED <<<"$(head_fields)"
-[[ "$RB_RESTORED" == "$RB_SIZE_N" ]] || fail "rollback: instance pulih bukan pada size=$RB_SIZE_N"
-echo "   pulih dari arsip lama: size=$RB_RESTORED (root ${RB_ROOT_RESTORED:0:16}…)"
+[[ "$RB_RESTORED" == "$RB_SIZE_N" ]] || fail "rollback: recovered instance is not at size=$RB_SIZE_N"
+echo "   recovered from old archive: size=$RB_RESTORED (root ${RB_ROOT_RESTORED:0:16}…)"
 
 # A client with a newer anchor MUST be rejected; acceptance is a serious finding.
 RB_CLIENT_MSG="$("$CHECK" verify-search -url "$BASE" -hash "$RB_HASH" \
@@ -635,19 +635,19 @@ RB_AUDIT_MSG="$(tail -3 "$WORK/auditor.log" | tr '\n' ' ')"
 tail -5 "$WORK/auditor.log" | sed 's/^/   auditor: /'
 
 {
-  echo "rollback dari snapshot size=$RB_SIZE_N setelah klien/auditor melihat size=$RB_SIZE_NM"
-  echo "klien  : $([[ "$RB_CLIENT_ACCEPT" == 1 ]] && echo DITERIMA || echo DITOLAK) — $(echo "$RB_CLIENT_MSG" | head -1)"
-  echo "auditor: $([[ "$RB_AUDIT_ACCEPT" == 1 ]] && echo DITERIMA || echo DITOLAK) — $RB_AUDIT_MSG"
+  echo "rollback from snapshot size=$RB_SIZE_N after client/auditor saw size=$RB_SIZE_NM"
+  echo "client : $([[ "$RB_CLIENT_ACCEPT" == 1 ]] && echo ACCEPTED || echo REJECTED) — $(echo "$RB_CLIENT_MSG" | head -1)"
+  echo "auditor: $([[ "$RB_AUDIT_ACCEPT" == 1 ]] && echo ACCEPTED || echo REJECTED) — $RB_AUDIT_MSG"
 } | tee "$WORK/rollback-report.txt" | sed 's/^/   /'
 
 if [[ "$RB_CLIENT_ACCEPT" == 1 ]]; then
-  fail "klien dengan anchor lebih baru MENERIMA log yang di-rollback (temuan keamanan)"
+  fail "a client with a newer anchor ACCEPTED the rolled-back log (security finding)"
 fi
 if [[ "$RB_AUDIT_ACCEPT" == 1 ]]; then
-  echo "   ⚠️  TEMUAN: auditor menerima log yang di-rollback dan menandatangani head baru."
-  echo "       Dicatat di docs/39 §39.5 sebagai perilaku nyata, bukan disembunyikan."
+  echo "   ⚠️  FINDING: auditor accepted a rolled-back log and signed a new head."
+  echo "       Recorded in docs/39 §39.5 as real behavior, not hidden."
 fi
-ok "perilaku rollback tercatat: klien menolak (wajib), auditor $([[ "$RB_AUDIT_ACCEPT" == 1 ]] && echo menerima || echo menolak)"
+ok "rollback behavior recorded: client rejects (required), auditor $([[ "$RB_AUDIT_ACCEPT" == 1 ]] && echo accepts || echo rejects)"
 
 # 11. Post-recovery metrics
 step 10
@@ -655,7 +655,7 @@ assert_metrics
 pass
 
 echo
-echo "✅ DRILL PEMULIHAN KT v2 LULUS: $ENTRIES entri → snapshot $ARCHIVE → DB dihapus"
-echo "   → pulih (size=$SIZE_BEFORE identik) → tumbuh ke size=$SIZE_AFTER tanpa memutus anchor,"
-echo "   auditor berjalan di instance pulih, dan semua kontrol negatif benar-benar merah."
+echo "✅ KT v2 RECOVERY DRILL PASSED: $ENTRIES entries → snapshot $ARCHIVE → DB deleted"
+echo "   → recovered (size=$SIZE_BEFORE identical) → grew to size=$SIZE_AFTER without breaking the anchor,"
+echo "   auditor runs on the recovered instance, and all negative controls are truly red."
 echo "   Laporan rollback: $WORK/rollback-report.txt"

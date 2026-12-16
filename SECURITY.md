@@ -9,7 +9,7 @@ If you are a security researcher, cryptographer, or an operative who has discove
 
 ## ✉️ Reporting a Vulnerability (Classified Channel)
 Please report any suspected security vulnerabilities directly to the core command at:
-**[admin@nyx-app.my.id]** *(We highly recommend using a secure email provider like ProtonMail).*
+**[admin@nyx.example]** *(We highly recommend using a secure email provider like ProtonMail).*
 
 **In your report, please include:**
 1. **Target:** The specific module (e.g., WebAuthn PRF, Double Ratchet implementation, WebSocket layer, IndexedDB storage).

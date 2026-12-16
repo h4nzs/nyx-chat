@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 const ABI_VERSION = 2;
@@ -189,7 +189,7 @@ class FrameReader {
   private take(length: number): Uint8Array {
     const end = this.offset + length;
     if (end > this.buffer.length) {
-      throw new KtVerificationError('kt: frame hasil terpotong');
+      throw new KtVerificationError('kt: result frame is truncated');
     }
     const out = this.buffer.subarray(this.offset, end);
     this.offset = end;
@@ -209,13 +209,13 @@ export function instantiateKeyTransparencyVerifier(
   const module = new WebAssembly.Module(bytes);
   const imports = WebAssembly.Module.imports(module);
   if (imports.length > 0) {
-    throw new KtVerificationError(`kt: modul WASM punya ${imports.length} import (diharapkan 0)`);
+    throw new KtVerificationError(`kt: WASM module has ${imports.length} imports (expected 0)`);
   }
 
   const instance = new WebAssembly.Instance(module, {});
   const wasm = instance.exports as unknown as KtExports;
   if (!wasm.memory || typeof wasm.kt_run !== 'function') {
-    throw new KtVerificationError('kt: modul WASM tidak mengekspor ABI yang diharapkan');
+    throw new KtVerificationError('kt: WASM module does not export the expected ABI');
   }
 
   const inputView = (length: number) => {
@@ -229,7 +229,7 @@ export function instantiateKeyTransparencyVerifier(
 
   const run = (frame: Uint8Array): FrameReader => {
     if (frame.length > KT_SCRATCH_BYTES) {
-      throw new KtVerificationError('kt: frame masukan melebihi scratch buffer');
+      throw new KtVerificationError('kt: input frame exceeds the scratch buffer');
     }
     inputView(frame.length).set(frame);
     wasm.kt_run(frame.length);
@@ -240,7 +240,7 @@ export function instantiateKeyTransparencyVerifier(
 
     for (let slot = 0; slot < 4; slot++) reader.bytes();
     const message = new TextDecoder().decode(reader.bytes());
-    throw new KtVerificationError(message || `kt: verifikasi gagal (status ${status})`);
+    throw new KtVerificationError(message || `kt: verification failed (status ${status})`);
   };
 
   const baseFrame = (
@@ -361,7 +361,7 @@ export function instantiateKeyTransparencyVerifier(
 
     buildMonitorRequest(input) {
       if (input.monitoringData.length === 0) {
-        throw new KtVerificationError('kt: tidak ada monitoring data untuk dimonitor');
+        throw new KtVerificationError('kt: no monitoring data to monitor');
       }
       const entries = new FrameWriter().u32(input.monitoringData.length);
       for (const data of input.monitoringData) entries.bytes(data);
