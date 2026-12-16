@@ -7,14 +7,16 @@
 #
 # This workflow closes that gap in the repo instead of loosening CI: the lockfile is
 # regenerated (`--lockfile-only`: resolution only, no build script, node_modules
-# untouched) and committed to the Dependabot PR branch. The push uses a GitHub App
-# (`vars.APP_ID` + `secrets.APP_PRIVATE_KEY`) because a push with `GITHUB_TOKEN`
-# does NOT trigger the next workflow — CI must really re-run on the new lockfile.
+# untouched) and committed to the Dependabot PR branch. It uses `pull_request_target`
+# because workflows triggered by Dependabot PRs get a read-only GITHUB_TOKEN and no
+# secrets; the job is limited to Dependabot's own same-repo branches. A push with
+# GITHUB_TOKEN does not trigger the `pull_request` workflows, so this workflow also
+# dispatches CI on the branch (ci.yml has `workflow_dispatch` for that).
 # Idempotent: when the lockfile is already in sync there is no commit and no push.
 name: Dependabot lockfile
 
 on:
-  pull_request:
+  pull_request_target:
     types: [opened, synchronize, reopened]
     branches: [main]
 
@@ -27,28 +29,22 @@ concurrency:
 
 jobs:
   sync-lockfile:
-    # Only Dependabot PRs from this repo (not forks), and only when the GitHub App is
-    # available. Without the App this job must not pretend it fixed anything: the PR
-    # stays red with an honest lockfile message.
+    # Only Dependabot's own same-repo branches (never forks or other authors).
     if: |
       github.event.pull_request.user.login == 'dependabot[bot]' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      vars.APP_ID != ''
+      startsWith(github.event.pull_request.head.ref, 'dependabot/')
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: write
     steps:
-      - name: Mint App token (so push re-triggers CI)
-        id: app
-        uses: 'actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510' # ratchet:actions/create-github-app-token@v2
-        with:
-          app-id: '${{ vars.APP_ID }}'
-          private-key: '${{ secrets.APP_PRIVATE_KEY }}'
-          permission-contents: 'write'
-
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.head.ref }}
-          token: ${{ steps.app.outputs.token }}
+          token: ${{ secrets.GITHUB_TOKEN }}
+          persist-credentials: true
 
       # The pnpm version follows `packageManager` in package.json (pnpm 11), so the
       # generated lockfile is identical to the one CI and the deploy use.
@@ -58,10 +54,12 @@ jobs:
           node-version: '24'
           cache: 'pnpm'
 
-      - name: Regenerasi lockfile workspace
+      - name: Regenerate workspace lockfile
         run: pnpm install --lockfile-only --no-frozen-lockfile
 
-      - name: Commit & push if the lockfile changed
+      - name: Commit, push and dispatch CI if the lockfile changed
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           if git diff --quiet -- pnpm-lock.yaml; then
             echo "pnpm-lock.yaml is in sync with the manifest — nothing to push."
@@ -72,4 +70,5 @@ jobs:
           git add pnpm-lock.yaml
           git commit -m "chore(deps): sync pnpm-lock.yaml with Dependabot manifests"
           git push
-          echo "Lockfile updated; CI re-runs from the App push."
+          gh workflow run ci.yml --ref "${{ github.event.pull_request.head.ref }}"
+          echo "Lockfile updated; CI dispatched on the branch."
