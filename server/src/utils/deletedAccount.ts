@@ -25,7 +25,8 @@ export async function lockUsername(
   db: { $queryRaw<T = unknown>(query: TemplateStringsArray, ...values: unknown[]): Promise<T> },
   usernameHash: string
 ): Promise<void> {
-  await db.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${usernameLockKey(usernameHash)}))`
+  // Select a constant so the result has no `void` column: Prisma's pg adapter cannot deserialize it.
+  await db.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtext(${usernameLockKey(usernameHash)}))`
 }
 
 export async function isUsernameTombstoned(
