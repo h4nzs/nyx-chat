@@ -56,8 +56,15 @@ for (const line of workspaceLines) {
   }
   if (/^\s*#/.test(line)) continue
   if (section === 'overrides') {
-    const match = /^\s{2}'?([^':]+)'?(?:@[^:]*)?:\s*(.+)$/.exec(line)
-    if (match) overrides.push({ name: match[1], range: match[2].trim().replace(/^'|'$/g, '') })
+    const match = /^\s{2}(['"]?)(.+?)\1:\s*(.+)$/.exec(line)
+    if (match) {
+      const key = match[2]
+      const at = key.lastIndexOf('@')
+      overrides.push({
+        name: at > 0 ? key.slice(0, at) : key,
+        range: match[3].trim().replace(/^['"]|['"]$/g, '')
+      })
+    }
   } else if (section === 'allowBuilds') {
     const match = /^\s{2}'?([^':]+)'?:\s*(.*)$/.exec(line)
     if (match && match[2].trim() !== 'true' && match[2].trim() !== 'false') {
