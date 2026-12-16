@@ -36,10 +36,7 @@ export type BackupPresignDecision =
   | { ok: true; size: number; urlTtl: number }
   | { ok: false; status: number; error: string }
 
-export function validateBackupUpload(
-  rawSize: unknown,
-  rawTtl: unknown
-): BackupPresignDecision {
+export function validateBackupUpload(rawSize: unknown, rawTtl: unknown): BackupPresignDecision {
   const size = typeof rawSize === 'number' ? rawSize : Number.parseInt(String(rawSize ?? ''), 10)
   if (!Number.isFinite(size) || size <= 0) {
     return { ok: false, status: 400, error: 'Missing or invalid backup size' }

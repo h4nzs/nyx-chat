@@ -9,14 +9,14 @@ const colorPalette = [
   '#FF6BEB',
   '#6BFFEB',
   '#FFB86B',
-  '#BE6BFF',
-];
+  '#BE6BFF'
+]
 
 export function getUserColor(userId: string): string {
-  let hash = 0;
+  let hash = 0
   for (let i = 0; i < userId.length; i++) {
-    hash = userId.charCodeAt(i) + ((hash << 5) - hash);
+    hash = userId.charCodeAt(i) + ((hash << 5) - hash)
   }
-  const index = Math.abs(hash) % colorPalette.length;
-  return colorPalette[index] ?? colorPalette[0] ?? '#6366f1';
+  const index = Math.abs(hash) % colorPalette.length
+  return colorPalette[index] ?? colorPalette[0] ?? '#6366f1'
 }

@@ -3,23 +3,23 @@
 
 // The server never advertises a capability the client did not offer.
 
-import { SERVER_CAPABILITIES, negotiateCapabilities, sanitizeCapabilityList } from '@nyx/shared';
-import { WSS_CAPABILITY, incCounter } from './metrics.js';
+import { SERVER_CAPABILITIES, negotiateCapabilities, sanitizeCapabilityList } from '@nyx/shared'
+import { WSS_CAPABILITY, incCounter } from './metrics.js'
 
 export function parseAnnouncedCapabilities(raw: unknown): string[] {
-  return sanitizeCapabilityList(raw) ?? [];
+  return sanitizeCapabilityList(raw) ?? []
 }
 
 export function negotiateWssCapabilities(raw: unknown): string[] {
-  return negotiateCapabilities(parseAnnouncedCapabilities(raw), SERVER_CAPABILITIES);
+  return negotiateCapabilities(parseAnnouncedCapabilities(raw), SERVER_CAPABILITIES)
 }
 
 export function recordWssCapabilities(agreed: readonly string[]): void {
   if (agreed.length === 0) {
-    incCounter(WSS_CAPABILITY, { capability: 'none' });
-    return;
+    incCounter(WSS_CAPABILITY, { capability: 'none' })
+    return
   }
   for (const capability of agreed) {
-    incCounter(WSS_CAPABILITY, { capability });
+    incCounter(WSS_CAPABILITY, { capability })
   }
 }

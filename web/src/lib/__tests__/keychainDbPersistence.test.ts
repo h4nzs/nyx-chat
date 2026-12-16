@@ -1,46 +1,57 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-type Row = { id?: string; conversationId?: string; state: Record<string, unknown> };
+type Row = { id?: string; conversationId?: string; state: Record<string, unknown> }
 
 const { keyRows, keyStore } = vi.hoisted(() => {
-  const keyRows = new Map<string, Uint8Array>();
+  const keyRows = new Map<string, Uint8Array>()
   const keyStore = {
     get: async (key: string) => keyRows.get(key),
-    put: async (key: string, value: Uint8Array) => { keyRows.set(key, value); },
-    delete: async (key: string) => { keyRows.delete(key); },
-    keys: async (prefix?: string) => [...keyRows.keys()].filter((key) => !prefix || key.startsWith(prefix)),
-    clear: async () => { keyRows.clear(); },
-  };
-  return { keyRows, keyStore };
-});
+    put: async (key: string, value: Uint8Array) => {
+      keyRows.set(key, value)
+    },
+    delete: async (key: string) => {
+      keyRows.delete(key)
+    },
+    keys: async (prefix?: string) =>
+      [...keyRows.keys()].filter((key) => !prefix || key.startsWith(prefix)),
+    clear: async () => {
+      keyRows.clear()
+    }
+  }
+  return { keyRows, keyStore }
+})
 
 vi.mock('../storage/sqliteMessages', () => ({
-  openSqliteKeyStore: async () => keyStore,
-}));
+  openSqliteKeyStore: async () => keyStore
+}))
 
 vi.mock('@store/auth', () => ({
   useAuthStore: {
-    getState: () => ({ getMasterSeedIfUnlocked: () => new Uint8Array(32).fill(3) }),
-  },
-}));
+    getState: () => ({ getMasterSeedIfUnlocked: () => new Uint8Array(32).fill(3) })
+  }
+}))
 
 vi.mock('@lib/crypto-worker-proxy', () => ({
   worker_encrypt_session_key: async (bytes: Uint8Array) => bytes.slice().reverse(),
-  worker_decrypt_session_key: async (bytes: Uint8Array) => bytes.slice().reverse(),
-}));
+  worker_decrypt_session_key: async (bytes: Uint8Array) => bytes.slice().reverse()
+}))
 
 vi.mock('@lib/sodiumInitializer', () => ({
   getSodium: async () => ({
     to_base64: (bytes: Uint8Array) =>
-      Buffer.from(bytes).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, ''),
+      Buffer.from(bytes)
+        .toString('base64')
+        .replace(/\+/g, '-')
+        .replace(/\//g, '_')
+        .replace(/=+$/g, ''),
     from_base64: (value: string) =>
       new Uint8Array(Buffer.from(value.replace(/-/g, '+').replace(/_/g, '/'), 'base64')),
-    base64_variants: { URLSAFE_NO_PADDING: 1 },
-  }),
-}));
+    base64_variants: { URLSAFE_NO_PADDING: 1 }
+  })
+}))
 
 import {
   saveGroupReceiverState,
@@ -48,11 +59,11 @@ import {
   listGroupReceiverStates,
   archiveGroupReceiverState,
   saveGroupSenderState,
-  getGroupSenderState,
-} from '../keychainDb';
+  getGroupSenderState
+} from '../keychainDb'
 
-const CONV = '11111111-2222-4333-8444-555555555555';
-const SENDER = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+const CONV = '11111111-2222-4333-8444-555555555555'
+const SENDER = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'
 
 const RECEIVER_STATE = {
   id: `${CONV}_device-key`,
@@ -66,8 +77,8 @@ const RECEIVER_STATE = {
   skippedKeys: { '1': 'mk-one', '2': 'mk-two' },
   signingKeyV2: 'ml-dsa-65-pub-b64',
   senderKeyId: 'sender-key-id-b64',
-  senderUserId: 'bbbbbbbb-cccc-4ddd-8eee-ffffffffffff',
-} as const;
+  senderUserId: 'bbbbbbbb-cccc-4ddd-8eee-ffffffffffff'
+} as const
 
 const SENDER_STATE = {
   conversationId: CONV,
@@ -80,27 +91,27 @@ const SENDER_STATE = {
   messageCount: 7,
   lastActivityTime: 1_700_000_100_000,
   requiresImmediateRotation: false,
-  signingKeyV2: 'my-ml-dsa-65-pub-b64',
-} as const;
+  signingKeyV2: 'my-ml-dsa-65-pub-b64'
+} as const
 
 beforeEach(() => {
-  keyRows.clear();
-});
+  keyRows.clear()
+})
 
 describe('GroupReceiverState persistence', () => {
   it('round-trip keeps signingKeyV2, senderKeyId and the verified senderUserId', async () => {
-    await saveGroupReceiverState(RECEIVER_STATE as never);
-    const loaded = await getGroupReceiverState(CONV, SENDER, 'device-key');
+    await saveGroupReceiverState(RECEIVER_STATE as never)
+    const loaded = await getGroupReceiverState(CONV, SENDER, 'device-key')
 
-    expect(loaded).not.toBeNull();
-    expect(loaded!.signingKeyV2).toBe(RECEIVER_STATE.signingKeyV2);
-    expect(loaded!.senderKeyId).toBe(RECEIVER_STATE.senderKeyId);
-    expect(loaded!.senderUserId).toBe(RECEIVER_STATE.senderUserId);
-  });
+    expect(loaded).not.toBeNull()
+    expect(loaded!.signingKeyV2).toBe(RECEIVER_STATE.signingKeyV2)
+    expect(loaded!.senderKeyId).toBe(RECEIVER_STATE.senderKeyId)
+    expect(loaded!.senderUserId).toBe(RECEIVER_STATE.senderUserId)
+  })
 
   it('round-trip keeps every ratchet field and verification key', async () => {
-    await saveGroupReceiverState(RECEIVER_STATE as never);
-    const loaded = await getGroupReceiverState(CONV, SENDER, 'device-key');
+    await saveGroupReceiverState(RECEIVER_STATE as never)
+    const loaded = await getGroupReceiverState(CONV, SENDER, 'device-key')
 
     expect(loaded).toMatchObject({
       id: RECEIVER_STATE.id,
@@ -114,58 +125,58 @@ describe('GroupReceiverState persistence', () => {
       metadataKey: RECEIVER_STATE.metadataKey,
       skippedKeys: RECEIVER_STATE.skippedKeys,
       signingKeyV2: RECEIVER_STATE.signingKeyV2,
-      senderKeyId: RECEIVER_STATE.senderKeyId,
-    });
-  });
+      senderKeyId: RECEIVER_STATE.senderKeyId
+    })
+  })
 
   it('listGroupReceiverStates also carries the v2 keys (era routing path)', async () => {
-    await saveGroupReceiverState(RECEIVER_STATE as never);
-    const all = await listGroupReceiverStates(CONV);
+    await saveGroupReceiverState(RECEIVER_STATE as never)
+    const all = await listGroupReceiverStates(CONV)
 
-    expect(all).toHaveLength(1);
-    expect(all[0]!.signingKeyV2).toBe(RECEIVER_STATE.signingKeyV2);
-    expect(all[0]!.senderKeyId).toBe(RECEIVER_STATE.senderKeyId);
-    expect(all[0]!.senderUserId).toBe(RECEIVER_STATE.senderUserId);
-  });
+    expect(all).toHaveLength(1)
+    expect(all[0]!.signingKeyV2).toBe(RECEIVER_STATE.signingKeyV2)
+    expect(all[0]!.senderKeyId).toBe(RECEIVER_STATE.senderKeyId)
+    expect(all[0]!.senderUserId).toBe(RECEIVER_STATE.senderUserId)
+  })
 
   it('stored values are really sealed (not plaintext) — [audit D7]', async () => {
-    await saveGroupReceiverState(RECEIVER_STATE as never);
-    const row = JSON.parse(new TextDecoder().decode(keyRows.get(`gr:${RECEIVER_STATE.id}`)!)) as Row;
-    const state = row.state as Record<string, unknown>;
+    await saveGroupReceiverState(RECEIVER_STATE as never)
+    const row = JSON.parse(new TextDecoder().decode(keyRows.get(`gr:${RECEIVER_STATE.id}`)!)) as Row
+    const state = row.state as Record<string, unknown>
 
-    expect(String(state.CK).startsWith('ENC1:')).toBe(true);
-    expect(String(state.CK)).not.toContain(RECEIVER_STATE.CK);
-    expect(String(state.metadataKey).startsWith('ENC1:')).toBe(true);
-    expect(String(state.senderUserId).startsWith('ENC1:')).toBe(true);
-    expect(String(state.senderUserId)).not.toContain(RECEIVER_STATE.senderUserId);
-  });
+    expect(String(state.CK).startsWith('ENC1:')).toBe(true)
+    expect(String(state.CK)).not.toContain(RECEIVER_STATE.CK)
+    expect(String(state.metadataKey).startsWith('ENC1:')).toBe(true)
+    expect(String(state.senderUserId).startsWith('ENC1:')).toBe(true)
+    expect(String(state.senderUserId)).not.toContain(RECEIVER_STATE.senderUserId)
+  })
 
   it('archiveGroupReceiverState keeps the v2 keys and the verified account', async () => {
-    await saveGroupReceiverState(RECEIVER_STATE as never);
-    const active = await getGroupReceiverState(CONV, SENDER, 'device-key');
-    await archiveGroupReceiverState(active!);
+    await saveGroupReceiverState(RECEIVER_STATE as never)
+    const active = await getGroupReceiverState(CONV, SENDER, 'device-key')
+    await archiveGroupReceiverState(active!)
 
-    const all = await listGroupReceiverStates(CONV);
-    const archived = all.find(s => s.id.includes('#era_'));
-    expect(archived).toBeDefined();
-    expect(archived!.signingKeyV2).toBe(RECEIVER_STATE.signingKeyV2);
-    expect(archived!.senderKeyId).toBe(RECEIVER_STATE.senderKeyId);
-    expect(archived!.senderUserId).toBe(RECEIVER_STATE.senderUserId);
-  });
-});
+    const all = await listGroupReceiverStates(CONV)
+    const archived = all.find((s) => s.id.includes('#era_'))
+    expect(archived).toBeDefined()
+    expect(archived!.signingKeyV2).toBe(RECEIVER_STATE.signingKeyV2)
+    expect(archived!.senderKeyId).toBe(RECEIVER_STATE.senderKeyId)
+    expect(archived!.senderUserId).toBe(RECEIVER_STATE.senderUserId)
+  })
+})
 
 describe('GroupSenderState persistence', () => {
   it('round-trip keeps signingKeyV2', async () => {
-    await saveGroupSenderState(SENDER_STATE as never);
-    const loaded = await getGroupSenderState(CONV);
+    await saveGroupSenderState(SENDER_STATE as never)
+    const loaded = await getGroupSenderState(CONV)
 
-    expect(loaded).not.toBeNull();
-    expect(loaded!.signingKeyV2).toBe(SENDER_STATE.signingKeyV2);
-  });
+    expect(loaded).not.toBeNull()
+    expect(loaded!.signingKeyV2).toBe(SENDER_STATE.signingKeyV2)
+  })
 
   it('round-trip keeps every sender ratchet field', async () => {
-    await saveGroupSenderState(SENDER_STATE as never);
-    const loaded = await getGroupSenderState(CONV);
+    await saveGroupSenderState(SENDER_STATE as never)
+    const loaded = await getGroupSenderState(CONV)
 
     expect(loaded).toMatchObject({
       conversationId: CONV,
@@ -178,7 +189,7 @@ describe('GroupSenderState persistence', () => {
       messageCount: SENDER_STATE.messageCount,
       lastActivityTime: SENDER_STATE.lastActivityTime,
       requiresImmediateRotation: SENDER_STATE.requiresImmediateRotation,
-      signingKeyV2: SENDER_STATE.signingKeyV2,
-    });
-  });
-});
+      signingKeyV2: SENDER_STATE.signingKeyV2
+    })
+  })
+})

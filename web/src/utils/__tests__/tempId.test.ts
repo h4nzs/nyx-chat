@@ -47,7 +47,10 @@ describe('generateTempId (kontrak [Temuan #3])', () => {
     const tabB = await importFresh()
 
     let guard = 0
-    while (tabA.__tempIdInternals.bootRandom === tabB.__tempIdInternals.bootRandom && guard++ < 20) {
+    while (
+      tabA.__tempIdInternals.bootRandom === tabB.__tempIdInternals.bootRandom &&
+      guard++ < 20
+    ) {
       vi.resetModules()
       break
     }

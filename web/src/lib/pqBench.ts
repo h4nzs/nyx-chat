@@ -1,36 +1,31 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import {
-  mlDsaKeygen,
-  mlDsaSign,
-  mlDsaVerify,
-  PQ_V2_DOMAINS,
-} from '@nyx/shared';
-import { getSodium } from './sodiumInitializer';
+import { mlDsaKeygen, mlDsaSign, mlDsaVerify, PQ_V2_DOMAINS } from '@nyx/shared'
+import { getSodium } from './sodiumInitializer'
 
 export interface PqTiming {
-  meanMs: number;
-  p50Ms: number;
-  p95Ms: number;
+  meanMs: number
+  p50Ms: number
+  p95Ms: number
 }
 
 export interface PqBenchResult {
-  iterations: number;
+  iterations: number
   mlDsa: {
-    keygen: PqTiming;
-    sign: PqTiming;
-    verify: PqTiming;
-  };
+    keygen: PqTiming
+    sign: PqTiming
+    verify: PqTiming
+  }
   xwing: {
-    keypair: PqTiming;
-    encaps: PqTiming;
-    decaps: PqTiming;
-  };
+    keypair: PqTiming
+    encaps: PqTiming
+    decaps: PqTiming
+  }
   sizes: {
-    mlDsa: { publicKey: number; secretKey: number; signature: number };
-    xwing: { publicKey: number; ciphertext: number; sharedSecret: number };
-  };
+    mlDsa: { publicKey: number; secretKey: number; signature: number }
+    xwing: { publicKey: number; ciphertext: number; sharedSecret: number }
+  }
 }
 
 export const PQ_BENCH_BUDGET = {
@@ -39,91 +34,90 @@ export const PQ_BENCH_BUDGET = {
   mlDsaVerifyP95Ms: 50,
   xwingKeypairP95Ms: 50,
   xwingEncapsP95Ms: 50,
-  xwingDecapsP95Ms: 50,
-} as const;
+  xwingDecapsP95Ms: 50
+} as const
 
-const nowMs = (): number =>
-  typeof performance !== 'undefined' ? performance.now() : Date.now();
+const nowMs = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now())
 
 function seededBytes(length: number, seed: number): Uint8Array {
-  let state = seed >>> 0 || 0x9e3779b9;
-  const out = new Uint8Array(length);
+  let state = seed >>> 0 || 0x9e3779b9
+  const out = new Uint8Array(length)
   for (let i = 0; i < length; i += 1) {
-    state ^= state << 13;
-    state ^= state >>> 17;
-    state ^= state << 5;
-    out[i] = state & 0xff;
+    state ^= state << 13
+    state ^= state >>> 17
+    state ^= state << 5
+    out[i] = state & 0xff
   }
-  return out;
+  return out
 }
 
 function round3(value: number): number {
-  return Math.round(value * 1000) / 1000;
+  return Math.round(value * 1000) / 1000
 }
 
 function summarize(samples: number[]): PqTiming {
-  const sorted = samples.toSorted((a, b) => a - b);
+  const sorted = samples.toSorted((a, b) => a - b)
   const at = (q: number) =>
-    sorted[Math.min(sorted.length - 1, Math.floor(q * (sorted.length - 1)))] ?? 0;
+    sorted[Math.min(sorted.length - 1, Math.floor(q * (sorted.length - 1)))] ?? 0
   return {
     meanMs: round3(samples.reduce((a, b) => a + b, 0) / samples.length),
     p50Ms: round3(at(0.5)),
-    p95Ms: round3(at(0.95)),
-  };
+    p95Ms: round3(at(0.95))
+  }
 }
 
 function measure(iterations: number, operation: () => void): PqTiming {
-  operation();
-  const samples: number[] = [];
+  operation()
+  const samples: number[] = []
   for (let i = 0; i < iterations; i += 1) {
-    const startedAt = nowMs();
-    operation();
-    samples.push(nowMs() - startedAt);
+    const startedAt = nowMs()
+    operation()
+    samples.push(nowMs() - startedAt)
   }
-  return summarize(samples);
+  return summarize(samples)
 }
 
 export async function runPqBenchmark(input: { iterations?: number } = {}): Promise<PqBenchResult> {
-  const iterations = Math.max(1, Math.floor(input.iterations ?? 5));
-  const sodium = await getSodium();
-  const message = new TextEncoder().encode('nyx pq benchmark message');
-  const mlDsaSeed = seededBytes(32, 0x51ed270b);
-  const xwingSeed = seededBytes(32, 0x1b873593);
-  const xwingEseed = seededBytes(64, 0x85ebca6b);
+  const iterations = Math.max(1, Math.floor(input.iterations ?? 5))
+  const sodium = await getSodium()
+  const message = new TextEncoder().encode('nyx pq benchmark message')
+  const mlDsaSeed = seededBytes(32, 0x51ed270b)
+  const xwingSeed = seededBytes(32, 0x1b873593)
+  const xwingEseed = seededBytes(64, 0x85ebca6b)
 
-  const mlDsaKp = mlDsaKeygen(mlDsaSeed);
-  const signature = mlDsaSign(message, mlDsaKp.secretKey, PQ_V2_DOMAINS.GROUP);
-  const xwingKp = sodium.crypto_kem_xwing_seed_keypair(xwingSeed);
-  const encapsulated = sodium.crypto_kem_xwing_enc_deterministic(xwingKp.publicKey, xwingEseed);
+  const mlDsaKp = mlDsaKeygen(mlDsaSeed)
+  const signature = mlDsaSign(message, mlDsaKp.secretKey, PQ_V2_DOMAINS.GROUP)
+  const xwingKp = sodium.crypto_kem_xwing_seed_keypair(xwingSeed)
+  const encapsulated = sodium.crypto_kem_xwing_enc_deterministic(xwingKp.publicKey, xwingEseed)
 
   const mlDsa = {
     keygen: measure(iterations, () => {
-      mlDsaKeygen(mlDsaSeed);
+      mlDsaKeygen(mlDsaSeed)
     }),
     sign: measure(iterations, () => {
-      mlDsaSign(message, mlDsaKp.secretKey, PQ_V2_DOMAINS.GROUP);
+      mlDsaSign(message, mlDsaKp.secretKey, PQ_V2_DOMAINS.GROUP)
     }),
     verify: measure(iterations, () => {
       if (!mlDsaVerify(signature, message, mlDsaKp.publicKey, PQ_V2_DOMAINS.GROUP)) {
-        throw new Error('pq bench: ML-DSA verification failed');
+        throw new Error('pq bench: ML-DSA verification failed')
       }
-    }),
-  };
+    })
+  }
 
   const xwing = {
     keypair: measure(iterations, () => {
-      sodium.crypto_kem_xwing_seed_keypair(xwingSeed);
+      sodium.crypto_kem_xwing_seed_keypair(xwingSeed)
     }),
     encaps: measure(iterations, () => {
-      sodium.crypto_kem_xwing_enc_deterministic(xwingKp.publicKey, xwingEseed);
+      sodium.crypto_kem_xwing_enc_deterministic(xwingKp.publicKey, xwingEseed)
     }),
     decaps: measure(iterations, () => {
-      const shared = sodium.crypto_kem_xwing_dec(encapsulated.ciphertext, xwingKp.privateKey);
+      const shared = sodium.crypto_kem_xwing_dec(encapsulated.ciphertext, xwingKp.privateKey)
       if (sodium.to_hex(shared) !== sodium.to_hex(encapsulated.sharedSecret)) {
-        throw new Error('pq bench: X-Wing shared secret does not match');
+        throw new Error('pq bench: X-Wing shared secret does not match')
       }
-    }),
-  };
+    })
+  }
 
   return {
     iterations,
@@ -133,20 +127,20 @@ export async function runPqBenchmark(input: { iterations?: number } = {}): Promi
       mlDsa: {
         publicKey: mlDsaKp.publicKey.length,
         secretKey: mlDsaKp.secretKey.length,
-        signature: signature.length,
+        signature: signature.length
       },
       xwing: {
         publicKey: xwingKp.publicKey.length,
         ciphertext: encapsulated.ciphertext.length,
-        sharedSecret: encapsulated.sharedSecret.length,
-      },
-    },
-  };
+        sharedSecret: encapsulated.sharedSecret.length
+      }
+    }
+  }
 }
 
 export function formatPqBenchmark(result: PqBenchResult): string {
   const t = (label: string, timing: PqTiming) =>
-    `${label} mean=${timing.meanMs.toFixed(2)}ms p50=${timing.p50Ms.toFixed(2)}ms p95=${timing.p95Ms.toFixed(2)}ms`;
+    `${label} mean=${timing.meanMs.toFixed(2)}ms p50=${timing.p50Ms.toFixed(2)}ms p95=${timing.p95Ms.toFixed(2)}ms`
   return [
     `PQ bench: ${result.iterations} iterations`,
     t('ML-DSA-65 keygen', result.mlDsa.keygen),
@@ -156,6 +150,6 @@ export function formatPqBenchmark(result: PqBenchResult): string {
     t('X-Wing encaps    ', result.xwing.encaps),
     t('X-Wing decaps    ', result.xwing.decaps),
     `ML-DSA-65 sizes: pk=${result.sizes.mlDsa.publicKey} sk=${result.sizes.mlDsa.secretKey} sig=${result.sizes.mlDsa.signature} bytes`,
-    `X-Wing sizes: pk=${result.sizes.xwing.publicKey} ct=${result.sizes.xwing.ciphertext} ss=${result.sizes.xwing.sharedSecret} bytes`,
-  ].join('\n');
+    `X-Wing sizes: pk=${result.sizes.xwing.publicKey} ct=${result.sizes.xwing.ciphertext} ss=${result.sizes.xwing.sharedSecret} bytes`
+  ].join('\n')
 }

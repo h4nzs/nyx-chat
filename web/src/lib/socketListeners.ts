@@ -1,171 +1,185 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
-import {transportClient} from './transportClient';
-import { useMessageStore } from '../store/message';
-import { useConversationStore } from '../store/conversation';
-import { useAuthStore } from '../store/auth';
-import { captureAndLog } from '@utils/feedback';
-import { useConnectionStore } from '../store/connection';
-import { isForceLogoutForThisDevice } from './forceLogout';
-import { RawServerMessageSchema, type RawServerMessage, type Message, type User, type BinaryPayload, type Conversation, asMessageId, asConversationId, asUserId } from '@nyx/shared';
+import { transportClient } from './transportClient'
+import { useMessageStore } from '../store/message'
+import { useConversationStore } from '../store/conversation'
+import { useAuthStore } from '../store/auth'
+import { captureAndLog } from '@utils/feedback'
+import { useConnectionStore } from '../store/connection'
+import { isForceLogoutForThisDevice } from './forceLogout'
+import {
+  RawServerMessageSchema,
+  type RawServerMessage,
+  type Message,
+  type User,
+  type BinaryPayload,
+  type Conversation,
+  asMessageId,
+  asConversationId,
+  asUserId
+} from '@nyx/shared'
 
-let isInitialized = false;
+let isInitialized = false
 
-export let syncCompleted = false;
-let syncInProgress = false;
-let syncFailureRetryTimer: ReturnType<typeof setTimeout> | null = null;
+export let syncCompleted = false
+let syncInProgress = false
+let syncFailureRetryTimer: ReturnType<typeof setTimeout> | null = null
 
-let syncRetryTimer: ReturnType<typeof setTimeout> | null = null;
-let finalRetryAttempts = 0;
-const FINAL_RETRY_DELAYS_MS = [15_000, 30_000, 60_000];
+let syncRetryTimer: ReturnType<typeof setTimeout> | null = null
+let finalRetryAttempts = 0
+const FINAL_RETRY_DELAYS_MS = [15_000, 30_000, 60_000]
 
 function clearSyncRetryTimer() {
   if (syncRetryTimer) {
-    clearTimeout(syncRetryTimer);
-    syncRetryTimer = null;
+    clearTimeout(syncRetryTimer)
+    syncRetryTimer = null
   }
   if (syncFailureRetryTimer) {
-    clearTimeout(syncFailureRetryTimer);
-    syncFailureRetryTimer = null;
+    clearTimeout(syncFailureRetryTimer)
+    syncFailureRetryTimer = null
   }
 }
 
-let connectionLoginGeneration = 0;
+let connectionLoginGeneration = 0
 
-let syncPollGeneration = 0;
-let syncFailureAttempts = 0;
-const MAX_SYNC_FAILURE_RETRIES = 3;
+let syncPollGeneration = 0
+let syncFailureAttempts = 0
+const MAX_SYNC_FAILURE_RETRIES = 3
 
 export function resetSocketSyncForTests() {
-  syncCompleted = false;
-  syncInProgress = false;
-  syncFailureAttempts = 0;
-  syncPollGeneration = 0;
+  syncCompleted = false
+  syncInProgress = false
+  syncFailureAttempts = 0
+  syncPollGeneration = 0
 }
 
 export async function doSyncMessages() {
-  if (syncCompleted) return;
-  if (syncInProgress) return;
-  clearSyncRetryTimer();
-  syncInProgress = true;
+  if (syncCompleted) return
+  if (syncInProgress) return
+  clearSyncRetryTimer()
+  syncInProgress = true
   try {
-    const conversations = useConversationStore.getState().conversations;
-    if (conversations.length === 0) return;
+    const conversations = useConversationStore.getState().conversations
+    if (conversations.length === 0) return
 
-    const messageStore = useMessageStore.getState();
-    const failed: string[] = [];
+    const messageStore = useMessageStore.getState()
+    const failed: string[] = []
     for (const conv of conversations) {
-      if (conv.id.startsWith('burner_')) continue;
+      if (conv.id.startsWith('burner_')) continue
       try {
-        await messageStore.loadMessagesForConversation(conv.id);
+        await messageStore.loadMessagesForConversation(conv.id)
       } catch (convErr) {
-        console.error(`[Offline Sync] Failed to sync conversation ${conv.id}:`, convErr);
-        failed.push(conv.id);
+        console.error(`[Offline Sync] Failed to sync conversation ${conv.id}:`, convErr)
+        failed.push(conv.id)
       }
     }
     Promise.resolve(messageStore.processOfflineQueue()).catch((e) => {
-      console.error('[Offline Queue] Failed to process after sync:', e);
-    });
+      console.error('[Offline Queue] Failed to process after sync:', e)
+    })
 
     if (failed.length > 0) {
-      console.warn(`[Offline Sync] ${failed.length} conversation(s) failed to sync, scheduling one retry.`);
+      console.warn(
+        `[Offline Sync] ${failed.length} conversation(s) failed to sync, scheduling one retry.`
+      )
       if (syncFailureAttempts < MAX_SYNC_FAILURE_RETRIES) {
-        syncFailureAttempts++;
+        syncFailureAttempts++
         if (!syncFailureRetryTimer) {
           syncFailureRetryTimer = setTimeout(() => {
-            syncFailureRetryTimer = null;
-            if (!syncCompleted && !syncInProgress) void doSyncMessages();
-          }, 5000);
+            syncFailureRetryTimer = null
+            if (!syncCompleted && !syncInProgress) void doSyncMessages()
+          }, 5000)
         }
       } else {
-        console.warn(`[Offline Sync] Limit of ${MAX_SYNC_FAILURE_RETRIES} failed retries reached — waiting for the next reconnect.`);
+        console.warn(
+          `[Offline Sync] Limit of ${MAX_SYNC_FAILURE_RETRIES} failed retries reached — waiting for the next reconnect.`
+        )
       }
     } else {
-      syncCompleted = true;
+      syncCompleted = true
     }
   } catch (e) {
-    console.error('[Offline Sync] Failed to sync messages on connect:', e);
+    console.error('[Offline Sync] Failed to sync messages on connect:', e)
   } finally {
-    syncInProgress = false;
+    syncInProgress = false
   }
 }
 
 export function initSocketListeners() {
-  if (isInitialized) return;
-  isInitialized = true;
+  if (isInitialized) return
+  isInitialized = true
 
   useConversationStore.subscribe((state, prevState) => {
     if (!syncCompleted && state.conversations.length > 0 && prevState.conversations.length === 0) {
-      doSyncMessages();
+      doSyncMessages()
     }
-  });
+  })
 
   transportClient.on('connect', () => {
-    useConnectionStore.getState().setStatus('connected');
-    
-    syncCompleted = false;
-    clearSyncRetryTimer();
-    finalRetryAttempts = 0;
-    syncFailureAttempts = 0;
-    const pollGeneration = ++syncPollGeneration;
-    connectionLoginGeneration = useAuthStore.getState().loginGeneration ?? 0;
+    useConnectionStore.getState().setStatus('connected')
 
-    let syncAttempts = 0;
-    const maxSyncAttempts = 8;
+    syncCompleted = false
+    clearSyncRetryTimer()
+    finalRetryAttempts = 0
+    syncFailureAttempts = 0
+    const pollGeneration = ++syncPollGeneration
+    connectionLoginGeneration = useAuthStore.getState().loginGeneration ?? 0
+
+    let syncAttempts = 0
+    const maxSyncAttempts = 8
     const pollSyncMessages = async () => {
-      if (pollGeneration !== syncPollGeneration) return;
-      if (syncCompleted) return;
-      const conversations = useConversationStore.getState().conversations;
+      if (pollGeneration !== syncPollGeneration) return
+      if (syncCompleted) return
+      const conversations = useConversationStore.getState().conversations
       if (conversations.length === 0) {
         if (syncAttempts < maxSyncAttempts) {
-          syncAttempts++;
-          setTimeout(pollSyncMessages, 500);
+          syncAttempts++
+          setTimeout(pollSyncMessages, 500)
         } else if (finalRetryAttempts < FINAL_RETRY_DELAYS_MS.length) {
-          const delay = FINAL_RETRY_DELAYS_MS[finalRetryAttempts];
-          finalRetryAttempts++;
+          const delay = FINAL_RETRY_DELAYS_MS[finalRetryAttempts]
+          finalRetryAttempts++
           syncRetryTimer = setTimeout(() => {
-            syncRetryTimer = null;
-            if (!syncCompleted) pollSyncMessages();
-          }, delay);
+            syncRetryTimer = null
+            if (!syncCompleted) pollSyncMessages()
+          }, delay)
         }
-        return;
+        return
       }
-      await doSyncMessages();
-    };
-    setTimeout(pollSyncMessages, 300);
-  });
+      await doSyncMessages()
+    }
+    setTimeout(pollSyncMessages, 300)
+  })
 
   transportClient.on('connect_error', (message) => {
-    console.warn(`[Transport] Realtime is not authenticated: ${message}`);
-    useConnectionStore.setState({ status: 'disconnected' });
-  });
+    console.warn(`[Transport] Realtime is not authenticated: ${message}`)
+    useConnectionStore.setState({ status: 'disconnected' })
+  })
 
   transportClient.on('disconnect', (reason) => {
-    useConnectionStore.getState().setStatus('disconnected');
+    useConnectionStore.getState().setStatus('disconnected')
 
-    syncPollGeneration++;
-    clearSyncRetryTimer();
+    syncPollGeneration++
+    clearSyncRetryTimer()
 
     if (reason === 'Logged in on another device') {
-      const { logout } = useAuthStore.getState();
+      const { logout } = useAuthStore.getState()
       logout().then(() => {
-        window.location.href = `/login?reason=kicked&msg=${encodeURIComponent(reason)}`;
-      });
+        window.location.href = `/login?reason=kicked&msg=${encodeURIComponent(reason)}`
+      })
     }
-  });
+  })
 
   transportClient.on('message:new', async (payload: BinaryPayload | RawServerMessage) => {
-    let rawMsg: RawServerMessage;
+    let rawMsg: RawServerMessage
     if (payload instanceof Uint8Array) {
       try {
-        const parsed = JSON.parse(new TextDecoder().decode(payload));
-        rawMsg = RawServerMessageSchema.parse(parsed);
+        const parsed = JSON.parse(new TextDecoder().decode(payload))
+        rawMsg = RawServerMessageSchema.parse(parsed)
       } catch (e) {
-        console.error("[Socket] Failed to decode message:new payload", e);
-        return;
+        console.error('[Socket] Failed to decode message:new payload', e)
+        return
       }
     } else {
-      rawMsg = RawServerMessageSchema.parse(payload);
+      rawMsg = RawServerMessageSchema.parse(payload)
     }
 
     try {
@@ -177,171 +191,247 @@ export function initSocketListeners() {
         createdAt: rawMsg.createdAt,
         reactions: [] as Message['reactions'],
         sender: rawMsg.sender ? { ...rawMsg.sender, id: asUserId(rawMsg.sender.id) } : undefined,
-        repliedToId: rawMsg.repliedToId ? asMessageId(rawMsg.repliedToId) : undefined,
-      } as Message;
-      
-      const msg = await useMessageStore.getState().addIncomingMessage(rawMsg.conversationId, msgForStore);
+        repliedToId: rawMsg.repliedToId ? asMessageId(rawMsg.repliedToId) : undefined
+      } as Message
+
+      const msg = await useMessageStore
+        .getState()
+        .addIncomingMessage(rawMsg.conversationId, msgForStore)
       if (msg) {
-        useConversationStore.getState().updateConversationLastMessage(rawMsg.conversationId, msg);
+        useConversationStore.getState().updateConversationLastMessage(rawMsg.conversationId, msg)
       }
     } catch (e) {
-      console.error("[Socket] Error handling message:new:", e);
+      console.error('[Socket] Error handling message:new:', e)
     }
-  });
+  })
 
   transportClient.on('message:deleted', (data: { conversationId: string; id: string }) => {
-    useMessageStore.getState().updateMessage(data.conversationId, data.id, { isDeletedLocal: true, content: null });
-  });
+    useMessageStore
+      .getState()
+      .updateMessage(data.conversationId, data.id, { isDeletedLocal: true, content: null })
+  })
 
-  transportClient.on('message:deleted_remotely', (data: { conversationId: string; messageId: string; deletedBy?: string }) => {
-    useMessageStore.getState().updateMessage(data.conversationId, data.messageId, { isDeletedLocal: true, content: null });
-  });
-
-  transportClient.on('message:deleted_batch', (data: { conversationId: string; messageIds: string[] }) => {
-    if (!data?.conversationId || !Array.isArray(data.messageIds)) return;
-    const store = useMessageStore.getState();
-    const loaded = new Map<string, { autoDelete?: boolean }>(
-      (store.messages[data.conversationId] ?? []).map((m) => [String(m.id), m])
-    );
-    for (const messageId of data.messageIds) {
-      if (typeof messageId !== 'string') continue;
-      if (loaded.get(messageId)?.autoDelete !== true) continue;
-      store.updateMessage(data.conversationId, messageId, { isDeletedLocal: true, content: null });
+  transportClient.on(
+    'message:deleted_remotely',
+    (data: { conversationId: string; messageId: string; deletedBy?: string }) => {
+      useMessageStore
+        .getState()
+        .updateMessage(data.conversationId, data.messageId, { isDeletedLocal: true, content: null })
     }
-  });
+  )
+
+  transportClient.on(
+    'message:deleted_batch',
+    (data: { conversationId: string; messageIds: string[] }) => {
+      if (!data?.conversationId || !Array.isArray(data.messageIds)) return
+      const store = useMessageStore.getState()
+      const loaded = new Map<string, { autoDelete?: boolean }>(
+        (store.messages[data.conversationId] ?? []).map((m) => [String(m.id), m])
+      )
+      for (const messageId of data.messageIds) {
+        if (typeof messageId !== 'string') continue
+        if (loaded.get(messageId)?.autoDelete !== true) continue
+        store.updateMessage(data.conversationId, messageId, { isDeletedLocal: true, content: null })
+      }
+    }
+  )
 
   transportClient.on('message:viewed', (data: { conversationId: string; messageId: string }) => {
-    useMessageStore.getState().updateMessage(data.conversationId, data.messageId, { isDeletedLocal: true, content: null });
-  });
+    useMessageStore
+      .getState()
+      .updateMessage(data.conversationId, data.messageId, { isDeletedLocal: true, content: null })
+  })
 
-  transportClient.on('receipt:batch', (data: { conversationId: string; id: string; ciphertext: string; createdAt: string }) => {
-    if (!data?.conversationId || typeof data.ciphertext !== 'string') return;
-    const isGroup = useConversationStore.getState().conversations
-      .find((conversation) => conversation.id === data.conversationId)?.isGroup === true;
-    void import('@lib/deliveryReceipts')
-      .then((module) => module.applyIncomingReceipt(data, isGroup))
-      .catch((error: unknown) => console.warn('[Receipt] batch rejected:', error));
-  });
+  transportClient.on(
+    'receipt:batch',
+    (data: { conversationId: string; id: string; ciphertext: string; createdAt: string }) => {
+      if (!data?.conversationId || typeof data.ciphertext !== 'string') return
+      const isGroup =
+        useConversationStore
+          .getState()
+          .conversations.find((conversation) => conversation.id === data.conversationId)
+          ?.isGroup === true
+      void import('@lib/deliveryReceipts')
+        .then((module) => module.applyIncomingReceipt(data, isGroup))
+        .catch((error: unknown) => console.warn('[Receipt] batch rejected:', error))
+    }
+  )
 
   transportClient.on('conversation:new', (conversation: Conversation) => {
-    useConversationStore.getState().addOrUpdateConversation(conversation);
+    useConversationStore.getState().addOrUpdateConversation(conversation)
     if (!conversation.isGroup && conversation.participants?.length) {
       void import('@lib/contactStore')
         .then(({ seedContactsFromConversation }) => seedContactsFromConversation(conversation))
-        .catch((e) => console.warn('[ContactStore] Seed from conversation:new failed:', e));
+        .catch((e) => console.warn('[ContactStore] Seed from conversation:new failed:', e))
     }
-  });
+  })
 
   transportClient.on('conversation:updated', (data: Partial<Conversation> & { id: string }) => {
-    useConversationStore.getState().updateConversation(data.id, data);
-  });
+    useConversationStore.getState().updateConversation(data.id, data)
+  })
 
-  transportClient.on('conversation:deleted', (data: { id: string; reason?: 'removed' | 'hidden' }) => {
-    useConversationStore.getState().removeConversation(data.id, {
-      preserveHistory: data.reason === 'removed',
-    });
-  });
+  transportClient.on(
+    'conversation:deleted',
+    (data: { id: string; reason?: 'removed' | 'hidden' }) => {
+      useConversationStore.getState().removeConversation(data.id, {
+        preserveHistory: data.reason === 'removed'
+      })
+    }
+  )
 
-  transportClient.on('conversation:participant_removed', (data: { conversationId: string; userId: string }) => {
-    useConversationStore.getState().removeParticipant(data.conversationId, data.userId);
-    useConversationStore.getState().markKeyRotationNeeded(data.conversationId, true);
-  });
+  transportClient.on(
+    'conversation:participant_removed',
+    (data: { conversationId: string; userId: string }) => {
+      useConversationStore.getState().removeParticipant(data.conversationId, data.userId)
+      useConversationStore.getState().markKeyRotationNeeded(data.conversationId, true)
+    }
+  )
 
   transportClient.on('group:participants_changed', (data: { conversationId: string }) => {
     void (async () => {
-      const conversationId = data.conversationId;
-      useConversationStore.getState().markKeyRotationNeeded(conversationId, true);
+      const conversationId = data.conversationId
+      useConversationStore.getState().markKeyRotationNeeded(conversationId, true)
       try {
-        const { fetchConversationMetadata } = await import('@lib/conversationAuth');
-        const serverConv = await fetchConversationMetadata<{ encryptedMetadata?: string }>(conversationId);
+        const { fetchConversationMetadata } = await import('@lib/conversationAuth')
+        const serverConv = await fetchConversationMetadata<{ encryptedMetadata?: string }>(
+          conversationId
+        )
         if (serverConv?.encryptedMetadata) {
           await useConversationStore.getState().updateConversation(conversationId, {
             encryptedMetadata: serverConv.encryptedMetadata
-          });
+          })
         }
       } catch (e) {
-        console.warn('[T1] Failed to refresh metadata after membership change:', e);
+        console.warn('[T1] Failed to refresh metadata after membership change:', e)
       }
-    })();
-  });
+    })()
+  })
 
   transportClient.on('user:updated', (user: Partial<User>) => {
-    useConversationStore.getState().updateParticipantDetails(user);
-    useMessageStore.getState().updateSenderDetails(user);
-  });
+    useConversationStore.getState().updateParticipantDetails(user)
+    useMessageStore.getState().updateSenderDetails(user)
+  })
 
-  transportClient.on('force_logout', async (data: { jti?: string; deviceId?: string; reason?: string }) => {
-     const auth = useAuthStore.getState();
-     if (!auth.accessToken && !auth.user) return;
-     if ((auth.loginGeneration ?? 0) > connectionLoginGeneration) return;
-     const localDeviceId = typeof localStorage !== 'undefined' ? localStorage.getItem('deviceId') : null;
-     if (!isForceLogoutForThisDevice(data?.deviceId, localDeviceId)) {
-       console.info('[Auth] force_logout for another device ignored');
-       return;
-     }
-     const { logout } = auth;
-     await logout();
-     window.location.href = '/login?reason=revoked';
-  });
+  transportClient.on(
+    'force_logout',
+    async (data: { jti?: string; deviceId?: string; reason?: string }) => {
+      const auth = useAuthStore.getState()
+      if (!auth.accessToken && !auth.user) return
+      if ((auth.loginGeneration ?? 0) > connectionLoginGeneration) return
+      const localDeviceId =
+        typeof localStorage !== 'undefined' ? localStorage.getItem('deviceId') : null
+      if (!isForceLogoutForThisDevice(data?.deviceId, localDeviceId)) {
+        console.info('[Auth] force_logout for another device ignored')
+        return
+      }
+      const { logout } = auth
+      await logout()
+      window.location.href = '/login?reason=revoked'
+    }
+  )
 
   transportClient.on('auth:banned', async (data: { reason: string }) => {
-     const { logout } = useAuthStore.getState();
-     await logout();
-     window.location.href = `/login?reason=banned&msg=${encodeURIComponent(data.reason)}`;
-  });
+    const { logout } = useAuthStore.getState()
+    await logout()
+    window.location.href = `/login?reason=banned&msg=${encodeURIComponent(data.reason)}`
+  })
 
-  transportClient.on('session:new_key', (data: { conversationId: string; sessionId?: string; encryptedKey: string; type?: 'GROUP_KEY' | 'SESSION_KEY'; senderId?: string; senderDeviceKey?: string; senderSigningKeyV2?: string }) => {
-    import('../utils/crypto').then(m => m.storeReceivedSessionKey(data))
-      .then(() => {
-        import('../store/keychain').then(m => m.useKeychainStore.getState().keysUpdated());
-      })
-      .catch(captureAndLog);
-  });
-  
-  transportClient.on('session:request_key', (data: { conversationId: string; sessionId: string; requesterId: string; requesterPqPublicKey?: string; requesterDeviceId?: string }) => {
-    const { conversationId, sessionId, requesterId, requesterPqPublicKey } = data ?? {};
-    if (typeof conversationId !== 'string' || typeof sessionId !== 'string' || typeof requesterId !== 'string') return;
-    if (typeof requesterPqPublicKey !== 'string') {
-      console.warn('[Session] Key request without the requester PQ public key — skipped.');
-      return;
+  transportClient.on(
+    'session:new_key',
+    (data: {
+      conversationId: string
+      sessionId?: string
+      encryptedKey: string
+      type?: 'GROUP_KEY' | 'SESSION_KEY'
+      senderId?: string
+      senderDeviceKey?: string
+      senderSigningKeyV2?: string
+    }) => {
+      import('../utils/crypto')
+        .then((m) => m.storeReceivedSessionKey(data))
+        .then(() => {
+          import('../store/keychain').then((m) => m.useKeychainStore.getState().keysUpdated())
+        })
+        .catch(captureAndLog)
     }
-    import('../utils/crypto')
-      .then(m => m.fulfillKeyRequest({ conversationId, sessionId, requesterId, requesterPqPublicKey }).catch(captureAndLog));
-  });
+  )
 
-  transportClient.on('group:fulfill_key_request', (data: { conversationId: string; requesterId: string; requesterPqPublicKey?: string; requesterDeviceId?: string }) => {
-    import('../utils/crypto').then(m => m.fulfillGroupKeyRequest(data).catch(captureAndLog));
-  });
-
-  transportClient.on('group:key_request_failed', (data: { conversationId: string; reason: string }) => {
-    console.error(`Group Key Request Failed for ${data.conversationId}:`, data.reason);
-  });
-
-  transportClient.on('session:request_key_failed', (data: { sessionId: string; targetId: string; reason: string }) => {
-    console.error(`Session Key Request Failed for ${data.sessionId}:`, data.reason);
-  });
-
-  transportClient.on("burner:receive", async (payload: { roomId?: string, ciphertext: string }) => {
-    const { useBurnerStore } = await import('../store/burner');
-    const sessionIds = Object.keys(useBurnerStore.getState().activeSessions);
-    let roomId = payload.roomId;
-    if (!roomId) {
-      const onlySession = sessionIds.length === 1 ? sessionIds[0] : undefined;
-      if (onlySession === undefined) {
-        console.warn(`[Burner] Message without roomId & ${sessionIds.length} active sessions — dropped (ambiguous routing).`);
-        return;
+  transportClient.on(
+    'session:request_key',
+    (data: {
+      conversationId: string
+      sessionId: string
+      requesterId: string
+      requesterPqPublicKey?: string
+      requesterDeviceId?: string
+    }) => {
+      const { conversationId, sessionId, requesterId, requesterPqPublicKey } = data ?? {}
+      if (
+        typeof conversationId !== 'string' ||
+        typeof sessionId !== 'string' ||
+        typeof requesterId !== 'string'
+      )
+        return
+      if (typeof requesterPqPublicKey !== 'string') {
+        console.warn('[Session] Key request without the requester PQ public key — skipped.')
+        return
       }
-      roomId = onlySession;
+      import('../utils/crypto').then((m) =>
+        m
+          .fulfillKeyRequest({ conversationId, sessionId, requesterId, requesterPqPublicKey })
+          .catch(captureAndLog)
+      )
     }
-    await useBurnerStore.getState().receiveMessage(roomId, payload.ciphertext);
-  });
+  )
 
-  transportClient.on("burner:terminated", async (payload: { roomId: string }) => {
-    const { useBurnerStore } = await import('../store/burner');
+  transportClient.on(
+    'group:fulfill_key_request',
+    (data: {
+      conversationId: string
+      requesterId: string
+      requesterPqPublicKey?: string
+      requesterDeviceId?: string
+    }) => {
+      import('../utils/crypto').then((m) => m.fulfillGroupKeyRequest(data).catch(captureAndLog))
+    }
+  )
+
+  transportClient.on(
+    'group:key_request_failed',
+    (data: { conversationId: string; reason: string }) => {
+      console.error(`Group Key Request Failed for ${data.conversationId}:`, data.reason)
+    }
+  )
+
+  transportClient.on(
+    'session:request_key_failed',
+    (data: { sessionId: string; targetId: string; reason: string }) => {
+      console.error(`Session Key Request Failed for ${data.sessionId}:`, data.reason)
+    }
+  )
+
+  transportClient.on('burner:receive', async (payload: { roomId?: string; ciphertext: string }) => {
+    const { useBurnerStore } = await import('../store/burner')
+    const sessionIds = Object.keys(useBurnerStore.getState().activeSessions)
+    let roomId = payload.roomId
+    if (!roomId) {
+      const onlySession = sessionIds.length === 1 ? sessionIds[0] : undefined
+      if (onlySession === undefined) {
+        console.warn(
+          `[Burner] Message without roomId & ${sessionIds.length} active sessions — dropped (ambiguous routing).`
+        )
+        return
+      }
+      roomId = onlySession
+    }
+    await useBurnerStore.getState().receiveMessage(roomId, payload.ciphertext)
+  })
+
+  transportClient.on('burner:terminated', async (payload: { roomId: string }) => {
+    const { useBurnerStore } = await import('../store/burner')
     if (payload?.roomId) {
-      useBurnerStore.getState().markRoomDestroyed(payload.roomId);
-      useConversationStore.getState().removeConversation(payload.roomId);
+      useBurnerStore.getState().markRoomDestroyed(payload.roomId)
+      useConversationStore.getState().removeConversation(payload.roomId)
     }
-  });
+  })
 }
-

@@ -1,98 +1,100 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import test from 'node:test';
-import assert from 'node:assert/strict';
+import test from 'node:test'
+import assert from 'node:assert/strict'
 
 import {
   joinRoom,
   leaveAllRooms,
   roomIndexKey,
   roomKey,
-  type RoomRedisClient,
-} from '../src/utils/roomMembership.js';
+  type RoomRedisClient
+} from '../src/utils/roomMembership.js'
 
-interface Call { op: string; key: string; value?: string }
+interface Call {
+  op: string
+  key: string
+  value?: string
+}
 
 function fakeClient(index: string[] = []): { client: RoomRedisClient; calls: Call[] } {
-  const calls: Call[] = [];
-  const store = new Map<string, Set<string>>();
-  store.set(roomIndexKey('tag-u1'), new Set(index));
+  const calls: Call[] = []
+  const store = new Map<string, Set<string>>()
+  store.set(roomIndexKey('tag-u1'), new Set(index))
 
   const client: RoomRedisClient = {
     async sAdd(key, member) {
-      calls.push({ op: 'sAdd', key, value: member });
-      const set = store.get(key) ?? new Set<string>();
-      set.add(member);
-      store.set(key, set);
-      return 1;
+      calls.push({ op: 'sAdd', key, value: member })
+      const set = store.get(key) ?? new Set<string>()
+      set.add(member)
+      store.set(key, set)
+      return 1
     },
     async sRem(key, member) {
-      calls.push({ op: 'sRem', key, value: member });
-      store.get(key)?.delete(member);
-      return 1;
+      calls.push({ op: 'sRem', key, value: member })
+      store.get(key)?.delete(member)
+      return 1
     },
     async sMembers(key) {
-      calls.push({ op: 'sMembers', key });
-      return [...(store.get(key) ?? [])];
+      calls.push({ op: 'sMembers', key })
+      return [...(store.get(key) ?? [])]
     },
     async del(key) {
-      calls.push({ op: 'del', key });
-      store.delete(key);
-      return 1;
+      calls.push({ op: 'del', key })
+      store.delete(key)
+      return 1
     },
     async expire(key, seconds) {
-      calls.push({ op: 'expire', key, value: String(seconds) });
-      return true;
-    },
-  };
+      calls.push({ op: 'expire', key, value: String(seconds) })
+      return true
+    }
+  }
 
-  return { client, calls };
+  return { client, calls }
 }
 
 test('join records the sealed member + per-user TAG-based index', async () => {
-  const { client, calls } = fakeClient();
+  const { client, calls } = fakeClient()
 
   await joinRoom(client, {
     kind: 'burner',
     roomId: 'burner_abc',
     sealedMember: 'SEALED',
-    memberTag: 'tag-u1',
-  });
+    memberTag: 'tag-u1'
+  })
 
-  assert.deepEqual(calls[0], { op: 'sAdd', key: 'burner:room:burner_abc', value: 'SEALED' });
-  assert.deepEqual(calls[1], { op: 'sAdd', key: 'room:member:tag-u1', value: 'burner:burner_abc' });
-  assert.equal(calls[2].op, 'expire');
-  assert.equal(calls[2].key, 'room:member:tag-u1');
-});
+  assert.deepEqual(calls[0], { op: 'sAdd', key: 'burner:room:burner_abc', value: 'SEALED' })
+  assert.deepEqual(calls[1], { op: 'sAdd', key: 'room:member:tag-u1', value: 'burner:burner_abc' })
+  assert.equal(calls[2].op, 'expire')
+  assert.equal(calls[2].key, 'room:member:tag-u1')
+})
 
 test('leave removes the user from every recorded room, then deletes the index', async () => {
-  const { client, calls } = fakeClient([
-    'burner:room-a',
-    'burner:room-b',
-    'garbage',
-    'burner:',
-  ]);
+  const { client, calls } = fakeClient(['burner:room-a', 'burner:room-b', 'garbage', 'burner:'])
 
-  const removed = await leaveAllRooms(client, { sealedMember: 'SEALED', memberTag: 'tag-u1' });
+  const removed = await leaveAllRooms(client, { sealedMember: 'SEALED', memberTag: 'tag-u1' })
 
-  const sRemKeys = calls.filter((c) => c.op === 'sRem').map((c) => c.key);
-  assert.deepEqual(sRemKeys, ['burner:room:room-a', 'burner:room:room-b']);
-  assert.equal(removed, 2);
-  assert.equal(calls.at(-1)?.key, 'room:member:tag-u1');
-  assert.equal(calls.at(-1)?.op, 'del');
-});
+  const sRemKeys = calls.filter((c) => c.op === 'sRem').map((c) => c.key)
+  assert.deepEqual(sRemKeys, ['burner:room:room-a', 'burner:room:room-b'])
+  assert.equal(removed, 2)
+  assert.equal(calls.at(-1)?.key, 'room:member:tag-u1')
+  assert.equal(calls.at(-1)?.op, 'del')
+})
 
 test('no index: no write operation and the result is 0', async () => {
-  const { client, calls } = fakeClient();
+  const { client, calls } = fakeClient()
 
-  const removed = await leaveAllRooms(client, { sealedMember: 'SEALED', memberTag: 'tag-u1' });
+  const removed = await leaveAllRooms(client, { sealedMember: 'SEALED', memberTag: 'tag-u1' })
 
-  assert.equal(removed, 0);
-  assert.deepEqual(calls.map((c) => c.op), ['sMembers']);
-});
+  assert.equal(removed, 0)
+  assert.deepEqual(
+    calls.map((c) => c.op),
+    ['sMembers']
+  )
+})
 
 test('room and index keys use the same shape as the handler', () => {
-  assert.equal(roomKey('burner', 'x'), 'burner:room:x');
-  assert.equal(roomIndexKey('tag'), 'room:member:tag');
-});
+  assert.equal(roomKey('burner', 'x'), 'burner:room:x')
+  assert.equal(roomIndexKey('tag'), 'room:member:tag')
+})

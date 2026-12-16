@@ -8,12 +8,12 @@ let failureKind: 'auth' | 'transient' | null = null
 
 vi.mock('@store/auth', () => ({
   useAuthStore: {
-    getState: () => ({ user: { id: 'u1' }, silentRefresh: silentRefreshMock }),
+    getState: () => ({ user: { id: 'u1' }, silentRefresh: silentRefreshMock })
   },
-  getLastRefreshFailureKind: () => failureKind,
+  getLastRefreshFailureKind: () => failureKind
 }))
 vi.mock('@utils/fingerprint', () => ({
-  getPersistentInstallationId: vi.fn(async () => 'iid-test'),
+  getPersistentInstallationId: vi.fn(async () => 'iid-test')
 }))
 vi.mock('react-hot-toast', () => ({ default: { error: vi.fn(), success: vi.fn() } }))
 
@@ -27,7 +27,7 @@ function jsonResponse(status: number, body: unknown): Response {
     status,
     statusText: String(status),
     text: async () => JSON.stringify(body),
-    json: async () => body,
+    json: async () => body
   } as unknown as Response
 }
 

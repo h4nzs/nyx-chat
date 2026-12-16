@@ -8,26 +8,26 @@ vi.mock('@store/conversation', () => ({
   useConversationStore: {
     getState: () => ({ conversations }),
     setState: vi.fn(),
-    subscribe: vi.fn(),
-  },
+    subscribe: vi.fn()
+  }
 }))
 let myUserId = 'me-user'
 vi.mock('@store/auth', () => ({
   useAuthStore: {
     getState: () => ({ user: { id: myUserId } }),
     setState: vi.fn(),
-    subscribe: vi.fn(),
-  },
+    subscribe: vi.fn()
+  }
 }))
 vi.mock('@store/settings', () => ({
   useSettingsStore: {
     getState: () => ({ ephemeralReceiptsGroups: [] }),
     setState: vi.fn(),
-    subscribe: vi.fn(),
-  },
+    subscribe: vi.fn()
+  }
 }))
 vi.mock('../sodiumInitializer', () => ({
-  getSodium: vi.fn(async () => ({})),
+  getSodium: vi.fn(async () => ({}))
 }))
 
 import { parseGroupMembers, roleAtLeast, GROUP_ROLE_RANK } from '@nyx/shared'
@@ -38,7 +38,7 @@ describe('parseGroupMembers (shared — validasi roster tak terpercaya)', () => 
     const roster = [
       { userId: 'u1', role: 'OWNER', joinedAtGeneration: 1 },
       { userId: 'u2', role: 'ADMIN', joinedAtGeneration: 2 },
-      { userId: 'u3', role: 'MEMBER', joinedAtGeneration: 1 },
+      { userId: 'u3', role: 'MEMBER', joinedAtGeneration: 1 }
     ]
     expect(parseGroupMembers(roster)).toEqual(roster)
   })
@@ -48,7 +48,7 @@ describe('parseGroupMembers (shared — validasi roster tak terpercaya)', () => 
       { role: 'ADMIN', joinedAtGeneration: 1 },
       null,
       'not-an-object',
-      { userId: 'u-ok', role: 'MEMBER', joinedAtGeneration: 3 },
+      { userId: 'u-ok', role: 'MEMBER', joinedAtGeneration: 3 }
     ])
     expect(out).toEqual([{ userId: 'u-ok', role: 'MEMBER', joinedAtGeneration: 3 }])
     expect(parseGroupMembers(undefined)).toEqual([])
@@ -60,9 +60,9 @@ describe('parseGroupMembers (shared — validasi roster tak terpercaya)', () => 
     const out = parseGroupMembers([
       { userId: 'u1', role: 'SUPERGOD', joinedAtGeneration: 1 },
       { userId: 'u2', role: undefined, joinedAtGeneration: 1 },
-      { userId: 'u3', role: 123, joinedAtGeneration: 1 },
+      { userId: 'u3', role: 123, joinedAtGeneration: 1 }
     ])
-    expect(out.map(m => m.role)).toEqual(['MEMBER', 'MEMBER', 'MEMBER'])
+    expect(out.map((m) => m.role)).toEqual(['MEMBER', 'MEMBER', 'MEMBER'])
     expect(out[0]?.userId).toBe('u1')
     expect(out[2]?.joinedAtGeneration).toBe(1)
   })
@@ -70,9 +70,9 @@ describe('parseGroupMembers (shared — validasi roster tak terpercaya)', () => 
   it('missing/non-number joinedAtGeneration → 0', () => {
     const out = parseGroupMembers([
       { userId: 'u1', role: 'MEMBER' },
-      { userId: 'u2', role: 'MEMBER', joinedAtGeneration: 'x' },
+      { userId: 'u2', role: 'MEMBER', joinedAtGeneration: 'x' }
     ])
-    expect(out.map(m => m.joinedAtGeneration)).toEqual([0, 0])
+    expect(out.map((m) => m.joinedAtGeneration)).toEqual([0, 0])
   })
 })
 
@@ -114,16 +114,20 @@ describe('getGroupMembers / getMyGroupRole (web — read v3 metadata)', () => {
           generation: 2,
           members: [
             { userId: 'me-user', role: 'OWNER', joinedAtGeneration: 1 },
-            { userId: 'peer-1', role: 'MEMBER', joinedAtGeneration: 1 },
-          ],
-        },
+            { userId: 'peer-1', role: 'MEMBER', joinedAtGeneration: 1 }
+          ]
+        }
       },
-      { id: 'conv-v2', isGroup: true, decryptedMetadata: { v: 2, generation: 1, pseudonymMap: { A: 'me-user' } } },
-      { id: 'conv-v1', isGroup: true, decryptedMetadata: { title: 'legacy' } },
+      {
+        id: 'conv-v2',
+        isGroup: true,
+        decryptedMetadata: { v: 2, generation: 1, pseudonymMap: { A: 'me-user' } }
+      },
+      { id: 'conv-v1', isGroup: true, decryptedMetadata: { title: 'legacy' } }
     ]
     expect(getGroupMembers('conv-v3')).toEqual([
       { userId: 'me-user', role: 'OWNER', joinedAtGeneration: 1 },
-      { userId: 'peer-1', role: 'MEMBER', joinedAtGeneration: 1 },
+      { userId: 'peer-1', role: 'MEMBER', joinedAtGeneration: 1 }
     ])
     expect(getGroupMembers('conv-v2')).toBeUndefined()
     expect(getGroupMembers('conv-v1')).toBeUndefined()
@@ -140,10 +144,10 @@ describe('getGroupMembers / getMyGroupRole (web — read v3 metadata)', () => {
           generation: 1,
           members: [
             { userId: 'me-user', role: 'OWNER', joinedAtGeneration: 1 },
-            { userId: 'peer-1', role: 'MEMBER', joinedAtGeneration: 1 },
-          ],
-        },
-      },
+            { userId: 'peer-1', role: 'MEMBER', joinedAtGeneration: 1 }
+          ]
+        }
+      }
     ]
     expect(getMyGroupRole('conv1')).toBe('OWNER')
     expect(getMyGroupRole('missing')).toBeUndefined()
@@ -158,9 +162,9 @@ describe('getGroupMembers / getMyGroupRole (web — read v3 metadata)', () => {
         decryptedMetadata: {
           v: 3,
           generation: 1,
-          members: [{ userId: 'peer-1', role: 'OWNER', joinedAtGeneration: 1 }],
-        },
-      },
+          members: [{ userId: 'peer-1', role: 'OWNER', joinedAtGeneration: 1 }]
+        }
+      }
     ]
     expect(getMyGroupRole('conv1')).toBeUndefined()
   })
@@ -177,18 +181,30 @@ describe('amIGroupAdmin (web — admin check from v3 roster, fail-closed)', () =
       {
         id: 'owner-conv',
         isGroup: true,
-        decryptedMetadata: { v: 3, generation: 1, members: [{ userId: 'me-user', role: 'OWNER', joinedAtGeneration: 1 }] },
+        decryptedMetadata: {
+          v: 3,
+          generation: 1,
+          members: [{ userId: 'me-user', role: 'OWNER', joinedAtGeneration: 1 }]
+        }
       },
       {
         id: 'admin-conv',
         isGroup: true,
-        decryptedMetadata: { v: 3, generation: 1, members: [{ userId: 'me-user', role: 'ADMIN', joinedAtGeneration: 2 }] },
+        decryptedMetadata: {
+          v: 3,
+          generation: 1,
+          members: [{ userId: 'me-user', role: 'ADMIN', joinedAtGeneration: 2 }]
+        }
       },
       {
         id: 'member-conv',
         isGroup: true,
-        decryptedMetadata: { v: 3, generation: 1, members: [{ userId: 'me-user', role: 'MEMBER', joinedAtGeneration: 2 }] },
-      },
+        decryptedMetadata: {
+          v: 3,
+          generation: 1,
+          members: [{ userId: 'me-user', role: 'MEMBER', joinedAtGeneration: 2 }]
+        }
+      }
     ]
     expect(amIGroupAdmin('owner-conv')).toBe(true)
     expect(amIGroupAdmin('admin-conv')).toBe(true)
@@ -201,14 +217,14 @@ describe('amIGroupAdmin (web — admin check from v3 roster, fail-closed)', () =
         id: 'legacy-admin',
         isGroup: true,
         decryptedMetadata: { v: 2, generation: 1, pseudonymMap: {} },
-        participants: [{ id: 'me-user', role: 'ADMIN' }],
+        participants: [{ id: 'me-user', role: 'ADMIN' }]
       },
       {
         id: 'legacy-owner',
         isGroup: true,
         decryptedMetadata: { title: 'v1' },
-        participants: [{ id: 'me-user', role: 'OWNER' }],
-      },
+        participants: [{ id: 'me-user', role: 'OWNER' }]
+      }
     ]
     expect(amIGroupAdmin('legacy-admin')).toBe(false)
     expect(amIGroupAdmin('legacy-owner')).toBe(false)

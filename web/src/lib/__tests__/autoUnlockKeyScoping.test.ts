@@ -9,27 +9,35 @@ const localStore = new Map<string, string>()
 
 vi.stubGlobal('sessionStorage', {
   getItem: vi.fn((k: string) => sessionStore.get(k) ?? null),
-  setItem: vi.fn((k: string, v: string) => { sessionStore.set(k, v) }),
-  removeItem: vi.fn((k: string) => { sessionStore.delete(k) }),
-  clear: vi.fn(() => sessionStore.clear()),
+  setItem: vi.fn((k: string, v: string) => {
+    sessionStore.set(k, v)
+  }),
+  removeItem: vi.fn((k: string) => {
+    sessionStore.delete(k)
+  }),
+  clear: vi.fn(() => sessionStore.clear())
 })
 vi.stubGlobal('localStorage', {
   getItem: vi.fn((k: string) => localStore.get(k) ?? null),
-  setItem: vi.fn((k: string, v: string) => { localStore.set(k, v) }),
-  removeItem: vi.fn((k: string) => { localStore.delete(k) }),
-  clear: vi.fn(() => localStore.clear()),
+  setItem: vi.fn((k: string, v: string) => {
+    localStore.set(k, v)
+  }),
+  removeItem: vi.fn((k: string) => {
+    localStore.delete(k)
+  }),
+  clear: vi.fn(() => localStore.clear())
 })
 
 vi.mock('../keychainDb', () => ({
-  migrateKeychainAtRestEncryption: vi.fn(async () => {}),
+  migrateKeychainAtRestEncryption: vi.fn(async () => {})
 }))
 vi.mock('../sodiumInitializer', () => ({
-  getSodium: vi.fn(async () => ({})),
+  getSodium: vi.fn(async () => ({}))
 }))
 
 const fakeAuthState = { user: null as null | { id: string } }
 ;(globalThis as Record<string, unknown>).__nyxAuthStore = {
-  getState: () => fakeAuthState,
+  getState: () => fakeAuthState
 }
 
 import {
@@ -38,7 +46,7 @@ import {
   setDeviceAutoUnlockReady,
   clearKeys,
   setAutoUnlockIdentity,
-  __resetAutoUnlockIdentityForTest,
+  __resetAutoUnlockIdentityForTest
 } from '../keyStorage'
 
 const KEY_A = 'nyx_device_auto_unlock_key:user-A'
@@ -82,7 +90,7 @@ describe('auto-unlock key per user (kontrak [FIX #5])', () => {
     expect(await getDeviceAutoUnlockKey()).toBe('password-B')
   })
 
-  it('clearKeys (logout) for user A does NOT delete user B\'s slot', async () => {
+  it("clearKeys (logout) for user A does NOT delete user B's slot", async () => {
     asUser('user-A')
     await saveDeviceAutoUnlockKey('password-A')
     await setDeviceAutoUnlockReady(true)

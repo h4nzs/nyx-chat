@@ -16,10 +16,10 @@ export interface GroupStateHolder {
   groupState?: GroupStateRow | null
 }
 
-export function groupStateOf (row: GroupStateHolder | null | undefined): GroupStateRow | null {
+export function groupStateOf(row: GroupStateHolder | null | undefined): GroupStateRow | null {
   return row?.groupState ?? null
 }
 
-export function isGroupRow (row: GroupStateHolder | null | undefined): boolean {
+export function isGroupRow(row: GroupStateHolder | null | undefined): boolean {
   return row?.groupState != null
 }

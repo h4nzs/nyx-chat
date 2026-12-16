@@ -5,7 +5,10 @@
 import { prisma } from '../lib/prisma.js'
 import { generateShareId } from './atRestSecrets.js'
 
-export async function ensureUserShareId(user: { id: string; shareId?: string | null }): Promise<string> {
+export async function ensureUserShareId(user: {
+  id: string
+  shareId?: string | null
+}): Promise<string> {
   if (user.shareId) return user.shareId
   const shareId = generateShareId()
   await prisma.user.update({ where: { id: user.id }, data: { shareId } })

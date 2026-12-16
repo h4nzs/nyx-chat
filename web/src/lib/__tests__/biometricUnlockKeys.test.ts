@@ -16,7 +16,7 @@ function makeDeps(overrides: Record<string, unknown> = {}) {
     retrievePrivateKeys,
     setDecryptedKeys,
     randomPassword: () => 'test-session-pass',
-    ...overrides,
+    ...overrides
   }
 }
 

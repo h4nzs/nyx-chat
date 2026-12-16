@@ -30,9 +30,13 @@ const defaultDeleteObjects: ObjectDeleter = async (keys) => {
 }
 
 function validKeys(keys: unknown[]): string[] {
-  return Array.from(new Set(
-    keys.filter((key): key is string => typeof key === 'string' && key.length > 0 && key.length <= 255)
-  ))
+  return Array.from(
+    new Set(
+      keys.filter(
+        (key): key is string => typeof key === 'string' && key.length > 0 && key.length <= 255
+      )
+    )
+  )
 }
 
 function batches<T>(items: T[], size = DELETE_OBJECT_BATCH): T[][] {
@@ -41,7 +45,7 @@ function batches<T>(items: T[], size = DELETE_OBJECT_BATCH): T[][] {
   return out
 }
 
-export const TRANSIENT_OBJECT_OWNER_TAG = 'burner';
+export const TRANSIENT_OBJECT_OWNER_TAG = 'burner'
 
 export async function registerUploadedObject(
   db: UploadLedgerDb,
@@ -53,8 +57,8 @@ export async function registerUploadedObject(
       ownerTag: ownerTag!,
       objectKey: input.objectKey,
       folder: input.folder,
-      deleteAt: input.deleteAt ?? null,
-    },
+      deleteAt: input.deleteAt ?? null
+    }
   })
 }
 
@@ -67,8 +71,8 @@ export async function registerTransientObject(
       ownerTag: TRANSIENT_OBJECT_OWNER_TAG,
       objectKey: input.objectKey,
       folder: input.folder,
-      deleteAt: input.deleteAt,
-    },
+      deleteAt: input.deleteAt
+    }
   })
 }
 
@@ -84,7 +88,7 @@ export async function purgeUserObjects(
   for (;;) {
     const rows = await db.uploadedObject.findMany({
       where: { ownerTag: { in: ownerTags } },
-      select: { objectKey: true },
+      select: { objectKey: true }
     })
     if (rows.length === 0) break
 

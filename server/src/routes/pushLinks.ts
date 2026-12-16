@@ -13,7 +13,7 @@ router.post('/link', requireAuth, async (req, res) => {
   const conversationId = token
     ? await resolvePushLinkToken(redisClient as unknown as PushLinkStore, {
         token,
-        userId: req.user!.id,
+        userId: req.user!.id
       })
     : null
 

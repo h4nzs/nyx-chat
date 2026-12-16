@@ -12,7 +12,7 @@ export interface SyncProofDecision {
 
 const MAX_PROOF_CONVERSATIONS = 10
 
-export async function evaluateSyncProofs (input: {
+export async function evaluateSyncProofs(input: {
   proofs: readonly string[]
   conversationIds: readonly string[]
   required: boolean
@@ -22,7 +22,7 @@ export async function evaluateSyncProofs (input: {
 
   for (const proof of input.proofs) {
     for (const conversationId of conversationIds) {
-      if (await input.redeem(conversationId, proof) === 'ok') {
+      if ((await input.redeem(conversationId, proof)) === 'ok') {
         return { ok: true, accepted: 1 }
       }
     }

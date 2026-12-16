@@ -14,7 +14,7 @@ import idErrors from '../../../public/locales/id/errors.json'
 import ptBrErrors from '../../../public/locales/pt-BR/errors.json'
 
 vi.mock('@utils/fingerprint', () => ({
-  getPersistentInstallationId: vi.fn(async () => 'iid-test'),
+  getPersistentInstallationId: vi.fn(async () => 'iid-test')
 }))
 
 const { toastError } = vi.hoisted(() => ({ toastError: vi.fn() }))
@@ -32,7 +32,7 @@ function errorResponse(status: number, body: unknown) {
     status,
     statusText: 'Error',
     text: async () => JSON.stringify(body),
-    json: async () => body,
+    json: async () => body
   } as unknown as Response
 }
 
@@ -96,7 +96,7 @@ describe('426 response → dedicated screen, not a toast (R2)', () => {
         error: 'CLIENT_TOO_OLD',
         message: 'This NYX version is no longer supported',
         minimumVersion: '3.1.0',
-        clientVersion: '2.4.0',
+        clientVersion: '2.4.0'
       })
     )
 
@@ -106,7 +106,7 @@ describe('426 response → dedicated screen, not a toast (R2)', () => {
     expect(useClientVersionGateStore.getState().rejection).toEqual({
       kind: 'too-old',
       minimumVersion: '3.1.0',
-      clientVersion: '2.4.0',
+      clientVersion: '2.4.0'
     })
   })
 
@@ -115,7 +115,7 @@ describe('426 response → dedicated screen, not a toast (R2)', () => {
       errorResponse(426, {
         error: 'CLIENT_TOO_OLD',
         minimumVersion: '3.1.0',
-        clientVersion: '2.4.0',
+        clientVersion: '2.4.0'
       })
     )
 
@@ -127,7 +127,7 @@ describe('426 response → dedicated screen, not a toast (R2)', () => {
     expect(useClientVersionGateStore.getState().rejection).toEqual({
       kind: 'too-old',
       minimumVersion: '3.1.0',
-      clientVersion: '2.4.0',
+      clientVersion: '2.4.0'
     })
   })
 
@@ -141,13 +141,13 @@ describe('426 response → dedicated screen, not a toast (R2)', () => {
     )
 
     await expect(api('/api/messages', { method: 'POST', timeoutMs: 1000 })).rejects.toMatchObject({
-      status: 426,
+      status: 426
     })
 
     expect(useClientVersionGateStore.getState().rejection).toEqual({
       kind: 'version-required',
       minimumVersion: '3.2.0',
-      clientVersion: undefined,
+      clientVersion: undefined
     })
   })
 
@@ -167,7 +167,7 @@ describe('426 response → dedicated screen, not a toast (R2)', () => {
     store.report('version-required', { minimumVersion: '3.3.0' })
     expect(useClientVersionGateStore.getState().rejection).toMatchObject({
       kind: 'too-old',
-      clientVersion: '2.0.0',
+      clientVersion: '2.0.0'
     })
 
     store.dismiss()
@@ -184,7 +184,9 @@ describe('426 response → dedicated screen, not a toast (R2)', () => {
     expect(useClientVersionGateStore.getState().dismissed).toBe(true)
 
     store.report('too-old', { minimumVersion: '3.4.0' })
-    expect(useClientVersionGateStore.getState().rejection).toMatchObject({ minimumVersion: '3.4.0' })
+    expect(useClientVersionGateStore.getState().rejection).toMatchObject({
+      minimumVersion: '3.4.0'
+    })
     expect(useClientVersionGateStore.getState().dismissed).toBe(false)
   })
 })
@@ -246,14 +248,14 @@ describe('client version screen i18n keys exist in all four languages (R2)', () 
     'client_version_unknown_minimum',
     'client_version_reload',
     'client_version_continue',
-    'client_version_pwa_hint',
+    'client_version_pwa_hint'
   ] as const
 
   it.each([
     ['en', enErrors],
     ['es', esErrors],
     ['id', idErrors],
-    ['pt-BR', ptBrErrors],
+    ['pt-BR', ptBrErrors]
   ])('%s', (_lang, bundle) => {
     const strings = bundle as Record<string, string>
     for (const key of REQUIRED_KEYS) {

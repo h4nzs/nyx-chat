@@ -48,7 +48,7 @@ export async function claimUpstreamFrame(
   try {
     const result = await redis.eval(CLAIM_SCRIPT, {
       keys: [upstreamOwnerKey(deviceId)],
-      arguments: [workerId, String(ttlMs), WORKER_ALIVE_PREFIX, String(WORKER_ALIVE_TTL_MS)],
+      arguments: [workerId, String(ttlMs), WORKER_ALIVE_PREFIX, String(WORKER_ALIVE_TTL_MS)]
     })
     return Number(result) === 1
   } catch {
@@ -64,10 +64,9 @@ export async function releaseUpstreamOwner(
   try {
     await redis.eval(RELEASE_SCRIPT, {
       keys: [upstreamOwnerKey(deviceId)],
-      arguments: [workerId],
+      arguments: [workerId]
     })
-  } catch {
-  }
+  } catch {}
 }
 
 let heartbeat: NodeJS.Timeout | null = null
@@ -75,8 +74,9 @@ let heartbeat: NodeJS.Timeout | null = null
 export function startUpstreamLiveness(redis: OwnershipRedis, workerId: string = WORKER_ID): void {
   if (heartbeat) return
   const beat = (): void => {
-    void redis.set(`${WORKER_ALIVE_PREFIX}${workerId}`, '1', { PX: WORKER_ALIVE_TTL_MS }).catch(() => {
-    })
+    void redis
+      .set(`${WORKER_ALIVE_PREFIX}${workerId}`, '1', { PX: WORKER_ALIVE_TTL_MS })
+      .catch(() => {})
   }
   beat()
   heartbeat = setInterval(beat, WORKER_ALIVE_REFRESH_MS)
@@ -93,6 +93,5 @@ export async function stopUpstreamLiveness(
   }
   try {
     await redis.del(`${WORKER_ALIVE_PREFIX}${workerId}`)
-  } catch {
-  }
+  } catch {}
 }

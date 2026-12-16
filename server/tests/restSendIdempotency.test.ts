@@ -11,7 +11,7 @@ import { prisma } from '../src/lib/prisma.js'
 import {
   CONVERSATION_TOKEN_HEADERS,
   bodyDigestOf,
-  conversationProof,
+  conversationProof
 } from '../src/utils/conversationAuth.js'
 import { hashGroupToken } from '../src/utils/groupTokens.js'
 import { redisClient } from '../src/lib/redis.js'
@@ -47,12 +47,12 @@ test('C9 HTTP: retry with the same idempotencyKey does not create a second messa
     redisSet: redis.set,
     redisGet: redis.get,
     redisDel: redis.del,
-    redisSetEx: redis.setEx,
+    redisSetEx: redis.setEx
   }
 
   const tx = {
     conversation: {
-      update: async () => ({ messageSeq: ++seq }),
+      update: async () => ({ messageSeq: ++seq })
     },
     message: {
       create: async ({ data }: { data: Record<string, unknown> }) => {
@@ -61,12 +61,12 @@ test('C9 HTTP: retry with the same idempotencyKey does not create a second messa
           id: `msg-${++nextId}`,
           type: 'USER',
           createdAt: new Date(),
-          isViewOnce: false,
+          isViewOnce: false
         }
         created.push(row)
         return row
-      },
-    },
+      }
+    }
   }
 
   conversation.findUnique = async () => ({ id: CONVERSATION_ID, groupState: null })
@@ -78,7 +78,7 @@ test('C9 HTTP: retry with the same idempotencyKey does not create a second messa
           conversationId: CONVERSATION_ID,
           tokenEpoch: 0,
           readerTag: 'reader-tag-1',
-          expiresAt: new Date(Date.now() + 3_600_000),
+          expiresAt: new Date(Date.now() + 3_600_000)
         }
       : null
   receipt.findFirst = async () => ({ id: 'receipt-proof' })
@@ -101,11 +101,13 @@ test('C9 HTTP: retry with the same idempotencyKey does not create a second messa
   redis.setEx = async () => 'OK'
 
   const app = express()
-  app.use(express.json({
-    verify: (req, _res, buf) => {
-      (req as express.Request & { rawBody?: Buffer }).rawBody = buf
-    },
-  }))
+  app.use(
+    express.json({
+      verify: (req, _res, buf) => {
+        ;(req as express.Request & { rawBody?: Buffer }).rawBody = buf
+      }
+    })
+  )
   const { default: messagesRouter } = await import('../src/routes/messages.js')
   app.use('/api/messages', messagesRouter)
 
@@ -117,44 +119,49 @@ test('C9 HTTP: retry with the same idempotencyKey does not create a second messa
     const body = JSON.stringify({
       conversationId: CONVERSATION_ID,
       content: CIPHERTEXT,
-      idempotencyKey: IDEMPOTENCY_KEY,
+      idempotencyKey: IDEMPOTENCY_KEY
     })
     const timestamp = Math.floor(Date.now() / 1000)
-    const send = () => fetch(`http://127.0.0.1:${port}/api/messages`, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        [CONVERSATION_TOKEN_HEADERS.token]: TOKEN,
-        [CONVERSATION_TOKEN_HEADERS.epoch]: '0',
-        [CONVERSATION_TOKEN_HEADERS.time]: String(timestamp),
-        [CONVERSATION_TOKEN_HEADERS.proof]: conversationProof(TOKEN, {
-          method: 'POST',
-          path: '/api/messages',
-          bodyDigest: bodyDigestOf(body),
-          timestamp,
-        }),
-      },
-      body,
-    })
+    const send = () =>
+      fetch(`http://127.0.0.1:${port}/api/messages`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          [CONVERSATION_TOKEN_HEADERS.token]: TOKEN,
+          [CONVERSATION_TOKEN_HEADERS.epoch]: '0',
+          [CONVERSATION_TOKEN_HEADERS.time]: String(timestamp),
+          [CONVERSATION_TOKEN_HEADERS.proof]: conversationProof(TOKEN, {
+            method: 'POST',
+            path: '/api/messages',
+            bodyDigest: bodyDigestOf(body),
+            timestamp
+          })
+        },
+        body
+      })
 
     const first = await send()
-    const firstBody = await first.json() as { id: string; content: string }
+    const firstBody = (await first.json()) as { id: string; content: string }
     assert.equal(first.status, 201)
     assert.equal(firstBody.content, CIPHERTEXT)
 
     const second = await send()
-    const secondBody = await second.json() as { id: string; content: string }
+    const secondBody = (await second.json()) as { id: string; content: string }
     assert.equal(second.status, 201)
     assert.equal(secondBody.id, firstBody.id, 'retry returns the same message id')
     assert.equal(secondBody.content, CIPHERTEXT)
     assert.equal(created.length, 1, 'message.create only once')
     assert.equal(slots.size, 1, 'one dedupe slot')
     assert.match([...slots.keys()][0]!, /^nyx:rest_send:/)
-    assert.equal([...slots.keys()][0]!.includes('membership-1'), false, 'the Redis key does not contain the raw membership id')
+    assert.equal(
+      [...slots.keys()][0]!.includes('membership-1'),
+      false,
+      'the Redis key does not contain the raw membership id'
+    )
   } finally {
     server.closeAllConnections()
     await new Promise<void>((resolve, reject) =>
-      server.close((error) => (error ? reject(error) : resolve())),
+      server.close((error) => (error ? reject(error) : resolve()))
     )
     conversation.findUnique = originals.conversationFindUnique
     hidden.findMany = originals.hiddenFindMany

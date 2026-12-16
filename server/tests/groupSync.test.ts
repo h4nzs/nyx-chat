@@ -1,43 +1,47 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { test } from 'node:test';
-import assert from 'node:assert/strict';
-import { hashGroupToken, MEMBER_TOKEN_TTL_MS, TOKEN_REFRESH_GRACE_MS } from '../src/utils/groupTokens.js';
-import { resolveSyncMemberships, MAX_SYNC_TOKENS, type SyncDb } from '../src/utils/groupSync.js';
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  hashGroupToken,
+  MEMBER_TOKEN_TTL_MS,
+  TOKEN_REFRESH_GRACE_MS
+} from '../src/utils/groupTokens.js'
+import { resolveSyncMemberships, MAX_SYNC_TOKENS, type SyncDb } from '../src/utils/groupSync.js'
 
-const TOKEN_A = 'A'.repeat(43);
-const TOKEN_B = 'B'.repeat(43);
-const TOKEN_UNKNOWN = 'Z'.repeat(43);
+const TOKEN_A = 'A'.repeat(43)
+const TOKEN_B = 'B'.repeat(43)
+const TOKEN_UNKNOWN = 'Z'.repeat(43)
 
 interface Row {
-  id: string;
-  conversationId: string;
-  tokenEpoch: number;
-  expiresAt: Date;
-  tokenHash: string;
+  id: string
+  conversationId: string
+  tokenEpoch: number
+  expiresAt: Date
+  tokenHash: string
 }
 
-function makeDb (opts: {
-  rows: Row[];
-  epochs?: Record<string, number>;
-}): { db: SyncDb; queries: string[] } {
-  const queries: string[] = [];
-  const epochs = opts.epochs ?? {};
+function makeDb(opts: { rows: Row[]; epochs?: Record<string, number> }): {
+  db: SyncDb
+  queries: string[]
+} {
+  const queries: string[] = []
+  const epochs = opts.epochs ?? {}
 
   const db: SyncDb = {
     userHiddenConversation: {
       findMany: async ({ where }) => {
-        queries.push('membership.findMany');
-        const whereRecord = where as unknown as Record<string, unknown>;
-        if ('userId' in whereRecord) throw new Error('sync must not query userId');
-        const hashes = where.tokenHash.in;
-        return opts.rows.filter((row) => hashes.includes(row.tokenHash));
-      },
+        queries.push('membership.findMany')
+        const whereRecord = where as unknown as Record<string, unknown>
+        if ('userId' in whereRecord) throw new Error('sync must not query userId')
+        const hashes = where.tokenHash.in
+        return opts.rows.filter((row) => hashes.includes(row.tokenHash))
+      }
     },
     conversation: {
       findMany: async ({ where }) => {
-        queries.push('conversation.findMany');
+        queries.push('conversation.findMany')
         return where.id.in.map((id) => ({
           id,
           createdAt: new Date('2026-10-01T00:00:00Z'),
@@ -45,55 +49,59 @@ function makeDb (opts: {
           groupState: {
             encryptedMetadata: 'opaque',
             groupEpoch: epochs[id] ?? 0,
-            groupTokenExpiresAt: null,
-          },
-        }));
-      },
-    },
-  };
-  return { db, queries };
+            groupTokenExpiresAt: null
+          }
+        }))
+      }
+    }
+  }
+  return { db, queries }
 }
 
-const now = new Date('2026-10-24T12:00:00Z');
+const now = new Date('2026-10-24T12:00:00Z')
 
 test('sync: token → conversation, status ok, no userId query', async () => {
   const { db, queries } = makeDb({
-    rows: [{
-      id: 'row-1',
-      conversationId: 'conv-1',
-      tokenEpoch: 0,
-      expiresAt: new Date(now.getTime() + MEMBER_TOKEN_TTL_MS),
-      tokenHash: hashGroupToken(TOKEN_A),
-    }],
-  });
+    rows: [
+      {
+        id: 'row-1',
+        conversationId: 'conv-1',
+        tokenEpoch: 0,
+        expiresAt: new Date(now.getTime() + MEMBER_TOKEN_TTL_MS),
+        tokenHash: hashGroupToken(TOKEN_A)
+      }
+    ]
+  })
 
-  const result = await resolveSyncMemberships(db, [TOKEN_A], now);
-  assert.equal(result.memberships.length, 1);
-  assert.equal(result.memberships[0]!.status, 'ok');
-  assert.equal(result.memberships[0]!.conversationId, 'conv-1');
-  assert.equal(result.memberships[0]!.index, 0);
-  assert.equal(result.conversations.length, 1);
-  assert.equal(result.unknown, 0);
-  assert.deepEqual(queries, ['membership.findMany', 'conversation.findMany']);
-});
+  const result = await resolveSyncMemberships(db, [TOKEN_A], now)
+  assert.equal(result.memberships.length, 1)
+  assert.equal(result.memberships[0]!.status, 'ok')
+  assert.equal(result.memberships[0]!.conversationId, 'conv-1')
+  assert.equal(result.memberships[0]!.index, 0)
+  assert.equal(result.conversations.length, 1)
+  assert.equal(result.unknown, 0)
+  assert.deepEqual(queries, ['membership.findMany', 'conversation.findMany'])
+})
 
 test('sync: group epoch rises → old token stale (kick/rotation)', async () => {
   const { db } = makeDb({
-    rows: [{
-      id: 'row-1',
-      conversationId: 'conv-1',
-      tokenEpoch: 3,
-      expiresAt: new Date(now.getTime() + MEMBER_TOKEN_TTL_MS),
-      tokenHash: hashGroupToken(TOKEN_A),
-    }],
-    epochs: { 'conv-1': 4 },
-  });
+    rows: [
+      {
+        id: 'row-1',
+        conversationId: 'conv-1',
+        tokenEpoch: 3,
+        expiresAt: new Date(now.getTime() + MEMBER_TOKEN_TTL_MS),
+        tokenHash: hashGroupToken(TOKEN_A)
+      }
+    ],
+    epochs: { 'conv-1': 4 }
+  })
 
-  const result = await resolveSyncMemberships(db, [TOKEN_A], now);
-  assert.equal(result.memberships[0]!.status, 'stale');
-  assert.equal(result.stale, 1);
-  assert.equal(result.conversations.length, 0, 'a stale token gets no group metadata');
-});
+  const result = await resolveSyncMemberships(db, [TOKEN_A], now)
+  assert.equal(result.memberships[0]!.status, 'stale')
+  assert.equal(result.stale, 1)
+  assert.equal(result.conversations.length, 0, 'a stale token gets no group metadata')
+})
 
 test('sync: expired past grace = stale, still within grace = refresh', async () => {
   const rows: Row[] = [
@@ -102,96 +110,114 @@ test('sync: expired past grace = stale, still within grace = refresh', async () 
       conversationId: 'conv-a',
       tokenEpoch: 0,
       expiresAt: new Date(now.getTime() - TOKEN_REFRESH_GRACE_MS - 60_000),
-      tokenHash: hashGroupToken(TOKEN_A),
+      tokenHash: hashGroupToken(TOKEN_A)
     },
     {
       id: 'row-b',
       conversationId: 'conv-b',
       tokenEpoch: 0,
       expiresAt: new Date(now.getTime() - 60_000),
-      tokenHash: hashGroupToken(TOKEN_B),
-    },
-  ];
-  const { db } = makeDb({ rows });
+      tokenHash: hashGroupToken(TOKEN_B)
+    }
+  ]
+  const { db } = makeDb({ rows })
 
-  const result = await resolveSyncMemberships(db, [TOKEN_A, TOKEN_B], now);
-  assert.equal(result.memberships.find((m) => m.index === 0)!.status, 'stale');
-  assert.equal(result.memberships.find((m) => m.index === 1)!.status, 'refresh');
-});
+  const result = await resolveSyncMemberships(db, [TOKEN_A, TOKEN_B], now)
+  assert.equal(result.memberships.find((m) => m.index === 0)!.status, 'stale')
+  assert.equal(result.memberships.find((m) => m.index === 1)!.status, 'refresh')
+})
 
 test('sync: unknown tokens are counted, produce no entry', async () => {
   const { db } = makeDb({
-    rows: [{
-      id: 'row-1',
-      conversationId: 'conv-1',
-      tokenEpoch: 0,
-      expiresAt: new Date(now.getTime() + MEMBER_TOKEN_TTL_MS),
-      tokenHash: hashGroupToken(TOKEN_A),
-    }],
-  });
+    rows: [
+      {
+        id: 'row-1',
+        conversationId: 'conv-1',
+        tokenEpoch: 0,
+        expiresAt: new Date(now.getTime() + MEMBER_TOKEN_TTL_MS),
+        tokenHash: hashGroupToken(TOKEN_A)
+      }
+    ]
+  })
 
-  const result = await resolveSyncMemberships(db, [TOKEN_A, TOKEN_UNKNOWN], now);
-  assert.equal(result.memberships.length, 1);
-  assert.equal(result.unknown, 1);
-});
+  const result = await resolveSyncMemberships(db, [TOKEN_A, TOKEN_UNKNOWN], now)
+  assert.equal(result.memberships.length, 1)
+  assert.equal(result.unknown, 1)
+})
 
 test('sync: duplicate tokens are counted once, hashes unique per query', async () => {
-  let seenHashes: string[] = [];
+  let seenHashes: string[] = []
   const db: SyncDb = {
     userHiddenConversation: {
       findMany: async ({ where }) => {
-        seenHashes = where.tokenHash.in;
-        return [{
-          id: 'row-1',
-          conversationId: 'conv-1',
-          tokenEpoch: 0,
-          expiresAt: new Date(now.getTime() + MEMBER_TOKEN_TTL_MS),
-          tokenHash: hashGroupToken(TOKEN_A),
-        }, {
-          id: 'row-2',
-          conversationId: 'conv-2',
-          tokenEpoch: 0,
-          expiresAt: new Date(now.getTime() + MEMBER_TOKEN_TTL_MS),
-          tokenHash: hashGroupToken(TOKEN_B),
-        }];
-      },
+        seenHashes = where.tokenHash.in
+        return [
+          {
+            id: 'row-1',
+            conversationId: 'conv-1',
+            tokenEpoch: 0,
+            expiresAt: new Date(now.getTime() + MEMBER_TOKEN_TTL_MS),
+            tokenHash: hashGroupToken(TOKEN_A)
+          },
+          {
+            id: 'row-2',
+            conversationId: 'conv-2',
+            tokenEpoch: 0,
+            expiresAt: new Date(now.getTime() + MEMBER_TOKEN_TTL_MS),
+            tokenHash: hashGroupToken(TOKEN_B)
+          }
+        ]
+      }
     },
     conversation: {
-      findMany: async () => [{ id: 'conv-1', groupEpoch: 0 }, { id: 'conv-2', groupEpoch: 0 }],
-    },
-  };
+      findMany: async () => [
+        { id: 'conv-1', groupEpoch: 0 },
+        { id: 'conv-2', groupEpoch: 0 }
+      ]
+    }
+  }
 
-  const result = await resolveSyncMemberships(db, [TOKEN_A, TOKEN_A, TOKEN_B], now);
-  assert.deepEqual(seenHashes, [hashGroupToken(TOKEN_A), hashGroupToken(TOKEN_B)]);
-  assert.deepEqual(result.memberships.map((membership) => membership.index), [0, 1, 2], 'every original index is mapped');
-  assert.equal(result.memberships[2]!.conversationId, 'conv-2', 'token B stays at index 2 even when A is duplicated');
-  assert.equal(result.unknown, 0, 'duplicate tokens still count as one unique hash');
-});
+  const result = await resolveSyncMemberships(db, [TOKEN_A, TOKEN_A, TOKEN_B], now)
+  assert.deepEqual(seenHashes, [hashGroupToken(TOKEN_A), hashGroupToken(TOKEN_B)])
+  assert.deepEqual(
+    result.memberships.map((membership) => membership.index),
+    [0, 1, 2],
+    'every original index is mapped'
+  )
+  assert.equal(
+    result.memberships[2]!.conversationId,
+    'conv-2',
+    'token B stays at index 2 even when A is duplicated'
+  )
+  assert.equal(result.unknown, 0, 'duplicate tokens still count as one unique hash')
+})
 
 test('sync: token limit per request', async () => {
-  const tokens = Array.from({ length: MAX_SYNC_TOKENS + 20 }, (_, i) => String.fromCharCode(65 + (i % 26)).repeat(43));
-  let queried = 0;
+  const tokens = Array.from({ length: MAX_SYNC_TOKENS + 20 }, (_, i) =>
+    String.fromCharCode(65 + (i % 26)).repeat(43)
+  )
+  let queried = 0
   const db: SyncDb = {
     userHiddenConversation: {
       findMany: async ({ where }) => {
-        queried = where.tokenHash.in.length;
-        return [];
-      },
+        queried = where.tokenHash.in.length
+        return []
+      }
     },
-    conversation: { findMany: async () => [] },
-  };
+    conversation: { findMany: async () => [] }
+  }
 
-  const result = await resolveSyncMemberships(db, tokens, now);
-  assert.ok(queried <= MAX_SYNC_TOKENS, `hashes capped at ${MAX_SYNC_TOKENS}, got ${queried}`);
-  assert.equal(MAX_SYNC_TOKENS, 200, 'limit = docs/37 §37.3.3');
-  assert.equal(result.truncated, true, 'truncation is reported to the client');
-});
+  const result = await resolveSyncMemberships(db, tokens, now)
+  assert.ok(queried <= MAX_SYNC_TOKENS, `hashes capped at ${MAX_SYNC_TOKENS}, got ${queried}`)
+  assert.equal(MAX_SYNC_TOKENS, 200, 'limit = docs/37 §37.3.3')
+  assert.equal(result.truncated, true, 'truncation is reported to the client')
+})
 
 test('sync: below the limit is not marked truncated', async () => {
   const db: SyncDb = {
     userHiddenConversation: { findMany: async () => [] },
-    conversation: { findMany: async () => [] },
-  };
-  const result = await resolveSyncMemberships(db, [TOKEN_A], now);
-  assert.equal(result.truncated, false);
-});
+    conversation: { findMany: async () => [] }
+  }
+  const result = await resolveSyncMemberships(db, [TOKEN_A], now)
+  assert.equal(result.truncated, false)
+})

@@ -8,23 +8,23 @@ vi.mock('@store/conversation', () => ({
   useConversationStore: {
     getState: () => ({ conversations }),
     setState: vi.fn(),
-    subscribe: vi.fn(),
-  },
+    subscribe: vi.fn()
+  }
 }))
 vi.mock('@store/auth', () => ({
   useAuthStore: {
     getState: () => ({ user: { id: 'me-user' } }),
     setState: vi.fn(),
-    subscribe: vi.fn(),
-  },
+    subscribe: vi.fn()
+  }
 }))
 let ephemeralGroups: string[] = []
 vi.mock('@store/settings', () => ({
   useSettingsStore: {
     getState: () => ({ ephemeralReceiptsGroups: ephemeralGroups }),
     setState: vi.fn(),
-    subscribe: vi.fn(),
-  },
+    subscribe: vi.fn()
+  }
 }))
 vi.mock('../sodiumInitializer', () => ({
   getSodium: vi.fn(async () => ({
@@ -39,14 +39,14 @@ vi.mock('../sodiumInitializer', () => ({
     },
     from_base64: (s: string) => new Uint8Array(s.length),
     memzero: vi.fn(),
-    base64_variants: { URLSAFE_NO_PADDING: 0, ORIGINAL: 1, URLSAFE: 2 },
-  })),
+    base64_variants: { URLSAFE_NO_PADDING: 0, ORIGINAL: 1, URLSAFE: 2 }
+  }))
 }))
 
 let counter = 0
 
 vi.mock('@utils/crypto', () => ({
-  decryptGroupMetadata: vi.fn(async () => null),
+  decryptGroupMetadata: vi.fn(async () => null)
 }))
 
 import {
@@ -60,7 +60,7 @@ import {
   resolvePseudonymToUserId,
   isEphemeralReceipts,
   scheduleEphemeralReceipt,
-  RECEIPT_JITTER_MAX_MS,
+  RECEIPT_JITTER_MAX_MS
 } from '../groupPseudonyms'
 import { decryptGroupMetadata } from '@utils/crypto'
 import { readFileSync } from 'node:fs'
@@ -98,8 +98,12 @@ describe('T1 pseudonym helpers (lib/groupPseudonyms)', () => {
 
   it('getPseudonymMap: v2 → map; v1/none → undefined', async () => {
     await setConversations([
-      { id: 'conv-v2', isGroup: true, decryptedMetadata: { v: 2, generation: 1, pseudonymMap: { AAAA: 'u1' } } },
-      { id: 'conv-v1', isGroup: true, decryptedMetadata: { title: 'legacy' } },
+      {
+        id: 'conv-v2',
+        isGroup: true,
+        decryptedMetadata: { v: 2, generation: 1, pseudonymMap: { AAAA: 'u1' } }
+      },
+      { id: 'conv-v1', isGroup: true, decryptedMetadata: { title: 'legacy' } }
     ])
     expect(getPseudonymMap('conv-v2')).toEqual({ AAAA: 'u1' })
     expect(getPseudonymMap('conv-v1')).toBeUndefined()
@@ -108,7 +112,15 @@ describe('T1 pseudonym helpers (lib/groupPseudonyms)', () => {
 
   it('getMyPseudonym finds the pseudonym owned by the user', async () => {
     await setConversations([
-      { id: 'conv1', isGroup: true, decryptedMetadata: { v: 2, generation: 1, pseudonymMap: { PSEUDO1: 'peer-1', PSEUDO2: 'me-user' } } },
+      {
+        id: 'conv1',
+        isGroup: true,
+        decryptedMetadata: {
+          v: 2,
+          generation: 1,
+          pseudonymMap: { PSEUDO1: 'peer-1', PSEUDO2: 'me-user' }
+        }
+      }
     ])
     expect(await getMyPseudonym('conv1')).toBe('PSEUDO2')
     expect(await getMyPseudonym('conv-missing')).toBeUndefined()
@@ -116,22 +128,33 @@ describe('T1 pseudonym helpers (lib/groupPseudonyms)', () => {
 
   it('ensureMyPseudonym: the store map is used directly (no decrypt)', async () => {
     await setConversations([
-      { id: 'conv1', isGroup: true, decryptedMetadata: { v: 3, pseudonymMap: { AAAA: 'peer-1', BBBB: 'me-user' } } },
+      {
+        id: 'conv1',
+        isGroup: true,
+        decryptedMetadata: { v: 3, pseudonymMap: { AAAA: 'peer-1', BBBB: 'me-user' } }
+      }
     ])
     expect(await ensureMyPseudonym('conv1')).toBe('BBBB')
     expect(decryptGroupMetadataMock).not.toHaveBeenCalled()
   })
 
   it('ensureMyPseudonym: hydrates from v2 metadata that has not been decrypted', async () => {
-    decryptGroupMetadataMock.mockResolvedValueOnce(
-      { v: 2, pseudonymMap: { CCCC: 'me-user' } } as never
-    )
+    decryptGroupMetadataMock.mockResolvedValueOnce({
+      v: 2,
+      pseudonymMap: { CCCC: 'me-user' }
+    } as never)
     await setConversations([
       {
         id: 'conv2',
         isGroup: true,
-        encryptedMetadata: JSON.stringify({ v: 2, kind: 'group_metadata', chainId: 'c', ct: 'x', signature: 's' }),
-      },
+        encryptedMetadata: JSON.stringify({
+          v: 2,
+          kind: 'group_metadata',
+          chainId: 'c',
+          ct: 'x',
+          signature: 's'
+        })
+      }
     ])
     expect(await ensureMyPseudonym('conv2')).toBe('CCCC')
     expect(decryptGroupMetadataMock).toHaveBeenCalledTimes(1)
@@ -139,8 +162,12 @@ describe('T1 pseudonym helpers (lib/groupPseudonyms)', () => {
 
   it('ensureMyPseudonym: non-v2 blob / no metadata → undefined (does not touch the chain)', async () => {
     await setConversations([
-      { id: 'conv-v1', isGroup: true, encryptedMetadata: JSON.stringify({ header: { n: 0 }, ciphertext: 'ct' }) },
-      { id: 'conv-none', isGroup: true },
+      {
+        id: 'conv-v1',
+        isGroup: true,
+        encryptedMetadata: JSON.stringify({ header: { n: 0 }, ciphertext: 'ct' })
+      },
+      { id: 'conv-none', isGroup: true }
     ])
     expect(await ensureMyPseudonym('conv-v1')).toBeUndefined()
     expect(await ensureMyPseudonym('conv-none')).toBeUndefined()
@@ -149,9 +176,13 @@ describe('T1 pseudonym helpers (lib/groupPseudonyms)', () => {
 
   it('resolveSenderIdentityForGroup: always pseudonym; without a map (including v1) → undefined (no userId fallback)', async () => {
     await setConversations([
-      { id: 'v2-ok', isGroup: true, decryptedMetadata: { v: 2, pseudonymMap: { PPPP: 'me-user' } } },
+      {
+        id: 'v2-ok',
+        isGroup: true,
+        decryptedMetadata: { v: 2, pseudonymMap: { PPPP: 'me-user' } }
+      },
       { id: 'v1-legacy', isGroup: true, decryptedMetadata: { title: 'legacy' } },
-      { id: 'v2-no-map', isGroup: true, decryptedMetadata: { v: 2, generation: 3 } },
+      { id: 'v2-no-map', isGroup: true, decryptedMetadata: { v: 2, generation: 3 } }
     ])
     expect(await resolveSenderIdentityForGroup('v2-ok')).toBe('PPPP')
     expect(await resolveSenderIdentityForGroup('v2-no-map')).toBeUndefined()
@@ -172,21 +203,30 @@ describe('T1 pseudonym helpers (lib/groupPseudonyms)', () => {
   it('source guard: doEncryptMessage uses requireGroupSenderIdentity (no userId fallback)', () => {
     const here = path.dirname(fileURLToPath(import.meta.url))
     const src = readFileSync(path.join(here, '../../utils/crypto.ts'), 'utf8')
-    expect(src).toMatch(/requireGroupSenderIdentity\(\s*await resolveSenderIdentityForGroup\(conversationId\)/)
+    expect(src).toMatch(
+      /requireGroupSenderIdentity\(\s*await resolveSenderIdentityForGroup\(conversationId\)/
+    )
     expect(src).not.toMatch(/senderIdForServer\s*\?\?/)
   })
 
-  it('guard: the v2 metadata wrapper no longer writes senderId (the author\'s userId)', () => {
+  it("guard: the v2 metadata wrapper no longer writes senderId (the author's userId)", () => {
     const here = path.dirname(fileURLToPath(import.meta.url))
     const src = readFileSync(path.join(here, '../../utils/crypto.ts'), 'utf8')
-    const wrapper = src.slice(src.indexOf("kind: 'group_metadata'"), src.indexOf("kind: 'group_metadata'") + 400)
+    const wrapper = src.slice(
+      src.indexOf("kind: 'group_metadata'"),
+      src.indexOf("kind: 'group_metadata'") + 400
+    )
     expect(wrapper).not.toMatch(/senderId:/)
     expect(wrapper).toMatch(/senderDeviceKey/)
   })
 
   it('resolvePseudonymToUserId: resolves correctly; unknown/v1 → undefined', async () => {
     await setConversations([
-      { id: 'conv1', isGroup: true, decryptedMetadata: { v: 2, generation: 1, pseudonymMap: { PSEUDO1: 'peer-1' } } },
+      {
+        id: 'conv1',
+        isGroup: true,
+        decryptedMetadata: { v: 2, generation: 1, pseudonymMap: { PSEUDO1: 'peer-1' } }
+      }
     ])
     expect(resolvePseudonymToUserId('conv1', 'PSEUDO1')).toBe('peer-1')
     expect(resolvePseudonymToUserId('conv1', 'UNKNOWN')).toBeUndefined()
@@ -196,7 +236,11 @@ describe('T1 pseudonym helpers (lib/groupPseudonyms)', () => {
 
   it('rotation contract 26.7.1: new map ≠ old map (full rewrite, unlinkable)', async () => {
     await setConversations([
-      { id: 'conv1', isGroup: true, decryptedMetadata: { v: 2, generation: 3, pseudonymMap: { OLDPSEUDO: 'u1' } } },
+      {
+        id: 'conv1',
+        isGroup: true,
+        decryptedMetadata: { v: 2, generation: 3, pseudonymMap: { OLDPSEUDO: 'u1' } }
+      }
     ])
     const oldMap = getPseudonymMap('conv1')
     const newMap = await generatePseudonymMap(['u1'])
@@ -224,7 +268,9 @@ describe('[26.10.5] ephemeral + jittered receipts (lib/groupPseudonyms)', () => 
 
   it('scheduleEphemeralReceipt: delay 0 (maxDelayMs=0) → sends synchronously right away', () => {
     let sent = false
-    scheduleEphemeralReceipt('burner_x', 0, () => { sent = true })
+    scheduleEphemeralReceipt('burner_x', 0, () => {
+      sent = true
+    })
     expect(sent).toBe(true)
   })
 
@@ -232,7 +278,9 @@ describe('[26.10.5] ephemeral + jittered receipts (lib/groupPseudonyms)', () => 
     vi.useFakeTimers()
     try {
       let sent = false
-      scheduleEphemeralReceipt('burner_x', 45_000, () => { sent = true })
+      scheduleEphemeralReceipt('burner_x', 45_000, () => {
+        sent = true
+      })
       expect(sent).toBe(false)
       vi.advanceTimersByTime(RECEIPT_JITTER_MAX_MS + 1)
       expect(sent).toBe(true)

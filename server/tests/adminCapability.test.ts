@@ -8,7 +8,7 @@ import {
   hashAdminToken,
   isAdminTokenValid,
   requireAdminCapability,
-  type AdminCapabilityDb,
+  type AdminCapabilityDb
 } from '../src/utils/adminCapability.js'
 import { safeEqualStrings } from '../src/utils/validate.js'
 
@@ -90,43 +90,39 @@ test('hash presented as a token (wrong direction) → false', () => {
 function fakeDb(hash: string | null): AdminCapabilityDb {
   return {
     conversation: {
-      findUnique: async () => ({ groupState: { adminSecretHash: hash } }),
-    },
-  };
+      findUnique: async () => ({ groupState: { adminSecretHash: hash } })
+    }
+  }
 }
 
 test('requireAdminCapability: conversation missing → 404', async () => {
   const missing: AdminCapabilityDb = {
-    conversation: { findUnique: async () => null },
-  };
+    conversation: { findUnique: async () => null }
+  }
   assert.deepEqual(await requireAdminCapability(missing, 'missing', {}), {
     ok: false,
     status: 404,
-    error: 'Not found',
-  });
-});
+    error: 'Not found'
+  })
+})
 
 test('requireAdminCapability: wrong/missing token → 403', async () => {
-  const db = fakeDb(hashAdminToken('admin-token'));
+  const db = fakeDb(hashAdminToken('admin-token'))
   assert.deepEqual(await requireAdminCapability(db, 'conv', {}), {
     ok: false,
     status: 403,
-    error: 'ADMIN_AUTH_REQUIRED: Invalid or missing X-Admin-Token',
-  });
-  assert.deepEqual(
-    await requireAdminCapability(db, 'conv', { 'x-admin-token': 'wrong' }),
-    {
-      ok: false,
-      status: 403,
-      error: 'ADMIN_AUTH_REQUIRED: Invalid or missing X-Admin-Token',
-    }
-  );
-});
+    error: 'ADMIN_AUTH_REQUIRED: Invalid or missing X-Admin-Token'
+  })
+  assert.deepEqual(await requireAdminCapability(db, 'conv', { 'x-admin-token': 'wrong' }), {
+    ok: false,
+    status: 403,
+    error: 'ADMIN_AUTH_REQUIRED: Invalid or missing X-Admin-Token'
+  })
+})
 
 test('requireAdminCapability: valid token → ok', async () => {
-  const db = fakeDb(hashAdminToken('admin-token'));
-  assert.deepEqual(
-    await requireAdminCapability(db, 'conv', { 'x-admin-token': 'admin-token' }),
-    { ok: true }
-  );
-});
+  const db = fakeDb(hashAdminToken('admin-token'))
+  assert.deepEqual(await requireAdminCapability(db, 'conv', { 'x-admin-token': 'admin-token' }), {
+    ok: true
+  })
+})

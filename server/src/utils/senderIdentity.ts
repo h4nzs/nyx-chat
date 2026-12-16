@@ -83,12 +83,14 @@ export interface SealedMessageFields {
 }
 
 export async function openMessageForClient<T extends SealedMessageFields>(msg: T): Promise<T> {
-  const senderId = typeof msg.senderId === 'string'
-    ? (await openAtRest(msg.senderId)) ?? msg.senderId
-    : msg.senderId
-  const sessionId = typeof msg.sessionId === 'string'
-    ? (await openAtRest(msg.sessionId)) ?? msg.sessionId
-    : msg.sessionId
+  const senderId =
+    typeof msg.senderId === 'string'
+      ? ((await openAtRest(msg.senderId)) ?? msg.senderId)
+      : msg.senderId
+  const sessionId =
+    typeof msg.sessionId === 'string'
+      ? ((await openAtRest(msg.sessionId)) ?? msg.sessionId)
+      : msg.sessionId
   let content: string | Uint8Array | null | undefined = msg.content
   if (typeof content === 'string') {
     content = await openSystemContentDeviceKeys(content)
@@ -96,6 +98,7 @@ export async function openMessageForClient<T extends SealedMessageFields>(msg: T
     content = await openSystemContentDeviceKeys(Buffer.from(content).toString('utf8'))
   }
 
-  if (senderId === msg.senderId && sessionId === msg.sessionId && content === msg.content) return msg
+  if (senderId === msg.senderId && sessionId === msg.sessionId && content === msg.content)
+    return msg
   return { ...msg, senderId, sessionId, content } as T
 }

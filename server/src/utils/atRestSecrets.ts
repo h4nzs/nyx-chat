@@ -28,7 +28,7 @@ let cachedPepper: string | null = null
 let cachedKeyring: AtRestKeyring | null = null
 const warnedUnknownKeyIds = new Set<string>()
 
-function warnUnknownKeyId (keyId: string): void {
+function warnUnknownKeyId(keyId: string): void {
   if (warnedUnknownKeyIds.has(keyId)) return
   warnedUnknownKeyIds.add(keyId)
   console.warn(
@@ -62,13 +62,13 @@ export function getAtRestPepper(): string {
   if (env.nodeEnv === 'production') {
     throw new Error(
       'NYX_AT_REST_PEPPER is required in production: identifier hash & at-rest seal ' +
-      'must use a key that is not in the dump (see docs/28 §28.5 Tier 0).'
+        'must use a key that is not in the dump (see docs/28 §28.5 Tier 0).'
     )
   }
 
   console.warn(
     '[atRestSecrets] NYX_AT_REST_PEPPER is not set — using the dev fallback derived ' +
-    'from JWT_SECRET. Set NYX_AT_REST_PEPPER in .env before production.'
+      'from JWT_SECRET. Set NYX_AT_REST_PEPPER in .env before production.'
   )
   cachedPepper = `dev-pepper:${env.jwtSecret}`
   return cachedPepper
@@ -89,16 +89,21 @@ export function generateShareId(): string {
 export function isShareId(value: unknown): boolean {
   if (typeof value !== 'string') return false
   const trimmed = value.trim()
-  return trimmed.startsWith(SHARE_ID_PREFIX) &&
+  return (
+    trimmed.startsWith(SHARE_ID_PREFIX) &&
     trimmed.length === SHARE_ID_PREFIX.length + SHARE_ID_BODY_LENGTH &&
     SHARE_ID_RE.test(trimmed.slice(SHARE_ID_PREFIX.length))
+  )
 }
 
 export function isSearchableIdentifier(value: string): boolean {
   if (typeof value !== 'string') return false
   const trimmed = value.trim()
   if (isShareId(trimmed)) return true
-  return (trimmed.length === 43 && /^[A-Za-z0-9_-]+$/.test(trimmed)) || HEX64_RE.test(trimmed.toLowerCase())
+  return (
+    (trimmed.length === 43 && /^[A-Za-z0-9_-]+$/.test(trimmed)) ||
+    HEX64_RE.test(trimmed.toLowerCase())
+  )
 }
 
 export function identifierLookupCandidates(value: string): string[] {
@@ -111,7 +116,10 @@ export function hashCredentialToken(token: string): string {
   return createHash('sha256').update(token).digest('hex')
 }
 
-export function credentialTokenMatches(stored: string | null | undefined, presented: string): boolean {
+export function credentialTokenMatches(
+  stored: string | null | undefined,
+  presented: string
+): boolean {
   if (!stored || !presented) return false
   return safeEqualStrings(stored, hashCredentialToken(presented))
 }
@@ -138,8 +146,10 @@ function parseKeyring(raw: string): { activeId: string; keys: Map<string, AtRest
 
   const obj = parsed as Record<string, unknown>
   const activeId = typeof obj.active === 'string' ? obj.active.trim() : ''
-  if (!KEY_ID_RE.test(activeId)) throw new Error('field "active" must be an id of 1–16 chars [A-Za-z0-9_-]')
-  if (activeId === PEPPER_SEAL_KEY_ID) throw new Error(`id "${PEPPER_SEAL_KEY_ID}" is reserved for the pepper-derived key`)
+  if (!KEY_ID_RE.test(activeId))
+    throw new Error('field "active" must be an id of 1–16 chars [A-Za-z0-9_-]')
+  if (activeId === PEPPER_SEAL_KEY_ID)
+    throw new Error(`id "${PEPPER_SEAL_KEY_ID}" is reserved for the pepper-derived key`)
 
   const keysRaw = obj.keys
   if (!keysRaw || typeof keysRaw !== 'object' || Array.isArray(keysRaw)) {
@@ -166,13 +176,16 @@ export function getAtRestKeyring(): AtRestKeyring {
   if (cachedKeyring) return cachedKeyring
 
   const pepperKey = sealKeyFromMaterial(PEPPER_SEAL_KEY_ID, getAtRestPepper())
-  const custody = readCustodySecret({ envVar: AT_REST_KEYRING_ENV, fileVar: AT_REST_KEYRING_FILE_ENV })
+  const custody = readCustodySecret({
+    envVar: AT_REST_KEYRING_ENV,
+    fileVar: AT_REST_KEYRING_FILE_ENV
+  })
 
   if (!custody.material) {
     cachedKeyring = {
       activeId: PEPPER_SEAL_KEY_ID,
       keys: new Map([[PEPPER_SEAL_KEY_ID, pepperKey]]),
-      custody: { provider: 'none', source: null },
+      custody: { provider: 'none', source: null }
     }
     return cachedKeyring
   }
@@ -187,7 +200,7 @@ export function getAtRestKeyring(): AtRestKeyring {
   parsed.keys.set(PEPPER_SEAL_KEY_ID, pepperKey)
   cachedKeyring = {
     ...parsed,
-    custody: { provider: custody.provider, source: custody.source },
+    custody: { provider: custody.provider, source: custody.source }
   }
   return cachedKeyring
 }
@@ -203,7 +216,7 @@ export function atRestStatus(): {
     envelope: `${AT_REST_ENVELOPE_V2}:<keyId>:<payload>`,
     activeKeyId: ring.activeId,
     keyCount: ring.keys.size,
-    custody: ring.custody,
+    custody: ring.custody
   }
 }
 
@@ -236,7 +249,8 @@ async function sealWith(sealKey: AtRestSealKey, plaintext: string): Promise<stri
 export async function sealAtRest(plaintext: string): Promise<string> {
   const ring = getAtRestKeyring()
   const sealKey = ring.keys.get(ring.activeId)
-  if (!sealKey) throw new Error(`[atRestSecrets] active key "${ring.activeId}" is missing from the key ring`)
+  if (!sealKey)
+    throw new Error(`[atRestSecrets] active key "${ring.activeId}" is missing from the key ring`)
   const body = await sealWith(sealKey, plaintext)
   return `${AT_REST_ENVELOPE_V2}:${sealKey.id}:${body}`
 }

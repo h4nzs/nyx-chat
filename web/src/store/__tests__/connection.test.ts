@@ -7,13 +7,13 @@ const connectSocket = vi.fn()
 
 const authState: { accessToken: string | null; user: { id: string } | null } = {
   accessToken: 'tok',
-  user: { id: 'u1' },
+  user: { id: 'u1' }
 }
 
 vi.mock('@lib/transportClient', () => ({ connectSocket }))
 vi.mock('@lib/api', () => ({ authFetch: vi.fn() }))
 vi.mock('@store/auth', () => ({
-  useAuthStore: { getState: () => authState },
+  useAuthStore: { getState: () => authState }
 }))
 
 import { useConnectionStore, clearReconnectTimer } from '../connection'

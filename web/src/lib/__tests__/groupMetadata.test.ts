@@ -31,7 +31,7 @@ describe('resolveGroupMetadata', () => {
 
   it('decrypts then PERSISTS the result (regression for "Unknown Group" after reload)', async () => {
     const deps = makeDeps({
-      decrypt: vi.fn().mockResolvedValue({ title: 'Team', participants: ['a', 'b'] }),
+      decrypt: vi.fn().mockResolvedValue({ title: 'Team', participants: ['a', 'b'] })
     })
     const res = await resolveGroupMetadata(
       { id: 'g1', isGroup: true, encryptedMetadata: 'enc' },
@@ -42,12 +42,19 @@ describe('resolveGroupMetadata', () => {
     expect(deps.cacheParticipants).toHaveBeenCalledWith('g1', ['a', 'b'])
     expect(deps.save).toHaveBeenCalledTimes(1)
     const saved = deps.save.mock.calls[0]?.[0]
-    expect(saved).toMatchObject({ id: 'g1', encryptedMetadata: 'enc', decryptedMetadata: { title: 'Team', participants: ['a', 'b'] } })
+    expect(saved).toMatchObject({
+      id: 'g1',
+      encryptedMetadata: 'enc',
+      decryptedMetadata: { title: 'Team', participants: ['a', 'b'] }
+    })
   })
 
   it('non-group → no metadata, no decryption', async () => {
     const deps = makeDeps()
-    const res = await resolveGroupMetadata({ id: 'c1', isGroup: false, encryptedMetadata: 'enc' }, withDeps(deps))
+    const res = await resolveGroupMetadata(
+      { id: 'c1', isGroup: false, encryptedMetadata: 'enc' },
+      withDeps(deps)
+    )
     expect(res).toBeUndefined()
     expect(deps.decrypt).not.toHaveBeenCalled()
     expect(deps.save).not.toHaveBeenCalled()
@@ -55,7 +62,10 @@ describe('resolveGroupMetadata', () => {
 
   it('decryption fails (throw) → undefined, no persist', async () => {
     const deps = makeDeps({ decrypt: vi.fn().mockRejectedValue(new Error('ratchet advanced')) })
-    const res = await resolveGroupMetadata({ id: 'g1', isGroup: true, encryptedMetadata: 'enc' }, withDeps(deps))
+    const res = await resolveGroupMetadata(
+      { id: 'g1', isGroup: true, encryptedMetadata: 'enc' },
+      withDeps(deps)
+    )
     expect(res).toBeUndefined()
     expect(deps.save).not.toHaveBeenCalled()
   })

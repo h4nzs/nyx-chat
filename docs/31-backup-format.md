@@ -40,7 +40,7 @@ nonce that can be injected into the test.
 
 ## 31.2 Archive layout
 
-Header (32 byte, offset absolut):
+Header (32 byte, absolute offset):
 
 | Offset | Size | Fields | Value |
 |---|---|---|---|

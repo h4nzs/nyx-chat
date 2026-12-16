@@ -1,16 +1,16 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { KvStore, KeyStore } from '../storage/types';
-import { createKeyStore } from '../storage/keyStore';
+import type { KvStore, KeyStore } from '../storage/types'
+import { createKeyStore } from '../storage/keyStore'
 
-let keyStore: KeyStore | null = null;
+let keyStore: KeyStore | null = null
 
 vi.mock('@lib/storage/sqliteMessages', () => ({
-  openSqliteKeyStore: async () => keyStore,
-}));
+  openSqliteKeyStore: async () => keyStore
+}))
 
 const {
   addSessionKey,
@@ -27,105 +27,111 @@ const {
   storeSkippedKey,
   getSkippedKey,
   getGroupSkippedKey,
-  deleteGroupSkippedKey,
-} = await import('../keychainDb');
+  deleteGroupSkippedKey
+} = await import('../keychainDb')
 
 function memoryKv(): KvStore {
-  const rows = new Map<string, unknown>();
+  const rows = new Map<string, unknown>()
   return {
-    get: async <T,>(key: string) => rows.get(key) as T | undefined,
-    put: async (item) => { rows.set(item.key, item.value); },
-    delete: async (key) => { rows.delete(key); },
-    deleteByPrefix: async (prefix) => {
-      for (const key of rows.keys()) if (key.startsWith(prefix)) rows.delete(key);
+    get: async <T>(key: string) => rows.get(key) as T | undefined,
+    put: async (item) => {
+      rows.set(item.key, item.value)
     },
-    clear: async () => { rows.clear(); },
-    keys: async () => [...rows.keys()],
-  };
+    delete: async (key) => {
+      rows.delete(key)
+    },
+    deleteByPrefix: async (prefix) => {
+      for (const key of rows.keys()) if (key.startsWith(prefix)) rows.delete(key)
+    },
+    clear: async () => {
+      rows.clear()
+    },
+    keys: async () => [...rows.keys()]
+  }
 }
 
-const bytes = (...values: number[]) => new Uint8Array(values);
-const text = (value: Uint8Array) => new TextDecoder().decode(value);
-const utf8 = (value: string) => Uint8Array.from(new TextEncoder().encode(value));
+const bytes = (...values: number[]) => new Uint8Array(values)
+const text = (value: Uint8Array) => new TextDecoder().decode(value)
+const utf8 = (value: string) => Uint8Array.from(new TextEncoder().encode(value))
 
 describe('keychain di KeyStore SQLite', () => {
   beforeEach(() => {
-    keyStore = createKeyStore(memoryKv());
-  });
+    keyStore = createKeyStore(memoryKv())
+  })
 
   afterEach(() => {
-    keyStore = null;
-  });
+    keyStore = null
+  })
 
   it('session key: get, latest = largest name, and delete per conversation', async () => {
-    await addSessionKey('c1', 's2', bytes(2));
-    await addSessionKey('c1', 's1', bytes(1));
-    await addSessionKey('c1', 's10', bytes(10));
-    await addSessionKey('c2', 's1', bytes(9));
+    await addSessionKey('c1', 's2', bytes(2))
+    await addSessionKey('c1', 's1', bytes(1))
+    await addSessionKey('c1', 's10', bytes(10))
+    await addSessionKey('c2', 's1', bytes(9))
 
-    expect(await getSessionKey('c1', 's1')).toEqual(bytes(1));
-    expect(await getSessionKey('c1', 'missing')).toBeNull();
+    expect(await getSessionKey('c1', 's1')).toEqual(bytes(1))
+    expect(await getSessionKey('c1', 'missing')).toBeNull()
 
-    const latest = await getLatestSessionKey('c1');
-    expect(latest?.sessionId).toBe('s2');
-    expect(latest?.key).toEqual(bytes(2));
+    const latest = await getLatestSessionKey('c1')
+    expect(latest?.sessionId).toBe('s2')
+    expect(latest?.key).toEqual(bytes(2))
 
-    await storeGroupKey('c1', bytes(7));
-    await deleteSessionKeys('c1');
-    expect(await getSessionKey('c1', 's1')).toBeNull();
-    expect(await getGroupKey('c1')).toEqual(bytes(7));
-    expect(await getSessionKey('c2', 's1')).toEqual(bytes(9));
-  });
+    await storeGroupKey('c1', bytes(7))
+    await deleteSessionKeys('c1')
+    expect(await getSessionKey('c1', 's1')).toBeNull()
+    expect(await getGroupKey('c1')).toEqual(bytes(7))
+    expect(await getSessionKey('c2', 's1')).toEqual(bytes(9))
+  })
 
   it('group key: store, read, delete', async () => {
-    await storeGroupKey('g1', bytes(1, 2, 3));
-    expect(await getGroupKey('g1')).toEqual(bytes(1, 2, 3));
-    await deleteGroupKey('g1');
-    expect(await getGroupKey('g1')).toBeNull();
-  });
+    await storeGroupKey('g1', bytes(1, 2, 3))
+    expect(await getGroupKey('g1')).toEqual(bytes(1, 2, 3))
+    await deleteGroupKey('g1')
+    expect(await getGroupKey('g1')).toBeNull()
+  })
 
   it('ratchet: active state + 3-slot FIFO archive, and delete clears everything', async () => {
-    await storeRatchetSession('r1', bytes(1));
-    await storeRatchetSession('r1', bytes(2));
-    await storeRatchetSession('r1', bytes(3));
-    await storeRatchetSession('r1', bytes(4));
+    await storeRatchetSession('r1', bytes(1))
+    await storeRatchetSession('r1', bytes(2))
+    await storeRatchetSession('r1', bytes(3))
+    await storeRatchetSession('r1', bytes(4))
 
-    expect(await getRatchetSession('r1')).toEqual(bytes(4));
-    const archived = await getArchivedRatchetSessions('r1');
-    expect(archived.map(text)).toEqual([text(bytes(3)), text(bytes(2)), text(bytes(1))]);
+    expect(await getRatchetSession('r1')).toEqual(bytes(4))
+    const archived = await getArchivedRatchetSessions('r1')
+    expect(archived.map(text)).toEqual([text(bytes(3)), text(bytes(2)), text(bytes(1))])
 
-    await storeRatchetSession('r1', bytes(5));
+    await storeRatchetSession('r1', bytes(5))
     expect((await getArchivedRatchetSessions('r1')).map(text)).toEqual([
       text(bytes(4)),
       text(bytes(3)),
-      text(bytes(2)),
-    ]);
+      text(bytes(2))
+    ])
 
-    await deleteRatchetSession('r1');
-    expect(await getRatchetSession('r1')).toBeNull();
-    expect(await getArchivedRatchetSessions('r1')).toEqual([]);
-  });
+    await deleteRatchetSession('r1')
+    expect(await getRatchetSession('r1')).toBeNull()
+    expect(await getArchivedRatchetSessions('r1')).toEqual([])
+  })
 
   it('skipped key: cap 200 per conversation, the oldest is dropped', async () => {
     for (let index = 0; index < 205; index += 1) {
-      await storeSkippedKey(`sk1_dev_${index}`, bytes(index % 256));
+      await storeSkippedKey(`sk1_dev_${index}`, bytes(index % 256))
     }
 
-    expect(await getSkippedKey('sk1_dev_204')).toEqual(bytes(204 % 256));
-    expect(await getSkippedKey('sk1_dev_0')).toBeNull();
-    expect(await getSkippedKey('sk1_dev_4')).toBeNull();
-    expect(await getSkippedKey('sk1_dev_5')).not.toBeNull();
-  });
+    expect(await getSkippedKey('sk1_dev_204')).toEqual(bytes(204 % 256))
+    expect(await getSkippedKey('sk1_dev_0')).toBeNull()
+    expect(await getSkippedKey('sk1_dev_4')).toBeNull()
+    expect(await getSkippedKey('sk1_dev_5')).not.toBeNull()
+  })
 
   it('group skipped key: exact, fallback without keyId, suffix scan, and delete', async () => {
-    await keyStore!.put('gskip:c1_sender_dev1_7', utf8('mk-exact'));
+    await keyStore!.put('gskip:c1_sender_dev1_7', utf8('mk-exact'))
 
-    expect(await getGroupSkippedKey('c1', 'sender', 'dev1', 7)).toBe('mk-exact');
-    expect(await getGroupSkippedKey('c1', 'sender', 'dev1', 7, 'k9')).toBe('mk-exact');
-    expect(await getGroupSkippedKey('c1', 'sender', undefined, 7)).toBe('mk-exact');
-    expect(await getGroupSkippedKey('c1', 'sender', 'dev2', 7)).toBeNull();
+    expect(await getGroupSkippedKey('c1', 'sender', 'dev1', 7)).toBe('mk-exact')
+    expect(await getGroupSkippedKey('c1', 'sender', 'dev1', 7, 'k9')).toBe('mk-exact')
+    expect(await getGroupSkippedKey('c1', 'sender', undefined, 7)).toBe('mk-exact')
+    expect(await getGroupSkippedKey('c1', 'sender', 'dev2', 7)).toBeNull()
 
-    await deleteGroupSkippedKey('c1', 'sender', 'dev1', 7);
-    expect(await getGroupSkippedKey('c1', 'sender', 'dev1', 7)).toBeNull();
-  });
-});
+    await deleteGroupSkippedKey('c1', 'sender', 'dev1', 7)
+    expect(await getGroupSkippedKey('c1', 'sender', 'dev1', 7)).toBeNull()
+  })
+})

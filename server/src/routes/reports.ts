@@ -28,70 +28,85 @@ async function notifyDiscord(reportId: string, kind: ReportKind, timestamp: Date
       body: JSON.stringify(buildDiscordReportPayload({ reportId, kind, timestamp })),
       // [audit] A slow webhook must not hold the request: Node's fetch waits as
       // long as the other side keeps the socket open.
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(5000)
     })
     if (!response.ok) {
       console.warn('[Reports] Discord webhook responded', response.status)
     }
   } catch (error) {
-    console.warn('[Reports] Discord webhook failed:', error instanceof Error ? error.message : 'unknown')
+    console.warn(
+      '[Reports] Discord webhook failed:',
+      error instanceof Error ? error.message : 'unknown'
+    )
   }
 }
 
-router.post('/user', generalLimiter, requireAuth, zodValidate({
-  body: z.object({
-    reportedUserId: z.string().min(1).max(64),
-    reason: z.string().max(2000).optional(),
-  })
-}), async (req, res, next) => {
-  try {
-    const { reportedUserId, reason } = req.body
-    const reporter = req.user!
-    
-    const report = await prisma.report.create({
-      data: {
-        kind: 'USER',
-        reporterSealed: await sealAtRest(reporter.id),
-        reportedSealed: await sealAtRest(reportedUserId),
-        detailsSealed: await sealAtRest(reason?.trim() || 'No reason provided'),
-        expiresAt: reportExpiresAt(),
-      },
-      select: { id: true, createdAt: true },
+router.post(
+  '/user',
+  generalLimiter,
+  requireAuth,
+  zodValidate({
+    body: z.object({
+      reportedUserId: z.string().min(1).max(64),
+      reason: z.string().max(2000).optional()
     })
+  }),
+  async (req, res, next) => {
+    try {
+      const { reportedUserId, reason } = req.body
+      const reporter = req.user!
 
-    void notifyDiscord(report.id, 'USER', report.createdAt)
-    res.json({ success: true, reportId: report.id })
-  } catch (error) {
-    next(error)
+      const report = await prisma.report.create({
+        data: {
+          kind: 'USER',
+          reporterSealed: await sealAtRest(reporter.id),
+          reportedSealed: await sealAtRest(reportedUserId),
+          detailsSealed: await sealAtRest(reason?.trim() || 'No reason provided'),
+          expiresAt: reportExpiresAt()
+        },
+        select: { id: true, createdAt: true }
+      })
+
+      void notifyDiscord(report.id, 'USER', report.createdAt)
+      res.json({ success: true, reportId: report.id })
+    } catch (error) {
+      next(error)
+    }
   }
-})
+)
 
-router.post('/', generalLimiter, requireAuth, zodValidate({
-  body: z.object({
-    title: z.string().min(1).max(200),
-    description: z.string().min(1).max(10_000),
-  })
-}), async (req, res, next) => {
-  try {
-    const { title, description } = req.body
-    const user = req.user!
-
-    const report = await prisma.report.create({
-      data: {
-        kind: 'BUG',
-        reporterSealed: await sealAtRest(user.id),
-        titleSealed: await sealAtRest(title),
-        detailsSealed: await sealAtRest(description),
-        expiresAt: reportExpiresAt(),
-      },
-      select: { id: true, createdAt: true },
+router.post(
+  '/',
+  generalLimiter,
+  requireAuth,
+  zodValidate({
+    body: z.object({
+      title: z.string().min(1).max(200),
+      description: z.string().min(1).max(10_000)
     })
+  }),
+  async (req, res, next) => {
+    try {
+      const { title, description } = req.body
+      const user = req.user!
 
-    void notifyDiscord(report.id, 'BUG', report.createdAt)
-    res.json({ success: true, message: 'Report sent successfully', reportId: report.id })
-  } catch (error) {
-    next(error)
+      const report = await prisma.report.create({
+        data: {
+          kind: 'BUG',
+          reporterSealed: await sealAtRest(user.id),
+          titleSealed: await sealAtRest(title),
+          detailsSealed: await sealAtRest(description),
+          expiresAt: reportExpiresAt()
+        },
+        select: { id: true, createdAt: true }
+      })
+
+      void notifyDiscord(report.id, 'BUG', report.createdAt)
+      res.json({ success: true, message: 'Report sent successfully', reportId: report.id })
+    } catch (error) {
+      next(error)
+    }
   }
-})
+)
 
 export { router as reportRoutes }

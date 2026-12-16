@@ -3,11 +3,16 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-const { clearMessagesForConversation, deleteConversation, forgetConversation, deleteConversationMessages } = vi.hoisted(() => ({
+const {
+  clearMessagesForConversation,
+  deleteConversation,
+  forgetConversation,
+  deleteConversationMessages
+} = vi.hoisted(() => ({
   clearMessagesForConversation: vi.fn(),
   deleteConversation: vi.fn().mockResolvedValue(undefined),
   forgetConversation: vi.fn().mockResolvedValue(undefined),
-  deleteConversationMessages: vi.fn().mockResolvedValue(undefined),
+  deleteConversationMessages: vi.fn().mockResolvedValue(undefined)
 }))
 
 vi.mock('@utils/crypto', () => ({
@@ -18,7 +23,7 @@ vi.mock('@utils/crypto', () => ({
   ensureGroupSession: vi.fn().mockResolvedValue(undefined),
   checkAndRefillOneTimePreKeys: vi.fn(),
   generatePseudonymMap: vi.fn().mockResolvedValue({}),
-  getPseudonymMap: vi.fn().mockReturnValue(undefined),
+  getPseudonymMap: vi.fn().mockReturnValue(undefined)
 }))
 vi.mock('@lib/api', () => ({ api: vi.fn().mockResolvedValue([]), authFetch: vi.fn() }))
 vi.mock('@lib/transportClient', () => ({
@@ -28,25 +33,27 @@ vi.mock('@lib/transportClient', () => ({
   emitMetadataUpdated: vi.fn(),
   fireGhostSync: vi.fn(),
   disconnectSocket: vi.fn(),
-  connectSocket: vi.fn(),
+  connectSocket: vi.fn()
 }))
 vi.mock('@store/message', () => ({
-  useMessageStore: { getState: () => ({ clearMessagesForConversation }) },
+  useMessageStore: { getState: () => ({ clearMessagesForConversation }) }
 }))
 vi.mock('@lib/shadowVaultDb', () => ({
-  shadowVault: { deleteConversation, forgetConversation, deleteConversationMessages },
+  shadowVault: { deleteConversation, forgetConversation, deleteConversationMessages }
 }))
 vi.mock('../verification', () => ({
-  useVerificationStore: { getState: () => ({ loadInitialStatus: vi.fn() }) },
+  useVerificationStore: { getState: () => ({ loadInitialStatus: vi.fn() }) }
 }))
 vi.mock('../auth', () => ({
   useAuthStore: {
     getState: () => ({ user: { id: 'me' }, loginGeneration: 0 }),
     setState: vi.fn(),
-    subscribe: vi.fn(),
-  },
+    subscribe: vi.fn()
+  }
 }))
-vi.mock('react-hot-toast', () => ({ default: { error: vi.fn(), success: vi.fn(), loading: vi.fn() } }))
+vi.mock('react-hot-toast', () => ({
+  default: { error: vi.fn(), success: vi.fn(), loading: vi.fn() }
+}))
 vi.mock('@utils/feedback', () => ({ captureAndLog: vi.fn() }))
 vi.mock('../../i18n', () => ({ default: { t: (k: string) => k } }))
 
@@ -66,13 +73,13 @@ describe('removeConversation — history survives when removed from a group', ()
     useConversationStore.setState({
       conversations: [
         { id: asConversationId('group-1'), isGroup: true, participants: [] },
-        { id: asConversationId('direct-1'), isGroup: false, participants: [] },
+        { id: asConversationId('direct-1'), isGroup: false, participants: [] }
       ],
-      activeId: null,
+      activeId: null
     } as never)
   })
 
-  it("preserveHistory: only the conversation record is detached, vault + era keys STAY", async () => {
+  it('preserveHistory: only the conversation record is detached, vault + era keys STAY', async () => {
     useConversationStore.getState().removeConversation('group-1', { preserveHistory: true })
     await flushAsync()
 
@@ -80,7 +87,7 @@ describe('removeConversation — history survives when removed from a group', ()
     expect(forgetConversation).toHaveBeenCalledWith('group-1')
     expect(deleteConversation).not.toHaveBeenCalled()
 
-    const ids = useConversationStore.getState().conversations.map(c => String(c.id))
+    const ids = useConversationStore.getState().conversations.map((c) => String(c.id))
     expect(ids).toEqual(['direct-1'])
   })
 

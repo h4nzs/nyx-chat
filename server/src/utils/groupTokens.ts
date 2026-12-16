@@ -15,33 +15,36 @@ export const TOKEN_REFRESH_GRACE_MS = 24 * 60 * 60 * 1000
 
 export const MEMBERSHIP_ROW_GRACE_MS = 30 * 24 * 60 * 60 * 1000
 
-export function isOpaqueToken (value: unknown): value is string {
+export function isOpaqueToken(value: unknown): value is string {
   return typeof value === 'string' && OPAQUE_TOKEN_RE.test(value)
 }
 
-export function hashGroupToken (token: string): string {
+export function hashGroupToken(token: string): string {
   return hashCredentialToken(token)
 }
 
-export function newOpaqueToken (): string {
+export function newOpaqueToken(): string {
   return randomBytes(MEMBER_TOKEN_BYTES).toString('base64url')
 }
 
-export function memberTokenExpiry (now: Date = new Date()): Date {
+export function memberTokenExpiry(now: Date = new Date()): Date {
   return new Date(now.getTime() + MEMBER_TOKEN_TTL_MS)
 }
 
-export function groupTokenExpiry (now: Date = new Date()): Date {
+export function groupTokenExpiry(now: Date = new Date()): Date {
   return new Date(now.getTime() + GROUP_TOKEN_TTL_MS)
 }
 
-export function groupTokenMatches (storedHash: string | null | undefined, presented: string): boolean {
+export function groupTokenMatches(
+  storedHash: string | null | undefined,
+  presented: string
+): boolean {
   return credentialTokenMatches(storedHash ?? null, presented)
 }
 
 export type MemberTokenStatus = 'ok' | 'refresh' | 'stale'
 
-export function evaluateMemberToken (
+export function evaluateMemberToken(
   row: { tokenEpoch: number; expiresAt: Date | string },
   groupEpoch: number,
   now: Date = new Date()
@@ -68,41 +71,35 @@ export interface GroupTokenConversationRow {
 
 export interface GroupTokenDb {
   conversation: {
-    findUnique (args: {
+    findUnique(args: {
       where: { id: string }
       select?: Record<string, unknown>
     }): Promise<GroupTokenConversationRow | null>
   }
   groupState: {
-    update (args: {
+    update(args: {
       where: { conversationId: string }
       data: Record<string, unknown>
       select?: Record<string, boolean>
     }): Promise<{ groupEpoch?: number | null }>
   }
   userHiddenConversation: {
-    findUnique (args: {
-      where: { tokenHash: string }
-      select?: Record<string, boolean>
-    }): Promise<{
+    findUnique(args: { where: { tokenHash: string }; select?: Record<string, boolean> }): Promise<{
       id: string
       conversationId: string
       tokenEpoch: number
       expiresAt: Date
     } | null>
-    update (args: {
-      where: { id: string }
-      data: Record<string, unknown>
-    }): Promise<unknown>
-    updateMany (args: {
+    update(args: { where: { id: string }; data: Record<string, unknown> }): Promise<unknown>
+    updateMany(args: {
       where: { conversationId: string }
       data: Record<string, unknown>
     }): Promise<{ count: number }>
-    delete (args: { where: { id: string } }): Promise<unknown>
+    delete(args: { where: { id: string } }): Promise<unknown>
   }
 }
 
-export async function rotateGroupToken (
+export async function rotateGroupToken(
   db: GroupTokenDb,
   conversationId: string,
   now: Date = new Date()
@@ -115,20 +112,20 @@ export async function rotateGroupToken (
       authSecret: hashGroupToken(token),
       groupEpoch: { increment: 1 },
       groupTokenExpiresAt: expiresAt,
-      epochRotatedAt: now,
+      epochRotatedAt: now
     },
-    select: { groupEpoch: true },
+    select: { groupEpoch: true }
   })
   const epoch = updated.groupEpoch ?? 0
   // A group rotation must also refresh member rows, or every row goes stale.
   await db.userHiddenConversation.updateMany({
     where: { conversationId },
-    data: { tokenEpoch: epoch },
+    data: { tokenEpoch: epoch }
   })
   return { token, epoch, expiresAt }
 }
 
-export async function refreshMemberToken (
+export async function refreshMemberToken(
   db: GroupTokenDb,
   rowId: string,
   now: Date = new Date()

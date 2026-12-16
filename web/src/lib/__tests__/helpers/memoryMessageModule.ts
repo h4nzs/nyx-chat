@@ -1,46 +1,46 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import type { DecryptedMessageRecord } from '../../storage/types';
+import type { DecryptedMessageRecord } from '../../storage/types'
 
-type Row = DecryptedMessageRecord;
+type Row = DecryptedMessageRecord
 
 function instantOf(row: Row): number {
-  if (typeof row.orderBucketMs === 'number') return row.orderBucketMs;
-  const createdAt = row.createdAt;
+  if (typeof row.orderBucketMs === 'number') return row.orderBucketMs
+  const createdAt = row.createdAt
   if (typeof createdAt === 'string') {
-    const parsed = Date.parse(createdAt);
-    return Number.isFinite(parsed) ? parsed : 0;
+    const parsed = Date.parse(createdAt)
+    return Number.isFinite(parsed) ? parsed : 0
   }
-  if (createdAt instanceof Date) return createdAt.getTime();
-  return 0;
+  if (createdAt instanceof Date) return createdAt.getTime()
+  return 0
 }
 
 export function memoryMessageModule(rows: Map<string, Row>) {
-  const all = (): Row[] => [...rows.values()];
+  const all = (): Row[] => [...rows.values()]
   const byConversation = (conversationId: string): Row[] =>
-    all().filter((row) => row.conversationId === conversationId);
+    all().filter((row) => row.conversationId === conversationId)
 
   return {
     mirrorMessageRows: async (items: Row[]) => {
-      for (const row of items) rows.set(String(row.id), row);
+      for (const row of items) rows.set(String(row.id), row)
     },
     mirrorDeleteMessage: async (id: string) => {
-      rows.delete(id);
+      rows.delete(id)
     },
     mirrorDeleteMessages: async (ids: string[]) => {
-      for (const id of ids) rows.delete(id);
+      for (const id of ids) rows.delete(id)
     },
     mirrorDeleteConversation: async (conversationId: string) => {
       for (const [id, row] of rows) {
-        if (row.conversationId === conversationId) rows.delete(id);
+        if (row.conversationId === conversationId) rows.delete(id)
       }
     },
     mirrorClearMessages: async () => {
-      rows.clear();
+      rows.clear()
     },
     resetSqliteMessages: async () => {
-      rows.clear();
+      rows.clear()
     },
     closeSqliteMessages: async () => {},
     readAllSqliteMessages: async (): Promise<Row[]> => all(),
@@ -52,36 +52,36 @@ export function memoryMessageModule(rows: Map<string, Row>) {
     readSqliteMessages: async (
       conversationId: string,
       limit = 50,
-      beforeDate?: string,
+      beforeDate?: string
     ): Promise<Row[]> => {
-      const { resolveOrderInstants } = await import('../../localOrderKey');
-      const { isExpiredMessageRow } = await import('../../localAtRest');
-      const now = Date.now();
-      const scoped: Row[] = [];
+      const { resolveOrderInstants } = await import('../../localOrderKey')
+      const { isExpiredMessageRow } = await import('../../localAtRest')
+      const now = Date.now()
+      const scoped: Row[] = []
       for (const row of byConversation(conversationId)) {
-        if (await isExpiredMessageRow(row, now)) continue;
-        scoped.push(row);
+        if (await isExpiredMessageRow(row, now)) continue
+        scoped.push(row)
       }
-      const instants = await resolveOrderInstants(scoped);
-      const before = beforeDate ? Date.parse(beforeDate) : Number.NaN;
+      const instants = await resolveOrderInstants(scoped)
+      const before = beforeDate ? Date.parse(beforeDate) : Number.NaN
       const kept = scoped.filter((_row, index) =>
-        Number.isFinite(before) ? (instants[index] ?? 0) <= before : true,
-      );
-      const keptInstants = await resolveOrderInstants(kept);
+        Number.isFinite(before) ? (instants[index] ?? 0) <= before : true
+      )
+      const keptInstants = await resolveOrderInstants(kept)
       const ordered = kept
         .map((row, index) => ({ row, instant: keptInstants[index] ?? instantOf(row) }))
         .sort((a, b) => b.instant - a.instant)
         .slice(0, limit)
-        .sort((a, b) => a.instant - b.instant);
-      return ordered.map((entry) => entry.row);
+        .sort((a, b) => a.instant - b.instant)
+      return ordered.map((entry) => entry.row)
     },
     readSqliteBackup: async () => ({
       key: new Uint8Array(32),
       kv: [],
-      messages: all(),
+      messages: all()
     }),
     restoreSqliteBackup: async (_key: Uint8Array, _kv: unknown[], messages: Row[]) => {
-      for (const row of messages) rows.set(String(row.id), row);
-    },
-  };
+      for (const row of messages) rows.set(String(row.id), row)
+    }
+  }
 }

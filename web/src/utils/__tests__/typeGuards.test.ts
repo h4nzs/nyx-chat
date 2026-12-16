@@ -16,10 +16,14 @@ const parse = (s: string) => JSON.parse(s)
 
 describe('isReactionPayload', () => {
   it('accepts a valid reaction payload', () => {
-    expect(isReactionPayload(parse('{"type":"reaction","targetMessageId":"m1","emoji":"🔥"}'))).toBe(true)
+    expect(
+      isReactionPayload(parse('{"type":"reaction","targetMessageId":"m1","emoji":"🔥"}'))
+    ).toBe(true)
   })
   it('rejects a non-reaction', () => {
-    expect(isReactionPayload(parse('{"type":"edit","targetMessageId":"m1","text":"x"}'))).toBe(false)
+    expect(isReactionPayload(parse('{"type":"edit","targetMessageId":"m1","text":"x"}'))).toBe(
+      false
+    )
     expect(isReactionPayload(null)).toBe(false)
     expect(isReactionPayload('not an object')).toBe(false)
   })
@@ -43,7 +47,9 @@ describe('isSilentPayload', () => {
     expect(isSilentPayload('string')).toBe(false)
   })
   it('[T2] recognizes a GROUP_KEY control payload with a groupKey envelope', () => {
-    const payload = parse('{"type":"GROUP_KEY","groupKey":{"key":"sealed-envelope","senderId":"AAAAAAAAAAAAAAAAAAAAAA","senderDeviceKey":"dev-key-b64","targetDeviceKey":"my-device-b64"}}')
+    const payload = parse(
+      '{"type":"GROUP_KEY","groupKey":{"key":"sealed-envelope","senderId":"AAAAAAAAAAAAAAAAAAAAAA","senderDeviceKey":"dev-key-b64","targetDeviceKey":"my-device-b64"}}'
+    )
     expect(isSilentPayload(payload)).toBe(true)
     if (isSilentPayload(payload)) {
       expect(payload.type).toBe('GROUP_KEY')
@@ -60,7 +66,9 @@ describe('isSilentPayload', () => {
 
 describe('isStoryReplyPayload / isStoryKeyPayload', () => {
   it('story reply valid', () => {
-    expect(isStoryReplyPayload(parse('{"type":"story_reply","storyAuthorId":"a","storyText":"hi"}'))).toBe(true)
+    expect(
+      isStoryReplyPayload(parse('{"type":"story_reply","storyAuthorId":"a","storyText":"hi"}'))
+    ).toBe(true)
     expect(isStoryReplyPayload(parse('{"type":"story"}'))).toBe(false)
   })
   it('story key valid', () => {

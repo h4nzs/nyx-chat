@@ -1,19 +1,19 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
-import i18n from '../../i18n';
-import enCommon from '../../../public/locales/en/common.json';
-import ErrorBoundary from '../ErrorBoundary';
+import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { render, screen } from '@testing-library/react'
+import i18n from '../../i18n'
+import enCommon from '../../../public/locales/en/common.json'
+import ErrorBoundary from '../ErrorBoundary'
 
 beforeAll(() => {
-  i18n.addResourceBundle('en', 'common', enCommon, true, true);
-  i18n.language = 'en';
-});
+  i18n.addResourceBundle('en', 'common', enCommon, true, true)
+  i18n.language = 'en'
+})
 
 function Boom(): never {
-  throw new Error('boom from child');
+  throw new Error('boom from child')
 }
 
 describe('ErrorBoundary', () => {
@@ -21,44 +21,44 @@ describe('ErrorBoundary', () => {
     render(
       <ErrorBoundary>
         <div>safe content</div>
-      </ErrorBoundary>,
-    );
+      </ErrorBoundary>
+    )
 
-    expect(screen.getByText('safe content')).toBeInTheDocument();
-  });
+    expect(screen.getByText('safe content')).toBeInTheDocument()
+  })
 
   it('catches render errors and shows the recovery screen', () => {
-    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
 
     render(
       <ErrorBoundary>
         <Boom />
-      </ErrorBoundary>,
-    );
+      </ErrorBoundary>
+    )
 
-    expect(screen.getByText('System Malfunction')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Reboot System/i })).toBeInTheDocument();
+    expect(screen.getByText('System Malfunction')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Reboot System/i })).toBeInTheDocument()
     expect(consoleError).toHaveBeenCalledWith(
       'Error caught by boundary:',
       expect.stringContaining('boom from child'),
       '\nStack:',
-      expect.anything(),
-    );
+      expect.anything()
+    )
 
-    consoleError.mockRestore();
-  });
+    consoleError.mockRestore()
+  })
 
   it('uses a custom fallback when provided', () => {
-    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
 
     render(
       <ErrorBoundary fallback={<div>custom fallback</div>}>
         <Boom />
-      </ErrorBoundary>,
-    );
+      </ErrorBoundary>
+    )
 
-    expect(screen.getByText('custom fallback')).toBeInTheDocument();
-    expect(screen.queryByText('System Malfunction')).toBeNull();
-    consoleError.mockRestore();
-  });
-});
+    expect(screen.getByText('custom fallback')).toBeInTheDocument()
+    expect(screen.queryByText('System Malfunction')).toBeNull()
+    consoleError.mockRestore()
+  })
+})

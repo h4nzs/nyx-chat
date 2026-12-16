@@ -9,7 +9,7 @@ import {
   verifyJwt,
   verifyTypedToken,
   newJti,
-  refreshExpiryDate,
+  refreshExpiryDate
 } from '../src/utils/jwt.js'
 import jwt from 'jsonwebtoken'
 import { env } from '../src/config.js'

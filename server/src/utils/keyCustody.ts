@@ -20,7 +20,7 @@ export interface CustodyOptions {
 
 const warnedLoosePermissions = new Set<string>()
 
-function warnLoosePermissions (path: string): void {
+function warnLoosePermissions(path: string): void {
   if (warnedLoosePermissions.has(path)) return
   try {
     const mode = statSync(path).mode & 0o777
@@ -31,11 +31,10 @@ function warnLoosePermissions (path: string): void {
           'For at-rest keys use 0400/0600 (systemd-creds already does).'
       )
     }
-  } catch {
-  }
+  } catch {}
 }
 
-export function readCustodySecret (opts: CustodyOptions): CustodySecret {
+export function readCustodySecret(opts: CustodyOptions): CustodySecret {
   const fromEnv = (process.env[opts.envVar] ?? '').trim()
   if (fromEnv) return { material: fromEnv, provider: 'env', source: opts.envVar }
 
@@ -55,7 +54,7 @@ export function readCustodySecret (opts: CustodyOptions): CustodySecret {
 }
 
 // Status reports presence and source, never the secret value.
-export function custodyStatus (opts: CustodyOptions): {
+export function custodyStatus(opts: CustodyOptions): {
   provider: KeyCustodyProvider
   configured: boolean
   source: string | null

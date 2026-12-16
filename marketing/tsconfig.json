@@ -6,7 +6,5 @@
     "skipLibCheck": true,
     "verbatimModuleSyntax": false // Off so `import type` does not error
   },
-  "include": [
-    "src/**/*"
-  ]
+  "include": ["src/**/*"]
 }

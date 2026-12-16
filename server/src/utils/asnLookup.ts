@@ -102,7 +102,10 @@ export function parseAsnPrefix(value: string, asn: string): AsnRange | null {
   if (bits < 0 || bits > maxBits) return null
 
   const hostBits = BigInt(maxBits - bits)
-  const mask = hostBits === 0n ? (1n << BigInt(maxBits)) - 1n : ((1n << BigInt(maxBits)) - 1n) ^ ((1n << hostBits) - 1n)
+  const mask =
+    hostBits === 0n
+      ? (1n << BigInt(maxBits)) - 1n
+      : ((1n << BigInt(maxBits)) - 1n) ^ ((1n << hostBits) - 1n)
   const start = parsed.value & mask
   const end = start | (hostBits === 0n ? 0n : (1n << hostBits) - 1n)
 
@@ -135,7 +138,8 @@ export function buildAsnIndex(ranges: AsnRange[]): AsnIndex {
     else byBits.set(range.bits, [range])
   }
   for (const byBits of [groups[4], groups[6]]) {
-    for (const list of byBits.values()) list.sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0))
+    for (const list of byBits.values())
+      list.sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0))
   }
   return { groups, size: ranges.length }
 }
@@ -171,13 +175,18 @@ export function lookupAsn(index: AsnIndex | null, ip: string): string | null {
   return null
 }
 
-export function loadAsnIndex(filePath: string | undefined = process.env.ASN_DB_FILE): AsnIndex | null {
+export function loadAsnIndex(
+  filePath: string | undefined = process.env.ASN_DB_FILE
+): AsnIndex | null {
   if (!filePath) return null
   try {
     const index = buildAsnIndex(parseAsnTable(readFileSync(filePath, 'utf8')))
     return index.size > 0 ? index : null
   } catch (e) {
-    console.warn(`[ASN] ASN table cannot be read (${filePath}) — the per-ASN quota layer is inactive:`, e)
+    console.warn(
+      `[ASN] ASN table cannot be read (${filePath}) — the per-ASN quota layer is inactive:`,
+      e
+    )
     return null
   }
 }

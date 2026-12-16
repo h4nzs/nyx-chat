@@ -3,16 +3,16 @@
 
 export function groupPlaintextSenderMismatch(
   plaintext: string,
-  verifiedSenderUserId?: string,
+  verifiedSenderUserId?: string
 ): boolean {
-  if (!verifiedSenderUserId) return false;
-  let parsed: unknown;
+  if (!verifiedSenderUserId) return false
+  let parsed: unknown
   try {
-    parsed = JSON.parse(plaintext);
+    parsed = JSON.parse(plaintext)
   } catch {
-    return false;
+    return false
   }
-  if (!parsed || typeof parsed !== 'object') return false;
-  const claimed = (parsed as { senderId?: unknown }).senderId;
-  return typeof claimed === 'string' && claimed !== verifiedSenderUserId;
+  if (!parsed || typeof parsed !== 'object') return false
+  const claimed = (parsed as { senderId?: unknown }).senderId
+  return typeof claimed === 'string' && claimed !== verifiedSenderUserId
 }

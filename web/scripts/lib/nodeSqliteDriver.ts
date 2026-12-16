@@ -1,45 +1,45 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { DatabaseSync } from 'node:sqlite';
+import { DatabaseSync } from 'node:sqlite'
 
-import type { SqlDriver, SqlStatement, SqlValue } from '../../src/lib/storage/types';
+import type { SqlDriver, SqlStatement, SqlValue } from '../../src/lib/storage/types'
 
-type Bind = Parameters<ReturnType<DatabaseSync['prepare']>['all']>;
+type Bind = Parameters<ReturnType<DatabaseSync['prepare']>['all']>
 
-const bind = (params?: SqlValue[]): Bind => (params ?? []) as Bind;
+const bind = (params?: SqlValue[]): Bind => (params ?? []) as Bind
 
 export function createNodeSqliteDriver(): SqlDriver {
-  const db = new DatabaseSync(':memory:');
+  const db = new DatabaseSync(':memory:')
 
   return {
     async exec(sql: string): Promise<void> {
-      db.exec(sql);
+      db.exec(sql)
     },
 
     async all<T = Record<string, unknown>>(sql: string, params?: SqlValue[]): Promise<T[]> {
-      return db.prepare(sql).all(...bind(params)) as T[];
+      return db.prepare(sql).all(...bind(params)) as T[]
     },
 
     async run(sql: string, params?: SqlValue[]): Promise<void> {
-      db.prepare(sql).run(...bind(params));
+      db.prepare(sql).run(...bind(params))
     },
 
     async batch(statements: SqlStatement[]): Promise<void> {
-      db.exec('BEGIN IMMEDIATE');
+      db.exec('BEGIN IMMEDIATE')
       try {
         for (const statement of statements) {
-          db.prepare(statement.sql).run(...bind(statement.params));
+          db.prepare(statement.sql).run(...bind(statement.params))
         }
-        db.exec('COMMIT');
+        db.exec('COMMIT')
       } catch (error) {
-        db.exec('ROLLBACK');
-        throw error;
+        db.exec('ROLLBACK')
+        throw error
       }
     },
 
     async close(): Promise<void> {
-      db.close();
-    },
-  };
+      db.close()
+    }
+  }
 }

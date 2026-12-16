@@ -1,59 +1,59 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import i18n from '../i18n';
+import i18n from '../i18n'
 
-const clockFormatters = new Map<string, Intl.DateTimeFormat>();
-const monthDayFormatters = new Map<string, Intl.DateTimeFormat>();
-const dateFormatters = new Map<string, Intl.DateTimeFormat>();
+const clockFormatters = new Map<string, Intl.DateTimeFormat>()
+const monthDayFormatters = new Map<string, Intl.DateTimeFormat>()
+const dateFormatters = new Map<string, Intl.DateTimeFormat>()
 
-const currentLocale = (): string => i18n.language || 'en';
+const currentLocale = (): string => i18n.language || 'en'
 
 const clockFormatter = (locale: string): Intl.DateTimeFormat => {
-  let fmt = clockFormatters.get(locale);
+  let fmt = clockFormatters.get(locale)
   if (!fmt) {
-    fmt = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' });
-    clockFormatters.set(locale, fmt);
+    fmt = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' })
+    clockFormatters.set(locale, fmt)
   }
-  return fmt;
-};
+  return fmt
+}
 
 const monthDayFormatter = (locale: string): Intl.DateTimeFormat => {
-  let fmt = monthDayFormatters.get(locale);
+  let fmt = monthDayFormatters.get(locale)
   if (!fmt) {
-    fmt = new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric' });
-    monthDayFormatters.set(locale, fmt);
+    fmt = new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric' })
+    monthDayFormatters.set(locale, fmt)
   }
-  return fmt;
-};
+  return fmt
+}
 
 const dateFormatter = (locale: string): Intl.DateTimeFormat => {
-  let fmt = dateFormatters.get(locale);
+  let fmt = dateFormatters.get(locale)
   if (!fmt) {
-    fmt = new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'numeric', day: 'numeric' });
-    dateFormatters.set(locale, fmt);
+    fmt = new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'numeric', day: 'numeric' })
+    dateFormatters.set(locale, fmt)
   }
-  return fmt;
-};
+  return fmt
+}
 
 export function formatClock(date: Date, locale: string = currentLocale()): string {
-  return clockFormatter(locale).format(date);
+  return clockFormatter(locale).format(date)
 }
 
 export function formatMonthDay(date: Date, locale: string = currentLocale()): string {
-  return monthDayFormatter(locale).format(date);
+  return monthDayFormatter(locale).format(date)
 }
 
 export function formatTime(dateString: string): string {
-  if (!dateString) return '';
-  const date = new Date(dateString);
-  if (Number.isNaN(date.getTime())) return '';
-  return formatClock(date);
+  if (!dateString) return ''
+  const date = new Date(dateString)
+  if (Number.isNaN(date.getTime())) return ''
+  return formatClock(date)
 }
 
 export function formatDate(dateString: string): string {
-  if (!dateString) return '';
-  const date = new Date(dateString);
-  if (Number.isNaN(date.getTime())) return '';
-  return dateFormatter(currentLocale()).format(date);
+  if (!dateString) return ''
+  const date = new Date(dateString)
+  if (Number.isNaN(date.getTime())) return ''
+  return dateFormatter(currentLocale()).format(date)
 }

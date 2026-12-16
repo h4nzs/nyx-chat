@@ -30,13 +30,17 @@ export async function createMessageRequests(
   conversationId: string,
   inviteeIds: readonly string[]
 ): Promise<void> {
-  const unique = Array.from(new Set(inviteeIds.filter((id) => typeof id === 'string' && id.length > 0)))
+  const unique = Array.from(
+    new Set(inviteeIds.filter((id) => typeof id === 'string' && id.length > 0))
+  )
   if (unique.length === 0) return
-  const data = await Promise.all(unique.map(async (id) => ({
-    conversationId,
-    userId: await sealedCandidate(id),
-    status: 'PENDING' as const,
-  })))
+  const data = await Promise.all(
+    unique.map(async (id) => ({
+      conversationId,
+      userId: await sealedCandidate(id),
+      status: 'PENDING' as const
+    }))
+  )
   await db.messageRequest.createMany({ data, skipDuplicates: true })
 }
 
@@ -47,7 +51,7 @@ export async function messageRequestState(
 ): Promise<MessageRequestState | null> {
   const row = await db.messageRequest.findFirst({
     where: { conversationId, userId: { in: await routingCandidates(userId) } },
-    select: { status: true },
+    select: { status: true }
   })
   return row?.status ?? null
 }
@@ -60,7 +64,7 @@ export async function setMessageRequestState(
 ): Promise<boolean> {
   const result = await db.messageRequest.updateMany({
     where: { conversationId, userId: { in: await routingCandidates(userId) } },
-    data: { status, updatedAt: new Date() },
+    data: { status, updatedAt: new Date() }
   })
   return result.count > 0
 }
@@ -82,8 +86,11 @@ export async function decideMessageRequest(
   if (!changed) return false
   if (input.decision === 'accept') {
     await db.userHiddenConversation.updateMany({
-      where: { conversationId: input.conversationId, userId: { in: await routingCandidates(input.userId) } },
-      data: { verifiedByTarget: true },
+      where: {
+        conversationId: input.conversationId,
+        userId: { in: await routingCandidates(input.userId) }
+      },
+      data: { verifiedByTarget: true }
     })
   }
   return true

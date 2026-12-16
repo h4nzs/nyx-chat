@@ -5,7 +5,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { api, ApiError } from '../api'
 
 vi.mock('@utils/fingerprint', () => ({
-  getPersistentInstallationId: vi.fn(async () => 'iid-test'),
+  getPersistentInstallationId: vi.fn(async () => 'iid-test')
 }))
 vi.mock('react-hot-toast', () => ({ default: { error: vi.fn(), success: vi.fn() } }))
 
@@ -27,7 +27,7 @@ function okResponse(body: unknown) {
   return {
     ok: true,
     status: 200,
-    json: async () => body,
+    json: async () => body
   } as unknown as Response
 }
 
@@ -46,7 +46,7 @@ describe('api() timeout (ROBUSTNESS)', () => {
 
     await expect(api('/api/slow', { timeoutMs: 20 })).rejects.toMatchObject({
       status: 0,
-      message: expect.stringContaining('Request timeout'),
+      message: expect.stringContaining('Request timeout')
     })
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })

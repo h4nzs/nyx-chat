@@ -6,12 +6,7 @@ export interface ClientVersionPolicy {
   requireMutations?: boolean | undefined
 }
 
-export type ClientVersionReason =
-  | 'no-minimum'
-  | 'no-header'
-  | 'ok'
-  | 'too-old'
-  | 'strict-no-header'
+export type ClientVersionReason = 'no-minimum' | 'no-header' | 'ok' | 'too-old' | 'strict-no-header'
 
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 
@@ -21,18 +16,24 @@ export function isMutationMethod(method: string | undefined | null): boolean {
 }
 
 export interface ClientVersionDecision {
-  ok: boolean;
-  reason: ClientVersionReason;
-  clientVersion?: string | undefined;
-  minimumVersion?: string | undefined;
+  ok: boolean
+  reason: ClientVersionReason
+  clientVersion?: string | undefined
+  minimumVersion?: string | undefined
 }
 
-export function parseClientVersion(raw: string | undefined | null): { major: number; minor: number; patch: number; normalized: string } | null {
+export function parseClientVersion(
+  raw: string | undefined | null
+): { major: number; minor: number; patch: number; normalized: string } | null {
   if (typeof raw !== 'string') return null
   const trimmed = raw.trim()
   if (trimmed === '' || trimmed.length > 64) return null
 
-  const token = trimmed.split(/[/\s]+/).filter(Boolean).pop() ?? ''
+  const token =
+    trimmed
+      .split(/[/\s]+/)
+      .filter(Boolean)
+      .pop() ?? ''
   const withoutPrefix = token.replace(/^v/i, '')
   const core = (withoutPrefix.split('+')[0] ?? '').split('-')[0] ?? ''
   const match = /^(\d{1,5})(?:\.(\d{1,5}))?(?:\.(\d{1,5}))?$/.exec(core)
@@ -43,7 +44,8 @@ export function parseClientVersion(raw: string | undefined | null): { major: num
   const major = Number(majorRaw)
   const minor = Number(minorRaw ?? '0')
   const patch = Number(patchRaw ?? '0')
-  if (!Number.isSafeInteger(major) || !Number.isSafeInteger(minor) || !Number.isSafeInteger(patch)) return null
+  if (!Number.isSafeInteger(major) || !Number.isSafeInteger(minor) || !Number.isSafeInteger(patch))
+    return null
 
   return { major, minor, patch, normalized: `${major}.${minor}.${patch}` }
 }
@@ -56,7 +58,7 @@ export function compareClientVersions(a: string, b: string): number | null {
   const pairs: Array<[number, number]> = [
     [left.major, right.major],
     [left.minor, right.minor],
-    [left.patch, right.patch],
+    [left.patch, right.patch]
   ]
   for (const [lv, rv] of pairs) {
     if (lv !== rv) return lv < rv ? -1 : 1
@@ -85,18 +87,27 @@ export function evaluateClientVersion(
       ok: false,
       reason: 'too-old',
       clientVersion: client.normalized,
-      minimumVersion: minimum.normalized,
+      minimumVersion: minimum.normalized
     }
   }
-  return { ok: true, reason: 'ok', clientVersion: client.normalized, minimumVersion: minimum.normalized }
+  return {
+    ok: true,
+    reason: 'ok',
+    clientVersion: client.normalized,
+    minimumVersion: minimum.normalized
+  }
 }
 
 export function clientVersionRejectionMessage(decision: ClientVersionDecision): string {
   const minimum = decision.minimumVersion ?? 'latest'
   if (decision.reason === 'strict-no-header') {
-    return `This NYX version cannot be verified — minimum ${minimum}. `
-      + 'Reload the page; if it is the same, close and reopen the app (PWA) or reinstall it from the NYX site.'
+    return (
+      `This NYX version cannot be verified — minimum ${minimum}. ` +
+      'Reload the page; if it is the same, close and reopen the app (PWA) or reinstall it from the NYX site.'
+    )
   }
-  return `This NYX version (${decision.clientVersion ?? 'unknown'}) is no longer supported — minimum ${minimum}. `
-    + 'Reload the page; if it is the same, close and reopen the app (PWA) or reinstall it from the NYX site.'
+  return (
+    `This NYX version (${decision.clientVersion ?? 'unknown'}) is no longer supported — minimum ${minimum}. ` +
+    'Reload the page; if it is the same, close and reopen the app (PWA) or reinstall it from the NYX site.'
+  )
 }

@@ -1,37 +1,38 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-export type LazyLoader = () => Promise<unknown>;
+export type LazyLoader = () => Promise<unknown>
 
-const preloadQueue: LazyLoader[] = [];
-let scheduled = false;
+const preloadQueue: LazyLoader[] = []
+let scheduled = false
 
 const runPreload = async () => {
   for (const load of preloadQueue) {
     try {
-      await load();
-    } catch {
-    }
+      await load()
+    } catch {}
   }
-  preloadQueue.length = 0;
-};
+  preloadQueue.length = 0
+}
 
 const scheduleIdle = (cb: () => void) => {
-  const ric = (globalThis as {
-    requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
-  }).requestIdleCallback;
+  const ric = (
+    globalThis as {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number
+    }
+  ).requestIdleCallback
   if (typeof ric === 'function') {
-    ric(cb, { timeout: 3000 });
+    ric(cb, { timeout: 3000 })
   } else {
-    setTimeout(cb, 1200);
+    setTimeout(cb, 1200)
   }
-};
+}
 
 export const preloadOnIdle = (loaders: LazyLoader[]) => {
-  preloadQueue.push(...loaders);
-  if (scheduled) return;
-  scheduled = true;
+  preloadQueue.push(...loaders)
+  if (scheduled) return
+  scheduled = true
   scheduleIdle(() => {
-    void runPreload();
-  });
-};
+    void runPreload()
+  })
+}

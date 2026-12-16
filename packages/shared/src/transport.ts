@@ -9,16 +9,16 @@ export enum TransportOpCode {
   WEBRTC_ICE = 0x04,
   ACK = 0x06,
   KICK = 0x07,
-  HANDSHAKE = 0x0A,
+  HANDSHAKE = 0x0a,
   // Capability negotiation is transport-local: the sidecar never forwards it.
   // Old clients send nothing, so their behavior does not change.
-  HELLO = 0x0B
+  HELLO = 0x0b
 }
 
 // Capability negotiation: without it, every new feature must guess from a
 // version byte in the payload, a pattern that already proved fragile.
 
-export const TRANSPORT_PROTOCOL_VERSION = 1;
+export const TRANSPORT_PROTOCOL_VERSION = 1
 
 export const CLIENT_CAPABILITIES = {
   /** Client understands capability HELLO/ACK. */
@@ -30,12 +30,12 @@ export const CLIENT_CAPABILITIES = {
   /** PQ crypto v2 migration readiness (bundle/X3DH/sealed-box KEM). */
   PQ_V2: 'pq-v2',
   /** Client writes encrypted receipt batches instead of status events. */
-  RECEIPT_BATCHES: 'receipt-batches-v1',
+  RECEIPT_BATCHES: 'receipt-batches-v1'
   // No multi-device capability exists on purpose. NYX keeps one active device
   // per account as a security property, so advertising it would mislead.
-} as const;
+} as const
 
-export type ClientCapability = (typeof CLIENT_CAPABILITIES)[keyof typeof CLIENT_CAPABILITIES];
+export type ClientCapability = (typeof CLIENT_CAPABILITIES)[keyof typeof CLIENT_CAPABILITIES]
 
 /**
  * Capabilities this deployment understands, used by BOTH relays: the Rust
@@ -50,24 +50,24 @@ export const SERVER_CAPABILITIES: readonly string[] = [
   // The server stores and fetches opaque receipt batches. Web client and server
   // ship in one release, so no fallback path is needed; the flag lets other
   // clients detect the API shape.
-  CLIENT_CAPABILITIES.RECEIPT_BATCHES,
-];
+  CLIENT_CAPABILITIES.RECEIPT_BATCHES
+]
 
 export interface TransportHello {
   /** Transport protocol version of the sender. */
-  v: number;
+  v: number
   /** Capabilities the sender supports; unknown values are ignored. */
-  caps: string[];
+  caps: string[]
 }
 
 /** Parse limit: a HELLO payload must not become a DoS vector. */
-export const HELLO_MAX_CAPS = 32;
-export const HELLO_MAX_CAP_LENGTH = 64;
-export const HELLO_MAX_VERSION = 65535;
+export const HELLO_MAX_CAPS = 32
+export const HELLO_MAX_CAP_LENGTH = 64
+export const HELLO_MAX_VERSION = 65535
 
 /** HELLO/ACK payload: UTF-8 JSON `{"v":1,"caps":[...]}`. */
 export function encodeTransportHello(hello: TransportHello): Uint8Array {
-  return new TextEncoder().encode(JSON.stringify({ v: hello.v, caps: hello.caps }));
+  return new TextEncoder().encode(JSON.stringify({ v: hello.v, caps: hello.caps }))
 }
 
 /**
@@ -78,15 +78,15 @@ export function encodeTransportHello(hello: TransportHello): Uint8Array {
  * Duplicates are dropped and order is kept.
  */
 export function sanitizeCapabilityList(raw: unknown): string[] | null {
-  if (!Array.isArray(raw) || raw.length > HELLO_MAX_CAPS) return null;
+  if (!Array.isArray(raw) || raw.length > HELLO_MAX_CAPS) return null
 
-  const clean: string[] = [];
+  const clean: string[] = []
   for (const cap of raw) {
-    if (typeof cap !== 'string') return null;
-    if (cap.length === 0 || cap.length > HELLO_MAX_CAP_LENGTH) return null;
-    if (!clean.includes(cap)) clean.push(cap);
+    if (typeof cap !== 'string') return null
+    if (cap.length === 0 || cap.length > HELLO_MAX_CAP_LENGTH) return null
+    if (!clean.includes(cap)) clean.push(cap)
   }
-  return clean;
+  return clean
 }
 
 /**
@@ -94,32 +94,32 @@ export function sanitizeCapabilityList(raw: unknown): string[] | null {
  * result as legacy, not as a fatal error.
  */
 export function parseTransportHello(raw: Uint8Array | string): TransportHello | null {
-  let text: string;
+  let text: string
   if (typeof raw === 'string') {
-    text = raw;
+    text = raw
   } else {
     try {
-      text = new TextDecoder().decode(raw);
+      text = new TextDecoder().decode(raw)
     } catch {
-      return null;
+      return null
     }
   }
-  if (text.length === 0 || text.length > 4096) return null;
+  if (text.length === 0 || text.length > 4096) return null
 
-  let parsed: unknown;
+  let parsed: unknown
   try {
-    parsed = JSON.parse(text);
+    parsed = JSON.parse(text)
   } catch {
-    return null;
+    return null
   }
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null
 
-  const { v, caps } = parsed as { v?: unknown; caps?: unknown };
-  if (typeof v !== 'number' || !Number.isInteger(v) || v < 1 || v > HELLO_MAX_VERSION) return null;
-  const clean = sanitizeCapabilityList(caps);
-  if (clean === null) return null;
+  const { v, caps } = parsed as { v?: unknown; caps?: unknown }
+  if (typeof v !== 'number' || !Number.isInteger(v) || v < 1 || v > HELLO_MAX_VERSION) return null
+  const clean = sanitizeCapabilityList(caps)
+  if (clean === null) return null
 
-  return { v, caps: clean };
+  return { v, caps: clean }
 }
 
 /**
@@ -127,30 +127,36 @@ export function parseTransportHello(raw: Uint8Array | string): TransportHello | 
  * capabilities never appear, so a newer client with experimental flags is not
  * treated as different.
  */
-export function negotiateCapabilities(client: readonly string[], server: readonly string[]): string[] {
-  const offered = new Set(server);
-  const seen = new Set<string>();
-  const result: string[] = [];
+export function negotiateCapabilities(
+  client: readonly string[],
+  server: readonly string[]
+): string[] {
+  const offered = new Set(server)
+  const seen = new Set<string>()
+  const result: string[] = []
   for (const cap of client) {
-    if (!offered.has(cap)) continue;
-    if (seen.has(cap)) continue;
-    seen.add(cap);
-    result.push(cap);
+    if (!offered.has(cap)) continue
+    if (seen.has(cap)) continue
+    seen.add(cap)
+    result.push(cap)
   }
-  return result;
+  return result
 }
 
 /** Does the negotiated capability list contain `cap`? */
-export function supportsCapability(capabilities: readonly string[] | undefined, cap: string): boolean {
-  return !!capabilities && capabilities.includes(cap);
+export function supportsCapability(
+  capabilities: readonly string[] | undefined,
+  cap: string
+): boolean {
+  return !!capabilities && capabilities.includes(cap)
 }
 
-export type BinaryPayload = Uint8Array;
+export type BinaryPayload = Uint8Array
 
 export interface WebRtcSignalPayload {
-  to: string;
-  type: 'request' | 'accept' | 'reject' | 'end' | 'offer' | 'answer' | 'ice-candidate';
-  payload: BinaryPayload; 
+  to: string
+  type: 'request' | 'accept' | 'reject' | 'end' | 'offer' | 'answer' | 'ice-candidate'
+  payload: BinaryPayload
 }
 
 export type TransportWorkerToMain =
@@ -161,10 +167,16 @@ export type TransportWorkerToMain =
   | { type: 'DISCONNECTED'; reason: string; generation?: number }
   | { type: 'ERROR'; error: string; generation?: number }
   | { type: 'DATA_RECEIVED'; opCode: TransportOpCode; payload: BinaryPayload }
-  | { type: 'HANDSHAKE_COMPLETED'; success: boolean; error?: string };
+  | { type: 'HANDSHAKE_COMPLETED'; success: boolean; error?: string }
 
 export type MainToTransportWorker =
-  | { type: 'CONNECT'; url: string; token: string; certificateHash?: string; deviceIdentity?: string }
+  | {
+      type: 'CONNECT'
+      url: string
+      token: string
+      certificateHash?: string
+      deviceIdentity?: string
+    }
   | { type: 'DISCONNECT' }
   | { type: 'SEND_STREAM'; opCode: TransportOpCode; payload: BinaryPayload }
   | { type: 'SEND_DATAGRAM'; opCode: TransportOpCode; payload: BinaryPayload }
@@ -175,4 +187,10 @@ export type MainToTransportWorker =
   | { type: 'CAPABILITY_HELLO'; payload: BinaryPayload }
   // Chaff profile from the main thread: a background tab stops sending, and
   // interval/size can change without a reload. The worker clamps all values.
-  | { type: 'CHAFF_CONFIG'; enabled?: boolean; intervalMs?: number; jitterMs?: number; sizeBytes?: number };
+  | {
+      type: 'CHAFF_CONFIG'
+      enabled?: boolean
+      intervalMs?: number
+      jitterMs?: number
+      sizeBytes?: number
+    }

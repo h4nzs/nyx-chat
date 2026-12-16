@@ -3,16 +3,16 @@
 
 // GETDEL: reading and burning a recovery nonce must be one operation.
 export interface RecoveryNonceStore {
-  getDel(key: string): Promise<string | null>;
+  getDel(key: string): Promise<string | null>
 }
 
 export async function consumeRecoveryNonce(
   store: RecoveryNonceStore,
-  identifierCandidates: readonly string[],
+  identifierCandidates: readonly string[]
 ): Promise<string | null> {
   for (const candidate of identifierCandidates) {
-    const nonce = await store.getDel(`recover_nonce:${candidate}`);
-    if (nonce) return nonce;
+    const nonce = await store.getDel(`recover_nonce:${candidate}`)
+    if (nonce) return nonce
   }
-  return null;
+  return null
 }

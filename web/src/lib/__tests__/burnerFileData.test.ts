@@ -11,7 +11,7 @@ const guestSchema = {
   fileName: 'photo.png',
   fileType: 'image/png',
   fileSize: 70,
-  fileKey: 'JwZRo6PWJs3DXGX-9fIhnUfrKJsNjiBKWqP_BIYiRWM',
+  fileKey: 'JwZRo6PWJs3DXGX-9fIhnUfrKJsNjiBKWqP_BIYiRWM'
 }
 
 const hostSchema = {
@@ -20,7 +20,7 @@ const hostSchema = {
   key: 'JwZRo6PWJs3DXGX-9fIhnUfrKJsNjiBKWqP_BIYiRWM',
   name: 'photo.png',
   size: 70,
-  mimeType: 'image/png',
+  mimeType: 'image/png'
 }
 
 describe('extractBurnerFileData', () => {
@@ -30,7 +30,7 @@ describe('extractBurnerFileData', () => {
       fileName: guestSchema.fileName,
       fileType: guestSchema.fileType,
       fileSize: guestSchema.fileSize,
-      fileKey: guestSchema.fileKey,
+      fileKey: guestSchema.fileKey
     })
   })
 
@@ -40,7 +40,7 @@ describe('extractBurnerFileData', () => {
       fileName: hostSchema.name,
       fileType: hostSchema.mimeType,
       fileSize: hostSchema.size,
-      fileKey: hostSchema.key,
+      fileKey: hostSchema.key
     })
   })
 
@@ -50,12 +50,14 @@ describe('extractBurnerFileData', () => {
   })
 
   it('prefers the guest schema when both exist', () => {
-    expect(extractBurnerFileData({ ...hostSchema, fileUrl: 'guest-url', fileKey: 'guest-key' })).toEqual({
+    expect(
+      extractBurnerFileData({ ...hostSchema, fileUrl: 'guest-url', fileKey: 'guest-key' })
+    ).toEqual({
       fileUrl: 'guest-url',
       fileKey: 'guest-key',
       fileName: hostSchema.name,
       fileType: hostSchema.mimeType,
-      fileSize: hostSchema.size,
+      fileSize: hostSchema.size
     })
   })
 })

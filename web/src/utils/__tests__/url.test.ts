@@ -13,7 +13,7 @@ describe('toAbsoluteUrl', () => {
     expect(toAbsoluteUrl('https://x.example/y')).toBe('https://x.example/y')
     expect(toAbsoluteUrl('blob:abc123')).toBe('blob:abc123')
   })
-  it('path relatif server dilewatkan (diproxy nginx)', () => {
+  it('server-relative paths are passed through (proxied by nginx)', () => {
     expect(toAbsoluteUrl('/uploads/avatars/a.png')).toBe('/uploads/avatars/a.png')
   })
 })

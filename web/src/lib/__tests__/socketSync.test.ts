@@ -10,27 +10,27 @@ let conversations: unknown[] = []
 
 vi.mock('@store/message', () => ({
   useMessageStore: {
-    getState: () => ({ loadMessagesForConversation, processOfflineQueue }),
-  },
+    getState: () => ({ loadMessagesForConversation, processOfflineQueue })
+  }
 }))
 
 vi.mock('@store/conversation', () => ({
   useConversationStore: {
     getState: () => ({ conversations }),
-    subscribe: () => () => {},
-  },
+    subscribe: () => () => {}
+  }
 }))
 
 vi.mock('@store/auth', () => ({
-  useAuthStore: { getState: vi.fn() },
+  useAuthStore: { getState: vi.fn() }
 }))
 
 vi.mock('@store/connection', () => ({
-  useConnectionStore: { getState: () => ({ setStatus: vi.fn() }) },
+  useConnectionStore: { getState: () => ({ setStatus: vi.fn() }) }
 }))
 
 vi.mock('@store/presence', () => ({
-  usePresenceStore: { getState: () => ({}) },
+  usePresenceStore: { getState: () => ({}) }
 }))
 
 import * as socketListeners from '../socketListeners'
@@ -47,7 +47,7 @@ describe('doSyncMessages (reconnect offline sync)', () => {
     conversations = [
       { id: 'g1', isGroup: true, encryptedMetadata: 'enc', decryptedMetadata: undefined },
       { id: 'c1', isGroup: false },
-      { id: 'burner_x', isGroup: false },
+      { id: 'burner_x', isGroup: false }
     ]
 
     await socketListeners.doSyncMessages()

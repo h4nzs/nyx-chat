@@ -1,10 +1,10 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { defineConfig } from 'astro/config';
-import react from '@astrojs/react';
-import tailwindcss from '@tailwindcss/vite';
-import packageJson from './package.json';
+import { defineConfig } from 'astro/config'
+import react from '@astrojs/react'
+import tailwindcss from '@tailwindcss/vite'
+import packageJson from './package.json'
 
 export default defineConfig({
   build: {
@@ -14,7 +14,7 @@ export default defineConfig({
     defaultLocale: 'en',
     locales: ['en', 'id', 'es', 'pt-BR'],
     routing: {
-      prefixDefaultLocale: false,
+      prefixDefaultLocale: false
     }
   },
   integrations: [react()],
@@ -24,7 +24,7 @@ export default defineConfig({
       noExternal: ['react-icons', 'react-icons/**']
     },
     define: {
-      __APP_VERSION__: JSON.stringify(packageJson.version),
-    },
+      __APP_VERSION__: JSON.stringify(packageJson.version)
+    }
   }
-});
+})

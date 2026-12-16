@@ -15,8 +15,8 @@ const existing = {
   deliveryTokenMap: { me: 'tok-me', peer: 'tok-peer' },
   members: [
     { userId: 'me', role: 'OWNER', joinedAtGeneration: 1 },
-    { userId: 'peer', role: 'ADMIN', joinedAtGeneration: 2 },
-  ] as GroupMemberEntry[],
+    { userId: 'peer', role: 'ADMIN', joinedAtGeneration: 2 }
+  ] as GroupMemberEntry[]
 }
 
 describe('buildRotatedGroupMetadata', () => {
@@ -27,17 +27,17 @@ describe('buildRotatedGroupMetadata', () => {
 
   it('adds a new member to participants + members (MEMBER, new generation)', () => {
     const { metadata, generation } = buildRotatedGroupMetadata(existing, ['me', 'peer', 'newbie'], {
-      newbie: 'tok-newbie',
+      newbie: 'tok-newbie'
     })
 
     expect(generation).toBe(6)
     expect(metadata.participants).toEqual(['me', 'peer', 'newbie'])
     const members = metadata.members as GroupMemberEntry[]
-    expect(members.map(m => m.userId)).toEqual(['me', 'peer', 'newbie'])
-    expect(members.find(m => m.userId === 'newbie')).toEqual({
+    expect(members.map((m) => m.userId)).toEqual(['me', 'peer', 'newbie'])
+    expect(members.find((m) => m.userId === 'newbie')).toEqual({
       userId: 'newbie',
       role: 'MEMBER',
-      joinedAtGeneration: 6,
+      joinedAtGeneration: 6
     })
   })
 
@@ -46,7 +46,7 @@ describe('buildRotatedGroupMetadata', () => {
     const members = metadata.members as GroupMemberEntry[]
     expect(members).toEqual([
       { userId: 'me', role: 'OWNER', joinedAtGeneration: 1 },
-      { userId: 'newbie', role: 'MEMBER', joinedAtGeneration: 6 },
+      { userId: 'newbie', role: 'MEMBER', joinedAtGeneration: 6 }
     ])
     expect(metadata.participants).toEqual(['me', 'newbie'])
   })
@@ -60,12 +60,12 @@ describe('buildRotatedGroupMetadata', () => {
 
   it('merges invite delivery tokens and keeps old tokens', () => {
     const { metadata } = buildRotatedGroupMetadata(existing, ['me', 'peer', 'newbie'], {
-      newbie: 'tok-newbie',
+      newbie: 'tok-newbie'
     })
     expect(metadata.deliveryTokenMap).toEqual({
       me: 'tok-me',
       peer: 'tok-peer',
-      newbie: 'tok-newbie',
+      newbie: 'tok-newbie'
     })
   })
 

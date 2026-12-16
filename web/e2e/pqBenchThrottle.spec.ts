@@ -1,28 +1,28 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
-import { test, expect } from '@playwright/test';
+import { test, expect } from '@playwright/test'
 
-const RATES = [1, 4, 6];
-const ITERATIONS = 5;
+const RATES = [1, 4, 6]
+const ITERATIONS = 5
 
 test.describe('PQ bench — CPU throttling', () => {
-  test.setTimeout(300_000);
+  test.setTimeout(300_000)
 
   test('ML-DSA-65 + X-Wing at 1x/4x/6x CPU', async ({ page, context }) => {
     test.skip(
       process.env.NYX_PQ_THROTTLE !== '1',
       'opt-in: run pnpm --filter nyx-web run bench:pq:throttle'
-    );
+    )
 
-    await page.goto('/');
-    const cdp = await context.newCDPSession(page);
+    await page.goto('/')
+    const cdp = await context.newCDPSession(page)
 
     for (const rate of RATES) {
-      await cdp.send('Emulation.setCPUThrottlingRate', { rate });
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate })
       const result = await page.evaluate(async (iterations) => {
-        // @ts-ignore — path absolut Vite dev server (runtime-only)
-        const { runPqBenchmark, formatPqBenchmark } = await import('/src/lib/pqBench.ts');
-        const bench = await runPqBenchmark({ iterations });
+        // @ts-ignore — absolute Vite dev-server path (runtime-only)
+        const { runPqBenchmark, formatPqBenchmark } = await import('/src/lib/pqBench.ts')
+        const bench = await runPqBenchmark({ iterations })
         return {
           text: formatPqBenchmark(bench),
           sizes: bench.sizes,
@@ -30,19 +30,19 @@ test.describe('PQ bench — CPU throttling', () => {
             keygen: bench.mlDsa.keygen.p95Ms,
             sign: bench.mlDsa.sign.p95Ms,
             verify: bench.mlDsa.verify.p95Ms,
-            xwingEncaps: bench.xwing.encaps.p95Ms,
-          },
-        };
-      }, ITERATIONS);
+            xwingEncaps: bench.xwing.encaps.p95Ms
+          }
+        }
+      }, ITERATIONS)
 
-      console.log(`[pq-bench ${rate}x]\n${result.text}`);
-      expect(result.sizes.mlDsa).toEqual({ publicKey: 1952, secretKey: 4032, signature: 3309 });
-      expect(result.sizes.xwing).toEqual({ publicKey: 1216, ciphertext: 1120, sharedSecret: 32 });
+      console.log(`[pq-bench ${rate}x]\n${result.text}`)
+      expect(result.sizes.mlDsa).toEqual({ publicKey: 1952, secretKey: 4032, signature: 3309 })
+      expect(result.sizes.xwing).toEqual({ publicKey: 1216, ciphertext: 1120, sharedSecret: 32 })
       for (const value of Object.values(result.p95)) {
-        expect(value).toBeLessThan(5000);
+        expect(value).toBeLessThan(5000)
       }
     }
 
-    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
-  });
-});
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 })
+  })
+})

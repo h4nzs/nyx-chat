@@ -1,73 +1,75 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { decryptValueAtRest, encryptValueAtRest, AT_REST_PREFIX } from './keychainDb';
+import { decryptValueAtRest, encryptValueAtRest, AT_REST_PREFIX } from './keychainDb'
 export async function sealLocalNumber(value: number | null | undefined): Promise<string | null> {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
-  return await encryptValueAtRest(String(value));
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null
+  return await encryptValueAtRest(String(value))
 }
 
-export async function openLocalNumber(raw: number | string | null | undefined): Promise<number | null> {
-  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null;
-  if (typeof raw !== 'string' || raw.length === 0) return null;
+export async function openLocalNumber(
+  raw: number | string | null | undefined
+): Promise<number | null> {
+  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null
+  if (typeof raw !== 'string' || raw.length === 0) return null
   if (raw.startsWith(AT_REST_PREFIX)) {
-    const plain = await decryptValueAtRest(raw);
-    if (!plain) return null;
-    const parsed = Number(plain);
-    return Number.isFinite(parsed) ? parsed : null;
+    const plain = await decryptValueAtRest(raw)
+    if (!plain) return null
+    const parsed = Number(plain)
+    return Number.isFinite(parsed) ? parsed : null
   }
-  const legacy = Number(raw);
-  return Number.isFinite(legacy) ? legacy : null;
+  const legacy = Number(raw)
+  return Number.isFinite(legacy) ? legacy : null
 }
 
-type TextLike = string | null | undefined;
+type TextLike = string | null | undefined
 
 export async function sealLocalText(value: TextLike): Promise<string | null> {
-  if (typeof value !== 'string' || value.length === 0) return null;
-  return await encryptValueAtRest(value);
+  if (typeof value !== 'string' || value.length === 0) return null
+  return await encryptValueAtRest(value)
 }
 
 export async function openLocalText(raw: unknown): Promise<string | null> {
-  if (typeof raw !== 'string' || raw.length === 0) return null;
-  if (!raw.startsWith(AT_REST_PREFIX)) return raw;
-  return await decryptValueAtRest(raw);
+  if (typeof raw !== 'string' || raw.length === 0) return null
+  if (!raw.startsWith(AT_REST_PREFIX)) return raw
+  return await decryptValueAtRest(raw)
 }
 
 export async function sealLocalFlag(value: boolean | null | undefined): Promise<string | null> {
-  if (typeof value !== 'boolean') return null;
-  return await encryptValueAtRest(value ? 'true' : 'false');
+  if (typeof value !== 'boolean') return null
+  return await encryptValueAtRest(value ? 'true' : 'false')
 }
 
 export async function openLocalFlag(raw: unknown): Promise<boolean | null> {
-  if (typeof raw === 'boolean') return raw;
+  if (typeof raw === 'boolean') return raw
   if (typeof raw === 'string') {
-    if (raw === 'true') return true;
-    if (raw === 'false') return false;
-    if (!raw.startsWith(AT_REST_PREFIX)) return null;
-    const plain = await decryptValueAtRest(raw);
-    if (plain === 'true') return true;
-    if (plain === 'false') return false;
+    if (raw === 'true') return true
+    if (raw === 'false') return false
+    if (!raw.startsWith(AT_REST_PREFIX)) return null
+    const plain = await decryptValueAtRest(raw)
+    if (plain === 'true') return true
+    if (plain === 'false') return false
   }
-  return null;
+  return null
 }
 
 export async function readLocalExpiresAt(
-  raw: string | number | null | undefined,
+  raw: string | number | null | undefined
 ): Promise<number | null> {
-  const sealed = await openLocalNumber(raw ?? null);
-  if (sealed !== null) return sealed;
+  const sealed = await openLocalNumber(raw ?? null)
+  if (sealed !== null) return sealed
   if (typeof raw === 'string' && raw.length > 0) {
-    const ms = Date.parse(raw);
-    return Number.isFinite(ms) ? ms : null;
+    const ms = Date.parse(raw)
+    return Number.isFinite(ms) ? ms : null
   }
-  return null;
+  return null
 }
 
 export async function isExpiredMessageRow(
   row: { expiresAt?: string | number | null; autoDelete?: boolean | string | null },
-  now: number,
+  now: number
 ): Promise<boolean> {
-  if ((await openLocalFlag(row.autoDelete)) !== true) return false;
-  const expiresAt = await readLocalExpiresAt(row.expiresAt);
-  return expiresAt !== null && expiresAt <= now;
+  if ((await openLocalFlag(row.autoDelete)) !== true) return false
+  const expiresAt = await readLocalExpiresAt(row.expiresAt)
+  return expiresAt !== null && expiresAt <= now
 }

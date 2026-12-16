@@ -1,8 +1,8 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import test from 'node:test';
-import assert from 'node:assert/strict';
+import test from 'node:test'
+import assert from 'node:assert/strict'
 import {
   CONVERSATION_PROOF_WINDOW_SECONDS,
   assertConversationMatches,
@@ -11,47 +11,47 @@ import {
   conversationProof,
   isConversationTokenHttpRequest,
   CONVERSATION_TOKEN_HEADERS,
-  type ConversationTokenRow,
-} from '../src/utils/conversationAuth.js';
-import { hashGroupToken } from '../src/utils/groupTokens.js';
+  type ConversationTokenRow
+} from '../src/utils/conversationAuth.js'
+import { hashGroupToken } from '../src/utils/groupTokens.js'
 
-const TOKEN = Buffer.alloc(32, 7).toString('base64url');
-const EPOCH = 3;
-const NOW = 1_800_000_000;
+const TOKEN = Buffer.alloc(32, 7).toString('base64url')
+const EPOCH = 3
+const NOW = 1_800_000_000
 
 function makeDb(row: ConversationTokenRow | null): {
-  db: Parameters<typeof authenticateConversationRequest>[0];
-  calls: string[];
+  db: Parameters<typeof authenticateConversationRequest>[0]
+  calls: string[]
 } {
-  const calls: string[] = [];
+  const calls: string[] = []
   return {
     calls,
     db: {
       userHiddenConversation: {
         async findUnique(args) {
-          calls.push(args.where.tokenHash);
-          return row;
-        },
-      },
-    },
-  };
+          calls.push(args.where.tokenHash)
+          return row
+        }
+      }
+    }
+  }
 }
 
 function headersFor(
   options: {
-    token?: string;
-    epoch?: number;
-    time?: number;
-    method?: string;
-    path?: string;
-    body?: string;
-    bodyDigest?: string;
-  } = {},
+    token?: string
+    epoch?: number
+    time?: number
+    method?: string
+    path?: string
+    body?: string
+    bodyDigest?: string
+  } = {}
 ): Record<string, string> {
-  const method = options.method ?? 'POST';
-  const path = options.path ?? '/api/messages/c1';
-  const timestamp = options.time ?? NOW;
-  const digest = options.bodyDigest ?? bodyDigestOf(options.body ?? '{"content":"x"}');
+  const method = options.method ?? 'POST'
+  const path = options.path ?? '/api/messages/c1'
+  const timestamp = options.time ?? NOW
+  const digest = options.bodyDigest ?? bodyDigestOf(options.body ?? '{"content":"x"}')
   return {
     [CONVERSATION_TOKEN_HEADERS.token]: options.token ?? TOKEN,
     [CONVERSATION_TOKEN_HEADERS.epoch]: String(options.epoch ?? EPOCH),
@@ -60,9 +60,9 @@ function headersFor(
       method,
       path,
       bodyDigest: digest,
-      timestamp,
-    }),
-  };
+      timestamp
+    })
+  }
 }
 
 const row: ConversationTokenRow = {
@@ -70,186 +70,197 @@ const row: ConversationTokenRow = {
   conversationId: 'c1',
   tokenEpoch: EPOCH,
   readerTag: 'tag-1',
-  expiresAt: new Date((NOW + 3600) * 1000),
-};
+  expiresAt: new Date((NOW + 3600) * 1000)
+}
 
 const request = {
   method: 'POST',
   path: '/api/messages/c1',
   bodyDigest: bodyDigestOf('{"content":"x"}'),
-  now: NOW,
-};
+  now: NOW
+}
 
 test('accepts a correctly signed request and returns the membership, not an account', async () => {
-  const { db, calls } = makeDb(row);
+  const { db, calls } = makeDb(row)
   const context = await authenticateConversationRequest(db, {
     ...request,
-    headers: headersFor(),
-  });
+    headers: headersFor()
+  })
 
   assert.deepEqual(context, {
     membershipId: 'membership-1',
     conversationId: 'c1',
     tokenEpoch: EPOCH,
     tokenHash: hashGroupToken(TOKEN),
-    readerTag: 'tag-1',
-  });
-  assert.deepEqual(calls, [hashGroupToken(TOKEN)]);
-});
+    readerTag: 'tag-1'
+  })
+  assert.deepEqual(calls, [hashGroupToken(TOKEN)])
+})
 
 test('never writes a membership proof: the inviter knows the invite token too', async () => {
-  const { db } = makeDb(row);
+  const { db } = makeDb(row)
   const context = await authenticateConversationRequest(db, {
     ...request,
-    headers: headersFor(),
-  });
-  assert.equal(context.membershipId, 'membership-1');
-});
+    headers: headersFor()
+  })
+  assert.equal(context.membershipId, 'membership-1')
+})
 
 test('rejects a request without the token headers', async () => {
-  const { db } = makeDb(row);
+  const { db } = makeDb(row)
   await assert.rejects(
     authenticateConversationRequest(db, { ...request, headers: {} }),
     (error: { statusCode?: number; message?: string }) => {
-      assert.equal(error.status, 401);
-      assert.match(String(error.message), /^TOKEN_AUTH_REQUIRED/);
-      return true;
-    },
-  );
-});
+      assert.equal(error.status, 401)
+      assert.match(String(error.message), /^TOKEN_AUTH_REQUIRED/)
+      return true
+    }
+  )
+})
 
 test('rejects a proof that was signed for another body', async () => {
-  const { db } = makeDb(row);
-  const headers = headersFor({ body: '{"content":"x"}' });
+  const { db } = makeDb(row)
+  const headers = headersFor({ body: '{"content":"x"}' })
 
   await assert.rejects(
     authenticateConversationRequest(db, {
       ...request,
       bodyDigest: bodyDigestOf('{"content":"y"}'),
-      headers,
+      headers
     }),
     (error: { statusCode?: number; message?: string }) => {
-      assert.equal(error.status, 400);
-      assert.match(String(error.message), /^TOKEN_PROOF_INVALID/);
-      return true;
-    },
-  );
-});
+      assert.equal(error.status, 400)
+      assert.match(String(error.message), /^TOKEN_PROOF_INVALID/)
+      return true
+    }
+  )
+})
 
 test('rejects a proof signed for another route', async () => {
-  const { db } = makeDb(row);
-  const headers = headersFor({ path: '/api/messages/c2' });
+  const { db } = makeDb(row)
+  const headers = headersFor({ path: '/api/messages/c2' })
 
   await assert.rejects(
     authenticateConversationRequest(db, { ...request, headers }),
-    /^Error: TOKEN_PROOF_INVALID/,
-  );
-});
+    /^Error: TOKEN_PROOF_INVALID/
+  )
+})
 
 test('rejects a timestamp outside the replay window', async () => {
-  const { db } = makeDb(row);
-  const stale = NOW - CONVERSATION_PROOF_WINDOW_SECONDS - 1;
-  const headers = headersFor({ time: stale });
+  const { db } = makeDb(row)
+  const stale = NOW - CONVERSATION_PROOF_WINDOW_SECONDS - 1
+  const headers = headersFor({ time: stale })
 
   await assert.rejects(
     authenticateConversationRequest(db, { ...request, headers }),
     (error: { message?: string }) => {
-      assert.match(String(error.message), /^TOKEN_PROOF_INVALID: stale timestamp/);
-      return true;
-    },
-  );
-});
+      assert.match(String(error.message), /^TOKEN_PROOF_INVALID: stale timestamp/)
+      return true
+    }
+  )
+})
 
 test('rejects an unknown token even when the proof is well formed', async () => {
-  const { db } = makeDb(null);
+  const { db } = makeDb(null)
   await assert.rejects(
     authenticateConversationRequest(db, { ...request, headers: headersFor() }),
     (error: { statusCode?: number; message?: string }) => {
-      assert.equal(error.status, 401);
-      assert.match(String(error.message), /^TOKEN_AUTH_REQUIRED: unknown/);
-      return true;
-    },
-  );
-});
+      assert.equal(error.status, 401)
+      assert.match(String(error.message), /^TOKEN_AUTH_REQUIRED: unknown/)
+      return true
+    }
+  )
+})
 
 test('rejects a token from an older epoch after rotation', async () => {
-  const { db } = makeDb(row);
-  const headers = headersFor({ epoch: EPOCH - 1 });
+  const { db } = makeDb(row)
+  const headers = headersFor({ epoch: EPOCH - 1 })
 
   await assert.rejects(
     authenticateConversationRequest(db, { ...request, headers }),
     (error: { statusCode?: number; message?: string }) => {
-      assert.equal(error.status, 403);
-      assert.match(String(error.message), /^TOKEN_EPOCH_STALE/);
-      return true;
-    },
-  );
-});
+      assert.equal(error.status, 403)
+      assert.match(String(error.message), /^TOKEN_EPOCH_STALE/)
+      return true
+    }
+  )
+})
 
 test('rejects an expired membership', async () => {
-  const { db } = makeDb({ ...row, expiresAt: new Date((NOW - 1) * 1000) });
+  const { db } = makeDb({ ...row, expiresAt: new Date((NOW - 1) * 1000) })
   await assert.rejects(
     authenticateConversationRequest(db, { ...request, headers: headersFor() }),
     (error: { statusCode?: number; message?: string }) => {
-      assert.equal(error.status, 403);
-      assert.match(String(error.message), /^TOKEN_EXPIRED/);
-      return true;
-    },
-  );
-});
+      assert.equal(error.status, 403)
+      assert.match(String(error.message), /^TOKEN_EXPIRED/)
+      return true
+    }
+  )
+})
 
 test('CSRF exemption is limited to the token-only POST routes', () => {
-  const headers = { [CONVERSATION_TOKEN_HEADERS.token]: TOKEN };
+  const headers = { [CONVERSATION_TOKEN_HEADERS.token]: TOKEN }
   assert.equal(
     isConversationTokenHttpRequest({ headers, method: 'POST', path: '/api/messages' }),
-    true,
-  );
+    true
+  )
   assert.equal(
     isConversationTokenHttpRequest({ headers, method: 'POST', path: '/api/messages/c1/receipts' }),
-    true,
-  );
+    true
+  )
   assert.equal(
-    isConversationTokenHttpRequest({ headers, method: 'POST', path: '/api/messages/c1/view-once-opened' }),
+    isConversationTokenHttpRequest({
+      headers,
+      method: 'POST',
+      path: '/api/messages/c1/view-once-opened'
+    }),
     true,
-    'view-once open is token-authenticated and must not require a cookie CSRF token',
-  );
-  for (const path of ['/api/presence/c1/poll', '/api/presence/c1/typing', '/api/presence/c1/away']) {
+    'view-once open is token-authenticated and must not require a cookie CSRF token'
+  )
+  for (const path of [
+    '/api/presence/c1/poll',
+    '/api/presence/c1/typing',
+    '/api/presence/c1/away'
+  ]) {
     assert.equal(
       isConversationTokenHttpRequest({ headers, method: 'POST', path }),
       true,
-      `${path} is bearer-authorised and must not require a cookie CSRF token`,
-    );
+      `${path} is bearer-authorised and must not require a cookie CSRF token`
+    )
   }
   assert.equal(
     isConversationTokenHttpRequest({ headers, method: 'GET', path: '/api/presence/c1' }),
     false,
-    'GET is not a CSRF-relevant mutation',
-  );
+    'GET is not a CSRF-relevant mutation'
+  )
   assert.equal(
     isConversationTokenHttpRequest({ headers, method: 'DELETE', path: '/api/messages/m1' }),
     false,
-    'a token header must not remove CSRF from the JWT delete route',
-  );
+    'a token header must not remove CSRF from the JWT delete route'
+  )
   assert.equal(
     isConversationTokenHttpRequest({ headers, method: 'POST', path: '/api/users/me' }),
-    false,
-  );
-});
+    false
+  )
+})
 
 test('a token for one conversation cannot act on another', () => {
   assert.throws(
     () =>
       assertConversationMatches(
         { membershipId: 'm', conversationId: 'c1', tokenEpoch: 1, tokenHash: 'h', readerTag: 't' },
-        'c2',
+        'c2'
       ),
     (error: { statusCode?: number; message?: string }) => {
-      assert.equal(error.status, 403);
-      assert.match(String(error.message), /^TOKEN_CONVERSATION_MISMATCH/);
-      return true;
-    },
-  );
+      assert.equal(error.status, 403)
+      assert.match(String(error.message), /^TOKEN_CONVERSATION_MISMATCH/)
+      return true
+    }
+  )
   assert.doesNotThrow(() =>
-    assertConversationMatches({ membershipId: 'm', conversationId: 'c1', tokenEpoch: 1, tokenHash: 'h', readerTag: 't' }, 'c1'),
-  );
-});
+    assertConversationMatches(
+      { membershipId: 'm', conversationId: 'c1', tokenEpoch: 1, tokenHash: 'h', readerTag: 't' },
+      'c1'
+    )
+  )
+})

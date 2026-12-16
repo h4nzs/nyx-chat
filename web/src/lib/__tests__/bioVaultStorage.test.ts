@@ -6,9 +6,13 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 const store = new Map<string, string>()
 const localStorageStub = {
   getItem: vi.fn((k: string) => store.get(k) ?? null),
-  setItem: vi.fn((k: string, v: string) => { store.set(k, v) }),
-  removeItem: vi.fn((k: string) => { store.delete(k) }),
-  clear: vi.fn(() => store.clear()),
+  setItem: vi.fn((k: string, v: string) => {
+    store.set(k, v)
+  }),
+  removeItem: vi.fn((k: string) => {
+    store.delete(k)
+  }),
+  clear: vi.fn(() => store.clear())
 }
 vi.stubGlobal('localStorage', localStorageStub)
 
@@ -16,7 +20,7 @@ import {
   removeBioVaultEntry,
   clearAllBioVaults,
   hasAnyBioVault,
-  browserSupportsWebAuthn,
+  browserSupportsWebAuthn
 } from '../biometricUnlock'
 
 const V2 = 'nyx_bio_vault_v2'
@@ -78,10 +82,13 @@ describe('bio vault per-credential (kontrak storage)', () => {
   })
 
   it('the per-credential PRF salt is stored and is not lost when another entry is deleted', () => {
-    localStorageStub.setItem(V2, JSON.stringify({
-      'cred-new': { ciphertext: 'ct-new', iv: 'iv-new', salt: 'c2FsdC1uZXc=' },
-      'cred-old': { ciphertext: 'ct-old', iv: 'iv-old' },
-    }))
+    localStorageStub.setItem(
+      V2,
+      JSON.stringify({
+        'cred-new': { ciphertext: 'ct-new', iv: 'iv-new', salt: 'c2FsdC1uZXc=' },
+        'cred-old': { ciphertext: 'ct-old', iv: 'iv-old' }
+      })
+    )
 
     removeBioVaultEntry('cred-old')
 
@@ -93,7 +100,7 @@ describe('bio vault per-credential (kontrak storage)', () => {
 describe('WebAuthn support detection', () => {
   it('does not require isConditionalMediationAvailable (irrelevant for PRF)', () => {
     vi.stubGlobal('PublicKeyCredential', {
-      isUserVerifyingPlatformAuthenticatorAvailable: async () => true,
+      isUserVerifyingPlatformAuthenticatorAvailable: async () => true
     })
     expect(browserSupportsWebAuthn()).toBe(true)
 

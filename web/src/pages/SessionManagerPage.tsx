@@ -1,68 +1,90 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useState, useEffect } from 'react';
-import { api } from '@lib/api';
-import { toast } from 'react-hot-toast';
-import { Spinner } from '@components/Spinner';
-import { Link } from 'react-router-dom';
-import { FiMonitor, FiSmartphone, FiLogOut, FiChevronLeft, FiServer, FiLink } from 'react-icons/fi';
-import { useTranslation } from 'react-i18next';
-import { apiErrorTranslator, formatApiErrorOr } from '@lib/apiErrorText';
-import LinkDeviceModal from '@components/LinkDeviceModal';
-import { hasPendingHistoryImport, retryLinkedHistory } from '@lib/linkHistoryRetry';
+import { useState, useEffect } from 'react'
+import { api } from '@lib/api'
+import { toast } from 'react-hot-toast'
+import { Spinner } from '@components/Spinner'
+import { Link } from 'react-router-dom'
+import { FiMonitor, FiSmartphone, FiLogOut, FiChevronLeft, FiServer, FiLink } from 'react-icons/fi'
+import { useTranslation } from 'react-i18next'
+import { apiErrorTranslator, formatApiErrorOr } from '@lib/apiErrorText'
+import LinkDeviceModal from '@components/LinkDeviceModal'
+import { hasPendingHistoryImport, retryLinkedHistory } from '@lib/linkHistoryRetry'
 
 type Session = {
-  deviceId?: string;
-  deviceName?: string;
-  deviceInfo?: string;
-  ipAddress?: string;
-  lastUsedAt: string | number | Date;
-  jti: string;
-  isCurrent?: boolean;
-  [key: string]: unknown;
-};
+  deviceId?: string
+  deviceName?: string
+  deviceInfo?: string
+  ipAddress?: string
+  lastUsedAt: string | number | Date
+  jti: string
+  isCurrent?: boolean
+  [key: string]: unknown
+}
 
-const isMobileLabel = (label: string) => /android|iphone|ipad|ios|mobile/i.test(label);
+const isMobileLabel = (label: string) => /android|iphone|ipad|ios|mobile/i.test(label)
 
-const SessionBlade = ({ session, onLogout, isCurrent }: { session: Session, onLogout: (jti: string) => void, isCurrent: boolean }) => {
-  const label = String(session.deviceName || session.deviceInfo || 'Unknown Device');
-  const os = isMobileLabel(label) ? 'Mobile' : 'Desktop';
-  const { t } = useTranslation(['settings', 'common']);
-  const Icon = os === 'Mobile' ? FiSmartphone : FiMonitor;
+const SessionBlade = ({
+  session,
+  onLogout,
+  isCurrent
+}: {
+  session: Session
+  onLogout: (jti: string) => void
+  isCurrent: boolean
+}) => {
+  const label = String(session.deviceName || session.deviceInfo || 'Unknown Device')
+  const os = isMobileLabel(label) ? 'Mobile' : 'Desktop'
+  const { t } = useTranslation(['settings', 'common'])
+  const Icon = os === 'Mobile' ? FiSmartphone : FiMonitor
 
   return (
-    <div className={`
+    <div
+      className={`
       relative group
       flex items-center justify-between p-4 rounded-xl mb-4
       bg-bg-main
       shadow-neu-flat-light dark:shadow-neu-flat-dark
       border border-black/10 dark:border-white/10 dark:border-black/20
       ${isCurrent ? 'ring-1 ring-green-500/50' : ''}
-    `}>
+    `}
+    >
       <div className="absolute left-0 top-1/2 -translate-y-1/2 w-1.5 h-12 bg-bg-main rounded-r-md flex flex-col justify-center gap-1">
-         <div className={`w-1 h-8 rounded-r-sm mx-auto ${isCurrent ? 'bg-green-500 shadow-[0_0_8px_lime]' : 'bg-gray-400'}`}></div>
+        <div
+          className={`w-1 h-8 rounded-r-sm mx-auto ${isCurrent ? 'bg-green-500 shadow-[0_0_8px_lime]' : 'bg-gray-400'}`}
+        ></div>
       </div>
 
       <div className="flex items-center gap-6 pl-4">
-        <div className={`
+        <div
+          className={`
           p-3 rounded-xl 
           ${isCurrent ? 'bg-bg-main shadow-neu-pressed-light dark:shadow-neu-pressed-dark text-green-500' : 'bg-bg-main shadow-neu-pressed-light dark:shadow-neu-pressed-dark text-text-secondary'}
-        `}>
+        `}
+        >
           <Icon size={24} />
         </div>
-        
+
         <div>
           <div className="flex items-center gap-2">
             <h3 className="font-bold text-text-primary uppercase tracking-wide text-sm">{label}</h3>
             {isCurrent && (
-               <span className="px-2 py-0.5 rounded text-2xs font-bold bg-green-700 text-white shadow-sm">{t('settings:sessions_page.current')}</span>
+              <span className="px-2 py-0.5 rounded text-2xs font-bold bg-green-700 text-white shadow-sm">
+                {t('settings:sessions_page.current')}
+              </span>
             )}
           </div>
-          
+
           <div className="font-mono text-xs text-text-secondary mt-1 space-y-0.5">
-            <p>{t('settings:sessions_page.ip')} <span className="text-text-primary">{session.ipAddress}</span></p>
-            <p>{t('settings:sessions_page.last_ping')} {new Date(session.lastUsedAt).toLocaleString()}</p>
+            <p>
+              {t('settings:sessions_page.ip')}{' '}
+              <span className="text-text-primary">{session.ipAddress}</span>
+            </p>
+            <p>
+              {t('settings:sessions_page.last_ping')}{' '}
+              {new Date(session.lastUsedAt).toLocaleString()}
+            </p>
           </div>
         </div>
       </div>
@@ -84,111 +106,117 @@ const SessionBlade = ({ session, onLogout, isCurrent }: { session: Session, onLo
         </button>
       )}
     </div>
-  );
-};
+  )
+}
 
 export default function SessionManagerPage() {
-  const { t } = useTranslation(['settings', 'common']);
-  const [sessions, setSessions] = useState<Session[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [showLinkDevice, setShowLinkDevice] = useState(false);
-  const [pendingHistory, setPendingHistory] = useState(false);
-  const [retryingHistory, setRetryingHistory] = useState(false);
-  const [retryMessages, setRetryMessages] = useState(0);
+  const { t } = useTranslation(['settings', 'common'])
+  const [sessions, setSessions] = useState<Session[]>([])
+  const [loading, setLoading] = useState(true)
+  const [showLinkDevice, setShowLinkDevice] = useState(false)
+  const [pendingHistory, setPendingHistory] = useState(false)
+  const [retryingHistory, setRetryingHistory] = useState(false)
+  const [retryMessages, setRetryMessages] = useState(0)
 
   useEffect(() => {
-    let alive = true;
+    let alive = true
     void hasPendingHistoryImport().then((pending) => {
-      if (alive) setPendingHistory(pending);
-    });
+      if (alive) setPendingHistory(pending)
+    })
     return () => {
-      alive = false;
-    };
-  }, []);
+      alive = false
+    }
+  }, [])
 
   useEffect(() => {
     const fetchSessions = async () => {
       try {
-        const data = await api<{ sessions: Session[] }>('/api/sessions');
+        const data = await api<{ sessions: Session[] }>('/api/sessions')
 
-        const uniqueSessions = new Map<string, Session>();
+        const uniqueSessions = new Map<string, Session>()
         for (const session of data.sessions) {
-          const key = session.deviceId || session.jti;
-          const existing = uniqueSessions.get(key);
+          const key = session.deviceId || session.jti
+          const existing = uniqueSessions.get(key)
           if (!existing || new Date(session.lastUsedAt) > new Date(existing.lastUsedAt)) {
-            uniqueSessions.set(key, session);
+            uniqueSessions.set(key, session)
           }
         }
-        
-        const processedSessions = Array.from(uniqueSessions.values())
-          .sort((a, b) => new Date(b.lastUsedAt).getTime() - new Date(a.lastUsedAt).getTime());
 
-        setSessions(processedSessions);
+        const processedSessions = Array.from(uniqueSessions.values()).sort(
+          (a, b) => new Date(b.lastUsedAt).getTime() - new Date(a.lastUsedAt).getTime()
+        )
 
+        setSessions(processedSessions)
       } catch (error: unknown) {
-        toast.error(formatApiErrorOr(error, apiErrorTranslator(t), t('common:errors.network')));
+        toast.error(formatApiErrorOr(error, apiErrorTranslator(t), t('common:errors.network')))
       } finally {
-        setLoading(false);
+        setLoading(false)
       }
-    };
-    fetchSessions();
-  }, [t]);
+    }
+    fetchSessions()
+  }, [t])
 
   const handleRetryHistory = async () => {
-    setRetryingHistory(true);
-    setRetryMessages(0);
+    setRetryingHistory(true)
+    setRetryMessages(0)
     try {
       const outcome = await retryLinkedHistory({
-        onProgress: (progress) => setRetryMessages(progress.messages),
-      });
+        onProgress: (progress) => setRetryMessages(progress.messages)
+      })
       if (outcome.status === 'imported') {
-        toast.success(t('settings:sessions_page.history_retry_done', { count: outcome.records }));
-        setPendingHistory(false);
+        toast.success(t('settings:sessions_page.history_retry_done', { count: outcome.records }))
+        setPendingHistory(false)
       } else if (outcome.status === 'expired') {
-        toast(t('settings:sessions_page.history_retry_expired'), { icon: 'ℹ️' });
-        setPendingHistory(false);
+        toast(t('settings:sessions_page.history_retry_expired'), { icon: 'ℹ️' })
+        setPendingHistory(false)
       } else if (outcome.status === 'failed') {
-        toast.error(t('settings:sessions_page.history_retry_failed'));
+        toast.error(t('settings:sessions_page.history_retry_failed'))
       } else {
-        setPendingHistory(false);
+        setPendingHistory(false)
       }
     } finally {
-      setRetryingHistory(false);
+      setRetryingHistory(false)
     }
-  };
+  }
 
   const handleLogoutSession = async (jti: string) => {
-    const toastId = toast.loading(t('settings:messages.ejecting'));
+    const toastId = toast.loading(t('settings:messages.ejecting'))
     try {
-      await api(`/api/sessions/${jti}`, { method: 'DELETE' });
-      setSessions(prev => prev.filter(s => s.jti !== jti));
-      toast.success(t('settings:messages.terminated'), { id: toastId });
+      await api(`/api/sessions/${jti}`, { method: 'DELETE' })
+      setSessions((prev) => prev.filter((s) => s.jti !== jti))
+      toast.success(t('settings:messages.terminated'), { id: toastId })
     } catch (error: unknown) {
-      toast.error(formatApiErrorOr(error, apiErrorTranslator(t), t('settings:messages.eject_failed')), { id: toastId });
+      toast.error(
+        formatApiErrorOr(error, apiErrorTranslator(t), t('settings:messages.eject_failed')),
+        { id: toastId }
+      )
     }
-  };
+  }
 
   return (
     <div className="min-h-dvh bg-bg-main flex flex-col items-center p-4">
-      
       <div className="w-full max-w-3xl mb-8 mt-4 flex items-center justify-between">
-         <Link 
-            to="/settings" 
-            aria-label={t('settings:sessions_page.back')}
-            className="
+        <Link
+          to="/settings"
+          aria-label={t('settings:sessions_page.back')}
+          className="
               p-3 rounded-xl text-text-secondary
               bg-bg-main
               shadow-neu-flat-light dark:shadow-neu-flat-dark
               active:shadow-neu-pressed-light dark:active:shadow-neu-pressed-dark
               hover:text-accent transition-all
             "
-          >
-            <FiChevronLeft size={20} />
-          </Link>
-          <div className="flex flex-col items-end">
-             <h1 className="text-xl font-black uppercase tracking-widest text-text-primary">{t('settings:sessions_page.title')}</h1>
-             <p className="text-2xs font-mono text-text-secondary uppercase">{t('settings:sessions_page.subtitle')}</p>
-          </div>
+        >
+          <FiChevronLeft size={20} />
+        </Link>
+        <div className="flex flex-col items-end">
+          <h1 className="text-xl font-black uppercase tracking-widest text-text-primary">
+            {t('settings:sessions_page.title')}
+          </h1>
+          <p className="text-2xs font-mono text-text-secondary uppercase">
+            {t('settings:sessions_page.subtitle')}
+          </p>
+        </div>
       </div>
 
       <div className="w-full max-w-3xl mb-6">
@@ -227,30 +255,33 @@ export default function SessionManagerPage() {
       <div className="w-full max-w-3xl flex-1">
         {loading ? (
           <div className="flex flex-col items-center justify-center h-64 text-text-secondary">
-             <Spinner size="lg" />
-             <p className="mt-4 font-mono text-xs animate-pulse">{t('settings:sessions_page.scanning')}</p>
+            <Spinner size="lg" />
+            <p className="mt-4 font-mono text-xs animate-pulse">
+              {t('settings:sessions_page.scanning')}
+            </p>
           </div>
         ) : (
           <div className="space-y-6">
-             <div className="hidden md:block fixed left-4 top-0 bottom-0 w-2 bg-[repeating-linear-gradient(0deg,transparent,transparent_20px,rgba(0,0,0,0.1)_20px,rgba(0,0,0,0.1)_21px)]"></div>
-             <div className="hidden md:block fixed right-4 top-0 bottom-0 w-2 bg-[repeating-linear-gradient(0deg,transparent,transparent_20px,rgba(0,0,0,0.1)_20px,rgba(0,0,0,0.1)_21px)]"></div>
+            <div className="hidden md:block fixed left-4 top-0 bottom-0 w-2 bg-[repeating-linear-gradient(0deg,transparent,transparent_20px,rgba(0,0,0,0.1)_20px,rgba(0,0,0,0.1)_21px)]"></div>
+            <div className="hidden md:block fixed right-4 top-0 bottom-0 w-2 bg-[repeating-linear-gradient(0deg,transparent,transparent_20px,rgba(0,0,0,0.1)_20px,rgba(0,0,0,0.1)_21px)]"></div>
 
-            {sessions.map(session => {
-              const sessionProps = session as Session;
+            {sessions.map((session) => {
+              const sessionProps = session as Session
               return (
-              <SessionBlade
-                key={sessionProps.jti}
-                session={sessionProps}
-                onLogout={handleLogoutSession}
-                isCurrent={sessionProps.isCurrent ?? false} 
-              />
-            )})}
-            
+                <SessionBlade
+                  key={sessionProps.jti}
+                  session={sessionProps}
+                  onLogout={handleLogoutSession}
+                  isCurrent={sessionProps.isCurrent ?? false}
+                />
+              )
+            })}
+
             {sessions.length === 0 && (
-               <div className="p-8 text-center text-text-secondary">
-                  <FiServer size={48} className="mx-auto mb-4" />
-                  <p>{t('settings:sessions_page.no_nodes')}</p>
-               </div>
+              <div className="p-8 text-center text-text-secondary">
+                <FiServer size={48} className="mx-auto mb-4" />
+                <p>{t('settings:sessions_page.no_nodes')}</p>
+              </div>
             )}
           </div>
         )}
@@ -258,5 +289,5 @@ export default function SessionManagerPage() {
 
       {showLinkDevice && <LinkDeviceModal onClose={() => setShowLinkDevice(false)} />}
     </div>
-  );
+  )
 }

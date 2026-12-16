@@ -4,10 +4,7 @@
 // Membership proof, cheapest first: verified membership row → receipt batch → device session key. Never a client declaration.
 
 import { conversationScopedTag } from './atRestSecrets.js'
-import {
-  filterConversationMembers,
-  type ConversationMembershipLookup,
-} from './routingIdentity.js'
+import { filterConversationMembers, type ConversationMembershipLookup } from './routingIdentity.js'
 
 export interface ParticipantReceiptLookup {
   findMany(args: {
@@ -36,7 +33,7 @@ function isCandidate(userId: unknown): userId is string {
 async function proveByReceiptOrSessionKey(
   db: ConversationParticipantDb,
   conversationId: string,
-  userIds: readonly string[],
+  userIds: readonly string[]
 ): Promise<Set<string>> {
   if (userIds.length === 0) return new Set()
 
@@ -48,12 +45,12 @@ async function proveByReceiptOrSessionKey(
   const [receipts, sessionKeys] = await Promise.all([
     db.receiptBatch.findMany({
       where: { conversationId, readerTag: { in: Array.from(tagToUser.keys()) } },
-      select: { readerTag: true },
+      select: { readerTag: true }
     }),
     db.sessionKey.findMany({
       where: { conversationId, device: { userId: { in: Array.from(userIds) } } },
-      select: { device: { select: { userId: true } } },
-    }),
+      select: { device: { select: { userId: true } } }
+    })
   ])
 
   const proven = new Set<string>()
@@ -72,12 +69,12 @@ async function proveByReceiptOrSessionKey(
 export async function isConversationParticipant(
   db: ConversationParticipantDb,
   conversationId: string,
-  userId: unknown,
+  userId: unknown
 ): Promise<boolean> {
   if (!isCandidate(userId) || !conversationId) return false
   try {
     const members = await filterConversationMembers(db, conversationId, [userId], {
-      verifiedOnly: true,
+      verifiedOnly: true
     })
     if (members.length > 0) return true
     const proven = await proveByReceiptOrSessionKey(db, conversationId, [userId])
@@ -92,18 +89,18 @@ export async function filterConversationParticipants(
   db: ConversationParticipantDb,
   conversationId: string,
   userIds: unknown[],
-  provenMembers?: ReadonlySet<string>,
+  provenMembers?: ReadonlySet<string>
 ): Promise<string[]> {
   const wanted = Array.from(new Set(userIds.filter(isCandidate)))
   if (wanted.length === 0 || !conversationId) return []
 
   const members = new Set<string>(
-    provenMembers ? wanted.filter((userId) => provenMembers.has(userId)) : [],
+    provenMembers ? wanted.filter((userId) => provenMembers.has(userId)) : []
   )
   const memberCandidates = wanted.filter((userId) => !members.has(userId))
   if (memberCandidates.length > 0) {
     const rows = await filterConversationMembers(db, conversationId, memberCandidates, {
-      verifiedOnly: true,
+      verifiedOnly: true
     })
     for (const userId of rows) members.add(userId)
   }

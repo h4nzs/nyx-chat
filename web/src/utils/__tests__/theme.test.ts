@@ -27,8 +27,9 @@ describe('applyDocumentTheme', () => {
     expect(root.classList.contains('dark')).toBe(true)
     expect(root.dataset.bootTheme).toBe('dark')
     expect(root.style.colorScheme).toBe('dark')
-    expect(document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.content)
-      .toBe('#0f172a')
+    expect(document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.content).toBe(
+      '#0f172a'
+    )
 
     applyDocumentTheme('light', 'blue')
     expect(root.classList.contains('light')).toBe(true)
@@ -36,7 +37,8 @@ describe('applyDocumentTheme', () => {
     expect(root.dataset.bootTheme).toBe('light')
     expect(root.dataset.accent).toBe('blue')
     expect(root.style.colorScheme).toBe('light')
-    expect(document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.content)
-      .toBe('#f0f2f5')
+    expect(document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.content).toBe(
+      '#f0f2f5'
+    )
   })
 })

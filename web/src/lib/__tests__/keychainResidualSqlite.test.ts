@@ -1,48 +1,52 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { rows } = vi.hoisted(() => ({ rows: new Map<string, Uint8Array>() }));
+const { rows } = vi.hoisted(() => ({ rows: new Map<string, Uint8Array>() }))
 
 const keyStore = {
   get: async (key: string) => rows.get(key),
   put: async (key: string, value: Uint8Array) => {
-    rows.set(key, value);
+    rows.set(key, value)
   },
   delete: async (key: string) => {
-    rows.delete(key);
+    rows.delete(key)
   },
   clear: async () => {
-    rows.clear();
+    rows.clear()
   },
-  keys: async (prefix = '') => [...rows.keys()].filter((key) => key.startsWith(prefix)),
-};
+  keys: async (prefix = '') => [...rows.keys()].filter((key) => key.startsWith(prefix))
+}
 
 vi.mock('../storage/sqliteMessages', () => ({
-  openSqliteKeyStore: async () => keyStore,
-}));
+  openSqliteKeyStore: async () => keyStore
+}))
 
 vi.mock('@store/auth', () => ({
   useAuthStore: {
-    getState: () => ({ getMasterSeedIfUnlocked: () => new Uint8Array(32).fill(3) }),
-  },
-}));
+    getState: () => ({ getMasterSeedIfUnlocked: () => new Uint8Array(32).fill(3) })
+  }
+}))
 
 vi.mock('@lib/crypto-worker-proxy', () => ({
   worker_encrypt_session_key: async (bytes: Uint8Array) => bytes.slice().reverse(),
-  worker_decrypt_session_key: async (bytes: Uint8Array) => bytes.slice().reverse(),
-}));
+  worker_decrypt_session_key: async (bytes: Uint8Array) => bytes.slice().reverse()
+}))
 
 vi.mock('@lib/sodiumInitializer', () => ({
   getSodium: async () => ({
     to_base64: (bytes: Uint8Array) =>
-      Buffer.from(bytes).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, ''),
+      Buffer.from(bytes)
+        .toString('base64')
+        .replace(/\+/g, '-')
+        .replace(/\//g, '_')
+        .replace(/=+$/g, ''),
     from_base64: (value: string) =>
       new Uint8Array(Buffer.from(value.replace(/-/g, '+').replace(/_/g, '/'), 'base64')),
-    base64_variants: { URLSAFE_NO_PADDING: 1 },
-  }),
-}));
+    base64_variants: { URLSAFE_NO_PADDING: 1 }
+  })
+}))
 
 const {
   clearIdentityKeys,
@@ -62,47 +66,47 @@ const {
   storeMessageKey,
   storeOneTimePreKey,
   storePendingHeader,
-  listPqDrSessionRows,
-} = await import('../keychainDb');
+  listPqDrSessionRows
+} = await import('../keychainDb')
 
 describe('residual keychain tables in the SQLite KeyStore', () => {
   beforeEach(() => {
-    rows.clear();
-  });
+    rows.clear()
+  })
 
   it('preKeys stores key bytes as base64 and finds the largest id', async () => {
-    const privateKey = Uint8Array.from([0, 1, 2, 250]);
-    await storeOneTimePreKey(7, privateKey, 'pq-public');
-    await storeOneTimePreKey(12, Uint8Array.from([9]));
+    const privateKey = Uint8Array.from([0, 1, 2, 250])
+    await storeOneTimePreKey(7, privateKey, 'pq-public')
+    await storeOneTimePreKey(12, Uint8Array.from([9]))
 
-    expect([...rows.keys()].some((key) => key.startsWith('pre:'))).toBe(true);
-    expect(await getOneTimePreKey(7)).toEqual(privateKey);
-    expect(await getLastOtpkId()).toBe(12);
-  });
+    expect([...rows.keys()].some((key) => key.startsWith('pre:'))).toBe(true)
+    expect(await getOneTimePreKey(7)).toEqual(privateKey)
+    expect(await getLastOtpkId()).toBe(12)
+  })
 
   it('messageKeys stay raw bytes, not JSON', async () => {
-    const key = Uint8Array.from([5, 6, 7]);
-    await storeMessageKey('msg-1', key);
+    const key = Uint8Array.from([5, 6, 7])
+    await storeMessageKey('msg-1', key)
 
-    expect(await getMessageKey('msg-1')).toEqual(key);
-    expect(rows.get('mk:msg-1')).toEqual(key);
-  });
+    expect(await getMessageKey('msg-1')).toEqual(key)
+    expect(rows.get('mk:msg-1')).toEqual(key)
+  })
 
   it('identityKeys can be read and cleared without Dexie', async () => {
-    await saveProfileKey('user-1', 'profile-key');
-    expect(await getProfileKey('user-1')).toBe('profile-key');
+    await saveProfileKey('user-1', 'profile-key')
+    expect(await getProfileKey('user-1')).toBe('profile-key')
 
-    await clearIdentityKeys();
-    expect(await getProfileKey('user-1')).toBeUndefined();
-  });
+    await clearIdentityKeys()
+    expect(await getProfileKey('user-1')).toBeUndefined()
+  })
 
   it('pendingHeaders stores JSON and can be deleted', async () => {
-    await storePendingHeader('conv-1', { n: 4, chainId: 'abc' });
-    expect(await getPendingHeader('conv-1')).toEqual({ n: 4, chainId: 'abc' });
+    await storePendingHeader('conv-1', { n: 4, chainId: 'abc' })
+    expect(await getPendingHeader('conv-1')).toEqual({ n: 4, chainId: 'abc' })
 
-    await deletePendingHeader('conv-1');
-    expect(await getPendingHeader('conv-1')).toBeNull();
-  });
+    await deletePendingHeader('conv-1')
+    expect(await getPendingHeader('conv-1')).toBeNull()
+  })
 
   it('group state and participant cache use SQLite prefixes', async () => {
     await saveGroupReceiverState({
@@ -111,17 +115,17 @@ describe('residual keychain tables in the SQLite KeyStore', () => {
       senderId: 'peer-1' as never,
       CK: 'chain-key',
       N: 2,
-      skippedKeys: {},
-    });
-    expect((await getGroupReceiverState('conv-1', 'peer-1', 'device-a'))?.CK).toBe('chain-key');
+      skippedKeys: {}
+    })
+    expect((await getGroupReceiverState('conv-1', 'peer-1', 'device-a'))?.CK).toBe('chain-key')
 
-    await saveCachedGroupParticipants('conv-1', ['peer-1', 'peer-2']);
-    expect(await getCachedGroupParticipants('conv-1')).toEqual(['peer-1', 'peer-2']);
+    await saveCachedGroupParticipants('conv-1', ['peer-1', 'peer-2'])
+    expect(await getCachedGroupParticipants('conv-1')).toEqual(['peer-1', 'peer-2'])
 
-    await deleteGroupStates('conv-1');
-    expect([...rows.keys()].some((key) => key.startsWith('gr:conv-1_'))).toBe(false);
-    expect([...rows.keys()].some((key) => key.startsWith('gs:conv-1'))).toBe(false);
-  });
+    await deleteGroupStates('conv-1')
+    expect([...rows.keys()].some((key) => key.startsWith('gr:conv-1_'))).toBe(false)
+    expect([...rows.keys()].some((key) => key.startsWith('gs:conv-1'))).toBe(false)
+  })
 
   it('PQ-DR sessions are stored per row and do not mix conversations', async () => {
     await putPqDrSessionRow({
@@ -131,8 +135,8 @@ describe('residual keychain tables in the SQLite KeyStore', () => {
       peerDeviceId: 'device-a',
       version: 2,
       negotiationStatus: 'ESTABLISHED',
-      lastActivity: 123,
-    });
+      lastActivity: 123
+    })
     await putPqDrSessionRow({
       id: 'conv-2_device-b',
       conversationId: 'conv-2',
@@ -140,9 +144,9 @@ describe('residual keychain tables in the SQLite KeyStore', () => {
       peerDeviceId: 'device-b',
       version: 2,
       negotiationStatus: 'ESTABLISHED',
-      lastActivity: 456,
-    });
+      lastActivity: 456
+    })
 
-    expect((await listPqDrSessionRows('conv-1')).map((row) => row.id)).toEqual(['conv-1_device-a']);
-  });
-});
+    expect((await listPqDrSessionRows('conv-1')).map((row) => row.id)).toEqual(['conv-1_device-a'])
+  })
+})

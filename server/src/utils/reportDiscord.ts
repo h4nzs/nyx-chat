@@ -22,15 +22,17 @@ export function buildDiscordReportPayload(input: {
 }): DiscordReportPayload {
   return {
     username: 'NYX Report Desk',
-    embeds: [{
-      title: input.kind === 'USER' ? '🚨 New user report' : '🐛 New bug report',
-      color: input.kind === 'USER' ? 16711680 : 15158332,
-      fields: [
-        { name: 'Report ID', value: `\`${input.reportId}\``, inline: true },
-        { name: 'Type', value: input.kind, inline: true },
-        { name: 'Time', value: input.timestamp.toISOString(), inline: false },
-      ],
-      timestamp: input.timestamp.toISOString(),
-    }],
+    embeds: [
+      {
+        title: input.kind === 'USER' ? '🚨 New user report' : '🐛 New bug report',
+        color: input.kind === 'USER' ? 16711680 : 15158332,
+        fields: [
+          { name: 'Report ID', value: `\`${input.reportId}\``, inline: true },
+          { name: 'Type', value: input.kind, inline: true },
+          { name: 'Time', value: input.timestamp.toISOString(), inline: false }
+        ],
+        timestamp: input.timestamp.toISOString()
+      }
+    ]
   }
 }

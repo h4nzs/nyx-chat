@@ -6,7 +6,7 @@ import {
   SW_RELOAD_MARKER,
   handleServiceWorkerUpdate,
   readReloadMarker,
-  writeReloadMarker,
+  writeReloadMarker
 } from '../serviceWorkerRegistration'
 
 function effects(overrides: Partial<Parameters<typeof handleServiceWorkerUpdate>[0]> = {}) {
@@ -16,7 +16,7 @@ function effects(overrides: Partial<Parameters<typeof handleServiceWorkerUpdate>
     resync: vi.fn(),
     reload: vi.fn(),
     markReloaded: vi.fn(),
-    ...overrides,
+    ...overrides
   }
 }
 
@@ -64,8 +64,12 @@ describe('penanda reload di sessionStorage (R2)', () => {
 
   it('sessionStorage that throws → treated as "already happened" (no reload) and writing is safe', () => {
     vi.stubGlobal('sessionStorage', {
-      getItem: () => { throw new Error('closed for private mode') },
-      setItem: () => { throw new Error('closed for private mode') },
+      getItem: () => {
+        throw new Error('closed for private mode')
+      },
+      setItem: () => {
+        throw new Error('closed for private mode')
+      }
     })
 
     expect(readReloadMarker()).toBe(true)

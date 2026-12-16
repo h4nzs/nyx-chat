@@ -1,18 +1,18 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import jwt from 'jsonwebtoken';
-import { env } from '../config.js';
-import { isOhttpTargetAllowed } from '@nyx/shared';
+import jwt from 'jsonwebtoken'
+import { env } from '../config.js'
+import { isOhttpTargetAllowed } from '@nyx/shared'
 
-export const OHTTP_TOKEN_SCOPE = 'ohttp';
-export const OHTTP_TOKEN_AUDIENCE = 'ohttp';
-export const OHTTP_TOKEN_TTL_SEC = 120;
+export const OHTTP_TOKEN_SCOPE = 'ohttp'
+export const OHTTP_TOKEN_AUDIENCE = 'ohttp'
+export const OHTTP_TOKEN_TTL_SEC = 120
 
 export interface OhttpTokenInput {
-  userId: string;
-  deviceId?: string;
-  jti: string;
+  userId: string
+  deviceId?: string
+  jti: string
 }
 
 export function signOhttpToken(input: OhttpTokenInput): string {
@@ -24,17 +24,17 @@ export function signOhttpToken(input: OhttpTokenInput): string {
       typ: 'ohttp',
       scope: OHTTP_TOKEN_SCOPE,
       aud: OHTTP_TOKEN_AUDIENCE,
-      jti: input.jti,
+      jti: input.jti
     },
     env.jwtSecret,
-    { expiresIn: OHTTP_TOKEN_TTL_SEC },
-  );
+    { expiresIn: OHTTP_TOKEN_TTL_SEC }
+  )
 }
 
 export function isOhttpScopedPayload(payload: { scope?: unknown } | null | undefined): boolean {
-  return payload?.scope === OHTTP_TOKEN_SCOPE;
+  return payload?.scope === OHTTP_TOKEN_SCOPE
 }
 
 export function isOhttpScopeRequestAllowed(method: string, originalUrl: string): boolean {
-  return isOhttpTargetAllowed(method, originalUrl);
+  return isOhttpTargetAllowed(method, originalUrl)
 }

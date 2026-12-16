@@ -1,101 +1,127 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { test } from 'node:test';
-import assert from 'node:assert/strict';
-import { createHash, randomBytes } from 'node:crypto';
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createHash, randomBytes } from 'node:crypto'
 import {
   PP_TOKEN_TTL_SEC,
   ppCommitmentForToken,
   ppIssueCommitments,
-  ppRedeemToken,
-} from '../src/utils/privacyPass.js';
+  ppRedeemToken
+} from '../src/utils/privacyPass.js'
 
-function newToken (): string {
-  return randomBytes(32).toString('base64url');
+function newToken(): string {
+  return randomBytes(32).toString('base64url')
 }
 
-function commitmentOf (token: string): string {
-  return createHash('sha256').update(Buffer.from(token, 'base64url')).digest('base64url');
+function commitmentOf(token: string): string {
+  return createHash('sha256').update(Buffer.from(token, 'base64url')).digest('base64url')
 }
 
-function fakeRedis () {
-  const store = new Map<string, string>();
-  const sets: Array<{ key: string; ttl: number }> = [];
+function fakeRedis() {
+  const store = new Map<string, string>()
+  const sets: Array<{ key: string; ttl: number }> = []
   const redis = {
-    async get (key: string): Promise<string | null> {
-      return store.get(key) ?? null;
+    async get(key: string): Promise<string | null> {
+      return store.get(key) ?? null
     },
-    async set (key: string, value: string, options: { EX: number; NX: true }): Promise<string | null> {
-      assert.equal(value, '1');
-      assert.ok(options && typeof options === 'object', 'SET must use an options object');
-      assert.equal(options.NX, true, 'NX required: otherwise the token can be replayed');
-      assert.ok(options.EX > 0, 'EX required: otherwise keys grow without bound');
-      if (store.has(key)) return null;
-      store.set(key, value);
-      sets.push({ key, ttl: options.EX });
-      return 'OK';
-    },
-  };
-  return { redis, store, sets };
+    async set(
+      key: string,
+      value: string,
+      options: { EX: number; NX: true }
+    ): Promise<string | null> {
+      assert.equal(value, '1')
+      assert.ok(options && typeof options === 'object', 'SET must use an options object')
+      assert.equal(options.NX, true, 'NX required: otherwise the token can be replayed')
+      assert.ok(options.EX > 0, 'EX required: otherwise keys grow without bound')
+      if (store.has(key)) return null
+      store.set(key, value)
+      sets.push({ key, ttl: options.EX })
+      return 'OK'
+    }
+  }
+  return { redis, store, sets }
 }
 
 test('privacy pass: commitment issued, token valid only in its original conversation', async () => {
-  const token = newToken();
-  const other = newToken();
-  const { redis } = fakeRedis();
+  const token = newToken()
+  const other = newToken()
+  const { redis } = fakeRedis()
 
-  assert.equal(await ppIssueCommitments(redis, 'conv-alpha', [commitmentOf(token), commitmentOf(other)]), 2);
-  assert.equal(await ppRedeemToken(redis, 'conv-alpha', token), 'ok');
-  assert.equal(await ppRedeemToken(redis, 'conv-alpha', token), 'spent');
-  assert.equal(await ppRedeemToken(redis, 'conv-alpha', other), 'ok');
+  assert.equal(
+    await ppIssueCommitments(redis, 'conv-alpha', [commitmentOf(token), commitmentOf(other)]),
+    2
+  )
+  assert.equal(await ppRedeemToken(redis, 'conv-alpha', token), 'ok')
+  assert.equal(await ppRedeemToken(redis, 'conv-alpha', token), 'spent')
+  assert.equal(await ppRedeemToken(redis, 'conv-alpha', other), 'ok')
 
-  const third = newToken();
-  assert.equal(await ppIssueCommitments(redis, 'conv-alpha', [commitmentOf(third)]), 1);
-  assert.equal(await ppRedeemToken(redis, 'conv-beta', third), 'invalid', 'conversation binding must fail');
-  assert.equal(await ppRedeemToken(redis, 'conv-alpha', third), 'ok');
-});
+  const third = newToken()
+  assert.equal(await ppIssueCommitments(redis, 'conv-alpha', [commitmentOf(third)]), 1)
+  assert.equal(
+    await ppRedeemToken(redis, 'conv-beta', third),
+    'invalid',
+    'conversation binding must fail'
+  )
+  assert.equal(await ppRedeemToken(redis, 'conv-alpha', third), 'ok')
+})
 
 test('privacy pass: token/commitment never stored raw, 24 hour TTL', async () => {
-  const token = newToken();
-  const commitment = commitmentOf(token);
-  const { redis, store, sets } = fakeRedis();
+  const token = newToken()
+  const commitment = commitmentOf(token)
+  const { redis, store, sets } = fakeRedis()
 
-  await ppIssueCommitments(redis, 'conv-alpha', [commitment]);
-  await ppRedeemToken(redis, 'conv-alpha', token);
+  await ppIssueCommitments(redis, 'conv-alpha', [commitment])
+  await ppRedeemToken(redis, 'conv-alpha', token)
 
-  assert.deepEqual(sets.map((entry) => entry.ttl), [PP_TOKEN_TTL_SEC, PP_TOKEN_TTL_SEC]);
+  assert.deepEqual(
+    sets.map((entry) => entry.ttl),
+    [PP_TOKEN_TTL_SEC, PP_TOKEN_TTL_SEC]
+  )
   for (const key of store.keys()) {
-    assert.equal(key.includes(token), false, 'the key must not contain the token');
-    assert.equal(key.includes(commitment), false, 'the key must not contain the commitment');
-    assert.match(key, /^pp:(issued|spent):[a-f0-9]{64}$/);
+    assert.equal(key.includes(token), false, 'the key must not contain the token')
+    assert.equal(key.includes(commitment), false, 'the key must not contain the commitment')
+    assert.match(key, /^pp:(issued|spent):[a-f0-9]{64}$/)
   }
-});
+})
 
 test('privacy pass: never-issued / corrupt tokens rejected', async () => {
-  const { redis } = fakeRedis();
-  const token = newToken();
-  assert.equal(await ppRedeemToken(redis, 'conv-alpha', token), 'invalid');
+  const { redis } = fakeRedis()
+  const token = newToken()
+  assert.equal(await ppRedeemToken(redis, 'conv-alpha', token), 'invalid')
 
-  await ppIssueCommitments(redis, 'conv-alpha', [commitmentOf(token)]);
-  assert.equal(await ppRedeemToken(redis, 'conv-alpha', 'not-a-token'), 'invalid');
-  assert.equal(await ppRedeemToken(redis, 'conv-alpha', Buffer.alloc(31).toString('base64url')), 'invalid');
-  assert.equal(ppCommitmentForToken('not-a-token'), null);
-});
+  await ppIssueCommitments(redis, 'conv-alpha', [commitmentOf(token)])
+  assert.equal(await ppRedeemToken(redis, 'conv-alpha', 'not-a-token'), 'invalid')
+  assert.equal(
+    await ppRedeemToken(redis, 'conv-alpha', Buffer.alloc(31).toString('base64url')),
+    'invalid'
+  )
+  assert.equal(ppCommitmentForToken('not-a-token'), null)
+})
 
 test('privacy pass: duplicate / invalid commitments are not half-issued', async () => {
-  const token = newToken();
-  const commitment = commitmentOf(token);
-  const { redis } = fakeRedis();
+  const token = newToken()
+  const commitment = commitmentOf(token)
+  const { redis } = fakeRedis()
 
-  assert.equal(await ppIssueCommitments(redis, 'conv-alpha', [commitment]), 1);
-  assert.equal(await ppIssueCommitments(redis, 'conv-alpha', [commitment]), 0, 'duplicates are no longer accepted');
+  assert.equal(await ppIssueCommitments(redis, 'conv-alpha', [commitment]), 1)
+  assert.equal(
+    await ppIssueCommitments(redis, 'conv-alpha', [commitment]),
+    0,
+    'duplicates are no longer accepted'
+  )
   await assert.rejects(
     () => ppIssueCommitments(redis, 'conv-alpha', ['AAAA']),
-    /PP_INVALID_COMMITMENT/,
-  );
+    /PP_INVALID_COMMITMENT/
+  )
   await assert.rejects(
-    () => ppIssueCommitments(redis, 'conv-alpha', Array.from({ length: 11 }, () => commitmentOf(newToken()))),
-    /PP_INVALID_COMMITMENT_COUNT/,
-  );
-});
+    () =>
+      ppIssueCommitments(
+        redis,
+        'conv-alpha',
+        Array.from({ length: 11 }, () => commitmentOf(newToken()))
+      ),
+    /PP_INVALID_COMMITMENT_COUNT/
+  )
+})

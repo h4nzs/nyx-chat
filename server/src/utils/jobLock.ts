@@ -9,8 +9,8 @@ import { redisClient } from '../lib/redis.js'
 export type JobLockOutcome = 'ran' | 'busy' | 'unavailable'
 
 export interface JobLockRedis {
-  set (key: string, value: string, options: { NX: true; EX: number }): Promise<string | null>
-  eval (script: string, options: { keys: string[]; arguments: string[] }): Promise<unknown>
+  set(key: string, value: string, options: { NX: true; EX: number }): Promise<string | null>
+  eval(script: string, options: { keys: string[]; arguments: string[] }): Promise<unknown>
 }
 
 export interface JobLockDeps {
@@ -26,7 +26,7 @@ end
 return 0
 `
 
-export async function runWithJobLock (
+export async function runWithJobLock(
   name: string,
   ttlSeconds: number,
   run: () => Promise<void>,
@@ -52,7 +52,9 @@ export async function runWithJobLock (
     try {
       await redis.eval(RELEASE_SCRIPT, { keys: [key], arguments: [token] })
     } catch (error) {
-      log(`[job:${name}] lock cannot be released (${(error as Error).message}) — waiting for the TTL`)
+      log(
+        `[job:${name}] lock cannot be released (${(error as Error).message}) — waiting for the TTL`
+      )
     }
   }
   return 'ran'

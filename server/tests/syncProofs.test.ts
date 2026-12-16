@@ -7,14 +7,14 @@ import { evaluateSyncProofs, type SyncProofOutcome } from '../src/utils/syncProo
 
 type Call = [conversationId: string, token: string]
 
-function fakeRedeem (table: Record<string, Record<string, SyncProofOutcome>>) {
+function fakeRedeem(table: Record<string, Record<string, SyncProofOutcome>>) {
   const calls: Call[] = []
   return {
     calls,
     redeem: async (conversationId: string, token: string): Promise<SyncProofOutcome> => {
       calls.push([conversationId, token])
       return table[token]?.[conversationId] ?? 'invalid'
-    },
+    }
   }
 }
 
@@ -25,7 +25,7 @@ test('a proof is valid only for the conversation that issued it', async () => {
     proofs: ['proof-a'],
     conversationIds: ['conv-b'],
     required: true,
-    redeem,
+    redeem
   })
   assert.deepEqual(denied, { ok: false, accepted: 0 })
   assert.deepEqual(calls, [['conv-b', 'proof-a']])
@@ -34,7 +34,7 @@ test('a proof is valid only for the conversation that issued it', async () => {
     proofs: ['proof-a'],
     conversationIds: ['conv-b', 'conv-a'],
     required: true,
-    redeem,
+    redeem
   })
   assert.deepEqual(allowed, { ok: true, accepted: 1 })
 })
@@ -43,18 +43,21 @@ test('stops at the first valid proof (one token = one sync)', async () => {
   const { calls, redeem } = fakeRedeem({
     'proof-1': { 'conv-a': 'spent' },
     'proof-2': { 'conv-a': 'ok' },
-    'proof-3': { 'conv-a': 'ok' },
+    'proof-3': { 'conv-a': 'ok' }
   })
 
   const decision = await evaluateSyncProofs({
     proofs: ['proof-1', 'proof-2', 'proof-3'],
     conversationIds: ['conv-a'],
     required: true,
-    redeem,
+    redeem
   })
 
   assert.deepEqual(decision, { ok: true, accepted: 1 })
-  assert.deepEqual(calls, [['conv-a', 'proof-1'], ['conv-a', 'proof-2']])
+  assert.deepEqual(calls, [
+    ['conv-a', 'proof-1'],
+    ['conv-a', 'proof-2']
+  ])
 })
 
 test('no proof: rejected when required, allowed when not', async () => {
@@ -62,19 +65,24 @@ test('no proof: rejected when required, allowed when not', async () => {
 
   assert.deepEqual(
     await evaluateSyncProofs({ proofs: [], conversationIds: ['conv-a'], required: true, redeem }),
-    { ok: false, accepted: 0 },
+    { ok: false, accepted: 0 }
   )
   assert.deepEqual(
     await evaluateSyncProofs({ proofs: [], conversationIds: ['conv-a'], required: false, redeem }),
-    { ok: true, accepted: 0 },
+    { ok: true, accepted: 0 }
   )
 })
 
 test('an invalid proof does not block sync when not required', async () => {
   const { redeem } = fakeRedeem({ 'proof-a': { 'conv-a': 'invalid' } })
   assert.deepEqual(
-    await evaluateSyncProofs({ proofs: ['proof-a'], conversationIds: ['conv-a'], required: false, redeem }),
-    { ok: true, accepted: 0 },
+    await evaluateSyncProofs({
+      proofs: ['proof-a'],
+      conversationIds: ['conv-a'],
+      required: false,
+      redeem
+    }),
+    { ok: true, accepted: 0 }
   )
 })
 
@@ -86,7 +94,7 @@ test('tried conversations are limited to 10 and duplicates dropped', async () =>
     proofs: ['proof-a'],
     conversationIds: [...conversations, 'conv-0', 'conv-0'],
     required: true,
-    redeem,
+    redeem
   })
 
   assert.equal(calls.length, 10)

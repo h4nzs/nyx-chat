@@ -15,28 +15,38 @@ const localStore = new Map<string, string>()
 
 vi.stubGlobal('localStorage', {
   getItem: vi.fn((k: string) => localStore.get(k) ?? null),
-  setItem: vi.fn((k: string, v: string) => { localStore.set(k, v) }),
-  removeItem: vi.fn((k: string) => { localStore.delete(k) }),
-  clear: vi.fn(() => localStore.clear()),
+  setItem: vi.fn((k: string, v: string) => {
+    localStore.set(k, v)
+  }),
+  removeItem: vi.fn((k: string) => {
+    localStore.delete(k)
+  }),
+  clear: vi.fn(() => localStore.clear())
 })
 vi.stubGlobal('sessionStorage', {
   getItem: vi.fn(() => null),
   setItem: vi.fn(),
   removeItem: vi.fn(),
-  clear: vi.fn(),
+  clear: vi.fn()
 })
 
 vi.mock('../storage/appKv', () => ({
   getKvStore: async () => ({
-    get: async <T,>(key: string) => kv.get(key)?.value as T | undefined,
-    put: async (item: { key: string; value: unknown }) => { kv.set(item.key, item) },
-    delete: async (key: string) => { kv.delete(key) },
+    get: async <T>(key: string) => kv.get(key)?.value as T | undefined,
+    put: async (item: { key: string; value: unknown }) => {
+      kv.set(item.key, item)
+    },
+    delete: async (key: string) => {
+      kv.delete(key)
+    },
     deleteByPrefix: async (prefix: string) => {
       for (const key of kv.keys()) if (key.startsWith(prefix)) kv.delete(key)
     },
-    clear: async () => { kv.clear() },
-    keys: async () => [...kv.keys()],
-  }),
+    clear: async () => {
+      kv.clear()
+    },
+    keys: async () => [...kv.keys()]
+  })
 }))
 vi.mock('../keychainDb', () => ({
   migrateKeychainAtRestEncryption: vi.fn(async () => {}),
@@ -49,27 +59,29 @@ vi.mock('../keychainDb', () => ({
   decryptValueAtRest: vi.fn(async (value: string) => {
     const vault = (globalThis as Record<string, unknown>).__ktVault as Map<string, string>
     return vault.get(value) ?? null
-  }),
+  })
 }))
 vi.mock('../sodiumInitializer', () => ({ getSodium: vi.fn(async () => ({})) }))
 
 const fakeAuthState = { user: null as null | { id: string } }
 ;(globalThis as Record<string, unknown>).__nyxAuthStore = {
-  getState: () => fakeAuthState,
+  getState: () => fakeAuthState
 }
 
 import {
   saveKtIdentifier,
   getKtIdentifier,
   clearKtIdentifier,
-  __resetAutoUnlockIdentityForTest,
+  __resetAutoUnlockIdentityForTest
 } from '../keyStorage'
 
 const ID_HASH_A = 'A'.repeat(43)
 const ID_HASH_B = 'B'.repeat(43)
 const SLOT_A = 'nyx_kt_identifier:user-A'
 
-const asUser = (id: string) => { fakeAuthState.user = { id } }
+const asUser = (id: string) => {
+  fakeAuthState.user = { id }
+}
 
 beforeEach(() => {
   kv.clear()
@@ -93,7 +105,7 @@ describe('KT identifier — sealed, per-user scoped storage', () => {
     expect(await getKtIdentifier()).toBe(ID_HASH_A)
   })
 
-  it('account B does not inherit account A\'s identifier', async () => {
+  it("account B does not inherit account A's identifier", async () => {
     asUser('user-A')
     await saveKtIdentifier(ID_HASH_A)
 
@@ -151,17 +163,24 @@ describe('auth store wiring — identifier is stored & attached', () => {
       source.indexOf('registerAndGeneratePhrase: async'),
       source.indexOf('return { phrase, userId: res.user.id };')
     )
-    expect(register.indexOf('await saveKtIdentifier(usernameHash, res.user.id);'))
-      .toBeGreaterThan(register.indexOf('retrievePrivateKeys(encryptedPrivateKeys, password)'))
-    const lockApp = source.slice(source.indexOf('lockApp: async () => {'), source.indexOf('setDecryptedKeys: async'));
+    expect(register.indexOf('await saveKtIdentifier(usernameHash, res.user.id)')).toBeGreaterThan(
+      register.indexOf('retrievePrivateKeys(encryptedPrivateKeys, password)')
+    )
+    const lockApp = source.slice(
+      source.indexOf('lockApp: async () => {'),
+      source.indexOf('setDecryptedKeys: async')
+    )
     expect(lockApp).not.toMatch(/clearKtIdentifier/)
   })
 
   it('upload bundle attaches the identifier only when available', () => {
     const source = authSource()
-    expect(source).toMatch(/const ktIdentifier = await getKtIdentifier\(\);/)
+    expect(source).toMatch(/const ktIdentifier = await getKtIdentifier\(\)/)
     expect(source).toMatch(/\.\.\.\(ktIdentifier \? \{ usernameHash: ktIdentifier \} : \{\}\)/)
-    const bundleBody = source.slice(source.indexOf('const bundle = {'), source.indexOf('/api/keys/prekey-bundle'));
+    const bundleBody = source.slice(
+      source.indexOf('const bundle = {'),
+      source.indexOf('/api/keys/prekey-bundle')
+    )
     for (const field of ['pqIdentityKey', 'signingKeyV2', 'signedPreKey']) {
       expect(bundleBody).toContain(field)
     }

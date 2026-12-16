@@ -1,124 +1,137 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useEffect, useState } from 'react';
-import { FiCloud, FiDownload, FiShield } from 'react-icons/fi';
-import toast from 'react-hot-toast';
-import { useTranslation } from 'react-i18next';
+import { useEffect, useState } from 'react'
+import { FiCloud, FiDownload, FiShield } from 'react-icons/fi'
+import toast from 'react-hot-toast'
+import { useTranslation } from 'react-i18next'
 
-import ModalBase from './ui/ModalBase';
-import { Spinner } from './Spinner';
-import { getSodium } from '@lib/sodiumInitializer';
-import { BACKUP_SALT_BYTES, deriveBackupKey, libsodiumBackupCrypto } from '@lib/backupFormat';
-import { libsodiumBackupValueCodec } from '@lib/backupPayload';
+import ModalBase from './ui/ModalBase'
+import { Spinner } from './Spinner'
+import { getSodium } from '@lib/sodiumInitializer'
+import { BACKUP_SALT_BYTES, deriveBackupKey, libsodiumBackupCrypto } from '@lib/backupFormat'
+import { libsodiumBackupValueCodec } from '@lib/backupPayload'
 import {
   createFramedBackup,
   formatBackupSize,
   liveBackupStore,
-  normalizeBackupPhrase,
-} from '@lib/backupRestore';
-import { startBackupFileDownload, uploadBackupToCloud } from '@lib/backupTransport';
-import { ApiError } from '@lib/api';
-import { getDeviceAutoUnlockKey, getEncryptedKeys } from '@lib/keyStorage';
-import { getRecoveryPhrase } from '@lib/crypto-worker-proxy';
-import { useModalStore } from '@store/modal';
+  normalizeBackupPhrase
+} from '@lib/backupRestore'
+import { startBackupFileDownload, uploadBackupToCloud } from '@lib/backupTransport'
+import { ApiError } from '@lib/api'
+import { getDeviceAutoUnlockKey, getEncryptedKeys } from '@lib/keyStorage'
+import { getRecoveryPhrase } from '@lib/crypto-worker-proxy'
+import { useModalStore } from '@store/modal'
 
 interface BackupExportModalProps {
-  isOpen: boolean;
-  onClose: () => void;
+  isOpen: boolean
+  onClose: () => void
 }
 
-type ExportPhase = 'idle' | 'phrase' | 'creating' | 'uploading' | 'done';
+type ExportPhase = 'idle' | 'phrase' | 'creating' | 'uploading' | 'done'
 
 interface ExportResult {
-  fileName: string;
-  size: number;
-  frameCount: number;
-  records: number;
-  uploaded: boolean;
-  uploadFailure?: 'unverified' | 'failed';
+  fileName: string
+  size: number
+  frameCount: number
+  records: number
+  uploaded: boolean
+  uploadFailure?: 'unverified' | 'failed'
 }
 
 async function acquireRecoveryPhrase(): Promise<string | null> {
-  const encryptedKeysStr = await getEncryptedKeys();
-  if (!encryptedKeysStr) throw new Error('keys_not_found');
+  const encryptedKeysStr = await getEncryptedKeys()
+  if (!encryptedKeysStr) throw new Error('keys_not_found')
 
-  const autoUnlockKey = await getDeviceAutoUnlockKey();
+  const autoUnlockKey = await getDeviceAutoUnlockKey()
   if (autoUnlockKey) {
     try {
-      const phrase = await getRecoveryPhrase(encryptedKeysStr, autoUnlockKey);
-      if (phrase) return phrase;
+      const phrase = await getRecoveryPhrase(encryptedKeysStr, autoUnlockKey)
+      if (phrase) return phrase
     } catch (e) {
-      console.warn('[BackupExport] auto-unlock failed, falling back to password prompt:', e instanceof Error ? e.message : e);
+      console.warn(
+        '[BackupExport] auto-unlock failed, falling back to password prompt:',
+        e instanceof Error ? e.message : e
+      )
     }
   }
 
   return await new Promise<string | null>((resolve, reject) => {
     useModalStore.getState().showPasswordPrompt(async (password) => {
       if (!password) {
-        resolve(null);
-        return;
+        resolve(null)
+        return
       }
       try {
-        resolve(await getRecoveryPhrase(encryptedKeysStr, password));
+        resolve(await getRecoveryPhrase(encryptedKeysStr, password))
       } catch (e) {
-        reject(e);
+        reject(e)
       }
-    });
-  });
+    })
+  })
 }
 
 function classifyUploadFailure(error: unknown): 'unverified' | 'failed' {
-  if (error instanceof ApiError && error.status === 403) return 'unverified';
-  if (error instanceof Error && /SANDBOX_UPLOAD_RESTRICTION/.test(error.message)) return 'unverified';
-  return 'failed';
+  if (error instanceof ApiError && error.status === 403) return 'unverified'
+  if (error instanceof Error && /SANDBOX_UPLOAD_RESTRICTION/.test(error.message))
+    return 'unverified'
+  return 'failed'
 }
 
 export default function BackupExportModal({ isOpen, onClose }: BackupExportModalProps) {
-  const { t } = useTranslation(['modals', 'common']);
+  const { t } = useTranslation(['modals', 'common'])
 
-  const [includeCloud, setIncludeCloud] = useState(false);
-  const [phase, setPhase] = useState<ExportPhase>('idle');
-  const [progress, setProgress] = useState(0);
-  const [error, setError] = useState('');
-  const [result, setResult] = useState<ExportResult | null>(null);
+  const [includeCloud, setIncludeCloud] = useState(false)
+  const [phase, setPhase] = useState<ExportPhase>('idle')
+  const [progress, setProgress] = useState(0)
+  const [error, setError] = useState('')
+  const [result, setResult] = useState<ExportResult | null>(null)
 
-  const isWorking = phase !== 'idle' && phase !== 'done';
+  const isWorking = phase !== 'idle' && phase !== 'done'
 
   useEffect(() => {
     if (isOpen) {
-      setIncludeCloud(false);
-      setPhase('idle');
-      setProgress(0);
-      setError('');
-      setResult(null);
+      setIncludeCloud(false)
+      setPhase('idle')
+      setProgress(0)
+      setError('')
+      setResult(null)
     }
-  }, [isOpen]);
+  }, [isOpen])
 
   const handleCreate = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (isWorking) return;
+    event.preventDefault()
+    if (isWorking) return
 
-    setError('');
-    setProgress(0);
+    setError('')
+    setProgress(0)
 
     try {
-      setPhase('phrase');
-      const phrase = await acquireRecoveryPhrase();
+      setPhase('phrase')
+      const phrase = await acquireRecoveryPhrase()
       if (!phrase) {
-        setPhase('idle');
-        setError(t('modals:backup_export.phrase_required', 'A recovery phrase is required to encrypt the backup.'));
-        return;
+        setPhase('idle')
+        setError(
+          t(
+            'modals:backup_export.phrase_required',
+            'A recovery phrase is required to encrypt the backup.'
+          )
+        )
+        return
       }
 
-      setPhase('creating');
-      const sodium = await getSodium();
-      const crypto = libsodiumBackupCrypto(sodium as unknown as Parameters<typeof libsodiumBackupCrypto>[0]);
-      const codec = libsodiumBackupValueCodec(sodium as unknown as Parameters<typeof libsodiumBackupValueCodec>[0]);
-      const store = await liveBackupStore();
+      setPhase('creating')
+      const sodium = await getSodium()
+      const crypto = libsodiumBackupCrypto(
+        sodium as unknown as Parameters<typeof libsodiumBackupCrypto>[0]
+      )
+      const codec = libsodiumBackupValueCodec(
+        sodium as unknown as Parameters<typeof libsodiumBackupValueCodec>[0]
+      )
+      const store = await liveBackupStore()
 
-      const salt = sodium.randombytes_buf(BACKUP_SALT_BYTES);
-      const key = await deriveBackupKey(normalizeBackupPhrase(phrase), salt);
+      const salt = sodium.randombytes_buf(BACKUP_SALT_BYTES)
+      const key = await deriveBackupKey(normalizeBackupPhrase(phrase), salt)
 
       const report = await createFramedBackup({
         store,
@@ -126,34 +139,40 @@ export default function BackupExportModal({ isOpen, onClose }: BackupExportModal
         crypto,
         codec,
         salt,
-        onProgress: (done, total) => setProgress(total > 0 ? Math.round((done / total) * 100) : 0),
-      });
+        onProgress: (done, total) => setProgress(total > 0 ? Math.round((done / total) * 100) : 0)
+      })
 
-      setPhase('uploading');
-      const fileName = startBackupFileDownload(report.bytes);
+      setPhase('uploading')
+      const fileName = startBackupFileDownload(report.bytes)
 
-      let uploaded = false;
-      let uploadFailure: ExportResult['uploadFailure'];
+      let uploaded = false
+      let uploadFailure: ExportResult['uploadFailure']
       if (includeCloud) {
         try {
-          setProgress(0);
+          setProgress(0)
           await uploadBackupToCloud(report.bytes, {
-            onProgress: (percent) => setProgress(percent),
-          });
-          uploaded = true;
-          toast.success(t('modals:backup_export.upload_success', 'Encrypted copy saved to the cloud.'), { id: 'backup-export-upload' });
+            onProgress: (percent) => setProgress(percent)
+          })
+          uploaded = true
+          toast.success(
+            t('modals:backup_export.upload_success', 'Encrypted copy saved to the cloud.'),
+            { id: 'backup-export-upload' }
+          )
         } catch (uploadError) {
-          console.error('[BackupExport] cloud upload failed:', uploadError);
-          uploadFailure = classifyUploadFailure(uploadError);
+          console.error('[BackupExport] cloud upload failed:', uploadError)
+          uploadFailure = classifyUploadFailure(uploadError)
           toast.error(
             uploadFailure === 'unverified'
               ? t(
                   'modals:backup_export.upload_unverified',
                   'Account not verified yet — verify the device first so cloud backup is allowed. The local file is still saved.'
                 )
-              : t('modals:backup_export.upload_failed', 'Failed to upload to the cloud; the local file is still saved.'),
+              : t(
+                  'modals:backup_export.upload_failed',
+                  'Failed to upload to the cloud; the local file is still saved.'
+                ),
             { id: 'backup-export-upload' }
-          );
+          )
         }
       }
 
@@ -163,24 +182,24 @@ export default function BackupExportModal({ isOpen, onClose }: BackupExportModal
         frameCount: report.frameCount,
         records: report.records,
         uploaded,
-        uploadFailure,
-      });
-      setPhase('done');
+        uploadFailure
+      })
+      setPhase('done')
       toast.success(
         t('modals:backup_export.success', 'Backup created: {{records}} records · {{size}}', {
           records: report.records.toLocaleString('en-US'),
-          size: formatBackupSize(report.size),
+          size: formatBackupSize(report.size)
         }),
         { duration: 5000 }
-      );
+      )
     } catch (e) {
-      console.error('[BackupExport] failed:', e);
-      setPhase('idle');
-      setError(t('modals:backup_export.failed', 'Failed to create the backup.'));
+      console.error('[BackupExport] failed:', e)
+      setPhase('idle')
+      setError(t('modals:backup_export.failed', 'Failed to create the backup.'))
     } finally {
-      setProgress(0);
+      setProgress(0)
     }
-  };
+  }
 
   return (
     <ModalBase
@@ -248,27 +267,39 @@ export default function BackupExportModal({ isOpen, onClose }: BackupExportModal
               aria-label={t('modals:backup_export.title', 'Create Encrypted Backup')}
               className="h-1.5 w-full rounded-full bg-bg-main shadow-neu-concave overflow-hidden"
             >
-              <div className="h-full bg-accent transition-all duration-200" style={{ width: `${progress}%` }} />
+              <div
+                className="h-full bg-accent transition-all duration-200"
+                style={{ width: `${progress}%` }}
+              />
             </div>
             <p className="text-2xs font-mono uppercase tracking-widest text-text-secondary text-center">
               {phase === 'phrase'
                 ? t('modals:backup_export.reading_phrase', 'Reading recovery phrase...')
                 : phase === 'uploading'
                   ? t('modals:backup_export.uploading', 'Uploading to the cloud...')
-                  : t('modals:backup_export.creating', 'Creating archive... {{percent}}%', { percent: progress })}
+                  : t('modals:backup_export.creating', 'Creating archive... {{percent}}%', {
+                      percent: progress
+                    })}
             </p>
           </div>
         )}
 
         {result && (
-          <div data-testid="backup-export-result" className="p-4 rounded-xl bg-bg-main shadow-neu-concave space-y-1">
+          <div
+            data-testid="backup-export-result"
+            className="p-4 rounded-xl bg-bg-main shadow-neu-concave space-y-1"
+          >
             <p className="font-mono text-2xs text-text-secondary break-all">{result.fileName}</p>
             <p className="font-mono text-2xs text-text-secondary">
-              {t('modals:backup_export.result_summary', '{{records}} records · {{frames}} frames · {{size}}', {
-                records: result.records.toLocaleString('en-US'),
-                frames: result.frameCount,
-                size: formatBackupSize(result.size),
-              })}
+              {t(
+                'modals:backup_export.result_summary',
+                '{{records}} records · {{frames}} frames · {{size}}',
+                {
+                  records: result.records.toLocaleString('en-US'),
+                  frames: result.frameCount,
+                  size: formatBackupSize(result.size)
+                }
+              )}
             </p>
             {result.uploaded && (
               <p className="font-mono text-2xs text-accent">
@@ -302,7 +333,9 @@ export default function BackupExportModal({ isOpen, onClose }: BackupExportModal
               hover:brightness-110 transition-all disabled:opacity-50
             "
           >
-            {phase === 'done' ? t('common:actions.close', 'Close') : t('common:actions.cancel', 'Cancel')}
+            {phase === 'done'
+              ? t('common:actions.close', 'Close')
+              : t('common:actions.cancel', 'Cancel')}
           </button>
           <button
             type="submit"
@@ -324,5 +357,5 @@ export default function BackupExportModal({ isOpen, onClose }: BackupExportModal
         </div>
       </form>
     </ModalBase>
-  );
+  )
 }

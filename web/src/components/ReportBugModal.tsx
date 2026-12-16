@@ -1,60 +1,64 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useState } from 'react';
-import { api } from '@lib/api';
-import toast from 'react-hot-toast';
-import {FiAlertCircle, FiCheck} from 'react-icons/fi';
-import ModalBase from './ui/ModalBase';
-import { useTranslation } from 'react-i18next';
-import { apiErrorTranslator, formatApiErrorOr } from '@lib/apiErrorText';
+import { useState } from 'react'
+import { api } from '@lib/api'
+import toast from 'react-hot-toast'
+import { FiAlertCircle, FiCheck } from 'react-icons/fi'
+import ModalBase from './ui/ModalBase'
+import { useTranslation } from 'react-i18next'
+import { apiErrorTranslator, formatApiErrorOr } from '@lib/apiErrorText'
 
 interface Props {
-  onClose: () => void;
+  onClose: () => void
 }
 
 export default function ReportBugModal({ onClose }: Props) {
-  const { t } = useTranslation(['modals', 'common']);
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const { t } = useTranslation(['modals', 'common'])
+  const [title, setTitle] = useState('')
+  const [description, setDescription] = useState('')
+  const [isSubmitting, setIsSubmitting] = useState(false)
 
   const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+    e.preventDefault()
     if (!title.trim() || !description.trim()) {
-        toast.error(t('modals:report.fill_all'));
-        return;
+      toast.error(t('modals:report.fill_all'))
+      return
     }
 
-    setIsSubmitting(true);
-    const toastId = toast.loading(t('modals:report.sending_toast'));
+    setIsSubmitting(true)
+    const toastId = toast.loading(t('modals:report.sending_toast'))
 
     try {
       await api('/api/reports', {
         method: 'POST',
         body: JSON.stringify({ title, description })
-      });
+      })
 
-      toast.success(t('modals:report.success_bug'), { id: toastId });
-      onClose();
+      toast.success(t('modals:report.success_bug'), { id: toastId })
+      onClose()
     } catch (error: unknown) {
-      console.error(error);
-      toast.error(formatApiErrorOr(error, apiErrorTranslator(t), t('modals:report.failed_bug')), { id: toastId });
+      console.error(error)
+      toast.error(formatApiErrorOr(error, apiErrorTranslator(t), t('modals:report.failed_bug')), {
+        id: toastId
+      })
     } finally {
-      setIsSubmitting(false);
+      setIsSubmitting(false)
     }
-  };
+  }
 
   return (
     <ModalBase isOpen={true} onClose={onClose} title={t('modals:report.title_bug')}>
       <form onSubmit={handleSubmit} className="p-4 space-y-4">
         <div className="bg-blue-50 dark:bg-blue-900/20 p-3 rounded-lg flex gap-3 text-sm text-blue-700 dark:text-blue-300">
-            <FiAlertCircle className="flex-shrink-0 mt-0.5 text-lg" />
-            <p>{t('modals:report.desc_bug')}</p>
+          <FiAlertCircle className="flex-shrink-0 mt-0.5 text-lg" />
+          <p>{t('modals:report.desc_bug')}</p>
         </div>
 
         <div>
-          <label htmlFor="bug-summary" className="block text-sm font-medium text-text-primary mb-1">{t('modals:report.summary_label')}</label>
+          <label htmlFor="bug-summary" className="block text-sm font-medium text-text-primary mb-1">
+            {t('modals:report.summary_label')}
+          </label>
           <input
             id="bug-summary"
             name="summary"
@@ -67,9 +71,11 @@ export default function ReportBugModal({ onClose }: Props) {
             maxLength={100}
           />
         </div>
-        
+
         <div>
-          <label htmlFor="bug-details" className="block text-sm font-medium text-text-primary mb-1">{t('modals:report.details_label')}</label>
+          <label htmlFor="bug-details" className="block text-sm font-medium text-text-primary mb-1">
+            {t('modals:report.details_label')}
+          </label>
           <textarea
             id="bug-details"
             name="details"
@@ -82,19 +88,21 @@ export default function ReportBugModal({ onClose }: Props) {
         </div>
 
         <div className="flex justify-end gap-2 pt-2">
-          <button 
-            type="button" 
-            onClick={onClose} 
+          <button
+            type="button"
+            onClick={onClose}
             className="px-4 py-2 rounded-lg text-text-secondary hover:bg-black/5 dark:hover:bg-black/5 dark:hover:bg-black/5 dark:bg-white/5 transition-colors"
           >
             {t('common:actions.cancel')}
           </button>
-          <button 
-            type="submit" 
+          <button
+            type="submit"
             disabled={isSubmitting}
             className="px-4 py-2 rounded-lg bg-red-500 hover:bg-red-600 text-white font-medium shadow-lg shadow-red-500/30 transition-all flex items-center gap-2 disabled:opacity-70 disabled:cursor-not-allowed"
           >
-            {isSubmitting ? t('common:actions.sending') : (
+            {isSubmitting ? (
+              t('common:actions.sending')
+            ) : (
               <>
                 <FiCheck /> {t('modals:report.submit')}
               </>
@@ -103,5 +111,5 @@ export default function ReportBugModal({ onClose }: Props) {
         </div>
       </form>
     </ModalBase>
-  );
+  )
 }

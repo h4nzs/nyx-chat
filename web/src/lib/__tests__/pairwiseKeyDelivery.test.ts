@@ -11,12 +11,16 @@ describe('T2: key delivery wire format', () => {
       encryptedKey: 'sealed-envelope-b64',
       targetDeviceId: 'dev-2',
       senderDeviceKey: 'sender-device-b64',
-      senderPseudonym: 'AAAAAAAAAAAAAAAAAAAAAA',
+      senderPseudonym: 'AAAAAAAAAAAAAAAAAAAAAA'
     }
     expect(fulfillment.encryptedKey).not.toMatch(/^ck_/)
     expect(Object.keys(fulfillment).sort()).toEqual([
-      'conversationId', 'encryptedKey', 'requesterId',
-      'senderDeviceKey', 'senderPseudonym', 'targetDeviceId',
+      'conversationId',
+      'encryptedKey',
+      'requesterId',
+      'senderDeviceKey',
+      'senderPseudonym',
+      'targetDeviceId'
     ])
   })
 
@@ -28,10 +32,13 @@ describe('T2: key delivery wire format', () => {
         targetDeviceId: 'dev-2',
         targetDeviceKey: 'identity-key-b64',
         senderId: 'AAAAAAAAAAAAAAAAAAAAAA',
-        senderDeviceKey: 'sender-device-b64',
-      },
+        senderDeviceKey: 'sender-device-b64'
+      }
     })
-    const parsed = JSON.parse(controlPayload) as { type: string; groupKey?: { key: string; targetDeviceKey?: string } }
+    const parsed = JSON.parse(controlPayload) as {
+      type: string
+      groupKey?: { key: string; targetDeviceKey?: string }
+    }
     expect(parsed.type).toBe('GROUP_KEY')
     expect(parsed.groupKey?.key).toBe('sealed-envelope-b64')
     expect(parsed.groupKey?.targetDeviceKey).toBe('identity-key-b64')

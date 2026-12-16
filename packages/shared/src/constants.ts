@@ -17,4 +17,4 @@ export const LIMITS = {
     FREE: 500 * 1024 * 1024, // 500 MB
     AVATAR: 5 * 1024 * 1024 // 5 MB
   }
-};
+}

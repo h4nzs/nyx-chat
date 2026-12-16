@@ -4,24 +4,24 @@
 import { randomBytes } from 'node:crypto'
 import { openAtRest, sealAtRest } from './atRestSecrets.js'
 
-export const BURNER_TERMINATED_TTL_SECONDS = 86400;
+export const BURNER_TERMINATED_TTL_SECONDS = 86400
 
-export const BURNER_HOST_TTL_SECONDS = 7 * 86400;
+export const BURNER_HOST_TTL_SECONDS = 7 * 86400
 
 export function burnerTerminatedKey(roomId: string): string {
-  return `burner:terminated:${roomId}`;
+  return `burner:terminated:${roomId}`
 }
 
 export function burnerHostKey(roomId: string): string {
-  return `burner:host:${roomId}`;
+  return `burner:host:${roomId}`
 }
 
 export function isValidBurnerRoomId(roomId: unknown): roomId is string {
-  return typeof roomId === 'string' && /^burner_[A-Za-z0-9]{1,64}$/.test(roomId);
+  return typeof roomId === 'string' && /^burner_[A-Za-z0-9]{1,64}$/.test(roomId)
 }
 
 export function newBurnerRoomId(): string {
-  return `burner_${randomBytes(16).toString('hex')}`;
+  return `burner_${randomBytes(16).toString('hex')}`
 }
 
 export interface BurnerHostBundle {
@@ -62,23 +62,24 @@ export async function encodeBurnerHost(bundle: BurnerHostBundle): Promise<string
 
 // A missing or corrupt host row returns null, and every caller must fail closed:
 // a room without a host row may not accept guest actions.
-export async function decodeBurnerHost(sealed: string | null | undefined): Promise<BurnerHostBundle | null> {
+export async function decodeBurnerHost(
+  sealed: string | null | undefined
+): Promise<BurnerHostBundle | null> {
   const raw = await openAtRest(sealed).catch(() => null)
   if (!raw) return null
   try {
     const parsed = JSON.parse(raw) as Partial<BurnerHostBundle>
     if (
-      isBundleString(parsed.userId, BUNDLE_USER_ID_MAX)
-      && isBundleString(parsed.deviceId, BUNDLE_DEVICE_ID_MAX)
-      &&       isBundleString(parsed.pqPk, BUNDLE_KEY_MAX)
+      isBundleString(parsed.userId, BUNDLE_USER_ID_MAX) &&
+      isBundleString(parsed.deviceId, BUNDLE_DEVICE_ID_MAX) &&
+      isBundleString(parsed.pqPk, BUNDLE_KEY_MAX)
     ) {
       return {
         userId: parsed.userId,
         deviceId: parsed.deviceId,
-        pqPk: parsed.pqPk,
+        pqPk: parsed.pqPk
       }
     }
-  } catch {
-  }
+  } catch {}
   return null
 }

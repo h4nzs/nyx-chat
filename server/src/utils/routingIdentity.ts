@@ -14,18 +14,20 @@ export async function routingCandidates(userId: string): Promise<string[]> {
   return [await routingIdentity(userId)]
 }
 
-export async function resolveRoutingUser(stored: string | null | undefined): Promise<string | null> {
+export async function resolveRoutingUser(
+  stored: string | null | undefined
+): Promise<string | null> {
   if (!stored) return null
   return openAtRest(stored)
 }
 
 function readerTagFor(conversationId: string, userId: string): string {
-  return conversationScopedTag(conversationId, userId);
+  return conversationScopedTag(conversationId, userId)
 }
 
 export interface MembershipPrisma extends MembershipLookup {
   userHiddenConversation: MembershipLookup['userHiddenConversation'] & {
-    update(args: { where: { id: string }; data: Record<string, unknown> }): Promise<unknown>;
+    update(args: { where: { id: string }; data: Record<string, unknown> }): Promise<unknown>
     create(args: {
       data: {
         userId: string
@@ -35,44 +37,44 @@ export interface MembershipPrisma extends MembershipLookup {
         readerTag: string
         verifiedByTarget?: boolean
         expiresAt: Date
-      };
-    }): Promise<unknown>;
-    deleteMany(args: { where: Record<string, unknown> }): Promise<{ count: number }>;
-  };
+      }
+    }): Promise<unknown>
+    deleteMany(args: { where: Record<string, unknown> }): Promise<{ count: number }>
+  }
 }
 
 export interface MembershipLookup {
   userHiddenConversation: {
     findFirst(args: {
-      where: Record<string, unknown>;
-      select: { id?: boolean; tokenHash?: boolean; tokenEpoch?: boolean; expiresAt?: boolean };
-    }): Promise<{ id?: string; tokenHash?: string; tokenEpoch?: number; expiresAt?: Date } | null>;
-  };
+      where: Record<string, unknown>
+      select: { id?: boolean; tokenHash?: boolean; tokenEpoch?: boolean; expiresAt?: boolean }
+    }): Promise<{ id?: string; tokenHash?: string; tokenEpoch?: number; expiresAt?: Date } | null>
+  }
 }
 
 export interface MembershipBatchPrisma extends MembershipPrisma {
   userHiddenConversation: MembershipPrisma['userHiddenConversation'] & {
     findMany(args: {
-      where: Record<string, unknown>;
-      select: { id: true; userId: true; tokenHash: true };
-    }): Promise<Array<{ id: string; userId: string | null; tokenHash: string }>>;
+      where: Record<string, unknown>
+      select: { id: true; userId: true; tokenHash: true }
+    }): Promise<Array<{ id: string; userId: string | null; tokenHash: string }>>
     createMany(args: {
       data: Array<{
-        userId: string;
-        conversationId: string;
-        tokenHash: string;
-        tokenEpoch: number;
-        readerTag: string;
-        verifiedByTarget?: boolean;
-        expiresAt: Date;
-      }>;
-      skipDuplicates?: boolean;
-    }): Promise<{ count: number }>;
+        userId: string
+        conversationId: string
+        tokenHash: string
+        tokenEpoch: number
+        readerTag: string
+        verifiedByTarget?: boolean
+        expiresAt: Date
+      }>
+      skipDuplicates?: boolean
+    }): Promise<{ count: number }>
     updateMany(args: {
-      where: { id: { in: string[] } };
-      data: { expiresAt: Date };
-    }): Promise<{ count: number }>;
-  };
+      where: { id: { in: string[] } }
+      data: { expiresAt: Date }
+    }): Promise<{ count: number }>
+  }
 }
 
 export interface MembershipTokenEnrollDb {
@@ -100,24 +102,29 @@ export interface MembershipTokenEnrollDb {
 
 export async function membershipTokenEpoch(
   prisma: MembershipTokenEnrollDb,
-  input: { userId: string; conversationId: string },
+  input: { userId: string; conversationId: string }
 ): Promise<{ tokenEpoch: number } | null> {
   const candidates = await routingCandidates(input.userId)
   const existing = await prisma.userHiddenConversation.findFirst({
     where: { conversationId: input.conversationId, userId: { in: candidates } },
-    select: { id: true, tokenEpoch: true },
+    select: { id: true, tokenEpoch: true }
   })
   return existing ? { tokenEpoch: existing.tokenEpoch } : null
 }
 
 export async function enrollMembershipToken(
   prisma: MembershipTokenEnrollDb,
-  input: { userId: string; conversationId: string; token: string },
+  input: { userId: string; conversationId: string; token: string }
 ): Promise<{ tokenEpoch: number; isGroup: boolean; verified: boolean } | null> {
   const candidates = await routingCandidates(input.userId)
   const existing = await prisma.userHiddenConversation.findFirst({
     where: { conversationId: input.conversationId, userId: { in: candidates } },
-    select: { id: true, tokenEpoch: true, tokenHash: true, conversation: { select: { groupState: { select: { conversationId: true } } } } },
+    select: {
+      id: true,
+      tokenEpoch: true,
+      tokenHash: true,
+      conversation: { select: { groupState: { select: { conversationId: true } } } }
+    }
   })
   if (!existing?.id) return null
   const isGroup = existing.conversation?.groupState != null
@@ -130,7 +137,7 @@ export async function enrollMembershipToken(
     }
     await prisma.userHiddenConversation.update({
       where: { id: existing.id },
-      data: { verifiedByTarget: true },
+      data: { verifiedByTarget: true }
     })
     return { tokenEpoch: existing.tokenEpoch, isGroup: true, verified: true }
   }
@@ -140,8 +147,8 @@ export async function enrollMembershipToken(
     data: {
       tokenHash: hashGroupToken(input.token),
       expiresAt: memberTokenExpiry(),
-      verifiedByTarget: true,
-    },
+      verifiedByTarget: true
+    }
   })
   return { tokenEpoch: existing.tokenEpoch, isGroup: false, verified: true }
 }
@@ -153,23 +160,23 @@ export interface MembershipRevokeDb {
       where: {
         userId: { in: string[] }
         conversation: { groupState: { is: null } }
-      };
-      data: { tokenEpoch: { increment: number } };
-    }): Promise<{ count: number }>;
-  };
+      }
+      data: { tokenEpoch: { increment: number } }
+    }): Promise<{ count: number }>
+  }
 }
 
 export async function revokeConversationTokens(
   prisma: MembershipRevokeDb,
-  userId: string,
+  userId: string
 ): Promise<number> {
   const candidates = await routingCandidates(userId)
   const result = await prisma.userHiddenConversation.updateMany({
     where: {
       userId: { in: candidates },
-      conversation: { groupState: { is: null } },
+      conversation: { groupState: { is: null } }
     },
-    data: { tokenEpoch: { increment: 1 } },
+    data: { tokenEpoch: { increment: 1 } }
   })
   return result.count
 }
@@ -190,7 +197,7 @@ export async function upsertMembership(
   const candidates = await routingCandidates(input.userId)
   const existing = await prisma.userHiddenConversation.findFirst({
     where: { conversationId: input.conversationId, userId: { in: candidates } },
-    select: { id: true, tokenHash: true },
+    select: { id: true, tokenHash: true }
   })
 
   const tokenHash = hashGroupToken(input.token)
@@ -202,7 +209,7 @@ export async function upsertMembership(
       if (existing.tokenHash === tokenHash) {
         await prisma.userHiddenConversation.update({
           where: { id: existing.id },
-          data: { expiresAt, readerTag: readerTagFor(input.conversationId, input.userId) },
+          data: { expiresAt, readerTag: readerTagFor(input.conversationId, input.userId) }
         })
       }
       return
@@ -214,8 +221,8 @@ export async function upsertMembership(
         tokenEpoch,
         expiresAt,
         readerTag: readerTagFor(input.conversationId, input.userId),
-        ...(input.verifiedByTarget === true ? { verifiedByTarget: true } : {}),
-      },
+        ...(input.verifiedByTarget === true ? { verifiedByTarget: true } : {})
+      }
     })
     return
   }
@@ -228,8 +235,8 @@ export async function upsertMembership(
       tokenEpoch,
       readerTag: readerTagFor(input.conversationId, input.userId),
       verifiedByTarget: input.verifiedByTarget === true,
-      expiresAt,
-    },
+      expiresAt
+    }
   })
 }
 
@@ -241,19 +248,21 @@ export async function upsertMemberships(
 ): Promise<{ created: number; extended: number; updated: number; skipped: number }> {
   const expiresAt = options.expiresAt ?? memberTokenExpiry()
   const unique = new Map(inputs.map((input) => [input.userId, input]))
-  const prepared = await Promise.all(Array.from(unique.values()).map(async (input) => ({
-    ...input,
-    candidates: await routingCandidates(input.userId),
-    tokenHash: hashGroupToken(input.token),
-  })))
+  const prepared = await Promise.all(
+    Array.from(unique.values()).map(async (input) => ({
+      ...input,
+      candidates: await routingCandidates(input.userId),
+      tokenHash: hashGroupToken(input.token)
+    }))
+  )
   if (prepared.length === 0) return { created: 0, extended: 0, updated: 0, skipped: 0 }
 
   const existing = await prisma.userHiddenConversation.findMany({
     where: {
       conversationId,
-      userId: { in: prepared.flatMap((item) => item.candidates) },
+      userId: { in: prepared.flatMap((item) => item.candidates) }
     },
-    select: { id: true, userId: true, tokenHash: true },
+    select: { id: true, userId: true, tokenHash: true }
   })
   const byRoutingId = new Map<string, { id: string; tokenHash: string }>()
   for (const row of existing) {
@@ -261,11 +270,17 @@ export async function upsertMemberships(
   }
 
   const toCreate: Array<{
-    userId: string; conversationId: string; tokenHash: string; tokenEpoch: number;
-    readerTag: string; verifiedByTarget: boolean; expiresAt: Date;
+    userId: string
+    conversationId: string
+    tokenHash: string
+    tokenEpoch: number
+    readerTag: string
+    verifiedByTarget: boolean
+    expiresAt: Date
   }> = []
   const extendIds: string[] = []
-  const toRotate: Array<{ id: string; tokenHash: string; tokenEpoch: number; readerTag: string }> = []
+  const toRotate: Array<{ id: string; tokenHash: string; tokenEpoch: number; readerTag: string }> =
+    []
   let skipped = 0
 
   for (const item of prepared) {
@@ -278,7 +293,7 @@ export async function upsertMemberships(
         tokenEpoch: item.tokenEpoch ?? 0,
         readerTag: readerTagFor(conversationId, item.userId),
         verifiedByTarget: item.verifiedByTarget === true,
-        expiresAt,
+        expiresAt
       })
       continue
     }
@@ -291,7 +306,7 @@ export async function upsertMemberships(
       id: row.id,
       tokenHash: item.tokenHash,
       tokenEpoch: item.tokenEpoch ?? 0,
-      readerTag: readerTagFor(conversationId, item.userId),
+      readerTag: readerTagFor(conversationId, item.userId)
     })
   }
 
@@ -301,7 +316,7 @@ export async function upsertMemberships(
   if (extendIds.length > 0) {
     await prisma.userHiddenConversation.updateMany({
       where: { id: { in: extendIds } },
-      data: { expiresAt },
+      data: { expiresAt }
     })
   }
   for (const row of toRotate) {
@@ -311,8 +326,8 @@ export async function upsertMemberships(
         tokenHash: row.tokenHash,
         tokenEpoch: row.tokenEpoch,
         expiresAt,
-        readerTag: row.readerTag,
-      },
+        readerTag: row.readerTag
+      }
     })
   }
 
@@ -322,10 +337,10 @@ export async function upsertMemberships(
 export interface ConversationMembershipLookup {
   userHiddenConversation: {
     findMany(args: {
-      where: Record<string, unknown>;
-      select: { userId?: boolean };
-    }): Promise<Array<{ userId?: string | null }>>;
-  };
+      where: Record<string, unknown>
+      select: { userId?: boolean }
+    }): Promise<Array<{ userId?: string | null }>>
+  }
 }
 
 export async function filterConversationMembers(
@@ -334,35 +349,39 @@ export async function filterConversationMembers(
   userIds: unknown[],
   options: { verifiedOnly?: boolean } = {}
 ): Promise<string[]> {
-  const wanted = Array.from(new Set(
-    userIds.filter((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 64)
-  ));
-  if (wanted.length === 0) return [];
+  const wanted = Array.from(
+    new Set(
+      userIds.filter(
+        (id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 64
+      )
+    )
+  )
+  if (wanted.length === 0) return []
 
-  const candidateToUser = new Map<string, string>();
+  const candidateToUser = new Map<string, string>()
   for (const userId of wanted) {
     for (const candidate of await routingCandidates(userId)) {
-      candidateToUser.set(candidate, userId);
+      candidateToUser.set(candidate, userId)
     }
   }
-  if (candidateToUser.size === 0) return [];
+  if (candidateToUser.size === 0) return []
 
   const rows = await prisma.userHiddenConversation.findMany({
     where: {
       conversationId,
       userId: { in: Array.from(candidateToUser.keys()) },
-      ...(options.verifiedOnly === true ? { verifiedByTarget: true } : {}),
+      ...(options.verifiedOnly === true ? { verifiedByTarget: true } : {})
     },
-    select: { userId: true },
-  });
+    select: { userId: true }
+  })
 
-  const allowed = new Set<string>();
+  const allowed = new Set<string>()
   for (const row of rows) {
-    if (typeof row.userId !== 'string') continue;
-    const userId = candidateToUser.get(row.userId) ?? await resolveRoutingUser(row.userId);
-    if (userId && wanted.includes(userId)) allowed.add(userId);
+    if (typeof row.userId !== 'string') continue
+    const userId = candidateToUser.get(row.userId) ?? (await resolveRoutingUser(row.userId))
+    if (userId && wanted.includes(userId)) allowed.add(userId)
   }
-  return wanted.filter((userId) => allowed.has(userId));
+  return wanted.filter((userId) => allowed.has(userId))
 }
 
 export async function findMembership(
@@ -373,9 +392,7 @@ export async function findMembership(
   const candidates = await routingCandidates(input.userId)
   const row = await prisma.userHiddenConversation.findFirst({
     where: { userId: { in: candidates }, conversationId: input.conversationId },
-    select: options?.requireFresh
-      ? { id: true, tokenEpoch: true, expiresAt: true }
-      : { id: true },
+    select: options?.requireFresh ? { id: true, tokenEpoch: true, expiresAt: true } : { id: true }
   })
   if (row === null) return false
   if (!options?.requireFresh) return true
@@ -394,11 +411,15 @@ export const blockedUserTag = routingIdentity
 
 // No FK to User: account deletion must delete these sealed rows explicitly.
 export interface SealedOwnedRowsPrisma {
-  userHiddenConversation: { deleteMany(args: { where: Record<string, unknown> }): Promise<{ count: number }> };
-  story: { deleteMany(args: { where: Record<string, unknown> }): Promise<{ count: number }> };
-  blockedUser: { deleteMany(args: { where: Record<string, unknown> }): Promise<{ count: number }> };
-  report: { deleteMany(args: { where: Record<string, unknown> }): Promise<{ count: number }> };
-  messageRequest: { deleteMany(args: { where: Record<string, unknown> }): Promise<{ count: number }> };
+  userHiddenConversation: {
+    deleteMany(args: { where: Record<string, unknown> }): Promise<{ count: number }>
+  }
+  story: { deleteMany(args: { where: Record<string, unknown> }): Promise<{ count: number }> }
+  blockedUser: { deleteMany(args: { where: Record<string, unknown> }): Promise<{ count: number }> }
+  report: { deleteMany(args: { where: Record<string, unknown> }): Promise<{ count: number }> }
+  messageRequest: {
+    deleteMany(args: { where: Record<string, unknown> }): Promise<{ count: number }>
+  }
 }
 
 export async function purgeSealedUserRows(
@@ -409,11 +430,11 @@ export async function purgeSealedUserRows(
   await prisma.userHiddenConversation.deleteMany({ where: { userId: { in: candidates } } })
   await prisma.story.deleteMany({ where: { authorTag: { in: candidates } } })
   await prisma.blockedUser.deleteMany({
-    where: { OR: [{ blockerTag: { in: candidates } }, { blockedTag: { in: candidates } }] },
+    where: { OR: [{ blockerTag: { in: candidates } }, { blockedTag: { in: candidates } }] }
   })
   // Reports naming the user go too: a sealed pair left after deletion breaks the promise.
   await prisma.report.deleteMany({
-    where: { OR: [{ reporterSealed: { in: candidates } }, { reportedSealed: { in: candidates } }] },
+    where: { OR: [{ reporterSealed: { in: candidates } }, { reportedSealed: { in: candidates } }] }
   })
   await prisma.messageRequest.deleteMany({ where: { userId: { in: candidates } } })
 }
@@ -424,7 +445,7 @@ export async function deleteMembership(
 ): Promise<number> {
   const candidates = await routingCandidates(input.userId)
   const result = await prisma.userHiddenConversation.deleteMany({
-    where: { userId: { in: candidates }, conversationId: input.conversationId },
+    where: { userId: { in: candidates }, conversationId: input.conversationId }
   })
   return result.count
 }

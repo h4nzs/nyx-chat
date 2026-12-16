@@ -7,5 +7,5 @@ export function isPushSupported(): boolean {
     typeof navigator !== 'undefined' &&
     'serviceWorker' in navigator &&
     'PushManager' in window
-  );
+  )
 }

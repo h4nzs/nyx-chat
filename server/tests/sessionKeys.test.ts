@@ -22,10 +22,15 @@ test('relaySessionKeys maps the blind relay payload to a DB record', async () =>
   const encryptedKey = Buffer.from('session-key-bytes').toString('base64url')
   const initCipher = Buffer.from('init-cipher-bytes').toString('base64url')
 
-  const result = await relaySessionKeys('conv-1', 'sess-1', [
-    { deviceId: 'dev-1', encryptedKey, isInitiator: true, initiatorCiphertexts: initCipher },
-    { deviceId: 'dev-2', encryptedKey }
-  ], fake)
+  const result = await relaySessionKeys(
+    'conv-1',
+    'sess-1',
+    [
+      { deviceId: 'dev-1', encryptedKey, isInitiator: true, initiatorCiphertexts: initCipher },
+      { deviceId: 'dev-2', encryptedKey }
+    ],
+    fake
+  )
 
   assert.deepEqual(result, { sessionId: 'sess-1' })
   assert.equal(calls.length, 1)

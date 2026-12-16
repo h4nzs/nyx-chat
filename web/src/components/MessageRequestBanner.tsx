@@ -1,11 +1,17 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { FiShield } from 'react-icons/fi';
-import { useTranslation } from 'react-i18next';
+import { FiShield } from 'react-icons/fi'
+import { useTranslation } from 'react-i18next'
 
-const MessageRequestBanner = ({ onAccept, onDecline }: { onAccept: () => void; onDecline: () => void }) => {
-  const { t } = useTranslation(['chat']);
+const MessageRequestBanner = ({
+  onAccept,
+  onDecline
+}: {
+  onAccept: () => void
+  onDecline: () => void
+}) => {
+  const { t } = useTranslation(['chat'])
   return (
     <div className="bg-accent/10 border-y border-accent/20 px-4 py-3 text-accent">
       <div className="flex items-start gap-3">
@@ -32,7 +38,7 @@ const MessageRequestBanner = ({ onAccept, onDecline }: { onAccept: () => void; o
         </div>
       </div>
     </div>
-  );
-};
+  )
+}
 
-export default MessageRequestBanner;
+export default MessageRequestBanner

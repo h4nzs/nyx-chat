@@ -2,85 +2,85 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Loopback listener, not an Express route: nginx proxies every path to the API.
-import { createServer, type Server } from 'node:http';
-import { renderMetricsText } from './metrics.js';
+import { createServer, type Server } from 'node:http'
+import { renderMetricsText } from './metrics.js'
 
-let metricsServer: Server | null = null;
+let metricsServer: Server | null = null
 
 export function metricsHost(env: NodeJS.ProcessEnv = process.env): string {
-  return env.METRICS_HOST || '127.0.0.1';
+  return env.METRICS_HOST || '127.0.0.1'
 }
 
 export function metricsPort(env: NodeJS.ProcessEnv = process.env): number {
-  const raw = env.METRICS_PORT;
-  if (raw === undefined) return 9464;
-  const parsed = Number.parseInt(raw, 10);
-  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 9464;
+  const raw = env.METRICS_PORT
+  if (raw === undefined) return 9464
+  const parsed = Number.parseInt(raw, 10)
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 9464
 }
 
 export function metricsInstance(env: NodeJS.ProcessEnv = process.env): number {
-  const raw = env.NODE_APP_INSTANCE;
-  if (raw === undefined || raw === '') return 0;
-  const instance = Number.parseInt(raw, 10);
+  const raw = env.NODE_APP_INSTANCE
+  if (raw === undefined || raw === '') return 0
+  const instance = Number.parseInt(raw, 10)
   if (!Number.isInteger(instance) || instance < 0 || instance > 255) {
-    console.warn(`[Metrics] invalid NODE_APP_INSTANCE (${raw}); using worker 0 port.`);
-    return 0;
+    console.warn(`[Metrics] invalid NODE_APP_INSTANCE (${raw}); using worker 0 port.`)
+    return 0
   }
-  return instance;
+  return instance
 }
 
 // Stride 10 keeps API workers clear of sidecar (9465) and KT (9468-9469).
-const METRICS_WORKER_STRIDE = 10;
+const METRICS_WORKER_STRIDE = 10
 
 export function metricsPortFor(env: NodeJS.ProcessEnv = process.env): number {
-  const base = metricsPort(env);
-  if (base === 0) return 0;
-  const port = base + metricsInstance(env) * METRICS_WORKER_STRIDE;
+  const base = metricsPort(env)
+  if (base === 0) return 0
+  const port = base + metricsInstance(env) * METRICS_WORKER_STRIDE
   if (port > 65535) {
-    console.warn(`[Metrics] Port ${port} is out of range; using ${base}.`);
-    return base;
+    console.warn(`[Metrics] Port ${port} is out of range; using ${base}.`)
+    return base
   }
-  return port;
+  return port
 }
 
 export function startMetricsServer(options: { env?: NodeJS.ProcessEnv } = {}): Server | null {
-  const env = options.env ?? process.env;
-  const port = metricsPortFor(env);
+  const env = options.env ?? process.env
+  const port = metricsPortFor(env)
   if (port === 0) {
-    console.log('[Metrics] Exporter disabled (METRICS_PORT=0).');
-    return null;
+    console.log('[Metrics] Exporter disabled (METRICS_PORT=0).')
+    return null
   }
 
-  const host = metricsHost(env);
+  const host = metricsHost(env)
   metricsServer = createServer((req, res) => {
     if (req.method !== 'GET' || (req.url || '').split('?')[0] !== '/metrics') {
-      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
-      res.end('not found\n');
-      return;
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' })
+      res.end('not found\n')
+      return
     }
-    const body = renderMetricsText();
+    const body = renderMetricsText()
     res.writeHead(200, {
       'Content-Type': 'text/plain; version=0.0.4; charset=utf-8',
       'Cache-Control': 'no-store',
-      'Content-Length': Buffer.byteLength(body),
-    });
-    res.end(body);
-  });
+      'Content-Length': Buffer.byteLength(body)
+    })
+    res.end(body)
+  })
 
   metricsServer.on('error', (err) => {
-    console.error('[Metrics] Exporter failed to start:', err);
-  });
+    console.error('[Metrics] Exporter failed to start:', err)
+  })
 
   metricsServer.listen(port, host, () => {
-    console.log(`📊 Metrics exporter (loopback) at http://${host}:${port}/metrics`);
-  });
+    console.log(`📊 Metrics exporter (loopback) at http://${host}:${port}/metrics`)
+  })
 
-  metricsServer.unref();
+  metricsServer.unref()
 
-  return metricsServer;
+  return metricsServer
 }
 
 export function stopMetricsServer(): void {
-  metricsServer?.close();
-  metricsServer = null;
+  metricsServer?.close()
+  metricsServer = null
 }

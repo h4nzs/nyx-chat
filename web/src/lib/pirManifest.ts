@@ -7,9 +7,9 @@ import {
   mlDsaVerify,
   parsePirManifest,
   pirManifestMessage,
-  type PirManifest,
-} from '@nyx/shared';
-import { ohttpEnabled, ohttpFetch, type OhttpHttpResult } from './ohttpClient';
+  type PirManifest
+} from '@nyx/shared'
+import { ohttpEnabled, ohttpFetch, type OhttpHttpResult } from './ohttpClient'
 
 export type PirErrorCode =
   | 'PIR_DISABLED'
@@ -21,139 +21,139 @@ export type PirErrorCode =
   | 'PIR_MANIFEST_INVALID'
   | 'PIR_DESYNC'
   | 'PIR_ROLLBACK'
-  | 'PIR_TAMPERED';
+  | 'PIR_TAMPERED'
 
 export class PirError extends Error {
   constructor(
     readonly code: PirErrorCode,
-    message?: string,
+    message?: string
   ) {
-    super(message ?? code);
-    this.name = 'PirError';
+    super(message ?? code)
+    this.name = 'PirError'
   }
 }
 
 export interface PirClientServer {
-  id: string;
-  relayUrl?: string;
-  publicKey: Uint8Array;
+  id: string
+  relayUrl?: string
+  publicKey: Uint8Array
 }
 
 export interface PirClientConfig {
-  servers: [PirClientServer, PirClientServer];
+  servers: [PirClientServer, PirClientServer]
 }
 
 export interface PirSummary {
-  suite: string;
-  shardCount: number;
-  epoch: number;
+  suite: string
+  shardCount: number
+  epoch: number
 }
 
-const SERVER_ID = /^[a-z0-9_-]{1,16}$/;
-const EPOCH_PREFIX = 'nyx_pir_epoch:';
+const SERVER_ID = /^[a-z0-9_-]{1,16}$/
+const EPOCH_PREFIX = 'nyx_pir_epoch:'
 
 function decodeBase64Url(value: unknown, label: string): Uint8Array {
   if (typeof value !== 'string' || !/^[A-Za-z0-9_-]+$/.test(value)) {
-    throw new PirError('PIR_CONFIG_INVALID', `${label} is not base64url`);
+    throw new PirError('PIR_CONFIG_INVALID', `${label} is not base64url`)
   }
-  const padded = value.replace(/-/g, '+').replace(/_/g, '/');
-  const binary = atob(padded.padEnd(Math.ceil(padded.length / 4) * 4, '='));
-  const bytes = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
-  return bytes;
+  const padded = value.replace(/-/g, '+').replace(/_/g, '/')
+  const binary = atob(padded.padEnd(Math.ceil(padded.length / 4) * 4, '='))
+  const bytes = new Uint8Array(binary.length)
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index)
+  return bytes
 }
 
 function parseJsonEnv(raw: string | undefined, label: string): Record<string, unknown> {
   if (!raw || raw.trim() === '') {
-    throw new PirError('PIR_CONFIG_INVALID', `${label} is empty`);
+    throw new PirError('PIR_CONFIG_INVALID', `${label} is empty`)
   }
-  let parsed: unknown;
+  let parsed: unknown
   try {
-    parsed = JSON.parse(raw);
+    parsed = JSON.parse(raw)
   } catch {
-    throw new PirError('PIR_CONFIG_INVALID', `${label} is not JSON`);
+    throw new PirError('PIR_CONFIG_INVALID', `${label} is not JSON`)
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new PirError('PIR_CONFIG_INVALID', `${label} must be a JSON object`);
+    throw new PirError('PIR_CONFIG_INVALID', `${label} must be a JSON object`)
   }
-  return parsed as Record<string, unknown>;
+  return parsed as Record<string, unknown>
 }
 
 export function loadPirClientConfig(
-  env: Record<string, string | undefined> = import.meta.env as Record<string, string | undefined>,
+  env: Record<string, string | undefined> = import.meta.env as Record<string, string | undefined>
 ): PirClientConfig {
-  const keys = parseJsonEnv(env.VITE_PIR_MANIFEST_KEYS, 'VITE_PIR_MANIFEST_KEYS');
+  const keys = parseJsonEnv(env.VITE_PIR_MANIFEST_KEYS, 'VITE_PIR_MANIFEST_KEYS')
   const relays = env.VITE_PIR_RELAYS?.trim()
     ? parseJsonEnv(env.VITE_PIR_RELAYS, 'VITE_PIR_RELAYS')
-    : {};
+    : {}
 
   const servers = Object.entries(keys).map(([id, value]) => {
     if (!SERVER_ID.test(id)) {
-      throw new PirError('PIR_CONFIG_INVALID', `server id ${id} is invalid`);
+      throw new PirError('PIR_CONFIG_INVALID', `server id ${id} is invalid`)
     }
-    const publicKey = decodeBase64Url(value, `key ${id}`);
-    const relay = relays[id];
+    const publicKey = decodeBase64Url(value, `key ${id}`)
+    const relay = relays[id]
     return {
       id,
       publicKey,
-      ...(typeof relay === 'string' && relay.trim() ? { relayUrl: relay.trim() } : {}),
-    };
-  });
+      ...(typeof relay === 'string' && relay.trim() ? { relayUrl: relay.trim() } : {})
+    }
+  })
 
   if (servers.length !== 2) {
-    throw new PirError('PIR_CONFIG_INVALID', 'PIR needs exactly two manifest keys');
+    throw new PirError('PIR_CONFIG_INVALID', 'PIR needs exactly two manifest keys')
   }
-  return { servers: [servers[0]!, servers[1]!] };
+  return { servers: [servers[0]!, servers[1]!] }
 }
 
-let cachedConfig: PirClientConfig | null = null;
+let cachedConfig: PirClientConfig | null = null
 
 export function pirClientConfig(): PirClientConfig {
-  cachedConfig ??= loadPirClientConfig();
-  return cachedConfig;
+  cachedConfig ??= loadPirClientConfig()
+  return cachedConfig
 }
 
 function manifestUrl(serverId: string, shard?: number): string {
-  const base = `/api/pir/${serverId}/manifest`;
-  return shard === undefined ? base : `${base}?shard=${shard}`;
+  const base = `/api/pir/${serverId}/manifest`
+  return shard === undefined ? base : `${base}?shard=${shard}`
 }
 
 function ok(result: OhttpHttpResult): boolean {
-  return result.status >= 200 && result.status < 300;
+  return result.status >= 200 && result.status < 300
 }
 
 function decodeJson(result: OhttpHttpResult, label: string): unknown {
   try {
-    return JSON.parse(new TextDecoder().decode(result.body)) as unknown;
+    return JSON.parse(new TextDecoder().decode(result.body)) as unknown
   } catch {
-    throw new PirError('PIR_MANIFEST_INVALID', `${label} is not JSON`);
+    throw new PirError('PIR_MANIFEST_INVALID', `${label} is not JSON`)
   }
 }
 
 async function pirFetch(path: string, relayUrl: string | undefined): Promise<OhttpHttpResult> {
-  if (!ohttpEnabled()) throw new PirError('PIR_REQUIRES_OHTTP');
+  if (!ohttpEnabled()) throw new PirError('PIR_REQUIRES_OHTTP')
   return ohttpFetch(path, {
     method: 'GET',
     headers: [['accept', 'application/json']],
-    ...(relayUrl ? { relayUrl } : {}),
-  });
+    ...(relayUrl ? { relayUrl } : {})
+  })
 }
 
 export async function fetchPirSummary(server: PirClientServer): Promise<PirSummary> {
-  let response: OhttpHttpResult;
+  let response: OhttpHttpResult
   try {
-    response = await pirFetch(manifestUrl(server.id), server.relayUrl);
+    response = await pirFetch(manifestUrl(server.id), server.relayUrl)
   } catch (error) {
-    if (error instanceof PirError) throw error;
-    const cause = error instanceof Error ? error.message : String(error);
-    throw new PirError('PIR_UNAVAILABLE', `summary manifest is unreachable: ${cause}`);
+    if (error instanceof PirError) throw error
+    const cause = error instanceof Error ? error.message : String(error)
+    throw new PirError('PIR_UNAVAILABLE', `summary manifest is unreachable: ${cause}`)
   }
-  if (!ok(response)) throw new PirError('PIR_UNAVAILABLE', `manifest HTTP ${response.status}`);
-  const parsed = decodeJson(response, 'summary');
+  if (!ok(response)) throw new PirError('PIR_UNAVAILABLE', `manifest HTTP ${response.status}`)
+  const parsed = decodeJson(response, 'summary')
   if (!parsed || typeof parsed !== 'object') {
-    throw new PirError('PIR_MANIFEST_INVALID', 'summary is not an object');
+    throw new PirError('PIR_MANIFEST_INVALID', 'summary is not an object')
   }
-  const body = parsed as { suite?: unknown; shardCount?: unknown; epoch?: unknown };
+  const body = parsed as { suite?: unknown; shardCount?: unknown; epoch?: unknown }
   if (
     body.suite !== PIR_SUITE ||
     !Number.isSafeInteger(body.shardCount) ||
@@ -161,83 +161,82 @@ export async function fetchPirSummary(server: PirClientServer): Promise<PirSumma
     !Number.isSafeInteger(body.epoch) ||
     (body.epoch as number) <= 0
   ) {
-    throw new PirError('PIR_MANIFEST_INVALID', 'manifest summary is invalid');
+    throw new PirError('PIR_MANIFEST_INVALID', 'manifest summary is invalid')
   }
   return {
     suite: PIR_SUITE,
     shardCount: body.shardCount as number,
-    epoch: body.epoch as number,
-  };
+    epoch: body.epoch as number
+  }
 }
 
 export interface SignedPirManifest {
-  manifest: PirManifest;
-  signature: string;
+  manifest: PirManifest
+  signature: string
 }
 
 export async function fetchPirManifest(
   server: PirClientServer,
-  shard: number,
+  shard: number
 ): Promise<SignedPirManifest> {
-  let response: OhttpHttpResult;
+  let response: OhttpHttpResult
   try {
-    response = await pirFetch(manifestUrl(server.id, shard), server.relayUrl);
+    response = await pirFetch(manifestUrl(server.id, shard), server.relayUrl)
   } catch (error) {
-    if (error instanceof PirError) throw error;
-    throw new PirError('PIR_UNAVAILABLE', 'manifest is unreachable');
+    if (error instanceof PirError) throw error
+    throw new PirError('PIR_UNAVAILABLE', 'manifest is unreachable')
   }
-  if (!ok(response)) throw new PirError('PIR_UNAVAILABLE', `manifest HTTP ${response.status}`);
+  if (!ok(response)) throw new PirError('PIR_UNAVAILABLE', `manifest HTTP ${response.status}`)
 
-  const parsedPayload = decodeJson(response, 'manifest');
+  const parsedPayload = decodeJson(response, 'manifest')
   if (!parsedPayload || typeof parsedPayload !== 'object') {
-    throw new PirError('PIR_MANIFEST_INVALID', 'manifest is not an object');
+    throw new PirError('PIR_MANIFEST_INVALID', 'manifest is not an object')
   }
-  const payload = parsedPayload as { manifest?: unknown; signature?: unknown };
-  const manifest = parsePirManifest(payload.manifest);
+  const payload = parsedPayload as { manifest?: unknown; signature?: unknown }
+  const manifest = parsePirManifest(payload.manifest)
   if (manifest.shard !== shard) {
-    throw new PirError('PIR_MANIFEST_INVALID', 'manifest for another shard');
+    throw new PirError('PIR_MANIFEST_INVALID', 'manifest for another shard')
   }
-  const signature = typeof payload.signature === 'string' ? payload.signature : '';
+  const signature = typeof payload.signature === 'string' ? payload.signature : ''
   if (signature === '') {
-    throw new PirError('PIR_MANIFEST_INVALID', 'manifest signature is empty');
+    throw new PirError('PIR_MANIFEST_INVALID', 'manifest signature is empty')
   }
-  const signatureBytes = decodeBase64Url(signature, 'manifest signature');
-  let valid = false;
+  const signatureBytes = decodeBase64Url(signature, 'manifest signature')
+  let valid = false
   try {
     valid = mlDsaVerify(
       signatureBytes,
       pirManifestMessage(manifest),
       server.publicKey,
-      PIR_MANIFEST_DOMAIN,
-    );
+      PIR_MANIFEST_DOMAIN
+    )
   } catch {
-    valid = false;
+    valid = false
   }
-  if (!valid) throw new PirError('PIR_MANIFEST_INVALID', `signature ${server.id} is invalid`);
-  return { manifest, signature };
+  if (!valid) throw new PirError('PIR_MANIFEST_INVALID', `signature ${server.id} is invalid`)
+  return { manifest, signature }
 }
 
 export function checkPirEpoch(manifest: PirManifest): void {
-  const key = `${EPOCH_PREFIX}${manifest.shard}`;
-  let stored: number | null = null;
+  const key = `${EPOCH_PREFIX}${manifest.shard}`
+  let stored: number | null = null
   try {
-    const raw = globalThis.localStorage?.getItem(key) ?? null;
-    const parsed = raw === null ? Number.NaN : Number.parseInt(raw, 10);
-    stored = Number.isSafeInteger(parsed) ? parsed : null;
+    const raw = globalThis.localStorage?.getItem(key) ?? null
+    const parsed = raw === null ? Number.NaN : Number.parseInt(raw, 10)
+    stored = Number.isSafeInteger(parsed) ? parsed : null
   } catch {
-    stored = null;
+    stored = null
   }
   if (stored !== null && manifest.epoch < stored) {
-    throw new PirError('PIR_ROLLBACK', `epoch shard ${manifest.shard} turun`);
+    throw new PirError('PIR_ROLLBACK', `epoch shard ${manifest.shard} turun`)
   }
   try {
     if (stored === null || manifest.epoch > stored) {
-      globalThis.localStorage?.setItem(key, String(manifest.epoch));
+      globalThis.localStorage?.setItem(key, String(manifest.epoch))
     }
-  } catch {
-  }
+  } catch {}
 }
 
 export function _resetPirManifestCacheForTests(): void {
-  cachedConfig = null;
+  cachedConfig = null
 }

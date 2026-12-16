@@ -1,81 +1,90 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useEffect, useId, useRef } from 'react';
-import { FiX } from 'react-icons/fi';
-import React from 'react';
-import { useTranslation } from 'react-i18next';
+import { useEffect, useId, useRef } from 'react'
+import { FiX } from 'react-icons/fi'
+import React from 'react'
+import { useTranslation } from 'react-i18next'
 
 interface ModalBaseProps {
-  isOpen: boolean;
-  onClose: () => void;
-  title: string;
-  children: React.ReactNode;
-  footer?: React.ReactNode;
-  testId?: string;
+  isOpen: boolean
+  onClose: () => void
+  title: string
+  children: React.ReactNode
+  footer?: React.ReactNode
+  testId?: string
 }
 
-const ModalBase: React.FC<ModalBaseProps> = ({ isOpen, onClose, title, children, footer, testId }) => {
-  const { t } = useTranslation('common');
-  const dialogRef = useRef<HTMLDialogElement>(null);
-  const titleId = useId();
+const ModalBase: React.FC<ModalBaseProps> = ({
+  isOpen,
+  onClose,
+  title,
+  children,
+  footer,
+  testId
+}) => {
+  const { t } = useTranslation('common')
+  const dialogRef = useRef<HTMLDialogElement>(null)
+  const titleId = useId()
 
   useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
+    const dialog = dialogRef.current
+    if (!dialog) return
     if (isOpen && !dialog.open) {
       // closedby lets the browser close the dialog; React state must follow or the parent thinks it is open.
       if (typeof dialog.showModal === 'function') {
-        dialog.showModal();
+        dialog.showModal()
       } else {
-        dialog.setAttribute('open', '');
+        dialog.setAttribute('open', '')
       }
     } else if (!isOpen && dialog.open) {
       if (typeof dialog.close === 'function') {
-        dialog.close();
+        dialog.close()
       } else {
-        dialog.removeAttribute('open');
+        dialog.removeAttribute('open')
       }
     }
-  }, [isOpen]);
+  }, [isOpen])
 
   useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
+    const dialog = dialogRef.current
+    if (!dialog) return
 
     const handleNativeClose = () => {
-      if (isOpen) onClose();
-    };
-    dialog.addEventListener('close', handleNativeClose);
+      if (isOpen) onClose()
+    }
+    dialog.addEventListener('close', handleNativeClose)
 
-    const supportsClosedBy = 'closedBy' in HTMLDialogElement.prototype;
-    let pressedOutside = false;
+    const supportsClosedBy = 'closedBy' in HTMLDialogElement.prototype
+    let pressedOutside = false
     const outside = (event: PointerEvent) => {
-      const rect = dialog.getBoundingClientRect();
+      const rect = dialog.getBoundingClientRect()
       return (
         event.clientX < rect.left ||
         event.clientX > rect.right ||
         event.clientY < rect.top ||
         event.clientY > rect.bottom
-      );
-    };
-    const onPointerDown = (event: PointerEvent) => { pressedOutside = outside(event); };
+      )
+    }
+    const onPointerDown = (event: PointerEvent) => {
+      pressedOutside = outside(event)
+    }
     const onPointerUp = (event: PointerEvent) => {
-      if (pressedOutside && outside(event)) onClose();
-    };
+      if (pressedOutside && outside(event)) onClose()
+    }
     if (!supportsClosedBy) {
-      dialog.addEventListener('pointerdown', onPointerDown);
-      dialog.addEventListener('pointerup', onPointerUp);
+      dialog.addEventListener('pointerdown', onPointerDown)
+      dialog.addEventListener('pointerup', onPointerUp)
     }
 
     return () => {
-      dialog.removeEventListener('close', handleNativeClose);
+      dialog.removeEventListener('close', handleNativeClose)
       if (!supportsClosedBy) {
-        dialog.removeEventListener('pointerdown', onPointerDown);
-        dialog.removeEventListener('pointerup', onPointerUp);
+        dialog.removeEventListener('pointerdown', onPointerDown)
+        dialog.removeEventListener('pointerup', onPointerUp)
       }
-    };
-  }, [isOpen, onClose]);
+    }
+  }, [isOpen, onClose])
 
   return (
     <dialog
@@ -86,15 +95,18 @@ const ModalBase: React.FC<ModalBaseProps> = ({ isOpen, onClose, title, children,
       className="nyx-modal m-auto w-[calc(100%_-_2rem)] max-w-md max-h-[90vh] overflow-hidden rounded-2xl border border-black/10 bg-bg-main p-0 text-text-primary shadow-neu-flat-light dark:border-white/10 dark:shadow-neu-flat-dark"
       onCancel={(event) => {
         // React owns closing: a native cancel would close the element while isOpen stays true.
-        event.preventDefault();
-        onClose();
+        event.preventDefault()
+        onClose()
       }}
     >
       <div className="flex max-h-[90vh] flex-col">
         <div className="flex flex-shrink-0 items-center justify-between border-b border-black/5 bg-bg-main px-6 py-4 dark:border-white/5">
           <div className="flex items-center gap-3">
             <div className="h-4 w-1.5 rounded-full bg-accent shadow-neu-icon" />
-            <h2 id={titleId} className="text-sm font-black uppercase tracking-widest text-text-primary">
+            <h2
+              id={titleId}
+              className="text-sm font-black uppercase tracking-widest text-text-primary"
+            >
               {title}
             </h2>
           </div>
@@ -108,9 +120,7 @@ const ModalBase: React.FC<ModalBaseProps> = ({ isOpen, onClose, title, children,
           </button>
         </div>
 
-        <div className="scrollbar-hide flex-grow overflow-y-auto p-6">
-          {children}
-        </div>
+        <div className="scrollbar-hide flex-grow overflow-y-auto p-6">{children}</div>
 
         {footer && (
           <div className="flex flex-shrink-0 justify-end gap-4 border-t border-black/5 bg-bg-main px-6 py-4 dark:border-white/5">
@@ -119,7 +129,7 @@ const ModalBase: React.FC<ModalBaseProps> = ({ isOpen, onClose, title, children,
         )}
       </div>
     </dialog>
-  );
-};
+  )
+}
 
-export default ModalBase;
+export default ModalBase

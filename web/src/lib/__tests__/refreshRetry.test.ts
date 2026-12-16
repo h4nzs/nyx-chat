@@ -32,7 +32,8 @@ describe('refreshWithRetry', () => {
   })
 
   it('response without accessToken is treated as failure and retried', async () => {
-    const fn = vi.fn()
+    const fn = vi
+      .fn()
       .mockResolvedValueOnce({ ok: true })
       .mockResolvedValueOnce({ accessToken: 'tok-2' })
     const res = await refreshWithRetry(fn, 3, 1)
@@ -75,7 +76,8 @@ describe('classifyRefreshFailure (BUGFIX 2026-10-18)', () => {
 
   it('a 2xx response without accessToken is reported as transient, then retry succeeds', async () => {
     const kinds: string[] = []
-    const fn = vi.fn()
+    const fn = vi
+      .fn()
       .mockResolvedValueOnce({ ok: true })
       .mockResolvedValueOnce({ accessToken: 'tok-3' })
     const res = await refreshWithRetry(fn, 3, 1, (kind) => kinds.push(kind))

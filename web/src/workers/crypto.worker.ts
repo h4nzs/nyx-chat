@@ -1,10 +1,10 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
-import type _sodium from 'libsodium-wrappers';
-import { entropyToMnemonic, mnemonicToEntropy } from '@scure/bip39';
-import { wordlist } from '@scure/bip39/wordlists/english.js';
-import { argon2id } from 'hash-wasm';
-import type { DoubleRatchetState } from '@nyx/shared';
+import type _sodium from 'libsodium-wrappers'
+import { entropyToMnemonic, mnemonicToEntropy } from '@scure/bip39'
+import { wordlist } from '@scure/bip39/wordlists/english.js'
+import { argon2id } from 'hash-wasm'
+import type { DoubleRatchetState } from '@nyx/shared'
 import {
   mlDsaGetPublicKey,
   mlDsaKeygen,
@@ -15,58 +15,58 @@ import {
   deserializeHandshakeV2,
   serializeHandshakeV2,
   deserializePqSealV2,
-  serializePqSealV2,
-} from '@nyx/shared';
-import type { 
-  CryptoBuffer, 
-  SodiumKeyPair, 
-  GroupRatchetState, 
+  serializePqSealV2
+} from '@nyx/shared'
+import type {
+  CryptoBuffer,
+  SodiumKeyPair,
+  GroupRatchetState,
   GroupRatchetHeader,
   DoubleRatchetHeader
-} from '../types/crypto-common';
+} from '../types/crypto-common'
 
-import { getSodium } from '../lib/sodiumInitializer';
-import spqrWasmUrl from '../../../packages/spqr-wasm/dist/spqr.wasm?url';
-import { instantiateSpqrRatchet, type SpqrDirection, type SpqrRatchet } from '../lib/spqrRatchet';
-import { initSpqrSession, spqrRecvStep, spqrSendStep } from '../lib/spqrSession';
+import { getSodium } from '../lib/sodiumInitializer'
+import spqrWasmUrl from '../../../packages/spqr-wasm/dist/spqr.wasm?url'
+import { instantiateSpqrRatchet, type SpqrDirection, type SpqrRatchet } from '../lib/spqrRatchet'
+import { initSpqrSession, spqrRecvStep, spqrSendStep } from '../lib/spqrSession'
 
-let sodium: Awaited<ReturnType<typeof getSodium>>;
-let isReady = false;
+let sodium: Awaited<ReturnType<typeof getSodium>>
+let isReady = false
 
-let spqrRatchet: SpqrRatchet | null = null;
-let spqrWasmBytes: Uint8Array<ArrayBuffer> | null = null;
+let spqrRatchet: SpqrRatchet | null = null
+let spqrWasmBytes: Uint8Array<ArrayBuffer> | null = null
 
 async function loadSpqrWasmBytes(): Promise<Uint8Array<ArrayBuffer>> {
-  if (spqrWasmBytes) return spqrWasmBytes;
-  const response = await fetch(spqrWasmUrl);
+  if (spqrWasmBytes) return spqrWasmBytes
+  const response = await fetch(spqrWasmUrl)
   if (!response.ok) {
-    throw new Error(`spqr: failed to load the WASM module (HTTP ${response.status})`);
+    throw new Error(`spqr: failed to load the WASM module (HTTP ${response.status})`)
   }
-  spqrWasmBytes = new Uint8Array(await response.arrayBuffer());
-  return spqrWasmBytes;
+  spqrWasmBytes = new Uint8Array(await response.arrayBuffer())
+  return spqrWasmBytes
 }
 
 async function getSpqrRatchet(): Promise<SpqrRatchet> {
-  if (spqrRatchet) return spqrRatchet;
-  spqrRatchet = instantiateSpqrRatchet(await loadSpqrWasmBytes());
-  return spqrRatchet;
+  if (spqrRatchet) return spqrRatchet
+  spqrRatchet = instantiateSpqrRatchet(await loadSpqrWasmBytes())
+  return spqrRatchet
 }
 
-const B64_VARIANT = 'URLSAFE_NO_PADDING';
+const B64_VARIANT = 'URLSAFE_NO_PADDING'
 
 function collectTransferables(value: unknown): Transferable[] {
-  const transferables: Transferable[] = [];
+  const transferables: Transferable[] = []
   if (value instanceof ArrayBuffer) {
-    transferables.push(value);
+    transferables.push(value)
   } else if (value instanceof Uint8Array) {
-    transferables.push(value.buffer);
+    transferables.push(value.buffer)
   } else if (value && typeof value === 'object' && !Array.isArray(value)) {
     for (const v of Object.values(value as Record<string, unknown>)) {
-      if (v instanceof ArrayBuffer) transferables.push(v);
-      else if (v instanceof Uint8Array) transferables.push(v.buffer);
+      if (v instanceof ArrayBuffer) transferables.push(v)
+      else if (v instanceof Uint8Array) transferables.push(v.buffer)
     }
   }
-  return transferables;
+  return transferables
 }
 
 const ARGON_VAULT_CONFIG = {
@@ -74,105 +74,110 @@ const ARGON_VAULT_CONFIG = {
   iterations: 4,
   memorySize: 131072,
   hashLength: 32,
-  outputType: 'binary' as const,
-};
+  outputType: 'binary' as const
+}
 
 const ARGON_INDEX_CONFIG = {
   parallelism: 1,
   iterations: 3,
   memorySize: 65536,
   hashLength: 32,
-  outputType: 'binary' as const,
-};
+  outputType: 'binary' as const
+}
 
 async function ensureSodiumReady() {
-  if (isReady && sodium) return;
-  sodium = await getSodium();
-  isReady = true;
+  if (isReady && sodium) return
+  sodium = await getSodium()
+  isReady = true
 }
 
 // Fixed 8 KB blocks hide the real length; do not shrink this to save bytes.
-const PADDING_BLOCK_SIZE = 8192; 
+const PADDING_BLOCK_SIZE = 8192
 
 function padBuffer(buf: Uint8Array, blockSize: number): Uint8Array {
-    const paddingLen = blockSize - (buf.length % blockSize);
-    const padded = new Uint8Array(buf.length + paddingLen);
-    padded.set(buf);
-    padded[buf.length] = 0x80;
-    return padded;
+  const paddingLen = blockSize - (buf.length % blockSize)
+  const padded = new Uint8Array(buf.length + paddingLen)
+  padded.set(buf)
+  padded[buf.length] = 0x80
+  return padded
 }
 
 function unpadBuffer(buf: Uint8Array, _blockSize: number): Uint8Array {
-    let i = buf.length - 1;
-    while (i >= 0 && buf[i] === 0) i--;
-    if (i < 0 || buf[i] !== 0x80) return buf;
-    return buf.slice(0, i);
+  let i = buf.length - 1
+  while (i >= 0 && buf[i] === 0) i--
+  if (i < 0 || buf[i] !== 0x80) return buf
+  return buf.slice(0, i)
 }
 
 function _sanitizeError(error: unknown): string {
-    if (!error) return 'Unknown Error';
-    const msg = error instanceof Error ? error.message : String(error);
-    return msg.replace(/\{.*?\}/g, '[REDACTED_OBJ]').replace(/\b[a-zA-Z0-9+/=_-]{32,}\b/g, '[REDACTED_STR]').substring(0, 150);
+  if (!error) return 'Unknown Error'
+  const msg = error instanceof Error ? error.message : String(error)
+  return msg
+    .replace(/\{.*?\}/g, '[REDACTED_OBJ]')
+    .replace(/\b[a-zA-Z0-9+/=_-]{32,}\b/g, '[REDACTED_STR]')
+    .substring(0, 150)
 }
 
 export async function kdfChain(chainKey: Uint8Array): Promise<[Uint8Array, Uint8Array]> {
-  await ensureSodiumReady();
-  const messageKeyInput = new Uint8Array([0x01]);
-  const newChainKeyInput = new Uint8Array([0x02]);
+  await ensureSodiumReady()
+  const messageKeyInput = new Uint8Array([0x01])
+  const newChainKeyInput = new Uint8Array([0x02])
 
-  const messageKey = sodium.crypto_generichash(32, messageKeyInput, chainKey);
-  const newChainKey = sodium.crypto_generichash(32, newChainKeyInput, chainKey);
+  const messageKey = sodium.crypto_generichash(32, messageKeyInput, chainKey)
+  const newChainKey = sodium.crypto_generichash(32, newChainKeyInput, chainKey)
 
-  return [newChainKey, messageKey];
+  return [newChainKey, messageKey]
 }
 
 async function _deriveKey(password: string, salt: Uint8Array): Promise<Uint8Array> {
   return argon2id({
     ...ARGON_VAULT_CONFIG,
     password,
-    salt,
-  });
+    salt
+  })
 }
 
 async function _stretchSeed(seed: Uint8Array): Promise<Uint8Array> {
-  const password = sodium.to_hex(seed);
-  const salt = new TextEncoder().encode("NYX_STRETCH_V1");
+  const password = sodium.to_hex(seed)
+  const salt = new TextEncoder().encode('NYX_STRETCH_V1')
   return argon2id({
     ...ARGON_VAULT_CONFIG,
     password,
-    salt,
-  });
+    salt
+  })
 }
 
-const XCHACHA_NPUBBYTES = 24;
+const XCHACHA_NPUBBYTES = 24
 
 function xchachaSealBytes(keyBytes: Uint8Array, plaintext: string): Uint8Array {
-  const message = new TextEncoder().encode(plaintext);
-  const nonce = sodium.randombytes_buf(XCHACHA_NPUBBYTES);
+  const message = new TextEncoder().encode(plaintext)
+  const nonce = sodium.randombytes_buf(XCHACHA_NPUBBYTES)
   const ciphertext = sodium.crypto_aead_xchacha20poly1305_ietf_encrypt(
-    message, null, null, nonce, keyBytes
-  );
-  const combined = new Uint8Array(nonce.length + ciphertext.length);
-  combined.set(nonce);
-  combined.set(ciphertext, nonce.length);
-  return combined;
+    message,
+    null,
+    null,
+    nonce,
+    keyBytes
+  )
+  const combined = new Uint8Array(nonce.length + ciphertext.length)
+  combined.set(nonce)
+  combined.set(ciphertext, nonce.length)
+  return combined
 }
 
 function xchachaOpenBytes(keyBytes: Uint8Array, combined: Uint8Array): Uint8Array {
   if (combined.length < XCHACHA_NPUBBYTES) {
-    throw new Error('Sealed payload is too short to contain a valid nonce.');
+    throw new Error('Sealed payload is too short to contain a valid nonce.')
   }
-  const nonce = combined.slice(0, XCHACHA_NPUBBYTES);
-  const ciphertext = combined.slice(XCHACHA_NPUBBYTES);
-  return sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(
-    null, ciphertext, null, nonce, keyBytes
-  );
+  const nonce = combined.slice(0, XCHACHA_NPUBBYTES)
+  const ciphertext = combined.slice(XCHACHA_NPUBBYTES)
+  return sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(null, ciphertext, null, nonce, keyBytes)
 }
 
 async function _encryptData(keyBytes: Uint8Array, data: unknown): Promise<string> {
   try {
-    const iv = sodium.randombytes_buf(24);
-    const encodedData = new TextEncoder().encode(JSON.stringify(data));
+    const iv = sodium.randombytes_buf(24)
+    const encodedData = new TextEncoder().encode(JSON.stringify(data))
 
     const encryptedContent = sodium.crypto_aead_xchacha20poly1305_ietf_encrypt(
       encodedData,
@@ -180,19 +185,19 @@ async function _encryptData(keyBytes: Uint8Array, data: unknown): Promise<string
       null,
       iv,
       keyBytes
-    );
+    )
 
     return JSON.stringify({
       // Must stay a number array: JSON.stringify(Uint8Array) yields {"0":..} and breaks the stored bundle.
       iv: Array.from(iv),
       data: Array.from(encryptedContent)
-    });
+    })
   } finally {
     if (keyBytes && keyBytes.length > 0) {
       try {
-        sodium.memzero(keyBytes);
+        sodium.memzero(keyBytes)
       } catch (_e) {
-        keyBytes.fill(0);
+        keyBytes.fill(0)
       }
     }
   }
@@ -200,10 +205,10 @@ async function _encryptData(keyBytes: Uint8Array, data: unknown): Promise<string
 
 async function _decryptData(keyBytes: Uint8Array, encryptedString: string): Promise<unknown> {
   try {
-    const parsed = JSON.parse(encryptedString) as { iv: number[], data: number[] };
-    const { iv: ivArr, data: dataArr } = parsed;
-    const iv = new Uint8Array(ivArr);
-    const ciphertext = new Uint8Array(dataArr);
+    const parsed = JSON.parse(encryptedString) as { iv: number[]; data: number[] }
+    const { iv: ivArr, data: dataArr } = parsed
+    const iv = new Uint8Array(ivArr)
+    const ciphertext = new Uint8Array(dataArr)
 
     const decryptedContent = sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(
       null,
@@ -211,198 +216,240 @@ async function _decryptData(keyBytes: Uint8Array, encryptedString: string): Prom
       null,
       iv,
       keyBytes
-    );
+    )
 
-    const decryptedString = new TextDecoder().decode(decryptedContent);
+    const decryptedString = new TextDecoder().decode(decryptedContent)
     try {
-      return JSON.parse(decryptedString);
+      return JSON.parse(decryptedString)
     } catch {
-      return decryptedString;
+      return decryptedString
     }
   } finally {
     if (keyBytes && keyBytes.length > 0) {
       try {
-        sodium.memzero(keyBytes);
+        sodium.memzero(keyBytes)
       } catch (_e) {
-        keyBytes.fill(0);
+        keyBytes.fill(0)
       }
     }
   }
 }
 
 function exportPublicKey(publicKey: Uint8Array): string {
-  return sodium.to_base64(publicKey, sodium.base64_variants.URLSAFE_NO_PADDING);
+  return sodium.to_base64(publicKey, sodium.base64_variants.URLSAFE_NO_PADDING)
 }
 
-async function storePrivateKeys(keys: {
-  pqEncryption: Uint8Array,
-  pqSignedPreKey: Uint8Array,
-  signingV2: Uint8Array,
-  masterSeed?: Uint8Array
-}, password: string): Promise<string> {
+async function storePrivateKeys(
+  keys: {
+    pqEncryption: Uint8Array
+    pqSignedPreKey: Uint8Array
+    signingV2: Uint8Array
+    masterSeed?: Uint8Array
+  },
+  password: string
+): Promise<string> {
   const privateKeysObj = {
     pqEncryption: sodium.to_base64(keys.pqEncryption, sodium.base64_variants[B64_VARIANT]),
     pqSignedPreKey: sodium.to_base64(keys.pqSignedPreKey, sodium.base64_variants[B64_VARIANT]),
     signingV2: sodium.to_base64(keys.signingV2, sodium.base64_variants[B64_VARIANT]),
-    masterSeed: keys.masterSeed ? sodium.to_base64(keys.masterSeed, sodium.base64_variants[B64_VARIANT]) : undefined,
-  };
+    masterSeed: keys.masterSeed
+      ? sodium.to_base64(keys.masterSeed, sodium.base64_variants[B64_VARIANT])
+      : undefined
+  }
 
-  const salt = sodium.randombytes_buf(16);
-  let kek: Uint8Array | null = null;
+  const salt = sodium.randombytes_buf(16)
+  let kek: Uint8Array | null = null
 
   try {
-    kek = await _deriveKey(password, salt);
-    const encryptedData = await _encryptData(kek, privateKeysObj);
-    return sodium.to_base64(salt, sodium.base64_variants[B64_VARIANT]) + '.' + encryptedData;
+    kek = await _deriveKey(password, salt)
+    const encryptedData = await _encryptData(kek, privateKeysObj)
+    return sodium.to_base64(salt, sodium.base64_variants[B64_VARIANT]) + '.' + encryptedData
   } finally {
     if (kek) {
-      try { sodium.memzero(kek); } catch { kek.fill(0); }
+      try {
+        sodium.memzero(kek)
+      } catch {
+        kek.fill(0)
+      }
     }
-    try { sodium.memzero(salt); } catch { salt.fill(0); }
+    try {
+      sodium.memzero(salt)
+    } catch {
+      salt.fill(0)
+    }
   }
 }
 
 type RetrievedKeys = {
-  pqEncryption: Uint8Array,
-  pqSignedPreKey: Uint8Array,
-  signingV2: Uint8Array,
+  pqEncryption: Uint8Array
+  pqSignedPreKey: Uint8Array
+  signingV2: Uint8Array
   masterSeed?: Uint8Array
-};
+}
 
 type RetrieveKeysResult =
   | { success: true; keys: RetrievedKeys }
-  | { success: false; reason: 'incorrect_password' | 'incomplete_bundle' | 'keys_not_found' | 'decryption_failed' | 'app_secret_missing' };
+  | {
+      success: false
+      reason:
+        | 'incorrect_password'
+        | 'incomplete_bundle'
+        | 'keys_not_found'
+        | 'decryption_failed'
+        | 'app_secret_missing'
+    }
 
-async function retrievePrivateKeys(encryptedDataWithSaltStr: string, password: string): Promise<RetrieveKeysResult> {
-    let kek: Uint8Array | null = null;
+async function retrievePrivateKeys(
+  encryptedDataWithSaltStr: string,
+  password: string
+): Promise<RetrieveKeysResult> {
+  let kek: Uint8Array | null = null
+  try {
+    if (!encryptedDataWithSaltStr) return { success: false, reason: 'keys_not_found' }
+
+    const parts = encryptedDataWithSaltStr.split('.')
+    if (parts.length !== 2) return { success: false, reason: 'decryption_failed' }
+
+    const saltStr = parts[0]
+    const encryptedString = parts[1]
+    if (!saltStr || !encryptedString) return { success: false, reason: 'decryption_failed' }
+
+    let salt: Uint8Array
     try {
-      if (!encryptedDataWithSaltStr) return { success: false, reason: 'keys_not_found' };
-
-      const parts = encryptedDataWithSaltStr.split('.');
-      if (parts.length !== 2) return { success: false, reason: 'decryption_failed' };
-
-      const saltStr = parts[0];
-      const encryptedString = parts[1];
-      if (!saltStr || !encryptedString) return { success: false, reason: 'decryption_failed' };
-
-      let salt: Uint8Array;
+      salt = sodium.from_base64(saltStr, sodium.base64_variants[B64_VARIANT])
+    } catch {
       try {
-        salt = sodium.from_base64(saltStr, sodium.base64_variants[B64_VARIANT]);
+        salt = sodium.from_base64(saltStr, sodium.base64_variants.ORIGINAL)
       } catch {
         try {
-          salt = sodium.from_base64(saltStr, sodium.base64_variants.ORIGINAL);
+          salt = sodium.from_base64(saltStr, sodium.base64_variants.URLSAFE)
         } catch {
-          try {
-            salt = sodium.from_base64(saltStr, sodium.base64_variants.URLSAFE);
-          } catch {
-            return { success: false, reason: 'decryption_failed' };
-          }
+          return { success: false, reason: 'decryption_failed' }
         }
-      }
-      
-      kek = await _deriveKey(password, salt);
-      
-      let privateKeysRaw: unknown;
-      try {
-        privateKeysRaw = await _decryptData(kek, encryptedString);
-      } catch (decryptErr: unknown) {
-        const errMsg = _sanitizeError(decryptErr);
-        if (errMsg?.includes('decrypted')) {
-            return { success: false, reason: 'incorrect_password' };
-        }
-        throw decryptErr;
-      }
-
-      const privateKeysObj = typeof privateKeysRaw === 'string' 
-        ? JSON.parse(privateKeysRaw) 
-        : privateKeysRaw;
-
-      const keys = privateKeysObj as { pqEncryption?: string; pqSignedPreKey?: string; signingV2?: string; masterSeed?: string };
-      if (!keys.pqEncryption || !keys.pqSignedPreKey || !keys.signingV2) {
-        return { success: false, reason: 'incomplete_bundle' };
-      }
-
-      const b64_v = sodium.base64_variants[B64_VARIANT];
-      const b64_fallback = sodium.base64_variants.ORIGINAL;
-
-      const safeFromB64 = (str: string | undefined) => {
-          if (!str) return undefined;
-          try {
-              return sodium.from_base64(str, b64_v);
-          } catch {
-              return sodium.from_base64(str, b64_fallback);
-          }
-      };
-
-      return {
-        success: true,
-        keys: {
-          pqEncryption: safeFromB64(keys.pqEncryption)!,
-          pqSignedPreKey: safeFromB64(keys.pqSignedPreKey)!,
-          signingV2: safeFromB64(keys.signingV2)!,
-          masterSeed: safeFromB64(keys.masterSeed),
-        }
-      };
-    } catch (error: unknown) {
-      console.error("Failed to retrieve private keys:", _sanitizeError(error));
-      return { success: false, reason: 'decryption_failed' };
-    } finally {
-      if (kek) {
-        try { sodium.memzero(kek); } catch { kek.fill(0); }
       }
     }
+
+    kek = await _deriveKey(password, salt)
+
+    let privateKeysRaw: unknown
+    try {
+      privateKeysRaw = await _decryptData(kek, encryptedString)
+    } catch (decryptErr: unknown) {
+      const errMsg = _sanitizeError(decryptErr)
+      if (errMsg?.includes('decrypted')) {
+        return { success: false, reason: 'incorrect_password' }
+      }
+      throw decryptErr
+    }
+
+    const privateKeysObj =
+      typeof privateKeysRaw === 'string' ? JSON.parse(privateKeysRaw) : privateKeysRaw
+
+    const keys = privateKeysObj as {
+      pqEncryption?: string
+      pqSignedPreKey?: string
+      signingV2?: string
+      masterSeed?: string
+    }
+    if (!keys.pqEncryption || !keys.pqSignedPreKey || !keys.signingV2) {
+      return { success: false, reason: 'incomplete_bundle' }
+    }
+
+    const b64_v = sodium.base64_variants[B64_VARIANT]
+    const b64_fallback = sodium.base64_variants.ORIGINAL
+
+    const safeFromB64 = (str: string | undefined) => {
+      if (!str) return undefined
+      try {
+        return sodium.from_base64(str, b64_v)
+      } catch {
+        return sodium.from_base64(str, b64_fallback)
+      }
+    }
+
+    return {
+      success: true,
+      keys: {
+        pqEncryption: safeFromB64(keys.pqEncryption)!,
+        pqSignedPreKey: safeFromB64(keys.pqSignedPreKey)!,
+        signingV2: safeFromB64(keys.signingV2)!,
+        masterSeed: safeFromB64(keys.masterSeed)
+      }
+    }
+  } catch (error: unknown) {
+    console.error('Failed to retrieve private keys:', _sanitizeError(error))
+    return { success: false, reason: 'decryption_failed' }
+  } finally {
+    if (kek) {
+      try {
+        sodium.memzero(kek)
+      } catch {
+        kek.fill(0)
+      }
+    }
+  }
 }
 
 function generateSafetyNumber(myPublicKey: Uint8Array, theirPublicKey: Uint8Array): string {
-    let combined;
-    if (sodium.compare(myPublicKey, theirPublicKey) < 0) {
-      combined = new Uint8Array(myPublicKey.length + theirPublicKey.length);
-      combined.set(myPublicKey, 0);
-      combined.set(theirPublicKey, myPublicKey.length);
-    } else {
-      combined = new Uint8Array(myPublicKey.length + theirPublicKey.length);
-      combined.set(theirPublicKey, 0);
-      combined.set(myPublicKey, theirPublicKey.length);
-    }
-  
-    const hash = sodium.crypto_generichash(64, combined, null);
-  
-    const fingerprint = sodium.to_hex(hash.slice(0, 30));
-    const chunks = fingerprint.match(/.{1,10}/g) || [];
-    const digitGroups = chunks.map((chunk: string) => parseInt(chunk, 16).toString().padStart(5, '0').slice(-5));
-    
-    return digitGroups.join(' ');
+  let combined
+  if (sodium.compare(myPublicKey, theirPublicKey) < 0) {
+    combined = new Uint8Array(myPublicKey.length + theirPublicKey.length)
+    combined.set(myPublicKey, 0)
+    combined.set(theirPublicKey, myPublicKey.length)
+  } else {
+    combined = new Uint8Array(myPublicKey.length + theirPublicKey.length)
+    combined.set(theirPublicKey, 0)
+    combined.set(myPublicKey, theirPublicKey.length)
+  }
+
+  const hash = sodium.crypto_generichash(64, combined, null)
+
+  const fingerprint = sodium.to_hex(hash.slice(0, 30))
+  const chunks = fingerprint.match(/.{1,10}/g) || []
+  const digitGroups = chunks.map((chunk: string) =>
+    parseInt(chunk, 16).toString().padStart(5, '0').slice(-5)
+  )
+
+  return digitGroups.join(' ')
 }
 
 function b64ToBytes(str: string | null | undefined): Uint8Array | null {
-  return str ? sodium.from_base64(str, sodium.base64_variants.URLSAFE_NO_PADDING) : null;
+  return str ? sodium.from_base64(str, sodium.base64_variants.URLSAFE_NO_PADDING) : null
 }
 
 function bytesToB64(bytes: Uint8Array | null | undefined): string | null {
-  return bytes ? sodium.to_base64(bytes, sodium.base64_variants.URLSAFE_NO_PADDING) : null;
+  return bytes ? sodium.to_base64(bytes, sodium.base64_variants.URLSAFE_NO_PADDING) : null
 }
 
 interface RuntimeDoubleRatchetState {
-  KEMs: { publicKey: Uint8Array; privateKey: Uint8Array } | null;
-  KEMr: Uint8Array | null;
-  savedCt: Uint8Array | null;
-  RK: Uint8Array | null;
-  CKs: Uint8Array | null;
-  CKr: Uint8Array | null;
-  Ns: number;
-  Nr: number;
-  PN: number;
-  skippedKeys?: Record<string, string>;
-  messageCount?: number;
-  lastActivityTime?: number;
+  KEMs: { publicKey: Uint8Array; privateKey: Uint8Array } | null
+  KEMr: Uint8Array | null
+  savedCt: Uint8Array | null
+  RK: Uint8Array | null
+  CKs: Uint8Array | null
+  CKr: Uint8Array | null
+  Ns: number
+  Nr: number
+  PN: number
+  skippedKeys?: Record<string, string>
+  messageCount?: number
+  lastActivityTime?: number
 }
 
 function deserializeState(serialized: DoubleRatchetState): RuntimeDoubleRatchetState {
   return {
-    KEMs: serialized.KEMs ? {
-      publicKey: sodium.from_base64(serialized.KEMs.publicKey, sodium.base64_variants.URLSAFE_NO_PADDING),
-      privateKey: sodium.from_base64(serialized.KEMs.privateKey, sodium.base64_variants.URLSAFE_NO_PADDING)
-    } : null,
+    KEMs: serialized.KEMs
+      ? {
+          publicKey: sodium.from_base64(
+            serialized.KEMs.publicKey,
+            sodium.base64_variants.URLSAFE_NO_PADDING
+          ),
+          privateKey: sodium.from_base64(
+            serialized.KEMs.privateKey,
+            sodium.base64_variants.URLSAFE_NO_PADDING
+          )
+        }
+      : null,
     KEMr: b64ToBytes(serialized.KEMr),
     savedCt: b64ToBytes(serialized.savedCt),
     RK: b64ToBytes(serialized.RK),
@@ -414,15 +461,23 @@ function deserializeState(serialized: DoubleRatchetState): RuntimeDoubleRatchetS
     skippedKeys: serialized.skippedKeys || {},
     messageCount: serialized.messageCount,
     lastActivityTime: serialized.lastActivityTime
-  };
+  }
 }
 
 function serializeState(runtime: RuntimeDoubleRatchetState): DoubleRatchetState {
   return {
-    KEMs: runtime.KEMs ? {
-      publicKey: sodium.to_base64(runtime.KEMs.publicKey, sodium.base64_variants.URLSAFE_NO_PADDING),
-      privateKey: sodium.to_base64(runtime.KEMs.privateKey, sodium.base64_variants.URLSAFE_NO_PADDING)
-    } : null,
+    KEMs: runtime.KEMs
+      ? {
+          publicKey: sodium.to_base64(
+            runtime.KEMs.publicKey,
+            sodium.base64_variants.URLSAFE_NO_PADDING
+          ),
+          privateKey: sodium.to_base64(
+            runtime.KEMs.privateKey,
+            sodium.base64_variants.URLSAFE_NO_PADDING
+          )
+        }
+      : null,
     KEMr: bytesToB64(runtime.KEMr),
     savedCt: bytesToB64(runtime.savedCt),
     RK: bytesToB64(runtime.RK),
@@ -434,318 +489,576 @@ function serializeState(runtime: RuntimeDoubleRatchetState): DoubleRatchetState 
     skippedKeys: runtime.skippedKeys || {},
     messageCount: runtime.messageCount,
     lastActivityTime: runtime.lastActivityTime
-  };
+  }
 }
 
 export interface BurnerDoubleRatchetState {
-  RK: string | null;
-  CKs: string | null;
-  CKr: string | null;
-  KEMs_pub: string | null;
-  KEMs_priv: string | null;
-  KEMr: string | null;
-  savedCt: string | null;
-  Ns: number;
-  Nr: number;
-  PN: number;
-  skippedKeys?: Record<string, string>;
+  RK: string | null
+  CKs: string | null
+  CKr: string | null
+  KEMs_pub: string | null
+  KEMs_priv: string | null
+  KEMr: string | null
+  savedCt: string | null
+  Ns: number
+  Nr: number
+  PN: number
+  skippedKeys?: Record<string, string>
 }
 
 export interface BurnerDoubleRatchetHeader {
-  kemPk: string;
-  ct: string;
-  n: number;
-  pn: number;
+  kemPk: string
+  ct: string
+  n: number
+  pn: number
 }
 
 export type WorkerMessage =
   | { type: 'DERIVE_KEY'; payload: { password: string; salt: CryptoBuffer }; id: string }
   | { type: 'ENCRYPT_DATA'; payload: { keyBytes: CryptoBuffer; data: unknown }; id: string }
-  | { type: 'DECRYPT_DATA'; payload: { keyBytes: CryptoBuffer; encryptedString: string }; id: string }
+  | {
+      type: 'DECRYPT_DATA'
+      payload: { keyBytes: CryptoBuffer; encryptedString: string }
+      id: string
+    }
   | { type: 'registerAndGenerateKeys'; payload: { password: string }; id: string }
-  | { type: 'retrievePrivateKeys'; payload: { encryptedDataStr: string; password: string }; id: string }
-  | { type: 'generateSafetyNumber'; payload: { myPublicKey: CryptoBuffer; theirPublicKey: CryptoBuffer }; id: string }
-  | { type: 'crypto_secretbox_xchacha20poly1305_easy'; payload: { message: string | CryptoBuffer; nonce: CryptoBuffer; key: CryptoBuffer }; id: string }
-  | { type: 'crypto_secretbox_xchacha20poly1305_open_easy'; payload: { ciphertext: CryptoBuffer; nonce: CryptoBuffer; key: CryptoBuffer }; id: string }
-  | { type: 'pq_box_seal_v2'; payload: { message: CryptoBuffer | string; pqPublicKey: CryptoBuffer }; id: string }
-  | { type: 'pq_box_seal_v2_open'; payload: { combinedPayload: CryptoBuffer; pqPrivateKey: CryptoBuffer }; id: string }
+  | {
+      type: 'retrievePrivateKeys'
+      payload: { encryptedDataStr: string; password: string }
+      id: string
+    }
+  | {
+      type: 'generateSafetyNumber'
+      payload: { myPublicKey: CryptoBuffer; theirPublicKey: CryptoBuffer }
+      id: string
+    }
+  | {
+      type: 'crypto_secretbox_xchacha20poly1305_easy'
+      payload: { message: string | CryptoBuffer; nonce: CryptoBuffer; key: CryptoBuffer }
+      id: string
+    }
+  | {
+      type: 'crypto_secretbox_xchacha20poly1305_open_easy'
+      payload: { ciphertext: CryptoBuffer; nonce: CryptoBuffer; key: CryptoBuffer }
+      id: string
+    }
+  | {
+      type: 'pq_box_seal_v2'
+      payload: { message: CryptoBuffer | string; pqPublicKey: CryptoBuffer }
+      id: string
+    }
+  | {
+      type: 'pq_box_seal_v2_open'
+      payload: { combinedPayload: CryptoBuffer; pqPrivateKey: CryptoBuffer }
+      id: string
+    }
   | { type: 'file_encrypt'; payload: { fileBuffer: ArrayBuffer | Uint8Array }; id: string }
-  | { type: 'file_decrypt'; payload: { combinedData: ArrayBuffer | Uint8Array; keyBytes: CryptoBuffer }; id: string }
-  | { type: 'getRecoveryPhrase'; payload: { encryptedDataStr: string; password: string }; id: string }
+  | {
+      type: 'file_decrypt'
+      payload: { combinedData: ArrayBuffer | Uint8Array; keyBytes: CryptoBuffer }
+      id: string
+    }
+  | {
+      type: 'getRecoveryPhrase'
+      payload: { encryptedDataStr: string; password: string }
+      id: string
+    }
   | { type: 'restoreFromPhrase'; payload: { phrase: string; password: string }; id: string }
-  | { type: 'recoverAccountWithSignature'; payload: { phrase: string; newPassword: string; identifier: string; timestamp: string; nonce: string }; id: string }
+  | {
+      type: 'recoverAccountWithSignature'
+      payload: {
+        phrase: string
+        newPassword: string
+        identifier: string
+        timestamp: string
+        nonce: string
+      }
+      id: string
+    }
   | { type: 'hashUsername'; payload: { username: string }; id: string }
-  | { type: 'encryptProfile'; payload: { profileJsonString: string; profileKeyB64: string }; id: string }
-  | { type: 'decryptProfile'; payload: { encryptedProfileB64: string; profileKeyB64: string }; id: string }
+  | {
+      type: 'encryptProfile'
+      payload: { profileJsonString: string; profileKeyB64: string }
+      id: string
+    }
+  | {
+      type: 'decryptProfile'
+      payload: { encryptedProfileB64: string; profileKeyB64: string }
+      id: string
+    }
   | { type: 'generateProfileKey'; payload: void; id: string }
   | { type: 'minePoW'; payload: { salt: string; difficulty: number }; id: string }
   | { type: 'generate_random_key'; payload: void; id: string }
-  | { type: 'reEncryptBundleFromMasterKey'; payload: { masterKey: CryptoBuffer; newPassword: string }; id: string }
-  | { type: 'encrypt_session_key'; payload: { sessionKey: CryptoBuffer; masterSeed: CryptoBuffer }; id: string }
-  | { type: 'decrypt_session_key'; payload: { encryptedKey: CryptoBuffer; masterSeed: CryptoBuffer }; id: string }
-  | { type: 'generate_otpk_batch'; payload: { count: number; startId: number; masterSeed: CryptoBuffer }; id: string }
-  | { type: 'x3dh_v2_initiator'; payload: { mySigningV2: { publicKey: CryptoBuffer; secretKey: CryptoBuffer }; theirPqIdentityKey: CryptoBuffer; theirPqSignedPreKey: CryptoBuffer; theirPqOneTimePreKey?: CryptoBuffer }; id: string }
-  | { type: 'x3dh_v2_recipient'; payload: { myPqIdentityKey: SodiumKeyPair; myPqSignedPreKey: SodiumKeyPair; theirSigningKeyV2: CryptoBuffer; initiatorCiphertexts: CryptoBuffer; myPqOneTimePreKey?: CryptoBuffer }; id: string }
-  | { type: 'x3dh_v2_recipient_regenerate'; payload: { keyId: number; masterSeed: CryptoBuffer; myPqIdentityKey: SodiumKeyPair; myPqSignedPreKey: SodiumKeyPair; theirSigningKeyV2: CryptoBuffer; initiatorCiphertexts: CryptoBuffer }; id: string }
-  | { type: 'dr_init_alice'; payload: { sk: CryptoBuffer; theirPqSignedPreKeyPublic: CryptoBuffer }; id: string }
-  | { type: 'dr_init_bob'; payload: { sk: CryptoBuffer; myPqSignedPreKey: SodiumKeyPair }; id: string }
-  | { type: 'dr_ratchet_encrypt'; payload: { serializedState: DoubleRatchetState; plaintext: string | CryptoBuffer }; id: string }
-  | { type: 'dr_ratchet_decrypt'; payload: { serializedState: DoubleRatchetState; header: DoubleRatchetHeader; ciphertext: CryptoBuffer }; id: string }
-  | { type: 'spqr_ratchet_init'; payload: { authKey: CryptoBuffer; direction: SpqrDirection }; id: string }
-  | { type: 'spqr_ratchet_encrypt'; payload: { serializedState: CryptoBuffer; plaintext: string | CryptoBuffer }; id: string }
-  | { type: 'spqr_ratchet_decrypt'; payload: { serializedState: CryptoBuffer; frames: CryptoBuffer[]; ciphertext: CryptoBuffer }; id: string }
+  | {
+      type: 'reEncryptBundleFromMasterKey'
+      payload: { masterKey: CryptoBuffer; newPassword: string }
+      id: string
+    }
+  | {
+      type: 'encrypt_session_key'
+      payload: { sessionKey: CryptoBuffer; masterSeed: CryptoBuffer }
+      id: string
+    }
+  | {
+      type: 'decrypt_session_key'
+      payload: { encryptedKey: CryptoBuffer; masterSeed: CryptoBuffer }
+      id: string
+    }
+  | {
+      type: 'generate_otpk_batch'
+      payload: { count: number; startId: number; masterSeed: CryptoBuffer }
+      id: string
+    }
+  | {
+      type: 'x3dh_v2_initiator'
+      payload: {
+        mySigningV2: { publicKey: CryptoBuffer; secretKey: CryptoBuffer }
+        theirPqIdentityKey: CryptoBuffer
+        theirPqSignedPreKey: CryptoBuffer
+        theirPqOneTimePreKey?: CryptoBuffer
+      }
+      id: string
+    }
+  | {
+      type: 'x3dh_v2_recipient'
+      payload: {
+        myPqIdentityKey: SodiumKeyPair
+        myPqSignedPreKey: SodiumKeyPair
+        theirSigningKeyV2: CryptoBuffer
+        initiatorCiphertexts: CryptoBuffer
+        myPqOneTimePreKey?: CryptoBuffer
+      }
+      id: string
+    }
+  | {
+      type: 'x3dh_v2_recipient_regenerate'
+      payload: {
+        keyId: number
+        masterSeed: CryptoBuffer
+        myPqIdentityKey: SodiumKeyPair
+        myPqSignedPreKey: SodiumKeyPair
+        theirSigningKeyV2: CryptoBuffer
+        initiatorCiphertexts: CryptoBuffer
+      }
+      id: string
+    }
+  | {
+      type: 'dr_init_alice'
+      payload: { sk: CryptoBuffer; theirPqSignedPreKeyPublic: CryptoBuffer }
+      id: string
+    }
+  | {
+      type: 'dr_init_bob'
+      payload: { sk: CryptoBuffer; myPqSignedPreKey: SodiumKeyPair }
+      id: string
+    }
+  | {
+      type: 'dr_ratchet_encrypt'
+      payload: { serializedState: DoubleRatchetState; plaintext: string | CryptoBuffer }
+      id: string
+    }
+  | {
+      type: 'dr_ratchet_decrypt'
+      payload: {
+        serializedState: DoubleRatchetState
+        header: DoubleRatchetHeader
+        ciphertext: CryptoBuffer
+      }
+      id: string
+    }
+  | {
+      type: 'spqr_ratchet_init'
+      payload: { authKey: CryptoBuffer; direction: SpqrDirection }
+      id: string
+    }
+  | {
+      type: 'spqr_ratchet_encrypt'
+      payload: { serializedState: CryptoBuffer; plaintext: string | CryptoBuffer }
+      id: string
+    }
+  | {
+      type: 'spqr_ratchet_decrypt'
+      payload: { serializedState: CryptoBuffer; frames: CryptoBuffer[]; ciphertext: CryptoBuffer }
+      id: string
+    }
   | { type: 'group_init_sender_key'; payload: void; id: string }
-  | { type: 'group_ratchet_encrypt'; payload: { serializedState: GroupRatchetState; plaintext: string | CryptoBuffer; signingV2PrivateKey: CryptoBuffer }; id: string }
-  | { type: 'group_ratchet_decrypt'; payload: { serializedState: GroupRatchetState; header: GroupRatchetHeader; ciphertext: CryptoBuffer; signature: string; senderSigningKeyV2: CryptoBuffer }; id: string }
-  | { type: 'group_decrypt_skipped'; payload: { mk: string; headerN: number; ciphertext: CryptoBuffer; signature: string; senderSigningKeyV2: CryptoBuffer }; id: string }
+  | {
+      type: 'group_ratchet_encrypt'
+      payload: {
+        serializedState: GroupRatchetState
+        plaintext: string | CryptoBuffer
+        signingV2PrivateKey: CryptoBuffer
+      }
+      id: string
+    }
+  | {
+      type: 'group_ratchet_decrypt'
+      payload: {
+        serializedState: GroupRatchetState
+        header: GroupRatchetHeader
+        ciphertext: CryptoBuffer
+        signature: string
+        senderSigningKeyV2: CryptoBuffer
+      }
+      id: string
+    }
+  | {
+      type: 'group_decrypt_skipped'
+      payload: {
+        mk: string
+        headerN: number
+        ciphertext: CryptoBuffer
+        signature: string
+        senderSigningKeyV2: CryptoBuffer
+      }
+      id: string
+    }
   | { type: 'burner_dr_init_guest'; payload: { hostPqPk: CryptoBuffer }; id: string }
-  | { type: 'burner_dr_init_host'; payload: { savedCt: CryptoBuffer; hostPqSk: CryptoBuffer }; id: string }
-  | { type: 'burner_dr_encrypt'; payload: { state: BurnerDoubleRatchetState; plaintext: string | CryptoBuffer }; id: string }
-  | { type: 'burner_dr_decrypt'; payload: { state: BurnerDoubleRatchetState; header: BurnerDoubleRatchetHeader; ciphertext: CryptoBuffer }; id: string }
+  | {
+      type: 'burner_dr_init_host'
+      payload: { savedCt: CryptoBuffer; hostPqSk: CryptoBuffer }
+      id: string
+    }
+  | {
+      type: 'burner_dr_encrypt'
+      payload: { state: BurnerDoubleRatchetState; plaintext: string | CryptoBuffer }
+      id: string
+    }
+  | {
+      type: 'burner_dr_decrypt'
+      payload: {
+        state: BurnerDoubleRatchetState
+        header: BurnerDoubleRatchetHeader
+        ciphertext: CryptoBuffer
+      }
+      id: string
+    }
   | { type: 'xchacha_seal'; payload: { keyB64: string; plaintext: string }; id: string }
   | { type: 'xchacha_open'; payload: { keyB64: string; sealedB64: string }; id: string }
-  | { type: 'panic_hash'; payload: { password: string; saltB64: string; iterations: number; memorySize: number; parallelism: number }; id: string }
+  | {
+      type: 'panic_hash'
+      payload: {
+        password: string
+        saltB64: string
+        iterations: number
+        memorySize: number
+        parallelism: number
+      }
+      id: string
+    }
   | { type: 'ml_dsa_keygen'; payload: { seed?: CryptoBuffer }; id: string }
   | { type: 'ml_dsa_get_public_key'; payload: { secretKey: CryptoBuffer }; id: string }
-  | { type: 'ml_dsa_sign'; payload: { message: CryptoBuffer; secretKey: CryptoBuffer; domain?: string }; id: string }
-  | { type: 'ml_dsa_verify'; payload: { signature: CryptoBuffer; message: CryptoBuffer; publicKey: CryptoBuffer; domain?: string }; id: string };
+  | {
+      type: 'ml_dsa_sign'
+      payload: { message: CryptoBuffer; secretKey: CryptoBuffer; domain?: string }
+      id: string
+    }
+  | {
+      type: 'ml_dsa_verify'
+      payload: {
+        signature: CryptoBuffer
+        message: CryptoBuffer
+        publicKey: CryptoBuffer
+        domain?: string
+      }
+      id: string
+    }
 
 self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
-  const { type, payload, id } = event.data;
-  
+  const { type, payload, id } = event.data
+
   try {
-    await ensureSodiumReady();
-    let result: unknown;
-    
+    await ensureSodiumReady()
+    let result: unknown
+
     switch (type) {
       case 'DERIVE_KEY': {
-        const { password, salt } = payload;
-        result = await _deriveKey(password, new Uint8Array(salt));
-        break;
+        const { password, salt } = payload
+        result = await _deriveKey(password, new Uint8Array(salt))
+        break
       }
       case 'ENCRYPT_DATA': {
-        const { keyBytes, data } = payload;
-        result = await _encryptData(new Uint8Array(keyBytes), data);
-        break;
+        const { keyBytes, data } = payload
+        result = await _encryptData(new Uint8Array(keyBytes), data)
+        break
       }
       case 'DECRYPT_DATA': {
-        const { keyBytes, encryptedString } = payload;
-        result = await _decryptData(new Uint8Array(keyBytes), encryptedString);
-        break;
+        const { keyBytes, encryptedString } = payload
+        result = await _decryptData(new Uint8Array(keyBytes), encryptedString)
+        break
       }
       case 'registerAndGenerateKeys': {
-        const { password } = payload;
-        const masterSeed = sodium.randombytes_buf(32);
-        const stretchedSeed = await _stretchSeed(masterSeed);
-        const pqEncryptionSeed = sodium.crypto_generichash(32, stretchedSeed, new Uint8Array(new TextEncoder().encode("pq-encryption")));
-        const pqSignedPreKeySeed = sodium.crypto_generichash(32, stretchedSeed, new Uint8Array(new TextEncoder().encode("pq-signed-pre-key")));
-        const signingV2Seed = sodium.crypto_generichash(32, stretchedSeed, new Uint8Array(new TextEncoder().encode("signing-v2")));
-        
-        const pqEncryptionKeyPair = sodium.crypto_kem_xwing_seed_keypair(pqEncryptionSeed);
-        const pqSignedPreKeyPair = sodium.crypto_kem_xwing_seed_keypair(pqSignedPreKeySeed);
-        const signingV2KeyPair = mlDsaKeygen(signingV2Seed);
-        
-        try {
-          const encryptedPrivateKeys = await storePrivateKeys({
-            pqEncryption: pqEncryptionKeyPair.privateKey,
-            pqSignedPreKey: pqSignedPreKeyPair.privateKey,
-            signingV2: signingV2KeyPair.secretKey,
-            masterSeed: masterSeed
-          }, password);
+        const { password } = payload
+        const masterSeed = sodium.randombytes_buf(32)
+        const stretchedSeed = await _stretchSeed(masterSeed)
+        const pqEncryptionSeed = sodium.crypto_generichash(
+          32,
+          stretchedSeed,
+          new Uint8Array(new TextEncoder().encode('pq-encryption'))
+        )
+        const pqSignedPreKeySeed = sodium.crypto_generichash(
+          32,
+          stretchedSeed,
+          new Uint8Array(new TextEncoder().encode('pq-signed-pre-key'))
+        )
+        const signingV2Seed = sodium.crypto_generichash(
+          32,
+          stretchedSeed,
+          new Uint8Array(new TextEncoder().encode('signing-v2'))
+        )
 
-          const phrase = entropyToMnemonic(masterSeed, wordlist);
-          
+        const pqEncryptionKeyPair = sodium.crypto_kem_xwing_seed_keypair(pqEncryptionSeed)
+        const pqSignedPreKeyPair = sodium.crypto_kem_xwing_seed_keypair(pqSignedPreKeySeed)
+        const signingV2KeyPair = mlDsaKeygen(signingV2Seed)
+
+        try {
+          const encryptedPrivateKeys = await storePrivateKeys(
+            {
+              pqEncryption: pqEncryptionKeyPair.privateKey,
+              pqSignedPreKey: pqSignedPreKeyPair.privateKey,
+              signingV2: signingV2KeyPair.secretKey,
+              masterSeed: masterSeed
+            },
+            password
+          )
+
+          const phrase = entropyToMnemonic(masterSeed, wordlist)
+
           result = {
-              pqEncryptionPublicKeyB64: exportPublicKey(pqEncryptionKeyPair.publicKey),
-              pqSignedPreKeyPublicKeyB64: exportPublicKey(pqSignedPreKeyPair.publicKey),
-              signingPublicKeyV2B64: exportPublicKey(signingV2KeyPair.publicKey),
-              encryptedPrivateKeys,
-              phrase
-          };
+            pqEncryptionPublicKeyB64: exportPublicKey(pqEncryptionKeyPair.publicKey),
+            pqSignedPreKeyPublicKeyB64: exportPublicKey(pqSignedPreKeyPair.publicKey),
+            signingPublicKeyV2B64: exportPublicKey(signingV2KeyPair.publicKey),
+            encryptedPrivateKeys,
+            phrase
+          }
         } finally {
-          sodium.memzero(masterSeed);
-          sodium.memzero(stretchedSeed);
-          sodium.memzero(pqEncryptionSeed);
-          sodium.memzero(pqSignedPreKeySeed);
-          sodium.memzero(signingV2Seed);
-          sodium.memzero(pqEncryptionKeyPair.privateKey);
-          sodium.memzero(pqSignedPreKeyPair.privateKey);
-          sodium.memzero(signingV2KeyPair.secretKey);
+          sodium.memzero(masterSeed)
+          sodium.memzero(stretchedSeed)
+          sodium.memzero(pqEncryptionSeed)
+          sodium.memzero(pqSignedPreKeySeed)
+          sodium.memzero(signingV2Seed)
+          sodium.memzero(pqEncryptionKeyPair.privateKey)
+          sodium.memzero(pqSignedPreKeyPair.privateKey)
+          sodium.memzero(signingV2KeyPair.secretKey)
         }
-        break;
+        break
       }
       case 'retrievePrivateKeys': {
-        const { encryptedDataStr, password } = payload;
-        result = await retrievePrivateKeys(encryptedDataStr, password);
-        break;
+        const { encryptedDataStr, password } = payload
+        result = await retrievePrivateKeys(encryptedDataStr, password)
+        break
       }
       case 'ml_dsa_keygen': {
-        const seed = payload.seed ? new Uint8Array(payload.seed) : sodium.randombytes_buf(32);
-        const keyPair = mlDsaKeygen(seed);
-        result = { publicKey: keyPair.publicKey, secretKey: keyPair.secretKey };
-        break;
+        const seed = payload.seed ? new Uint8Array(payload.seed) : sodium.randombytes_buf(32)
+        const keyPair = mlDsaKeygen(seed)
+        result = { publicKey: keyPair.publicKey, secretKey: keyPair.secretKey }
+        break
       }
       case 'ml_dsa_get_public_key': {
-        const secretKey = new Uint8Array(payload.secretKey);
-        result = { publicKey: mlDsaGetPublicKey(secretKey) };
-        break;
+        const secretKey = new Uint8Array(payload.secretKey)
+        result = { publicKey: mlDsaGetPublicKey(secretKey) }
+        break
       }
       case 'ml_dsa_sign': {
-        const message = new Uint8Array(payload.message);
-        const secretKey = new Uint8Array(payload.secretKey);
-        result = { signature: mlDsaSign(message, secretKey, payload.domain) };
-        break;
+        const message = new Uint8Array(payload.message)
+        const secretKey = new Uint8Array(payload.secretKey)
+        result = { signature: mlDsaSign(message, secretKey, payload.domain) }
+        break
       }
       case 'ml_dsa_verify': {
-        const signature = new Uint8Array(payload.signature);
-        const message = new Uint8Array(payload.message);
-        const publicKey = new Uint8Array(payload.publicKey);
-        result = { valid: mlDsaVerify(signature, message, publicKey, payload.domain) };
-        break;
+        const signature = new Uint8Array(payload.signature)
+        const message = new Uint8Array(payload.message)
+        const publicKey = new Uint8Array(payload.publicKey)
+        result = { valid: mlDsaVerify(signature, message, publicKey, payload.domain) }
+        break
       }
       case 'generateSafetyNumber': {
-        const { myPublicKey, theirPublicKey } = payload;
-        const myPublicKeyBytes = new Uint8Array(myPublicKey);
-        const theirPublicKeyBytes = new Uint8Array(theirPublicKey);
-        
-        result = generateSafetyNumber(myPublicKeyBytes, theirPublicKeyBytes);
-        break;
+        const { myPublicKey, theirPublicKey } = payload
+        const myPublicKeyBytes = new Uint8Array(myPublicKey)
+        const theirPublicKeyBytes = new Uint8Array(theirPublicKey)
+
+        result = generateSafetyNumber(myPublicKeyBytes, theirPublicKeyBytes)
+        break
       }
       case 'crypto_secretbox_xchacha20poly1305_easy': {
-        const { message, nonce, key } = payload;
-        let messageBytes: Uint8Array | null = null;
-        let nonceBytes: Uint8Array | null = null;
-        let keyBytes: Uint8Array | null = null;
+        const { message, nonce, key } = payload
+        let messageBytes: Uint8Array | null = null
+        let nonceBytes: Uint8Array | null = null
+        let keyBytes: Uint8Array | null = null
 
         try {
-            messageBytes = typeof message === 'string' ? new TextEncoder().encode(message) : new Uint8Array(message);
-            nonceBytes = new Uint8Array(nonce);
-            keyBytes = new Uint8Array(key);
-            
-            result = sodium.crypto_aead_xchacha20poly1305_ietf_encrypt(messageBytes, null, null, nonceBytes, keyBytes);
+          messageBytes =
+            typeof message === 'string'
+              ? new TextEncoder().encode(message)
+              : new Uint8Array(message)
+          nonceBytes = new Uint8Array(nonce)
+          keyBytes = new Uint8Array(key)
+
+          result = sodium.crypto_aead_xchacha20poly1305_ietf_encrypt(
+            messageBytes,
+            null,
+            null,
+            nonceBytes,
+            keyBytes
+          )
         } finally {
-            if (messageBytes && typeof message !== 'string') sodium.memzero(messageBytes);
-            if (nonceBytes) sodium.memzero(nonceBytes);
-            if (keyBytes) sodium.memzero(keyBytes);
+          if (messageBytes && typeof message !== 'string') sodium.memzero(messageBytes)
+          if (nonceBytes) sodium.memzero(nonceBytes)
+          if (keyBytes) sodium.memzero(keyBytes)
         }
-        break;
+        break
       }
       case 'crypto_secretbox_xchacha20poly1305_open_easy': {
-        const { ciphertext, nonce, key } = payload;
-        let ciphertextBytes: Uint8Array | null = null;
-        let nonceBytes: Uint8Array | null = null;
-        let keyBytes: Uint8Array | null = null;
+        const { ciphertext, nonce, key } = payload
+        let ciphertextBytes: Uint8Array | null = null
+        let nonceBytes: Uint8Array | null = null
+        let keyBytes: Uint8Array | null = null
 
         try {
-            ciphertextBytes = new Uint8Array(ciphertext);
-            nonceBytes = new Uint8Array(nonce);
-            keyBytes = new Uint8Array(key);
+          ciphertextBytes = new Uint8Array(ciphertext)
+          nonceBytes = new Uint8Array(nonce)
+          keyBytes = new Uint8Array(key)
 
-            result = sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(null, ciphertextBytes, null, nonceBytes, keyBytes);
+          result = sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(
+            null,
+            ciphertextBytes,
+            null,
+            nonceBytes,
+            keyBytes
+          )
         } finally {
-            if (ciphertextBytes) sodium.memzero(ciphertextBytes);
-            if (nonceBytes) sodium.memzero(nonceBytes);
-            if (keyBytes) sodium.memzero(keyBytes);
+          if (ciphertextBytes) sodium.memzero(ciphertextBytes)
+          if (nonceBytes) sodium.memzero(nonceBytes)
+          if (keyBytes) sodium.memzero(keyBytes)
         }
-        break;
+        break
       }
       case 'xchacha_seal': {
-        const { keyB64, plaintext } = payload as { keyB64: string; plaintext: string };
-        const keyBytes = sodium.from_base64(keyB64, sodium.base64_variants.URLSAFE_NO_PADDING);
+        const { keyB64, plaintext } = payload as { keyB64: string; plaintext: string }
+        const keyBytes = sodium.from_base64(keyB64, sodium.base64_variants.URLSAFE_NO_PADDING)
         try {
-          result = sodium.to_base64(xchachaSealBytes(keyBytes, plaintext), sodium.base64_variants.URLSAFE_NO_PADDING);
+          result = sodium.to_base64(
+            xchachaSealBytes(keyBytes, plaintext),
+            sodium.base64_variants.URLSAFE_NO_PADDING
+          )
         } finally {
-          sodium.memzero(keyBytes);
+          sodium.memzero(keyBytes)
         }
-        break;
+        break
       }
       case 'xchacha_open': {
-        const { keyB64, sealedB64 } = payload as { keyB64: string; sealedB64: string };
-        const keyBytes = sodium.from_base64(keyB64, sodium.base64_variants.URLSAFE_NO_PADDING);
+        const { keyB64, sealedB64 } = payload as { keyB64: string; sealedB64: string }
+        const keyBytes = sodium.from_base64(keyB64, sodium.base64_variants.URLSAFE_NO_PADDING)
         try {
-          const combined = sodium.from_base64(sealedB64, sodium.base64_variants.URLSAFE_NO_PADDING);
-          result = new TextDecoder().decode(xchachaOpenBytes(keyBytes, combined));
+          const combined = sodium.from_base64(sealedB64, sodium.base64_variants.URLSAFE_NO_PADDING)
+          result = new TextDecoder().decode(xchachaOpenBytes(keyBytes, combined))
         } finally {
-          sodium.memzero(keyBytes);
+          sodium.memzero(keyBytes)
         }
-        break;
+        break
       }
       case 'pq_box_seal_v2': {
-        const { message, pqPublicKey } = payload;
-        const messageBytes = typeof message === 'string' ? new TextEncoder().encode(message) : new Uint8Array(message);
-        const pqPublicKeyBytes = new Uint8Array(pqPublicKey);
+        const { message, pqPublicKey } = payload
+        const messageBytes =
+          typeof message === 'string' ? new TextEncoder().encode(message) : new Uint8Array(message)
+        const pqPublicKeyBytes = new Uint8Array(pqPublicKey)
 
         if (pqPublicKeyBytes.length !== sodium.crypto_kem_xwing_PUBLICKEYBYTES) {
-          throw new Error(`invalid PQ publicKey length: expected ${sodium.crypto_kem_xwing_PUBLICKEYBYTES} bytes, got ${pqPublicKeyBytes.length}`);
+          throw new Error(
+            `invalid PQ publicKey length: expected ${sodium.crypto_kem_xwing_PUBLICKEYBYTES} bytes, got ${pqPublicKeyBytes.length}`
+          )
         }
 
-        let derivedKey: Uint8Array | null = null;
+        let derivedKey: Uint8Array | null = null
 
         try {
-          const pqResult = sodium.crypto_kem_xwing_enc(pqPublicKeyBytes);
-          derivedKey = sodium.crypto_generichash(32, pqResult.sharedSecret, null);
-          sodium.memzero(pqResult.sharedSecret);
+          const pqResult = sodium.crypto_kem_xwing_enc(pqPublicKeyBytes)
+          derivedKey = sodium.crypto_generichash(32, pqResult.sharedSecret, null)
+          sodium.memzero(pqResult.sharedSecret)
 
-          const nonce = sodium.randombytes_buf(24);
-          const encryptedMessage = sodium.crypto_aead_xchacha20poly1305_ietf_encrypt(messageBytes, null, null, nonce, derivedKey);
+          const nonce = sodium.randombytes_buf(24)
+          const encryptedMessage = sodium.crypto_aead_xchacha20poly1305_ietf_encrypt(
+            messageBytes,
+            null,
+            null,
+            nonce,
+            derivedKey
+          )
 
-          result = serializePqSealV2({ ciphertext: pqResult.ciphertext, nonce, sealed: encryptedMessage });
+          result = serializePqSealV2({
+            ciphertext: pqResult.ciphertext,
+            nonce,
+            sealed: encryptedMessage
+          })
 
-          sodium.memzero(nonce);
-          sodium.memzero(encryptedMessage);
+          sodium.memzero(nonce)
+          sodium.memzero(encryptedMessage)
         } finally {
-          if (derivedKey) sodium.memzero(derivedKey);
-          if (typeof message === 'string') sodium.memzero(messageBytes);
+          if (derivedKey) sodium.memzero(derivedKey)
+          if (typeof message === 'string') sodium.memzero(messageBytes)
         }
-        break;
+        break
       }
       case 'pq_box_seal_v2_open': {
-        const { combinedPayload, pqPrivateKey } = payload;
-        const payloadBytes = typeof combinedPayload === 'string' ? sodium.from_base64(combinedPayload, sodium.base64_variants.URLSAFE_NO_PADDING) : new Uint8Array(combinedPayload);
-        const pqPrivateKeyBytes = typeof pqPrivateKey === 'string' ? sodium.from_base64(pqPrivateKey, sodium.base64_variants.URLSAFE_NO_PADDING) : new Uint8Array(pqPrivateKey);
+        const { combinedPayload, pqPrivateKey } = payload
+        const payloadBytes =
+          typeof combinedPayload === 'string'
+            ? sodium.from_base64(combinedPayload, sodium.base64_variants.URLSAFE_NO_PADDING)
+            : new Uint8Array(combinedPayload)
+        const pqPrivateKeyBytes =
+          typeof pqPrivateKey === 'string'
+            ? sodium.from_base64(pqPrivateKey, sodium.base64_variants.URLSAFE_NO_PADDING)
+            : new Uint8Array(pqPrivateKey)
 
-        let derivedKey: Uint8Array | null = null;
+        let derivedKey: Uint8Array | null = null
 
         try {
-          const { ciphertext, nonce, sealed } = deserializePqSealV2(payloadBytes);
-          const pqSharedSecret = sodium.crypto_kem_xwing_dec(ciphertext, pqPrivateKeyBytes);
-          derivedKey = sodium.crypto_generichash(32, pqSharedSecret, null);
-          sodium.memzero(pqSharedSecret);
+          const { ciphertext, nonce, sealed } = deserializePqSealV2(payloadBytes)
+          const pqSharedSecret = sodium.crypto_kem_xwing_dec(ciphertext, pqPrivateKeyBytes)
+          derivedKey = sodium.crypto_generichash(32, pqSharedSecret, null)
+          sodium.memzero(pqSharedSecret)
 
-          result = sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(null, sealed, null, nonce, derivedKey);
+          result = sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(
+            null,
+            sealed,
+            null,
+            nonce,
+            derivedKey
+          )
         } finally {
-          sodium.memzero(pqPrivateKeyBytes);
-          if (derivedKey) sodium.memzero(derivedKey);
+          sodium.memzero(pqPrivateKeyBytes)
+          if (derivedKey) sodium.memzero(derivedKey)
         }
-        break;
+        break
       }
       case 'x3dh_v2_initiator': {
-        const { mySigningV2, theirPqIdentityKey, theirPqSignedPreKey, theirPqOneTimePreKey } = payload;
+        const { mySigningV2, theirPqIdentityKey, theirPqSignedPreKey, theirPqOneTimePreKey } =
+          payload
 
-        const secrets: Uint8Array[] = [];
+        const secrets: Uint8Array[] = []
 
-        const idResult = sodium.crypto_kem_xwing_enc(new Uint8Array(theirPqIdentityKey));
-        secrets.push(idResult.sharedSecret);
-        const ctId = idResult.ciphertext;
+        const idResult = sodium.crypto_kem_xwing_enc(new Uint8Array(theirPqIdentityKey))
+        secrets.push(idResult.sharedSecret)
+        const ctId = idResult.ciphertext
 
-        const spkResult = sodium.crypto_kem_xwing_enc(new Uint8Array(theirPqSignedPreKey));
-        secrets.push(spkResult.sharedSecret);
-        const ctSpk = spkResult.ciphertext;
+        const spkResult = sodium.crypto_kem_xwing_enc(new Uint8Array(theirPqSignedPreKey))
+        secrets.push(spkResult.sharedSecret)
+        const ctSpk = spkResult.ciphertext
 
-        let ctOtpk: Uint8Array | undefined;
+        let ctOtpk: Uint8Array | undefined
         if (theirPqOneTimePreKey) {
-          const otpkResult = sodium.crypto_kem_xwing_enc(new Uint8Array(theirPqOneTimePreKey));
-          secrets.push(otpkResult.sharedSecret);
-          ctOtpk = otpkResult.ciphertext;
+          const otpkResult = sodium.crypto_kem_xwing_enc(new Uint8Array(theirPqOneTimePreKey))
+          secrets.push(otpkResult.sharedSecret)
+          ctOtpk = otpkResult.ciphertext
         }
 
-        const totalLength = secrets.reduce((sum, s) => sum + s.length, 0);
-        const concatenated = new Uint8Array(totalLength);
-        let offset = 0;
+        const totalLength = secrets.reduce((sum, s) => sum + s.length, 0)
+        const concatenated = new Uint8Array(totalLength)
+        let offset = 0
         for (const s of secrets) {
-          concatenated.set(s, offset);
-          offset += s.length;
-          sodium.memzero(s);
+          concatenated.set(s, offset)
+          offset += s.length
+          sodium.memzero(s)
         }
 
         const transcript = buildHandshakeV2Transcript({
@@ -753,309 +1066,382 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
           responderPqIdentityKey: new Uint8Array(theirPqIdentityKey),
           ctId,
           ctSpk,
-          ctOtpk,
-        });
-        const signature = mlDsaSign(transcript, new Uint8Array(mySigningV2.secretKey), PQ_V2_DOMAINS.HANDSHAKE);
-        sodium.memzero(transcript);
+          ctOtpk
+        })
+        const signature = mlDsaSign(
+          transcript,
+          new Uint8Array(mySigningV2.secretKey),
+          PQ_V2_DOMAINS.HANDSHAKE
+        )
+        sodium.memzero(transcript)
 
         result = {
           sessionKey: sodium.crypto_generichash(32, concatenated, null),
-          initiatorCiphertexts: serializeHandshakeV2({ ctId, ctSpk, ctOtpk, signature }),
-        };
-        sodium.memzero(concatenated);
-        break;
+          initiatorCiphertexts: serializeHandshakeV2({ ctId, ctSpk, ctOtpk, signature })
+        }
+        sodium.memzero(concatenated)
+        break
       }
       case 'x3dh_v2_recipient': {
-        const { myPqIdentityKey, myPqSignedPreKey, theirSigningKeyV2, initiatorCiphertexts, myPqOneTimePreKey } = payload;
+        const {
+          myPqIdentityKey,
+          myPqSignedPreKey,
+          theirSigningKeyV2,
+          initiatorCiphertexts,
+          myPqOneTimePreKey
+        } = payload
 
-        const theirSigningKeyV2Bytes = new Uint8Array(theirSigningKeyV2);
-        const parsed = deserializeHandshakeV2(new Uint8Array(initiatorCiphertexts));
+        const theirSigningKeyV2Bytes = new Uint8Array(theirSigningKeyV2)
+        const parsed = deserializeHandshakeV2(new Uint8Array(initiatorCiphertexts))
 
         const transcript = buildHandshakeV2Transcript({
           initiatorSigningKeyV2: theirSigningKeyV2Bytes,
           responderPqIdentityKey: new Uint8Array(myPqIdentityKey.publicKey ?? []),
           ctId: parsed.ctId,
           ctSpk: parsed.ctSpk,
-          ctOtpk: parsed.ctOtpk,
-        });
-        const signatureValid = mlDsaVerify(parsed.signature, transcript, theirSigningKeyV2Bytes, PQ_V2_DOMAINS.HANDSHAKE);
-        sodium.memzero(transcript);
+          ctOtpk: parsed.ctOtpk
+        })
+        const signatureValid = mlDsaVerify(
+          parsed.signature,
+          transcript,
+          theirSigningKeyV2Bytes,
+          PQ_V2_DOMAINS.HANDSHAKE
+        )
+        sodium.memzero(transcript)
         if (!signatureValid) {
-          throw new Error('x3dh v2: invalid initiator signature');
+          throw new Error('x3dh v2: invalid initiator signature')
         }
 
-        const secrets: Uint8Array[] = [];
-        secrets.push(sodium.crypto_kem_xwing_dec(parsed.ctId, new Uint8Array(myPqIdentityKey.privateKey)));
-        secrets.push(sodium.crypto_kem_xwing_dec(parsed.ctSpk, new Uint8Array(myPqSignedPreKey.privateKey)));
+        const secrets: Uint8Array[] = []
+        secrets.push(
+          sodium.crypto_kem_xwing_dec(parsed.ctId, new Uint8Array(myPqIdentityKey.privateKey))
+        )
+        secrets.push(
+          sodium.crypto_kem_xwing_dec(parsed.ctSpk, new Uint8Array(myPqSignedPreKey.privateKey))
+        )
         if (parsed.ctOtpk) {
           if (!myPqOneTimePreKey) {
-            throw new Error('x3dh v2: sender uses an OTPK but the device does not have it');
+            throw new Error('x3dh v2: sender uses an OTPK but the device does not have it')
           }
-          secrets.push(sodium.crypto_kem_xwing_dec(parsed.ctOtpk, new Uint8Array(myPqOneTimePreKey)));
+          secrets.push(
+            sodium.crypto_kem_xwing_dec(parsed.ctOtpk, new Uint8Array(myPqOneTimePreKey))
+          )
         }
 
-        const totalLength = secrets.reduce((sum, s) => sum + s.length, 0);
-        const concatenated = new Uint8Array(totalLength);
-        let offset = 0;
+        const totalLength = secrets.reduce((sum, s) => sum + s.length, 0)
+        const concatenated = new Uint8Array(totalLength)
+        let offset = 0
         for (const s of secrets) {
-          concatenated.set(s, offset);
-          offset += s.length;
-          sodium.memzero(s);
+          concatenated.set(s, offset)
+          offset += s.length
+          sodium.memzero(s)
         }
-        result = sodium.crypto_generichash(32, concatenated, null);
-        sodium.memzero(concatenated);
-        break;
+        result = sodium.crypto_generichash(32, concatenated, null)
+        sodium.memzero(concatenated)
+        break
       }
       case 'x3dh_v2_recipient_regenerate': {
-        const { keyId, masterSeed, myPqIdentityKey, myPqSignedPreKey, theirSigningKeyV2, initiatorCiphertexts } = payload;
+        const {
+          keyId,
+          masterSeed,
+          myPqIdentityKey,
+          myPqSignedPreKey,
+          theirSigningKeyV2,
+          initiatorCiphertexts
+        } = payload
 
-        const masterSeedBytes = new Uint8Array(masterSeed);
-        const pqSeedInput = new Uint8Array(masterSeedBytes.length + 7 + 4);
-        pqSeedInput.set(masterSeedBytes);
-        pqSeedInput.set(new TextEncoder().encode('pq-otpk'), masterSeedBytes.length);
-        const regenIdBytes = new Uint8Array(4);
-        new DataView(regenIdBytes.buffer).setUint32(0, keyId, true);
-        pqSeedInput.set(regenIdBytes, masterSeedBytes.length + 7);
-        const pqKeySeed = sodium.crypto_generichash(32, pqSeedInput, null);
-        const pqOtpkKeyPair = sodium.crypto_kem_xwing_seed_keypair(pqKeySeed);
+        const masterSeedBytes = new Uint8Array(masterSeed)
+        const pqSeedInput = new Uint8Array(masterSeedBytes.length + 7 + 4)
+        pqSeedInput.set(masterSeedBytes)
+        pqSeedInput.set(new TextEncoder().encode('pq-otpk'), masterSeedBytes.length)
+        const regenIdBytes = new Uint8Array(4)
+        new DataView(regenIdBytes.buffer).setUint32(0, keyId, true)
+        pqSeedInput.set(regenIdBytes, masterSeedBytes.length + 7)
+        const pqKeySeed = sodium.crypto_generichash(32, pqSeedInput, null)
+        const pqOtpkKeyPair = sodium.crypto_kem_xwing_seed_keypair(pqKeySeed)
 
         try {
-          const theirSigningKeyV2Bytes = new Uint8Array(theirSigningKeyV2);
-          const parsed = deserializeHandshakeV2(new Uint8Array(initiatorCiphertexts));
+          const theirSigningKeyV2Bytes = new Uint8Array(theirSigningKeyV2)
+          const parsed = deserializeHandshakeV2(new Uint8Array(initiatorCiphertexts))
 
           const transcript = buildHandshakeV2Transcript({
             initiatorSigningKeyV2: theirSigningKeyV2Bytes,
             responderPqIdentityKey: new Uint8Array(myPqIdentityKey.publicKey ?? []),
             ctId: parsed.ctId,
             ctSpk: parsed.ctSpk,
-            ctOtpk: parsed.ctOtpk,
-          });
-          const signatureValid = mlDsaVerify(parsed.signature, transcript, theirSigningKeyV2Bytes, PQ_V2_DOMAINS.HANDSHAKE);
-          sodium.memzero(transcript);
+            ctOtpk: parsed.ctOtpk
+          })
+          const signatureValid = mlDsaVerify(
+            parsed.signature,
+            transcript,
+            theirSigningKeyV2Bytes,
+            PQ_V2_DOMAINS.HANDSHAKE
+          )
+          sodium.memzero(transcript)
           if (!signatureValid) {
-            throw new Error('x3dh v2: invalid initiator signature');
+            throw new Error('x3dh v2: invalid initiator signature')
           }
           if (!parsed.ctOtpk) {
-            throw new Error('x3dh v2: regenerate handshake has no OTPK');
+            throw new Error('x3dh v2: regenerate handshake has no OTPK')
           }
 
           const secrets: Uint8Array[] = [
             sodium.crypto_kem_xwing_dec(parsed.ctId, new Uint8Array(myPqIdentityKey.privateKey)),
             sodium.crypto_kem_xwing_dec(parsed.ctSpk, new Uint8Array(myPqSignedPreKey.privateKey)),
-            sodium.crypto_kem_xwing_dec(parsed.ctOtpk, pqOtpkKeyPair.privateKey),
-          ];
-          const totalLength = secrets.reduce((sum, s) => sum + s.length, 0);
-          const concatenated = new Uint8Array(totalLength);
-          let offset = 0;
+            sodium.crypto_kem_xwing_dec(parsed.ctOtpk, pqOtpkKeyPair.privateKey)
+          ]
+          const totalLength = secrets.reduce((sum, s) => sum + s.length, 0)
+          const concatenated = new Uint8Array(totalLength)
+          let offset = 0
           for (const s of secrets) {
-            concatenated.set(s, offset);
-            offset += s.length;
-            sodium.memzero(s);
+            concatenated.set(s, offset)
+            offset += s.length
+            sodium.memzero(s)
           }
-          result = sodium.crypto_generichash(32, concatenated, null);
-          sodium.memzero(concatenated);
+          result = sodium.crypto_generichash(32, concatenated, null)
+          sodium.memzero(concatenated)
         } finally {
-          sodium.memzero(masterSeedBytes);
-          sodium.memzero(pqSeedInput);
-          sodium.memzero(pqKeySeed);
-          sodium.memzero(pqOtpkKeyPair.privateKey);
+          sodium.memzero(masterSeedBytes)
+          sodium.memzero(pqSeedInput)
+          sodium.memzero(pqKeySeed)
+          sodium.memzero(pqOtpkKeyPair.privateKey)
         }
-        break;
+        break
       }
       case 'file_encrypt': {
-        const { fileBuffer } = payload;
-        const isBlob = fileBuffer instanceof Blob;
+        const { fileBuffer } = payload
+        const isBlob = fileBuffer instanceof Blob
 
-        const key = sodium.crypto_secretstream_xchacha20poly1305_keygen();
-        const res = sodium.crypto_secretstream_xchacha20poly1305_init_push(key);
-        const state = res.state;
-        const header = res.header;
+        const key = sodium.crypto_secretstream_xchacha20poly1305_keygen()
+        const res = sodium.crypto_secretstream_xchacha20poly1305_init_push(key)
+        const state = res.state
+        const header = res.header
 
-        const chunkSize = 1024 * 1024 * 1;
-        const ABYTES = sodium.crypto_secretstream_xchacha20poly1305_ABYTES;
+        const chunkSize = 1024 * 1024 * 1
+        const ABYTES = sodium.crypto_secretstream_xchacha20poly1305_ABYTES
 
         const sourceLength = isBlob
           ? (fileBuffer as Blob).size
-          : new Uint8Array(fileBuffer as ArrayBuffer).length;
+          : new Uint8Array(fileBuffer as ArrayBuffer).length
 
-        const numChunks = sourceLength === 0 ? 1 : Math.ceil(sourceLength / chunkSize);
-        const totalLength = header.length + sourceLength + numChunks * ABYTES;
-        const combinedData = new Uint8Array(totalLength);
-        combinedData.set(header, 0);
-        let offset = header.length;
+        const numChunks = sourceLength === 0 ? 1 : Math.ceil(sourceLength / chunkSize)
+        const totalLength = header.length + sourceLength + numChunks * ABYTES
+        const combinedData = new Uint8Array(totalLength)
+        combinedData.set(header, 0)
+        let offset = header.length
 
         const pushChunk = (chunkBytes: Uint8Array, isFinal: boolean) => {
           const tag = isFinal
             ? sodium.crypto_secretstream_xchacha20poly1305_TAG_FINAL
-            : sodium.crypto_secretstream_xchacha20poly1305_TAG_MESSAGE;
-          const encryptedChunk = sodium.crypto_secretstream_xchacha20poly1305_push(state, chunkBytes, null, tag);
-          combinedData.set(encryptedChunk, offset);
-          offset += encryptedChunk.length;
-        };
-
-        if (isBlob) {
-            const blob = fileBuffer as Blob;
-            if (blob.size === 0) {
-               pushChunk(new Uint8Array(0), true);
-            } else {
-               for (let i = 0; i < blob.size; i += chunkSize) {
-                 const slice = blob.slice(i, i + chunkSize);
-                 const chunkBuf = await slice.arrayBuffer();
-                 const chunkBytes = new Uint8Array(chunkBuf);
-                 const isFinal = (i + chunkSize) >= blob.size;
-                 pushChunk(chunkBytes, isFinal);
-               }
-            }
-        } else {
-            const fileBytes = new Uint8Array(fileBuffer as ArrayBuffer);
-            if (fileBytes.length === 0) {
-              pushChunk(new Uint8Array(0), true);
-            } else {
-              for (let i = 0; i < fileBytes.length; i += chunkSize) {
-                const chunk = fileBytes.slice(i, i + chunkSize);
-                const isFinal = (i + chunkSize) >= fileBytes.length;
-                pushChunk(chunk, isFinal);
-              }
-            }
+            : sodium.crypto_secretstream_xchacha20poly1305_TAG_MESSAGE
+          const encryptedChunk = sodium.crypto_secretstream_xchacha20poly1305_push(
+            state,
+            chunkBytes,
+            null,
+            tag
+          )
+          combinedData.set(encryptedChunk, offset)
+          offset += encryptedChunk.length
         }
 
-        result = { combinedData: combinedData.buffer, key };
-        break;
+        if (isBlob) {
+          const blob = fileBuffer as Blob
+          if (blob.size === 0) {
+            pushChunk(new Uint8Array(0), true)
+          } else {
+            for (let i = 0; i < blob.size; i += chunkSize) {
+              const slice = blob.slice(i, i + chunkSize)
+              const chunkBuf = await slice.arrayBuffer()
+              const chunkBytes = new Uint8Array(chunkBuf)
+              const isFinal = i + chunkSize >= blob.size
+              pushChunk(chunkBytes, isFinal)
+            }
+          }
+        } else {
+          const fileBytes = new Uint8Array(fileBuffer as ArrayBuffer)
+          if (fileBytes.length === 0) {
+            pushChunk(new Uint8Array(0), true)
+          } else {
+            for (let i = 0; i < fileBytes.length; i += chunkSize) {
+              const chunk = fileBytes.slice(i, i + chunkSize)
+              const isFinal = i + chunkSize >= fileBytes.length
+              pushChunk(chunk, isFinal)
+            }
+          }
+        }
+
+        result = { combinedData: combinedData.buffer, key }
+        break
       }
       case 'file_decrypt': {
-        const { combinedData, keyBytes } = payload;
-        const isBlob = combinedData instanceof Blob;
+        const { combinedData, keyBytes } = payload
+        const isBlob = combinedData instanceof Blob
 
-        let dataBytes: Uint8Array;
+        let dataBytes: Uint8Array
         if (isBlob) {
-            dataBytes = new Uint8Array(await (combinedData as Blob).arrayBuffer());
+          dataBytes = new Uint8Array(await (combinedData as Blob).arrayBuffer())
         } else {
-            dataBytes = new Uint8Array(combinedData as ArrayBuffer);
+          dataBytes = new Uint8Array(combinedData as ArrayBuffer)
         }
 
-        const headerSize = sodium.crypto_secretstream_xchacha20poly1305_HEADERBYTES;
+        const headerSize = sodium.crypto_secretstream_xchacha20poly1305_HEADERBYTES
 
         if (dataBytes.length <= headerSize) {
-            throw new Error("File decryption failed: Invalid or missing ciphertext");
+          throw new Error('File decryption failed: Invalid or missing ciphertext')
         }
 
-        const header = dataBytes.slice(0, headerSize);
-        const key = new Uint8Array(keyBytes);
+        const header = dataBytes.slice(0, headerSize)
+        const key = new Uint8Array(keyBytes)
 
-        const state = sodium.crypto_secretstream_xchacha20poly1305_init_pull(header, key);
+        const state = sodium.crypto_secretstream_xchacha20poly1305_init_pull(header, key)
 
-        const chunkSize = 1024 * 1024 * 1 + sodium.crypto_secretstream_xchacha20poly1305_ABYTES;
-        const decryptedChunks: Uint8Array[] = [];
-        let offset = headerSize;
+        const chunkSize = 1024 * 1024 * 1 + sodium.crypto_secretstream_xchacha20poly1305_ABYTES
+        const decryptedChunks: Uint8Array[] = []
+        let offset = headerSize
 
-        let lastTag: number | null = null;
+        let lastTag: number | null = null
 
         while (offset < dataBytes.length) {
-          const chunk = dataBytes.slice(offset, Math.min(offset + chunkSize, dataBytes.length));
-          const pullRes = sodium.crypto_secretstream_xchacha20poly1305_pull(state, chunk, null);
+          const chunk = dataBytes.slice(offset, Math.min(offset + chunkSize, dataBytes.length))
+          const pullRes = sodium.crypto_secretstream_xchacha20poly1305_pull(state, chunk, null)
           if (!pullRes) {
-             throw new Error("File decryption failed or corrupted data");
+            throw new Error('File decryption failed or corrupted data')
           }
-          decryptedChunks.push(pullRes.message);
-          lastTag = pullRes.tag;
-          offset += chunk.length;
+          decryptedChunks.push(pullRes.message)
+          lastTag = pullRes.tag
+          offset += chunk.length
         }
 
         if (lastTag !== sodium.crypto_secretstream_xchacha20poly1305_TAG_FINAL) {
-             throw new Error("File truncation detected: Missing TAG_FINAL");
+          throw new Error('File truncation detected: Missing TAG_FINAL')
         }
 
-        const totalLength = decryptedChunks.reduce((acc, c) => acc + c.length, 0);
-        const decryptedData = new Uint8Array(totalLength);
-        let currentOffset = 0;
+        const totalLength = decryptedChunks.reduce((acc, c) => acc + c.length, 0)
+        const decryptedData = new Uint8Array(totalLength)
+        let currentOffset = 0
         for (const c of decryptedChunks) {
-          decryptedData.set(c, currentOffset);
-          currentOffset += c.length;
+          decryptedData.set(c, currentOffset)
+          currentOffset += c.length
         }
 
-        result = decryptedData.buffer;
-        break;
-      }      case 'getRecoveryPhrase': {
-        const { encryptedDataStr, password } = payload;
-        const resultData = await retrievePrivateKeys(encryptedDataStr, password);
+        result = decryptedData.buffer
+        break
+      }
+      case 'getRecoveryPhrase': {
+        const { encryptedDataStr, password } = payload
+        const resultData = await retrievePrivateKeys(encryptedDataStr, password)
         if (resultData.success && resultData.keys.masterSeed) {
-          const mnemonic = entropyToMnemonic(resultData.keys.masterSeed, wordlist);
+          const mnemonic = entropyToMnemonic(resultData.keys.masterSeed, wordlist)
           if (!mnemonic || mnemonic.trim().length === 0) {
-              throw new Error(`Mnemonic generation failed. Output length: ${mnemonic?.length}`);
+            throw new Error(`Mnemonic generation failed. Output length: ${mnemonic?.length}`)
           }
-          result = mnemonic;
+          result = mnemonic
         } else {
-          throw new Error("Failed to retrieve master seed. Incorrect password or invalid bundle.");
+          throw new Error('Failed to retrieve master seed. Incorrect password or invalid bundle.')
         }
-        break;
+        break
       }
       case 'restoreFromPhrase': {
-        const { phrase, password } = payload;
-        const masterSeed = mnemonicToEntropy(phrase, wordlist);
-        const stretchedSeed = await _stretchSeed(masterSeed);
+        const { phrase, password } = payload
+        const masterSeed = mnemonicToEntropy(phrase, wordlist)
+        const stretchedSeed = await _stretchSeed(masterSeed)
 
-        const pqEncryptionSeed = sodium.crypto_generichash(32, stretchedSeed, new Uint8Array(new TextEncoder().encode("pq-encryption")));
-        const pqSignedPreKeySeed = sodium.crypto_generichash(32, stretchedSeed, new Uint8Array(new TextEncoder().encode("pq-signed-pre-key")));
-        const signingV2Seed = sodium.crypto_generichash(32, stretchedSeed, new Uint8Array(new TextEncoder().encode("signing-v2")));
-        
-        const pqEncryptionKeyPair = sodium.crypto_kem_xwing_seed_keypair(pqEncryptionSeed);
-        const pqSignedPreKeyPair = sodium.crypto_kem_xwing_seed_keypair(pqSignedPreKeySeed);
-        const signingV2KeyPair = mlDsaKeygen(signingV2Seed);
-        
+        const pqEncryptionSeed = sodium.crypto_generichash(
+          32,
+          stretchedSeed,
+          new Uint8Array(new TextEncoder().encode('pq-encryption'))
+        )
+        const pqSignedPreKeySeed = sodium.crypto_generichash(
+          32,
+          stretchedSeed,
+          new Uint8Array(new TextEncoder().encode('pq-signed-pre-key'))
+        )
+        const signingV2Seed = sodium.crypto_generichash(
+          32,
+          stretchedSeed,
+          new Uint8Array(new TextEncoder().encode('signing-v2'))
+        )
+
+        const pqEncryptionKeyPair = sodium.crypto_kem_xwing_seed_keypair(pqEncryptionSeed)
+        const pqSignedPreKeyPair = sodium.crypto_kem_xwing_seed_keypair(pqSignedPreKeySeed)
+        const signingV2KeyPair = mlDsaKeygen(signingV2Seed)
+
         try {
-          const encryptedPrivateKeys = await storePrivateKeys({
-            pqEncryption: pqEncryptionKeyPair.privateKey,
-            pqSignedPreKey: pqSignedPreKeyPair.privateKey,
-            signingV2: signingV2KeyPair.secretKey,
-            masterSeed: masterSeed
-          }, password);
+          const encryptedPrivateKeys = await storePrivateKeys(
+            {
+              pqEncryption: pqEncryptionKeyPair.privateKey,
+              pqSignedPreKey: pqSignedPreKeyPair.privateKey,
+              signingV2: signingV2KeyPair.secretKey,
+              masterSeed: masterSeed
+            },
+            password
+          )
 
           result = {
             pqEncryptionPublicKeyB64: exportPublicKey(pqEncryptionKeyPair.publicKey),
             pqSignedPreKeyPublicKeyB64: exportPublicKey(pqSignedPreKeyPair.publicKey),
             signingPublicKeyV2B64: exportPublicKey(signingV2KeyPair.publicKey),
-            encryptedPrivateKeys,
-          };
+            encryptedPrivateKeys
+          }
         } finally {
-          sodium.memzero(masterSeed);
-          sodium.memzero(stretchedSeed);
-          sodium.memzero(pqEncryptionSeed);
-          sodium.memzero(pqSignedPreKeySeed);
-          sodium.memzero(signingV2Seed);
-          sodium.memzero(pqEncryptionKeyPair.privateKey);
-          sodium.memzero(pqSignedPreKeyPair.privateKey);
-          sodium.memzero(signingV2KeyPair.secretKey);
+          sodium.memzero(masterSeed)
+          sodium.memzero(stretchedSeed)
+          sodium.memzero(pqEncryptionSeed)
+          sodium.memzero(pqSignedPreKeySeed)
+          sodium.memzero(signingV2Seed)
+          sodium.memzero(pqEncryptionKeyPair.privateKey)
+          sodium.memzero(pqSignedPreKeyPair.privateKey)
+          sodium.memzero(signingV2KeyPair.secretKey)
         }
-        break;
+        break
       }
       case 'recoverAccountWithSignature': {
-        const { phrase, newPassword, identifier, timestamp, nonce } = payload;
-        const masterSeed = mnemonicToEntropy(phrase, wordlist);
-        const stretchedSeed = await _stretchSeed(masterSeed);
+        const { phrase, newPassword, identifier, timestamp, nonce } = payload
+        const masterSeed = mnemonicToEntropy(phrase, wordlist)
+        const stretchedSeed = await _stretchSeed(masterSeed)
 
-        const pqEncryptionSeed = sodium.crypto_generichash(32, stretchedSeed, new Uint8Array(new TextEncoder().encode("pq-encryption")));
-        const pqSignedPreKeySeed = sodium.crypto_generichash(32, stretchedSeed, new Uint8Array(new TextEncoder().encode("pq-signed-pre-key")));
-        const signingV2Seed = sodium.crypto_generichash(32, stretchedSeed, new Uint8Array(new TextEncoder().encode("signing-v2")));
-        
-        const pqEncryptionKeyPair = sodium.crypto_kem_xwing_seed_keypair(pqEncryptionSeed);
-        const pqSignedPreKeyPair = sodium.crypto_kem_xwing_seed_keypair(pqSignedPreKeySeed);
-        const signingV2KeyPair = mlDsaKeygen(signingV2Seed);
-        
+        const pqEncryptionSeed = sodium.crypto_generichash(
+          32,
+          stretchedSeed,
+          new Uint8Array(new TextEncoder().encode('pq-encryption'))
+        )
+        const pqSignedPreKeySeed = sodium.crypto_generichash(
+          32,
+          stretchedSeed,
+          new Uint8Array(new TextEncoder().encode('pq-signed-pre-key'))
+        )
+        const signingV2Seed = sodium.crypto_generichash(
+          32,
+          stretchedSeed,
+          new Uint8Array(new TextEncoder().encode('signing-v2'))
+        )
+
+        const pqEncryptionKeyPair = sodium.crypto_kem_xwing_seed_keypair(pqEncryptionSeed)
+        const pqSignedPreKeyPair = sodium.crypto_kem_xwing_seed_keypair(pqSignedPreKeySeed)
+        const signingV2KeyPair = mlDsaKeygen(signingV2Seed)
+
         try {
-          const encryptedPrivateKeys = await storePrivateKeys({
-            pqEncryption: pqEncryptionKeyPair.privateKey,
-            pqSignedPreKey: pqSignedPreKeyPair.privateKey,
-            signingV2: signingV2KeyPair.secretKey,
-            masterSeed: masterSeed
-          }, newPassword);
+          const encryptedPrivateKeys = await storePrivateKeys(
+            {
+              pqEncryption: pqEncryptionKeyPair.privateKey,
+              pqSignedPreKey: pqSignedPreKeyPair.privateKey,
+              signingV2: signingV2KeyPair.secretKey,
+              masterSeed: masterSeed
+            },
+            newPassword
+          )
 
-          const pubPqEnc = exportPublicKey(pqEncryptionKeyPair.publicKey);
-          const signingKeyV2B64 = exportPublicKey(signingV2KeyPair.publicKey);
-          
-          const messageString = `${identifier}:${timestamp}:${nonce}:${newPassword}:${encryptedPrivateKeys}:${pubPqEnc}:${signingKeyV2B64}`;
-          const messageBytes = new TextEncoder().encode(messageString);
-          const signatureV2 = mlDsaSign(messageBytes, signingV2KeyPair.secretKey, PQ_V2_DOMAINS.RECOVERY);
-          sodium.memzero(messageBytes);
+          const pubPqEnc = exportPublicKey(pqEncryptionKeyPair.publicKey)
+          const signingKeyV2B64 = exportPublicKey(signingV2KeyPair.publicKey)
+
+          const messageString = `${identifier}:${timestamp}:${nonce}:${newPassword}:${encryptedPrivateKeys}:${pubPqEnc}:${signingKeyV2B64}`
+          const messageBytes = new TextEncoder().encode(messageString)
+          const signatureV2 = mlDsaSign(
+            messageBytes,
+            signingV2KeyPair.secretKey,
+            PQ_V2_DOMAINS.RECOVERY
+          )
+          sodium.memzero(messageBytes)
 
           result = {
             pqEncryptionPublicKeyB64: pubPqEnc,
@@ -1063,36 +1449,40 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
             signingPublicKeyV2B64: signingKeyV2B64,
             encryptedPrivateKeys,
             signatureV2B64: sodium.to_base64(signatureV2, sodium.base64_variants.URLSAFE_NO_PADDING)
-          };
+          }
         } finally {
-          sodium.memzero(masterSeed);
-          sodium.memzero(stretchedSeed);
-          sodium.memzero(pqEncryptionSeed);
-          sodium.memzero(pqSignedPreKeySeed);
-          sodium.memzero(signingV2Seed);
-          sodium.memzero(pqEncryptionKeyPair.privateKey);
-          sodium.memzero(pqSignedPreKeyPair.privateKey);
-          sodium.memzero(signingV2KeyPair.secretKey);
+          sodium.memzero(masterSeed)
+          sodium.memzero(stretchedSeed)
+          sodium.memzero(pqEncryptionSeed)
+          sodium.memzero(pqSignedPreKeySeed)
+          sodium.memzero(signingV2Seed)
+          sodium.memzero(pqEncryptionKeyPair.privateKey)
+          sodium.memzero(pqSignedPreKeyPair.privateKey)
+          sodium.memzero(signingV2KeyPair.secretKey)
         }
-        break;
+        break
       }
       case 'hashUsername': {
-        const { username } = payload;
-        const SALT = new TextEncoder().encode("NYX_BLIND_IDX_V1"); 
+        const { username } = payload
+        const SALT = new TextEncoder().encode('NYX_BLIND_IDX_V1')
         const hashBytes = await argon2id({
           password: username.toLowerCase(),
           salt: SALT,
-          ...ARGON_INDEX_CONFIG,
-        });
-        
-        result = sodium.to_base64(hashBytes, sodium.base64_variants.URLSAFE_NO_PADDING);
-        break;
+          ...ARGON_INDEX_CONFIG
+        })
+
+        result = sodium.to_base64(hashBytes, sodium.base64_variants.URLSAFE_NO_PADDING)
+        break
       }
       case 'panic_hash': {
         const { password, saltB64, iterations, memorySize, parallelism } = payload as {
-          password: string; saltB64: string; iterations: number; memorySize: number; parallelism: number;
-        };
-        const saltBytes = sodium.from_base64(saltB64, sodium.base64_variants.ORIGINAL);
+          password: string
+          saltB64: string
+          iterations: number
+          memorySize: number
+          parallelism: number
+        }
+        const saltBytes = sodium.from_base64(saltB64, sodium.base64_variants.ORIGINAL)
         try {
           const hashHex = await argon2id({
             password,
@@ -1101,273 +1491,329 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
             memorySize,
             parallelism,
             hashLength: 32
-          });
-          const hashBytes = new Uint8Array(hashHex.length / 2);
+          })
+          const hashBytes = new Uint8Array(hashHex.length / 2)
           for (let i = 0; i < hashBytes.length; i++) {
-            hashBytes[i] = parseInt(hashHex.slice(i * 2, i * 2 + 2), 16);
+            hashBytes[i] = parseInt(hashHex.slice(i * 2, i * 2 + 2), 16)
           }
-          result = sodium.to_base64(hashBytes, sodium.base64_variants.ORIGINAL);
+          result = sodium.to_base64(hashBytes, sodium.base64_variants.ORIGINAL)
         } finally {
-          sodium.memzero(saltBytes);
+          sodium.memzero(saltBytes)
         }
-        break;
+        break
       }
       case 'encryptProfile': {
-        const { profileJsonString, profileKeyB64 } = payload;
-        let key: Uint8Array | null = null;
-        let combined: Uint8Array | null = null;
+        const { profileJsonString, profileKeyB64 } = payload
+        let key: Uint8Array | null = null
+        let combined: Uint8Array | null = null
 
         try {
-            key = sodium.from_base64(profileKeyB64, sodium.base64_variants.URLSAFE_NO_PADDING);
-            combined = xchachaSealBytes(key!, profileJsonString);
-            result = sodium.to_base64(combined, sodium.base64_variants.URLSAFE_NO_PADDING);
+          key = sodium.from_base64(profileKeyB64, sodium.base64_variants.URLSAFE_NO_PADDING)
+          combined = xchachaSealBytes(key!, profileJsonString)
+          result = sodium.to_base64(combined, sodium.base64_variants.URLSAFE_NO_PADDING)
         } finally {
-            if (key) sodium.memzero(key);
-            if (combined) sodium.memzero(combined);
+          if (key) sodium.memzero(key)
+          if (combined) sodium.memzero(combined)
         }
-        break;
+        break
       }
       case 'decryptProfile': {
-        const { encryptedProfileB64, profileKeyB64 } = payload;
-        let key: Uint8Array | null = null;
-        let combined: Uint8Array | null = null;
-        let decrypted: Uint8Array | null = null;
+        const { encryptedProfileB64, profileKeyB64 } = payload
+        let key: Uint8Array | null = null
+        let combined: Uint8Array | null = null
+        let decrypted: Uint8Array | null = null
 
         try {
-            key = sodium.from_base64(profileKeyB64, sodium.base64_variants.URLSAFE_NO_PADDING);
-            combined = sodium.from_base64(encryptedProfileB64, sodium.base64_variants.URLSAFE_NO_PADDING);
-            decrypted = xchachaOpenBytes(key!, combined!);
-            result = new TextDecoder().decode(decrypted!);
+          key = sodium.from_base64(profileKeyB64, sodium.base64_variants.URLSAFE_NO_PADDING)
+          combined = sodium.from_base64(
+            encryptedProfileB64,
+            sodium.base64_variants.URLSAFE_NO_PADDING
+          )
+          decrypted = xchachaOpenBytes(key!, combined!)
+          result = new TextDecoder().decode(decrypted!)
         } finally {
-            if (key) sodium.memzero(key);
-            if (combined) sodium.memzero(combined);
-            if (decrypted) sodium.memzero(decrypted);
+          if (key) sodium.memzero(key)
+          if (combined) sodium.memzero(combined)
+          if (decrypted) sodium.memzero(decrypted)
         }
-        break;
+        break
       }
       case 'generateProfileKey': {
-        let key: Uint8Array | null = null;
+        let key: Uint8Array | null = null
         try {
-            key = sodium.randombytes_buf(32);
-            result = sodium.to_base64(key, sodium.base64_variants.URLSAFE_NO_PADDING);
+          key = sodium.randombytes_buf(32)
+          result = sodium.to_base64(key, sodium.base64_variants.URLSAFE_NO_PADDING)
         } finally {
-            if (key) sodium.memzero(key);
+          if (key) sodium.memzero(key)
         }
-        break;
+        break
       }
       case 'minePoW': {
-        const { salt, difficulty } = payload;
+        const { salt, difficulty } = payload
 
-        const targetPrefix = '0'.repeat(Math.max(1, Math.floor(difficulty / 2))); 
+        const targetPrefix = '0'.repeat(Math.max(1, Math.floor(difficulty / 2)))
 
-        let nonce = 0;
-        let hash = '';
-        let found = false;
+        let nonce = 0
+        let hash = ''
+        let found = false
 
-        const saltBytes = new TextEncoder().encode(salt);
+        const saltBytes = new TextEncoder().encode(salt)
 
         while (!found) {
-            const nonceStr = nonce.toString();
-            const nonceBytes = new TextEncoder().encode(nonceStr);
+          const nonceStr = nonce.toString()
+          const nonceBytes = new TextEncoder().encode(nonceStr)
 
-            const combinedSalt = new Uint8Array(saltBytes.length + nonceBytes.length);
-            combinedSalt.set(saltBytes);
-            combinedSalt.set(nonceBytes, saltBytes.length);
+          const combinedSalt = new Uint8Array(saltBytes.length + nonceBytes.length)
+          combinedSalt.set(saltBytes)
+          combinedSalt.set(nonceBytes, saltBytes.length)
 
-            const hashBuffer = await argon2id({
-                password: "nyx_pow_sequence",
-                salt: combinedSalt,
-                parallelism: 1,
-                iterations: 1,
-                memorySize: 16384,
-                hashLength: 32,
-                outputType: 'binary'
-            });
+          const hashBuffer = await argon2id({
+            password: 'nyx_pow_sequence',
+            salt: combinedSalt,
+            parallelism: 1,
+            iterations: 1,
+            memorySize: 16384,
+            hashLength: 32,
+            outputType: 'binary'
+          })
 
-            hash = Array.from(hashBuffer)
-                .map(b => b.toString(16).padStart(2, '0'))
-                .join('');
+          hash = Array.from(hashBuffer)
+            .map((b) => b.toString(16).padStart(2, '0'))
+            .join('')
 
-            if (hash.startsWith(targetPrefix)) {
-                found = true;
-            } else {
-                nonce++;
-                if (nonce % 5 === 0) await new Promise(r => setTimeout(r, 0));
-            }
+          if (hash.startsWith(targetPrefix)) {
+            found = true
+          } else {
+            nonce++
+            if (nonce % 5 === 0) await new Promise((r) => setTimeout(r, 0))
+          }
         }
 
-        result = { nonce, hash };
-        break;
+        result = { nonce, hash }
+        break
       }
       case 'generate_random_key': {
-        result = sodium.randombytes_buf(32);
-        break;
+        result = sodium.randombytes_buf(32)
+        break
       }
       case 'reEncryptBundleFromMasterKey': {
-        const { masterKey, newPassword } = payload;
-        const stretchedSeed = await _stretchSeed(masterKey instanceof Uint8Array ? masterKey : new Uint8Array(masterKey));
-        const pqEncryptionSeed = sodium.crypto_generichash(32, stretchedSeed, new Uint8Array(new TextEncoder().encode("pq-encryption")));
-        const pqSignedPreKeySeed = sodium.crypto_generichash(32, stretchedSeed, new Uint8Array(new TextEncoder().encode("pq-signed-pre-key")));
-        const signingV2Seed = sodium.crypto_generichash(32, stretchedSeed, new Uint8Array(new TextEncoder().encode("signing-v2")));
+        const { masterKey, newPassword } = payload
+        const stretchedSeed = await _stretchSeed(
+          masterKey instanceof Uint8Array ? masterKey : new Uint8Array(masterKey)
+        )
+        const pqEncryptionSeed = sodium.crypto_generichash(
+          32,
+          stretchedSeed,
+          new Uint8Array(new TextEncoder().encode('pq-encryption'))
+        )
+        const pqSignedPreKeySeed = sodium.crypto_generichash(
+          32,
+          stretchedSeed,
+          new Uint8Array(new TextEncoder().encode('pq-signed-pre-key'))
+        )
+        const signingV2Seed = sodium.crypto_generichash(
+          32,
+          stretchedSeed,
+          new Uint8Array(new TextEncoder().encode('signing-v2'))
+        )
 
-        const pqEncryptionKeyPair = sodium.crypto_kem_xwing_seed_keypair(pqEncryptionSeed);
-        const pqSignedPreKeyPair = sodium.crypto_kem_xwing_seed_keypair(pqSignedPreKeySeed);
-        const signingV2KeyPair = mlDsaKeygen(signingV2Seed);
+        const pqEncryptionKeyPair = sodium.crypto_kem_xwing_seed_keypair(pqEncryptionSeed)
+        const pqSignedPreKeyPair = sodium.crypto_kem_xwing_seed_keypair(pqSignedPreKeySeed)
+        const signingV2KeyPair = mlDsaKeygen(signingV2Seed)
 
         try {
-          const encryptedPrivateKeys = await storePrivateKeys({
-            pqEncryption: pqEncryptionKeyPair.privateKey,
-            pqSignedPreKey: pqSignedPreKeyPair.privateKey,
-            signingV2: signingV2KeyPair.secretKey,
-            masterSeed: masterKey instanceof Uint8Array ? masterKey : new Uint8Array(masterKey),
-          }, newPassword);
+          const encryptedPrivateKeys = await storePrivateKeys(
+            {
+              pqEncryption: pqEncryptionKeyPair.privateKey,
+              pqSignedPreKey: pqSignedPreKeyPair.privateKey,
+              signingV2: signingV2KeyPair.secretKey,
+              masterSeed: masterKey instanceof Uint8Array ? masterKey : new Uint8Array(masterKey)
+            },
+            newPassword
+          )
 
           result = {
             encryptedPrivateKeys,
             pqEncryptionPublicKeyB64: exportPublicKey(pqEncryptionKeyPair.publicKey),
             pqSignedPreKeyPublicKeyB64: exportPublicKey(pqSignedPreKeyPair.publicKey),
-            signingPublicKeyV2B64: exportPublicKey(signingV2KeyPair.publicKey),
-          };
+            signingPublicKeyV2B64: exportPublicKey(signingV2KeyPair.publicKey)
+          }
         } finally {
-          try { sodium.memzero(masterKey); } catch {}
-          sodium.memzero(stretchedSeed);
-          sodium.memzero(pqEncryptionSeed);
-          sodium.memzero(pqSignedPreKeySeed);
-          sodium.memzero(signingV2Seed);
-          sodium.memzero(pqEncryptionKeyPair.privateKey);
-          sodium.memzero(pqSignedPreKeyPair.privateKey);
-          sodium.memzero(signingV2KeyPair.secretKey);
+          try {
+            sodium.memzero(masterKey)
+          } catch {}
+          sodium.memzero(stretchedSeed)
+          sodium.memzero(pqEncryptionSeed)
+          sodium.memzero(pqSignedPreKeySeed)
+          sodium.memzero(signingV2Seed)
+          sodium.memzero(pqEncryptionKeyPair.privateKey)
+          sodium.memzero(pqSignedPreKeyPair.privateKey)
+          sodium.memzero(signingV2KeyPair.secretKey)
         }
-        break;
+        break
       }
       case 'encrypt_session_key': {
-        const { sessionKey, masterSeed } = payload;
-        const sessionKeyBytes = new Uint8Array(sessionKey);
-        const masterSeedBytes = new Uint8Array(masterSeed);
+        const { sessionKey, masterSeed } = payload
+        const sessionKeyBytes = new Uint8Array(sessionKey)
+        const masterSeedBytes = new Uint8Array(masterSeed)
 
-        const storageKey = sodium.crypto_generichash(32, masterSeedBytes, new Uint8Array(new TextEncoder().encode("session-storage")));
-        
-        let nonce: Uint8Array | null = null;
-        let ciphertext: Uint8Array | null = null;
+        const storageKey = sodium.crypto_generichash(
+          32,
+          masterSeedBytes,
+          new Uint8Array(new TextEncoder().encode('session-storage'))
+        )
+
+        let nonce: Uint8Array | null = null
+        let ciphertext: Uint8Array | null = null
 
         try {
-          nonce = sodium.randombytes_buf(24);
-          
+          nonce = sodium.randombytes_buf(24)
+
           ciphertext = sodium.crypto_aead_xchacha20poly1305_ietf_encrypt(
-            sessionKeyBytes, null, null, nonce, storageKey
-          );
+            sessionKeyBytes,
+            null,
+            null,
+            nonce,
+            storageKey
+          )
 
-          if (!nonce || !ciphertext) throw new Error("Encryption failed");
+          if (!nonce || !ciphertext) throw new Error('Encryption failed')
 
-          const combined = new Uint8Array(nonce.length + ciphertext.length);
-          combined.set(nonce);
-          combined.set(ciphertext, nonce.length);
+          const combined = new Uint8Array(nonce.length + ciphertext.length)
+          combined.set(nonce)
+          combined.set(ciphertext, nonce.length)
 
-          result = combined;
+          result = combined
         } finally {
-          sodium.memzero(storageKey);
-          sodium.memzero(masterSeedBytes);
-          sodium.memzero(sessionKeyBytes);
-          if (nonce) sodium.memzero(nonce);
-          if (ciphertext) sodium.memzero(ciphertext);
+          sodium.memzero(storageKey)
+          sodium.memzero(masterSeedBytes)
+          sodium.memzero(sessionKeyBytes)
+          if (nonce) sodium.memzero(nonce)
+          if (ciphertext) sodium.memzero(ciphertext)
         }
-        break;
+        break
       }
       case 'decrypt_session_key': {
-        const { encryptedKey, masterSeed } = payload;
-        const encryptedKeyBytes = new Uint8Array(encryptedKey);
-        const masterSeedBytes = new Uint8Array(masterSeed);
+        const { encryptedKey, masterSeed } = payload
+        const encryptedKeyBytes = new Uint8Array(encryptedKey)
+        const masterSeedBytes = new Uint8Array(masterSeed)
 
-        const storageKey = sodium.crypto_generichash(32, masterSeedBytes, new Uint8Array(new TextEncoder().encode("session-storage")));
-        
-        const nonce = encryptedKeyBytes.slice(0, 24);
-        const ciphertext = encryptedKeyBytes.slice(24);
+        const storageKey = sodium.crypto_generichash(
+          32,
+          masterSeedBytes,
+          new Uint8Array(new TextEncoder().encode('session-storage'))
+        )
+
+        const nonce = encryptedKeyBytes.slice(0, 24)
+        const ciphertext = encryptedKeyBytes.slice(24)
 
         try {
           result = sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(
-            null, ciphertext, null, nonce, storageKey
-          );
+            null,
+            ciphertext,
+            null,
+            nonce,
+            storageKey
+          )
         } finally {
-          sodium.memzero(storageKey);
-          sodium.memzero(masterSeedBytes);
+          sodium.memzero(storageKey)
+          sodium.memzero(masterSeedBytes)
         }
-        break;
+        break
       }
       case 'generate_otpk_batch': {
-        const { count, startId, masterSeed } = payload;
-        const masterSeedBytes = new Uint8Array(masterSeed);
-        const storageKey = sodium.crypto_generichash(32, masterSeedBytes, new Uint8Array(new TextEncoder().encode("otpk-storage")));
-        
-        const batch: Array<{ keyId: number, pqPublicKey: string, encryptedPrivateKey: Uint8Array }> = [];
-        for (let i = 0; i < count; i++) {
-          const keyId = startId + i;
-          
-          const seedInput = new Uint8Array(masterSeedBytes.length + 4 + 4);
-          seedInput.set(masterSeedBytes);
-          seedInput.set(new TextEncoder().encode("OTPK"), masterSeedBytes.length);
-          const idBytes = new Uint8Array(4);
-          new DataView(idBytes.buffer).setUint32(0, keyId, true);
-          seedInput.set(idBytes, masterSeedBytes.length + 4);
+        const { count, startId, masterSeed } = payload
+        const masterSeedBytes = new Uint8Array(masterSeed)
+        const storageKey = sodium.crypto_generichash(
+          32,
+          masterSeedBytes,
+          new Uint8Array(new TextEncoder().encode('otpk-storage'))
+        )
 
-          const pqSeedInput = new Uint8Array(masterSeedBytes.length + 7 + 4);
-          pqSeedInput.set(masterSeedBytes);
-          pqSeedInput.set(new TextEncoder().encode("pq-otpk"), masterSeedBytes.length);
-          pqSeedInput.set(idBytes, masterSeedBytes.length + 7);
-          const pqKeySeed = sodium.crypto_generichash(32, pqSeedInput, null);
-          const pqKeyPair = sodium.crypto_kem_xwing_seed_keypair(pqKeySeed);
-          
+        const batch: Array<{
+          keyId: number
+          pqPublicKey: string
+          encryptedPrivateKey: Uint8Array
+        }> = []
+        for (let i = 0; i < count; i++) {
+          const keyId = startId + i
+
+          const seedInput = new Uint8Array(masterSeedBytes.length + 4 + 4)
+          seedInput.set(masterSeedBytes)
+          seedInput.set(new TextEncoder().encode('OTPK'), masterSeedBytes.length)
+          const idBytes = new Uint8Array(4)
+          new DataView(idBytes.buffer).setUint32(0, keyId, true)
+          seedInput.set(idBytes, masterSeedBytes.length + 4)
+
+          const pqSeedInput = new Uint8Array(masterSeedBytes.length + 7 + 4)
+          pqSeedInput.set(masterSeedBytes)
+          pqSeedInput.set(new TextEncoder().encode('pq-otpk'), masterSeedBytes.length)
+          pqSeedInput.set(idBytes, masterSeedBytes.length + 7)
+          const pqKeySeed = sodium.crypto_generichash(32, pqSeedInput, null)
+          const pqKeyPair = sodium.crypto_kem_xwing_seed_keypair(pqKeySeed)
+
           const privateKeysJson = JSON.stringify({
             pq: Array.from(pqKeyPair.privateKey)
-          });
-          const privateKeysBytes = new TextEncoder().encode(privateKeysJson);
+          })
+          const privateKeysBytes = new TextEncoder().encode(privateKeysJson)
 
-          const nonce = sodium.randombytes_buf(24);
+          const nonce = sodium.randombytes_buf(24)
           const ciphertext = sodium.crypto_aead_xchacha20poly1305_ietf_encrypt(
-            privateKeysBytes, null, null, nonce, storageKey
-          );
-          
-          const combined = new Uint8Array(nonce.length + ciphertext.length);
-          combined.set(nonce);
-          combined.set(ciphertext, nonce.length);
-          
+            privateKeysBytes,
+            null,
+            null,
+            nonce,
+            storageKey
+          )
+
+          const combined = new Uint8Array(nonce.length + ciphertext.length)
+          combined.set(nonce)
+          combined.set(ciphertext, nonce.length)
+
           batch.push({
             keyId,
-            pqPublicKey: sodium.to_base64(pqKeyPair.publicKey, sodium.base64_variants.URLSAFE_NO_PADDING),
+            pqPublicKey: sodium.to_base64(
+              pqKeyPair.publicKey,
+              sodium.base64_variants.URLSAFE_NO_PADDING
+            ),
             encryptedPrivateKey: combined
-          });
-          
-          sodium.memzero(pqKeySeed);
-          sodium.memzero(pqKeyPair.privateKey);
-          sodium.memzero(privateKeysBytes);
+          })
+
+          sodium.memzero(pqKeySeed)
+          sodium.memzero(pqKeyPair.privateKey)
+          sodium.memzero(privateKeysBytes)
         }
-        
-        sodium.memzero(masterSeedBytes);
-        sodium.memzero(storageKey);
-        result = batch;
-        break;
+
+        sodium.memzero(masterSeedBytes)
+        sodium.memzero(storageKey)
+        result = batch
+        break
       }
       case 'dr_init_alice': {
-        const { sk, theirPqSignedPreKeyPublic } = payload as { sk: CryptoBuffer, theirPqSignedPreKeyPublic: CryptoBuffer };
-        const skBytes = new Uint8Array(sk);
-        const theirPqSpkBytes = new Uint8Array(theirPqSignedPreKeyPublic);
-        
-        let RK: Uint8Array | null = null;
-        let CKs: Uint8Array | null = null;
-        let sharedSecret: Uint8Array | null = null;
-        let pqKeypair: { publicKey: Uint8Array, privateKey: Uint8Array } | null = null;
+        const { sk, theirPqSignedPreKeyPublic } = payload as {
+          sk: CryptoBuffer
+          theirPqSignedPreKeyPublic: CryptoBuffer
+        }
+        const skBytes = new Uint8Array(sk)
+        const theirPqSpkBytes = new Uint8Array(theirPqSignedPreKeyPublic)
+
+        let RK: Uint8Array | null = null
+        let CKs: Uint8Array | null = null
+        let sharedSecret: Uint8Array | null = null
+        let pqKeypair: { publicKey: Uint8Array; privateKey: Uint8Array } | null = null
 
         try {
-          pqKeypair = sodium.crypto_kem_xwing_keypair();
-          if (!pqKeypair) throw new Error("KEM Keypair generation failed");
-          const pqResult = sodium.crypto_kem_xwing_enc(theirPqSpkBytes);
-          
-          sharedSecret = new Uint8Array(skBytes.length + pqResult.sharedSecret.length);
-          sharedSecret.set(skBytes, 0);
-          sharedSecret.set(pqResult.sharedSecret, skBytes.length);
+          pqKeypair = sodium.crypto_kem_xwing_keypair()
+          if (!pqKeypair) throw new Error('KEM Keypair generation failed')
+          const pqResult = sodium.crypto_kem_xwing_enc(theirPqSpkBytes)
 
-          const KDF = sodium.crypto_generichash(64, sharedSecret, null);
-          RK = KDF.slice(0, 32);
-          CKs = KDF.slice(32, 64);
+          sharedSecret = new Uint8Array(skBytes.length + pqResult.sharedSecret.length)
+          sharedSecret.set(skBytes, 0)
+          sharedSecret.set(pqResult.sharedSecret, skBytes.length)
+
+          const KDF = sodium.crypto_generichash(64, sharedSecret, null)
+          RK = KDF.slice(0, 32)
+          CKs = KDF.slice(32, 64)
 
           const state: RuntimeDoubleRatchetState = {
             KEMs: {
@@ -1383,28 +1829,31 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
             Nr: 0,
             PN: 0,
             skippedKeys: {}
-          };
+          }
 
-          result = serializeState(state);
-          sodium.memzero(KDF);
-          sodium.memzero(pqResult.sharedSecret);
+          result = serializeState(state)
+          sodium.memzero(KDF)
+          sodium.memzero(pqResult.sharedSecret)
         } finally {
-          sodium.memzero(skBytes);
-          if (pqKeypair) sodium.memzero(pqKeypair.privateKey);
-          if (sharedSecret) sodium.memzero(sharedSecret);
-          if (RK) sodium.memzero(RK);
-          if (CKs) sodium.memzero(CKs);
+          sodium.memzero(skBytes)
+          if (pqKeypair) sodium.memzero(pqKeypair.privateKey)
+          if (sharedSecret) sodium.memzero(sharedSecret)
+          if (RK) sodium.memzero(RK)
+          if (CKs) sodium.memzero(CKs)
         }
-        break;
+        break
       }
 
       case 'dr_init_bob': {
-        const { sk, myPqSignedPreKey } = payload as { sk: CryptoBuffer, myPqSignedPreKey: SodiumKeyPair };
-        if (!myPqSignedPreKey.publicKey) throw new Error("Missing PQ public key");
-        const skBytes = new Uint8Array(sk);
-        const myPqSpkPrivateBytes = new Uint8Array(myPqSignedPreKey.privateKey);
-        const myPqSpkPublicBytes = new Uint8Array(myPqSignedPreKey.publicKey);
-          
+        const { sk, myPqSignedPreKey } = payload as {
+          sk: CryptoBuffer
+          myPqSignedPreKey: SodiumKeyPair
+        }
+        if (!myPqSignedPreKey.publicKey) throw new Error('Missing PQ public key')
+        const skBytes = new Uint8Array(sk)
+        const myPqSpkPrivateBytes = new Uint8Array(myPqSignedPreKey.privateKey)
+        const myPqSpkPublicBytes = new Uint8Array(myPqSignedPreKey.publicKey)
+
         try {
           const state: RuntimeDoubleRatchetState = {
             KEMs: {
@@ -1420,501 +1869,582 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
             Nr: 0,
             PN: 0,
             skippedKeys: {}
-          };
-          result = serializeState(state);
+          }
+          result = serializeState(state)
         } finally {
-          sodium.memzero(skBytes);
-          sodium.memzero(myPqSpkPrivateBytes);
+          sodium.memzero(skBytes)
+          sodium.memzero(myPqSpkPrivateBytes)
         }
-        break;
+        break
       }
 
       case 'dr_ratchet_encrypt': {
-        const { serializedState, plaintext } = payload as { serializedState: DoubleRatchetState, plaintext: CryptoBuffer | string };
-        const state = deserializeState(serializedState);
-        const plaintextBytes = typeof plaintext === 'string' ? new TextEncoder().encode(plaintext) : new Uint8Array(plaintext);
+        const { serializedState, plaintext } = payload as {
+          serializedState: DoubleRatchetState
+          plaintext: CryptoBuffer | string
+        }
+        const state = deserializeState(serializedState)
+        const plaintextBytes =
+          typeof plaintext === 'string'
+            ? new TextEncoder().encode(plaintext)
+            : new Uint8Array(plaintext)
 
-        let mk: Uint8Array | null = null;
-        let nonce: Uint8Array | null = null;
-        let ciphertext: Uint8Array | null = null;
+        let mk: Uint8Array | null = null
+        let nonce: Uint8Array | null = null
+        let ciphertext: Uint8Array | null = null
 
         try {
-          if (!state.CKs) throw new Error("Cannot encrypt: CKs is null");
+          if (!state.CKs) throw new Error('Cannot encrypt: CKs is null')
 
-          const [newCKs, messageKey] = await kdfChain(state.CKs);
-          sodium.memzero(state.CKs);
-          state.CKs = newCKs;
-          mk = messageKey;
+          const [newCKs, messageKey] = await kdfChain(state.CKs)
+          sodium.memzero(state.CKs)
+          state.CKs = newCKs
+          mk = messageKey
 
-          nonce = sodium.randombytes_buf(24);
-          
-          const FINAL_OVERHEAD = 24 + 16;
-          const paddedPlaintext = padBuffer(plaintextBytes, PADDING_BLOCK_SIZE - FINAL_OVERHEAD);
-          
-          ciphertext = sodium.crypto_aead_xchacha20poly1305_ietf_encrypt(paddedPlaintext, null, null, nonce, mk);
-          
-          if (!nonce || !ciphertext) throw new Error("Encryption failed");
+          nonce = sodium.randombytes_buf(24)
 
-          const combined = new Uint8Array(nonce.length + ciphertext.length);
-          combined.set(nonce);
-          combined.set(ciphertext, nonce.length);
+          const FINAL_OVERHEAD = 24 + 16
+          const paddedPlaintext = padBuffer(plaintextBytes, PADDING_BLOCK_SIZE - FINAL_OVERHEAD)
+
+          ciphertext = sodium.crypto_aead_xchacha20poly1305_ietf_encrypt(
+            paddedPlaintext,
+            null,
+            null,
+            nonce,
+            mk
+          )
+
+          if (!nonce || !ciphertext) throw new Error('Encryption failed')
+
+          const combined = new Uint8Array(nonce.length + ciphertext.length)
+          combined.set(nonce)
+          combined.set(ciphertext, nonce.length)
 
           const header = {
             kemPk: bytesToB64(state.KEMs?.publicKey)!,
             ct: bytesToB64(state.savedCt) || '',
             n: state.Ns,
             pn: state.PN
-          };
+          }
 
-          state.Ns += 1;
+          state.Ns += 1
 
           result = {
             state: serializeState(state),
             header,
             ciphertext: combined.slice(),
             mk: mk.slice()
-          };
+          }
         } finally {
-          if (state.KEMs) sodium.memzero(state.KEMs.privateKey);
-          if (state.RK) sodium.memzero(state.RK);
-          if (state.CKs) sodium.memzero(state.CKs);
-          if (state.CKr) sodium.memzero(state.CKr);
-          if (mk) sodium.memzero(mk);
-          if (nonce) sodium.memzero(nonce);
-          if (ciphertext) sodium.memzero(ciphertext);
-          sodium.memzero(plaintextBytes);
+          if (state.KEMs) sodium.memzero(state.KEMs.privateKey)
+          if (state.RK) sodium.memzero(state.RK)
+          if (state.CKs) sodium.memzero(state.CKs)
+          if (state.CKr) sodium.memzero(state.CKr)
+          if (mk) sodium.memzero(mk)
+          if (nonce) sodium.memzero(nonce)
+          if (ciphertext) sodium.memzero(ciphertext)
+          sodium.memzero(plaintextBytes)
         }
-        break;
+        break
       }
 
       case 'dr_ratchet_decrypt': {
-        const { serializedState, header, ciphertext } = payload as { serializedState: DoubleRatchetState, header: DoubleRatchetHeader, ciphertext: CryptoBuffer };
-        const state = deserializeState(serializedState);
-        const ciphertextBytes = new Uint8Array(ciphertext);
-        const headerKemPk = b64ToBytes(header.kemPk);
-        const headerCt = header.ct ? b64ToBytes(header.ct) : null;
-        
-        if (!headerKemPk) throw new Error("Missing kemPk in header");
-        if (!state.RK) throw new Error("RK is missing");
+        const { serializedState, header, ciphertext } = payload as {
+          serializedState: DoubleRatchetState
+          header: DoubleRatchetHeader
+          ciphertext: CryptoBuffer
+        }
+        const state = deserializeState(serializedState)
+        const ciphertextBytes = new Uint8Array(ciphertext)
+        const headerKemPk = b64ToBytes(header.kemPk)
+        const headerCt = header.ct ? b64ToBytes(header.ct) : null
 
-        const skippedKeys: { kemPk: string, n: number, mk: string }[] = [];
-        let mk: Uint8Array | null = null;
-        let sharedSecret1: Uint8Array | null = null;
-        let sharedSecret2: Uint8Array | null = null;
-        let newKEMs: { publicKey: Uint8Array, privateKey: Uint8Array } | null = null;
-        let plaintext: Uint8Array | null = null;
+        if (!headerKemPk) throw new Error('Missing kemPk in header')
+        if (!state.RK) throw new Error('RK is missing')
+
+        const skippedKeys: { kemPk: string; n: number; mk: string }[] = []
+        let mk: Uint8Array | null = null
+        let sharedSecret1: Uint8Array | null = null
+        let sharedSecret2: Uint8Array | null = null
+        let newKEMs: { publicKey: Uint8Array; privateKey: Uint8Array } | null = null
+        let plaintext: Uint8Array | null = null
 
         try {
           if (!state.KEMr || sodium.compare(headerKemPk, state.KEMr) !== 0) {
-
             if (!headerCt) {
-                throw new Error("Missing ratchet key material (ct absent for new chain)");
+              throw new Error('Missing ratchet key material (ct absent for new chain)')
             }
 
-            const MAX_SKIP = 1000;
+            const MAX_SKIP = 1000
             if (header.pn - state.Nr > MAX_SKIP) {
-              throw new Error(`Too many skipped messages: ${header.pn - state.Nr}`);
+              throw new Error(`Too many skipped messages: ${header.pn - state.Nr}`)
             }
             if (state.CKr && state.KEMr) {
               while (state.Nr < header.pn) {
-                const [nextCKr, skippedMK] = await kdfChain(state.CKr);
-                skippedKeys.push({ kemPk: bytesToB64(state.KEMr) || '', n: state.Nr, mk: bytesToB64(skippedMK) || '' });
-                sodium.memzero(state.CKr);
-                state.CKr = nextCKr;
-                state.Nr++;
+                const [nextCKr, skippedMK] = await kdfChain(state.CKr)
+                skippedKeys.push({
+                  kemPk: bytesToB64(state.KEMr) || '',
+                  n: state.Nr,
+                  mk: bytesToB64(skippedMK) || ''
+                })
+                sodium.memzero(state.CKr)
+                state.CKr = nextCKr
+                state.Nr++
               }
             }
 
             if (headerCt && state.KEMs) {
-              const pqSharedSecret = sodium.crypto_kem_xwing_dec(headerCt, state.KEMs.privateKey);
-              sharedSecret1 = new Uint8Array(32 + pqSharedSecret.length);
-              sharedSecret1.set(state.RK, 0);
-              sharedSecret1.set(pqSharedSecret, 32);
+              const pqSharedSecret = sodium.crypto_kem_xwing_dec(headerCt, state.KEMs.privateKey)
+              sharedSecret1 = new Uint8Array(32 + pqSharedSecret.length)
+              sharedSecret1.set(state.RK, 0)
+              sharedSecret1.set(pqSharedSecret, 32)
 
-              const KDF1 = sodium.crypto_generichash(64, sharedSecret1, null);
-              sodium.memzero(state.RK);
-              state.RK = KDF1.slice(0, 32);
-              if (state.CKr) sodium.memzero(state.CKr);
-              state.CKr = KDF1.slice(32, 64);
-              sodium.memzero(pqSharedSecret);
-              sodium.memzero(KDF1);
+              const KDF1 = sodium.crypto_generichash(64, sharedSecret1, null)
+              sodium.memzero(state.RK)
+              state.RK = KDF1.slice(0, 32)
+              if (state.CKr) sodium.memzero(state.CKr)
+              state.CKr = KDF1.slice(32, 64)
+              sodium.memzero(pqSharedSecret)
+              sodium.memzero(KDF1)
             }
 
-            state.PN = state.Ns;
-            state.Ns = 0;
-            state.Nr = 0;
-            state.KEMr = headerKemPk;
+            state.PN = state.Ns
+            state.Ns = 0
+            state.Nr = 0
+            state.KEMr = headerKemPk
 
-            newKEMs = sodium.crypto_kem_xwing_keypair();
-            if (!newKEMs) throw new Error("KEM Keypair generation failed");
-            const pqResult = sodium.crypto_kem_xwing_enc(state.KEMr);
-            state.savedCt = pqResult.ciphertext;
+            newKEMs = sodium.crypto_kem_xwing_keypair()
+            if (!newKEMs) throw new Error('KEM Keypair generation failed')
+            const pqResult = sodium.crypto_kem_xwing_enc(state.KEMr)
+            state.savedCt = pqResult.ciphertext
 
-            sharedSecret2 = new Uint8Array(32 + pqResult.sharedSecret.length);
-            sharedSecret2.set(state.RK!, 0);
-            sharedSecret2.set(pqResult.sharedSecret, 32);
+            sharedSecret2 = new Uint8Array(32 + pqResult.sharedSecret.length)
+            sharedSecret2.set(state.RK!, 0)
+            sharedSecret2.set(pqResult.sharedSecret, 32)
 
-            const KDF2 = sodium.crypto_generichash(64, sharedSecret2, null);
-            sodium.memzero(state.RK);
-            state.RK = KDF2.slice(0, 32);
-            if (state.CKs) sodium.memzero(state.CKs);
-            state.CKs = KDF2.slice(32, 64);
-            sodium.memzero(pqResult.sharedSecret);
-            sodium.memzero(KDF2);
+            const KDF2 = sodium.crypto_generichash(64, sharedSecret2, null)
+            sodium.memzero(state.RK)
+            state.RK = KDF2.slice(0, 32)
+            if (state.CKs) sodium.memzero(state.CKs)
+            state.CKs = KDF2.slice(32, 64)
+            sodium.memzero(pqResult.sharedSecret)
+            sodium.memzero(KDF2)
 
-            if (state.KEMs) sodium.memzero(state.KEMs.privateKey);
+            if (state.KEMs) sodium.memzero(state.KEMs.privateKey)
             state.KEMs = {
               publicKey: newKEMs.publicKey,
               privateKey: newKEMs.privateKey
-            };
+            }
           }
 
-          const MAX_SKIP = 1000;
+          const MAX_SKIP = 1000
           if (header.n - state.Nr > MAX_SKIP) {
-            throw new Error(`Too many skipped messages: ${header.n - state.Nr}`);
+            throw new Error(`Too many skipped messages: ${header.n - state.Nr}`)
           }
 
           while (state.Nr < header.n) {
-            if (!state.CKr) throw new Error("CKr is missing");
-            const [nextCKr, skippedMK] = await kdfChain(state.CKr);
-            skippedKeys.push({ kemPk: header.kemPk, n: state.Nr, mk: bytesToB64(skippedMK) || '' });
-            sodium.memzero(state.CKr);
-            state.CKr = nextCKr;
-            state.Nr++;
+            if (!state.CKr) throw new Error('CKr is missing')
+            const [nextCKr, skippedMK] = await kdfChain(state.CKr)
+            skippedKeys.push({ kemPk: header.kemPk, n: state.Nr, mk: bytesToB64(skippedMK) || '' })
+            sodium.memzero(state.CKr)
+            state.CKr = nextCKr
+            state.Nr++
           }
 
           if (state.Nr === header.n) {
-            if (!state.CKr) throw new Error("CKr is missing");
-            const [nextCKr, messageKey] = await kdfChain(state.CKr);
-            mk = messageKey;
-            sodium.memzero(state.CKr);
-            state.CKr = nextCKr;
-            state.Nr++;
+            if (!state.CKr) throw new Error('CKr is missing')
+            const [nextCKr, messageKey] = await kdfChain(state.CKr)
+            mk = messageKey
+            sodium.memzero(state.CKr)
+            state.CKr = nextCKr
+            state.Nr++
           } else {
-            throw new Error("Message N is older than current state");
+            throw new Error('Message N is older than current state')
           }
 
-          const nonce = ciphertextBytes.slice(0, 24);
-          const ctext = ciphertextBytes.slice(24);
-          const decrypted = sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(null, ctext, null, nonce, mk);
-          if (!decrypted) throw new Error("Decryption failed");
+          const nonce = ciphertextBytes.slice(0, 24)
+          const ctext = ciphertextBytes.slice(24)
+          const decrypted = sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(
+            null,
+            ctext,
+            null,
+            nonce,
+            mk
+          )
+          if (!decrypted) throw new Error('Decryption failed')
 
-          const FINAL_OVERHEAD = 24 + 16;
-          plaintext = unpadBuffer(decrypted, PADDING_BLOCK_SIZE - FINAL_OVERHEAD);
+          const FINAL_OVERHEAD = 24 + 16
+          plaintext = unpadBuffer(decrypted, PADDING_BLOCK_SIZE - FINAL_OVERHEAD)
 
           result = {
             state: serializeState(state),
             plaintext: plaintext.slice(),
             skippedKeys,
             mk: mk.slice()
-          };
-        } finally {
-          if (sharedSecret1) sodium.memzero(sharedSecret1);
-          if (sharedSecret2) sodium.memzero(sharedSecret2);
-          if (mk) sodium.memzero(mk);
-          if (headerKemPk) sodium.memzero(headerKemPk);
-          if (headerCt) sodium.memzero(headerCt);
-          if (newKEMs && (!state.KEMs || state.KEMs.privateKey !== newKEMs.privateKey)) {
-             sodium.memzero(newKEMs.privateKey);
           }
-          if (plaintext) sodium.memzero(plaintext);
-          
-          if (state.KEMs) sodium.memzero(state.KEMs.privateKey);
-          if (state.RK) sodium.memzero(state.RK);
-          if (state.CKs) sodium.memzero(state.CKs);
-          if (state.CKr) sodium.memzero(state.CKr);
+        } finally {
+          if (sharedSecret1) sodium.memzero(sharedSecret1)
+          if (sharedSecret2) sodium.memzero(sharedSecret2)
+          if (mk) sodium.memzero(mk)
+          if (headerKemPk) sodium.memzero(headerKemPk)
+          if (headerCt) sodium.memzero(headerCt)
+          if (newKEMs && (!state.KEMs || state.KEMs.privateKey !== newKEMs.privateKey)) {
+            sodium.memzero(newKEMs.privateKey)
+          }
+          if (plaintext) sodium.memzero(plaintext)
+
+          if (state.KEMs) sodium.memzero(state.KEMs.privateKey)
+          if (state.RK) sodium.memzero(state.RK)
+          if (state.CKs) sodium.memzero(state.CKs)
+          if (state.CKr) sodium.memzero(state.CKr)
         }
-        break;
+        break
       }
 
       case 'spqr_ratchet_init': {
-        const { authKey, direction } = payload as { authKey: CryptoBuffer; direction: SpqrDirection };
-        const authKeyBytes = new Uint8Array(authKey);
-        try {
-          if (authKeyBytes.length === 0) throw new Error('spqr: authKey is empty');
-          const ratchet = await getSpqrRatchet();
-          result = { state: initSpqrSession(ratchet, { authKey: authKeyBytes, direction }).slice() };
-        } finally {
-          authKeyBytes.fill(0);
+        const { authKey, direction } = payload as {
+          authKey: CryptoBuffer
+          direction: SpqrDirection
         }
-        break;
+        const authKeyBytes = new Uint8Array(authKey)
+        try {
+          if (authKeyBytes.length === 0) throw new Error('spqr: authKey is empty')
+          const ratchet = await getSpqrRatchet()
+          result = { state: initSpqrSession(ratchet, { authKey: authKeyBytes, direction }).slice() }
+        } finally {
+          authKeyBytes.fill(0)
+        }
+        break
       }
 
       case 'spqr_ratchet_encrypt': {
-        const { serializedState, plaintext } = payload as { serializedState: CryptoBuffer; plaintext: CryptoBuffer | string };
-        const stateBytes = new Uint8Array(serializedState);
-        const plaintextBytes = typeof plaintext === 'string' ? new TextEncoder().encode(plaintext) : new Uint8Array(plaintext);
+        const { serializedState, plaintext } = payload as {
+          serializedState: CryptoBuffer
+          plaintext: CryptoBuffer | string
+        }
+        const stateBytes = new Uint8Array(serializedState)
+        const plaintextBytes =
+          typeof plaintext === 'string'
+            ? new TextEncoder().encode(plaintext)
+            : new Uint8Array(plaintext)
 
-        let nonce: Uint8Array | null = null;
-        let ciphertext: Uint8Array | null = null;
-        let mk: Uint8Array | null = null;
+        let nonce: Uint8Array | null = null
+        let ciphertext: Uint8Array | null = null
+        let mk: Uint8Array | null = null
 
         try {
-          const ratchet = await getSpqrRatchet();
-          const step = spqrSendStep(ratchet, stateBytes);
-          mk = step.key;
+          const ratchet = await getSpqrRatchet()
+          const step = spqrSendStep(ratchet, stateBytes)
+          mk = step.key
 
-          nonce = sodium.randombytes_buf(24);
-          const FINAL_OVERHEAD = 24 + 16;
-          const paddedPlaintext = padBuffer(plaintextBytes, PADDING_BLOCK_SIZE - FINAL_OVERHEAD);
-          ciphertext = sodium.crypto_aead_xchacha20poly1305_ietf_encrypt(paddedPlaintext, null, null, nonce, mk);
-          if (!nonce || !ciphertext) throw new Error("Encryption failed");
+          nonce = sodium.randombytes_buf(24)
+          const FINAL_OVERHEAD = 24 + 16
+          const paddedPlaintext = padBuffer(plaintextBytes, PADDING_BLOCK_SIZE - FINAL_OVERHEAD)
+          ciphertext = sodium.crypto_aead_xchacha20poly1305_ietf_encrypt(
+            paddedPlaintext,
+            null,
+            null,
+            nonce,
+            mk
+          )
+          if (!nonce || !ciphertext) throw new Error('Encryption failed')
 
-          const combined = new Uint8Array(nonce.length + ciphertext.length);
-          combined.set(nonce);
-          combined.set(ciphertext, nonce.length);
+          const combined = new Uint8Array(nonce.length + ciphertext.length)
+          combined.set(nonce)
+          combined.set(ciphertext, nonce.length)
 
           result = {
             state: step.state.slice(),
             frames: step.frames.map((frame) => frame.slice()),
             ciphertext: combined.slice(),
             mk: mk.slice()
-          };
+          }
         } finally {
-          if (mk) sodium.memzero(mk);
-          if (nonce) sodium.memzero(nonce);
-          if (ciphertext) sodium.memzero(ciphertext);
-          sodium.memzero(stateBytes);
-          sodium.memzero(plaintextBytes);
+          if (mk) sodium.memzero(mk)
+          if (nonce) sodium.memzero(nonce)
+          if (ciphertext) sodium.memzero(ciphertext)
+          sodium.memzero(stateBytes)
+          sodium.memzero(plaintextBytes)
         }
-        break;
+        break
       }
 
       case 'spqr_ratchet_decrypt': {
         const { serializedState, frames, ciphertext } = payload as {
-          serializedState: CryptoBuffer;
-          frames: CryptoBuffer[];
-          ciphertext: CryptoBuffer;
-        };
-        const stateBytes = new Uint8Array(serializedState);
-        const frameBytes = (frames ?? []).map((frame) => new Uint8Array(frame));
-        const ciphertextBytes = new Uint8Array(ciphertext);
+          serializedState: CryptoBuffer
+          frames: CryptoBuffer[]
+          ciphertext: CryptoBuffer
+        }
+        const stateBytes = new Uint8Array(serializedState)
+        const frameBytes = (frames ?? []).map((frame) => new Uint8Array(frame))
+        const ciphertextBytes = new Uint8Array(ciphertext)
 
-        let mk: Uint8Array | null = null;
-        let plaintext: Uint8Array | null = null;
+        let mk: Uint8Array | null = null
+        let plaintext: Uint8Array | null = null
 
         try {
-          const ratchet = await getSpqrRatchet();
-          const step = spqrRecvStep(ratchet, { state: stateBytes, frames: frameBytes });
-          mk = step.key;
+          const ratchet = await getSpqrRatchet()
+          const step = spqrRecvStep(ratchet, { state: stateBytes, frames: frameBytes })
+          mk = step.key
           if (!mk || mk.length === 0) {
-            result = { state: step.state.slice(), plaintext: null, mk: null };
-            break;
+            result = { state: step.state.slice(), plaintext: null, mk: null }
+            break
           }
 
-          if (ciphertextBytes.length <= 24 + 16) throw new Error('spqr: ciphertext is too short');
-          const nonce = ciphertextBytes.slice(0, 24);
-          const ctext = ciphertextBytes.slice(24);
-          const decrypted = sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(null, ctext, null, nonce, mk);
-          if (!decrypted) throw new Error("Decryption failed");
+          if (ciphertextBytes.length <= 24 + 16) throw new Error('spqr: ciphertext is too short')
+          const nonce = ciphertextBytes.slice(0, 24)
+          const ctext = ciphertextBytes.slice(24)
+          const decrypted = sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(
+            null,
+            ctext,
+            null,
+            nonce,
+            mk
+          )
+          if (!decrypted) throw new Error('Decryption failed')
 
-          const FINAL_OVERHEAD = 24 + 16;
-          plaintext = unpadBuffer(decrypted, PADDING_BLOCK_SIZE - FINAL_OVERHEAD);
+          const FINAL_OVERHEAD = 24 + 16
+          plaintext = unpadBuffer(decrypted, PADDING_BLOCK_SIZE - FINAL_OVERHEAD)
 
           result = {
             state: step.state.slice(),
             plaintext: plaintext.slice(),
             mk: mk.slice()
-          };
+          }
         } finally {
-          if (mk) sodium.memzero(mk);
-          if (plaintext) sodium.memzero(plaintext);
-          sodium.memzero(stateBytes);
-          for (const frame of frameBytes) sodium.memzero(frame);
-          sodium.memzero(ciphertextBytes);
+          if (mk) sodium.memzero(mk)
+          if (plaintext) sodium.memzero(plaintext)
+          sodium.memzero(stateBytes)
+          for (const frame of frameBytes) sodium.memzero(frame)
+          sodium.memzero(ciphertextBytes)
         }
-        break;
+        break
       }
 
       case 'group_init_sender_key': {
-        const senderKey = sodium.randombytes_buf(32);
-        const chainId = sodium.randombytes_buf(8);
-        const metadataKey = sodium.randombytes_buf(32);
+        const senderKey = sodium.randombytes_buf(32)
+        const chainId = sodium.randombytes_buf(8)
+        const metadataKey = sodium.randombytes_buf(32)
         result = {
           senderKeyB64: sodium.to_base64(senderKey, sodium.base64_variants.URLSAFE_NO_PADDING),
           chainIdB64: sodium.to_base64(chainId, sodium.base64_variants.URLSAFE_NO_PADDING),
           metadataKeyB64: sodium.to_base64(metadataKey, sodium.base64_variants.URLSAFE_NO_PADDING)
-        };
-        sodium.memzero(senderKey);
-        sodium.memzero(chainId);
-        sodium.memzero(metadataKey);
-        break;
+        }
+        sodium.memzero(senderKey)
+        sodium.memzero(chainId)
+        sodium.memzero(metadataKey)
+        break
       }
       case 'group_ratchet_encrypt': {
-        const { serializedState, plaintext, signingV2PrivateKey } = payload;
-        const CKBytes = b64ToBytes(serializedState.CK);
-        if (!CKBytes) throw new Error("Invalid Group Chain Key");
-        const plaintextBytes = typeof plaintext === 'string' ? new TextEncoder().encode(plaintext) : new Uint8Array(plaintext);
+        const { serializedState, plaintext, signingV2PrivateKey } = payload
+        const CKBytes = b64ToBytes(serializedState.CK)
+        if (!CKBytes) throw new Error('Invalid Group Chain Key')
+        const plaintextBytes =
+          typeof plaintext === 'string'
+            ? new TextEncoder().encode(plaintext)
+            : new Uint8Array(plaintext)
 
-        let newCK: Uint8Array | null = null;
-        let mk: Uint8Array | null = null;
-        const signingV2KeyBytes = new Uint8Array(signingV2PrivateKey);
-        
+        let newCK: Uint8Array | null = null
+        let mk: Uint8Array | null = null
+        const signingV2KeyBytes = new Uint8Array(signingV2PrivateKey)
+
         try {
-            [newCK, mk] = await kdfChain(CKBytes);
-            const currentN = serializedState.N || 0;
+          ;[newCK, mk] = await kdfChain(CKBytes)
+          const currentN = serializedState.N || 0
 
-            const nonce = sodium.randombytes_buf(24);
+          const nonce = sodium.randombytes_buf(24)
 
-            const FINAL_OVERHEAD = 24 + 16; 
-            const paddedPlaintext = padBuffer(plaintextBytes, PADDING_BLOCK_SIZE - FINAL_OVERHEAD);
+          const FINAL_OVERHEAD = 24 + 16
+          const paddedPlaintext = padBuffer(plaintextBytes, PADDING_BLOCK_SIZE - FINAL_OVERHEAD)
 
-            const ciphertext = sodium.crypto_aead_xchacha20poly1305_ietf_encrypt(
-                paddedPlaintext, null, null, nonce, mk
-            );
-            const combined = new Uint8Array(nonce.length + ciphertext.length);
-            combined.set(nonce);
-            combined.set(ciphertext, nonce.length);
+          const ciphertext = sodium.crypto_aead_xchacha20poly1305_ietf_encrypt(
+            paddedPlaintext,
+            null,
+            null,
+            nonce,
+            mk
+          )
+          const combined = new Uint8Array(nonce.length + ciphertext.length)
+          combined.set(nonce)
+          combined.set(ciphertext, nonce.length)
 
-            const header = { n: currentN };
+          const header = { n: currentN }
 
-            const dataToSign = new Uint8Array(4 + combined.length);
-            new DataView(dataToSign.buffer).setUint32(0, currentN, false);
-            dataToSign.set(combined, 4);
+          const dataToSign = new Uint8Array(4 + combined.length)
+          new DataView(dataToSign.buffer).setUint32(0, currentN, false)
+          dataToSign.set(combined, 4)
 
-            const signature = mlDsaSign(dataToSign, signingV2KeyBytes, PQ_V2_DOMAINS.GROUP);
+          const signature = mlDsaSign(dataToSign, signingV2KeyBytes, PQ_V2_DOMAINS.GROUP)
 
-            result = {
-               state: { CK: bytesToB64(newCK) || '', N: currentN + 1 },
-               header,
-               ciphertext: combined,
-               signature: sodium.to_base64(signature, sodium.base64_variants.URLSAFE_NO_PADDING),
-               signatureVersion: 2,
-               mk: mk.slice()
-            };
+          result = {
+            state: { CK: bytesToB64(newCK) || '', N: currentN + 1 },
+            header,
+            ciphertext: combined,
+            signature: sodium.to_base64(signature, sodium.base64_variants.URLSAFE_NO_PADDING),
+            signatureVersion: 2,
+            mk: mk.slice()
+          }
         } finally {
-            if (CKBytes) sodium.memzero(CKBytes);
-            if (newCK) sodium.memzero(newCK);
-            if (mk) sodium.memzero(mk);
-            if (signingV2KeyBytes) sodium.memzero(signingV2KeyBytes);
-            if (plaintextBytes) sodium.memzero(plaintextBytes); 
+          if (CKBytes) sodium.memzero(CKBytes)
+          if (newCK) sodium.memzero(newCK)
+          if (mk) sodium.memzero(mk)
+          if (signingV2KeyBytes) sodium.memzero(signingV2KeyBytes)
+          if (plaintextBytes) sodium.memzero(plaintextBytes)
         }
-        break;
+        break
       }
       case 'group_ratchet_decrypt': {
-        const { serializedState, header, ciphertext, signature, senderSigningKeyV2 } = payload;
-        let CKBytes = b64ToBytes(serializedState.CK);
-        if (!CKBytes) throw new Error("Invalid Group Chain Key");
-        const ciphertextBytes = new Uint8Array(ciphertext);
-        const signatureBytes = b64ToBytes(signature);
+        const { serializedState, header, ciphertext, signature, senderSigningKeyV2 } = payload
+        let CKBytes = b64ToBytes(serializedState.CK)
+        if (!CKBytes) throw new Error('Invalid Group Chain Key')
+        const ciphertextBytes = new Uint8Array(ciphertext)
+        const signatureBytes = b64ToBytes(signature)
 
-        if (!signatureBytes) throw new Error("Missing signature");
-        if (!senderSigningKeyV2) throw new Error("Missing sender signing key v2");
+        if (!signatureBytes) throw new Error('Missing signature')
+        if (!senderSigningKeyV2) throw new Error('Missing sender signing key v2')
 
-        const dataToVerify = new Uint8Array(4 + ciphertextBytes.length);
-        new DataView(dataToVerify.buffer).setUint32(0, header.n, false);
-        dataToVerify.set(ciphertextBytes, 4);
+        const dataToVerify = new Uint8Array(4 + ciphertextBytes.length)
+        new DataView(dataToVerify.buffer).setUint32(0, header.n, false)
+        dataToVerify.set(ciphertextBytes, 4)
 
-        const isValid = mlDsaVerify(signatureBytes, dataToVerify, new Uint8Array(senderSigningKeyV2), PQ_V2_DOMAINS.GROUP);
-        if (!isValid) throw new Error("Invalid group message signature (v2). Potential spoofing detected!");
+        const isValid = mlDsaVerify(
+          signatureBytes,
+          dataToVerify,
+          new Uint8Array(senderSigningKeyV2),
+          PQ_V2_DOMAINS.GROUP
+        )
+        if (!isValid)
+          throw new Error('Invalid group message signature (v2). Potential spoofing detected!')
 
-        let currentN = serializedState.N || 0;
-        let mk: Uint8Array | null = null;
-        const skippedKeys: { dh?: string; epk?: string; n: number; mk: string }[] = [];
+        let currentN = serializedState.N || 0
+        let mk: Uint8Array | null = null
+        const skippedKeys: { dh?: string; epk?: string; n: number; mk: string }[] = []
 
-        const MAX_SKIP = 2000;
+        const MAX_SKIP = 2000
         if (header.n - currentN > MAX_SKIP) {
-            sodium.memzero(CKBytes);
-            throw new Error(`Too many skipped messages (${header.n - currentN}). Potential DoS attack.`);
+          sodium.memzero(CKBytes)
+          throw new Error(
+            `Too many skipped messages (${header.n - currentN}). Potential DoS attack.`
+          )
         }
 
         while (currentN < header.n) {
-           const [nextCK, skippedMK] = await kdfChain(CKBytes);
-           skippedKeys.push({ n: currentN, mk: bytesToB64(skippedMK) || '' });
-           sodium.memzero(CKBytes);
-           CKBytes = nextCK;
-           currentN++;
+          const [nextCK, skippedMK] = await kdfChain(CKBytes)
+          skippedKeys.push({ n: currentN, mk: bytesToB64(skippedMK) || '' })
+          sodium.memzero(CKBytes)
+          CKBytes = nextCK
+          currentN++
         }
 
         if (currentN === header.n) {
-           const [nextCK, messageKey] = await kdfChain(CKBytes);
-           mk = messageKey;
-           sodium.memzero(CKBytes);
-           CKBytes = nextCK;
-           currentN++;
+          const [nextCK, messageKey] = await kdfChain(CKBytes)
+          mk = messageKey
+          sodium.memzero(CKBytes)
+          CKBytes = nextCK
+          currentN++
         } else if (currentN > header.n) {
-           const skipKeyId = String(header.n);
-           if (serializedState.skippedKeys && serializedState.skippedKeys[skipKeyId]) {
-              const skippedMkBase64 = serializedState.skippedKeys[skipKeyId];
-              mk = b64ToBytes(skippedMkBase64);
-              if (!mk) throw new Error("Invalid skipped message key");
-              delete serializedState.skippedKeys[skipKeyId];
-           } else {
-              throw new Error(`Ratchet Advanced! Cannot decrypt old message (header.n=${header.n}, state.N=${currentN})`);
-           }
+          const skipKeyId = String(header.n)
+          if (serializedState.skippedKeys && serializedState.skippedKeys[skipKeyId]) {
+            const skippedMkBase64 = serializedState.skippedKeys[skipKeyId]
+            mk = b64ToBytes(skippedMkBase64)
+            if (!mk) throw new Error('Invalid skipped message key')
+            delete serializedState.skippedKeys[skipKeyId]
+          } else {
+            throw new Error(
+              `Ratchet Advanced! Cannot decrypt old message (header.n=${header.n}, state.N=${currentN})`
+            )
+          }
         } else {
-           throw new Error("Message N is older than current state. Possibly replayed or already decrypted.");
+          throw new Error(
+            'Message N is older than current state. Possibly replayed or already decrypted.'
+          )
         }
 
-        const nonce = ciphertextBytes.slice(0, 24);
-        const ctext = ciphertextBytes.slice(24);
+        const nonce = ciphertextBytes.slice(0, 24)
+        const ctext = ciphertextBytes.slice(24)
         const decrypted = sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(
-            null, ctext, null, nonce, mk
-        );
-        if (!decrypted) throw new Error("Decryption failed");
+          null,
+          ctext,
+          null,
+          nonce,
+          mk
+        )
+        if (!decrypted) throw new Error('Decryption failed')
 
-        const FINAL_OVERHEAD = 24 + 16;
-        const plaintext = unpadBuffer(decrypted, PADDING_BLOCK_SIZE - FINAL_OVERHEAD);
+        const FINAL_OVERHEAD = 24 + 16
+        const plaintext = unpadBuffer(decrypted, PADDING_BLOCK_SIZE - FINAL_OVERHEAD)
 
-        if (!serializedState.skippedKeys) serializedState.skippedKeys = {};
+        if (!serializedState.skippedKeys) serializedState.skippedKeys = {}
         for (const sk of skippedKeys) {
-           serializedState.skippedKeys[String(sk.n)] = sk.mk;
+          serializedState.skippedKeys[String(sk.n)] = sk.mk
         }
 
         result = {
-           state: { ...serializedState, CK: bytesToB64(CKBytes) || '', N: currentN },
-           plaintext,
-           skippedKeys,
-           mk: mk.slice()
-        };
+          state: { ...serializedState, CK: bytesToB64(CKBytes) || '', N: currentN },
+          plaintext,
+          skippedKeys,
+          mk: mk.slice()
+        }
 
-        sodium.memzero(CKBytes);
-        if (mk) sodium.memzero(mk);
-        break;
+        sodium.memzero(CKBytes)
+        if (mk) sodium.memzero(mk)
+        break
       }
       case 'group_decrypt_skipped': {
-        const { mk, headerN, ciphertext, signature, senderSigningKeyV2 } = payload;
-        const mkBytes = b64ToBytes(mk);
-        const ciphertextBytes = new Uint8Array(ciphertext);
-        const signatureBytes = b64ToBytes(signature);
+        const { mk, headerN, ciphertext, signature, senderSigningKeyV2 } = payload
+        const mkBytes = b64ToBytes(mk)
+        const ciphertextBytes = new Uint8Array(ciphertext)
+        const signatureBytes = b64ToBytes(signature)
 
-        if (!mkBytes) throw new Error("Invalid skipped message key");
-        if (!signatureBytes) throw new Error("Missing signature");
-        if (!senderSigningKeyV2) throw new Error("Missing sender signing key v2");
+        if (!mkBytes) throw new Error('Invalid skipped message key')
+        if (!signatureBytes) throw new Error('Missing signature')
+        if (!senderSigningKeyV2) throw new Error('Missing sender signing key v2')
 
         try {
-          const dataToVerify = new Uint8Array(4 + ciphertextBytes.length);
-          new DataView(dataToVerify.buffer).setUint32(0, headerN, false);
-          dataToVerify.set(ciphertextBytes, 4);
+          const dataToVerify = new Uint8Array(4 + ciphertextBytes.length)
+          new DataView(dataToVerify.buffer).setUint32(0, headerN, false)
+          dataToVerify.set(ciphertextBytes, 4)
 
-          const isValid = mlDsaVerify(signatureBytes, dataToVerify, new Uint8Array(senderSigningKeyV2), PQ_V2_DOMAINS.GROUP);
-          if (!isValid) throw new Error("Invalid group message signature (v2, skipped key). Potential spoofing detected!");
+          const isValid = mlDsaVerify(
+            signatureBytes,
+            dataToVerify,
+            new Uint8Array(senderSigningKeyV2),
+            PQ_V2_DOMAINS.GROUP
+          )
+          if (!isValid)
+            throw new Error(
+              'Invalid group message signature (v2, skipped key). Potential spoofing detected!'
+            )
 
-          const nonce = ciphertextBytes.slice(0, 24);
-          const ctext = ciphertextBytes.slice(24);
+          const nonce = ciphertextBytes.slice(0, 24)
+          const ctext = ciphertextBytes.slice(24)
           const decrypted = sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(
-              null, ctext, null, nonce, mkBytes
-          );
-          if (!decrypted) throw new Error("Decryption failed");
+            null,
+            ctext,
+            null,
+            nonce,
+            mkBytes
+          )
+          if (!decrypted) throw new Error('Decryption failed')
 
-          const FINAL_OVERHEAD = 24 + 16;
-          const plaintext = unpadBuffer(decrypted, PADDING_BLOCK_SIZE - FINAL_OVERHEAD);
+          const FINAL_OVERHEAD = 24 + 16
+          const plaintext = unpadBuffer(decrypted, PADDING_BLOCK_SIZE - FINAL_OVERHEAD)
 
-          result = { plaintext };
+          result = { plaintext }
         } finally {
-          sodium.memzero(mkBytes);
+          sodium.memzero(mkBytes)
         }
-        break;
+        break
       }
 
       case 'burner_dr_init_guest': {
-        const { hostPqPk } = payload;
-        const hPQPK = new Uint8Array(hostPqPk);
+        const { hostPqPk } = payload
+        const hPQPK = new Uint8Array(hostPqPk)
 
-        const pqKeypair = sodium.crypto_kem_xwing_keypair();
+        const pqKeypair = sodium.crypto_kem_xwing_keypair()
         try {
-          const pqResult = sodium.crypto_kem_xwing_enc(hPQPK);
-          const KDF = sodium.crypto_generichash(64, pqResult.sharedSecret, null);
+          const pqResult = sodium.crypto_kem_xwing_enc(hPQPK)
+          const KDF = sodium.crypto_generichash(64, pqResult.sharedSecret, null)
 
           const state: BurnerDoubleRatchetState = {
             RK: bytesToB64(KDF.slice(0, 32)) || null,
@@ -1924,28 +2454,30 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
             KEMs_priv: bytesToB64(pqKeypair.privateKey) || null,
             KEMr: bytesToB64(hPQPK) || null,
             savedCt: bytesToB64(pqResult.ciphertext) || null,
-            Ns: 0, Nr: 0, PN: 0
-          };
+            Ns: 0,
+            Nr: 0,
+            PN: 0
+          }
 
-          result = { state };
+          result = { state }
 
-          sodium.memzero(KDF);
-          sodium.memzero(pqResult.sharedSecret);
+          sodium.memzero(KDF)
+          sodium.memzero(pqResult.sharedSecret)
         } finally {
-          sodium.memzero(pqKeypair.privateKey as Uint8Array);
-          sodium.memzero(hPQPK);
+          sodium.memzero(pqKeypair.privateKey as Uint8Array)
+          sodium.memzero(hPQPK)
         }
-        break;
+        break
       }
 
       case 'burner_dr_init_host': {
-        const { savedCt, hostPqSk } = payload;
-        const ct = new Uint8Array(savedCt);
-        const hPQSK = new Uint8Array(hostPqSk);
+        const { savedCt, hostPqSk } = payload
+        const ct = new Uint8Array(savedCt)
+        const hPQSK = new Uint8Array(hostPqSk)
 
         try {
-          const pqSharedSecret = sodium.crypto_kem_xwing_dec(ct, hPQSK);
-          const KDF = sodium.crypto_generichash(64, pqSharedSecret, null);
+          const pqSharedSecret = sodium.crypto_kem_xwing_dec(ct, hPQSK)
+          const KDF = sodium.crypto_generichash(64, pqSharedSecret, null)
 
           const state: BurnerDoubleRatchetState = {
             RK: bytesToB64(KDF.slice(0, 32)) || null,
@@ -1955,211 +2487,246 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
             KEMs_priv: null,
             KEMr: null,
             savedCt: null,
-            Ns: 0, Nr: 0, PN: 0,
+            Ns: 0,
+            Nr: 0,
+            PN: 0,
             skippedKeys: {}
-          };
+          }
 
-          result = { state };
+          result = { state }
 
-          sodium.memzero(KDF);
-          sodium.memzero(pqSharedSecret);
+          sodium.memzero(KDF)
+          sodium.memzero(pqSharedSecret)
         } finally {
-          sodium.memzero(ct);
-          sodium.memzero(hPQSK);
+          sodium.memzero(ct)
+          sodium.memzero(hPQSK)
         }
-        break;
+        break
       }
 
       case 'burner_dr_encrypt': {
-        const { state: serializedState, plaintext } = payload as { state: BurnerDoubleRatchetState, plaintext: CryptoBuffer | string };
-        const state = { ...serializedState };
-        const plaintextBytes = typeof plaintext === 'string' ? new TextEncoder().encode(plaintext) : new Uint8Array(plaintext);
+        const { state: serializedState, plaintext } = payload as {
+          state: BurnerDoubleRatchetState
+          plaintext: CryptoBuffer | string
+        }
+        const state = { ...serializedState }
+        const plaintextBytes =
+          typeof plaintext === 'string'
+            ? new TextEncoder().encode(plaintext)
+            : new Uint8Array(plaintext)
 
-        let mk: Uint8Array | null = null;
-        let nonce: Uint8Array | null = null;
-        let ciphertext: Uint8Array | null = null;
-        const cksBytes = state.CKs ? b64ToBytes(state.CKs) : null;
+        let mk: Uint8Array | null = null
+        let nonce: Uint8Array | null = null
+        let ciphertext: Uint8Array | null = null
+        const cksBytes = state.CKs ? b64ToBytes(state.CKs) : null
 
         try {
-          if (!cksBytes) throw new Error("Cannot encrypt: CKs is null");
+          if (!cksBytes) throw new Error('Cannot encrypt: CKs is null')
 
-          const [newCKs, messageKey] = await kdfChain(cksBytes);
-          sodium.memzero(cksBytes);
-          state.CKs = bytesToB64(newCKs) || null;
-          mk = messageKey;
+          const [newCKs, messageKey] = await kdfChain(cksBytes)
+          sodium.memzero(cksBytes)
+          state.CKs = bytesToB64(newCKs) || null
+          mk = messageKey
 
-          nonce = sodium.randombytes_buf(24);
-          ciphertext = sodium.crypto_aead_xchacha20poly1305_ietf_encrypt(plaintextBytes, null, null, nonce, mk);
-          
-          if (!nonce || !ciphertext) throw new Error("Encryption failed");
+          nonce = sodium.randombytes_buf(24)
+          ciphertext = sodium.crypto_aead_xchacha20poly1305_ietf_encrypt(
+            plaintextBytes,
+            null,
+            null,
+            nonce,
+            mk
+          )
 
-          const combined = new Uint8Array(nonce.length + ciphertext.length);
-          combined.set(nonce);
-          combined.set(ciphertext, nonce.length);
+          if (!nonce || !ciphertext) throw new Error('Encryption failed')
+
+          const combined = new Uint8Array(nonce.length + ciphertext.length)
+          combined.set(nonce)
+          combined.set(ciphertext, nonce.length)
 
           const header: BurnerDoubleRatchetHeader = {
             kemPk: state.KEMs_pub || '',
             ct: state.savedCt || '',
             n: state.Ns,
             pn: state.PN
-          };
+          }
 
-          state.Ns += 1;
+          state.Ns += 1
 
           result = {
             state,
             header,
             ciphertext: combined.slice(),
             mk: mk.slice()
-          };
+          }
         } finally {
-          if (mk) sodium.memzero(mk);
-          if (nonce) sodium.memzero(nonce);
-          if (ciphertext) sodium.memzero(ciphertext);
-          sodium.memzero(plaintextBytes);
+          if (mk) sodium.memzero(mk)
+          if (nonce) sodium.memzero(nonce)
+          if (ciphertext) sodium.memzero(ciphertext)
+          sodium.memzero(plaintextBytes)
         }
-        break;
+        break
       }
 
       case 'burner_dr_decrypt': {
-        const { state: serializedState, header, ciphertext } = payload as { state: BurnerDoubleRatchetState, header: BurnerDoubleRatchetHeader, ciphertext: CryptoBuffer };
-        const state = { ...serializedState };
-        const ciphertextBytes = new Uint8Array(ciphertext);
-        const headerKemPk = header.kemPk ? b64ToBytes(header.kemPk) : null;
-        const headerCt = header.ct ? b64ToBytes(header.ct) : null;
-        
-        if (!headerKemPk) throw new Error("Missing kemPk in header");
-        if (!state.RK) throw new Error("RK is missing");
+        const {
+          state: serializedState,
+          header,
+          ciphertext
+        } = payload as {
+          state: BurnerDoubleRatchetState
+          header: BurnerDoubleRatchetHeader
+          ciphertext: CryptoBuffer
+        }
+        const state = { ...serializedState }
+        const ciphertextBytes = new Uint8Array(ciphertext)
+        const headerKemPk = header.kemPk ? b64ToBytes(header.kemPk) : null
+        const headerCt = header.ct ? b64ToBytes(header.ct) : null
 
-        const rkBytes = b64ToBytes(state.RK);
-        if (!rkBytes) throw new Error("RK invalid format");
+        if (!headerKemPk) throw new Error('Missing kemPk in header')
+        if (!state.RK) throw new Error('RK is missing')
 
-        const skippedKeys: { kemPk: string, n: number, mk: string }[] = [];
-        let mk: Uint8Array | null = null;
-        let sharedSecret1: Uint8Array | null = null;
-        let sharedSecret2: Uint8Array | null = null;
-        let newKEMs: { publicKey: Uint8Array, privateKey: Uint8Array } | null = null;
-        let plaintext: Uint8Array | null = null;
+        const rkBytes = b64ToBytes(state.RK)
+        if (!rkBytes) throw new Error('RK invalid format')
+
+        const skippedKeys: { kemPk: string; n: number; mk: string }[] = []
+        let mk: Uint8Array | null = null
+        let sharedSecret1: Uint8Array | null = null
+        let sharedSecret2: Uint8Array | null = null
+        let newKEMs: { publicKey: Uint8Array; privateKey: Uint8Array } | null = null
+        let plaintext: Uint8Array | null = null
 
         try {
-          const stateKemRBytes = state.KEMr ? b64ToBytes(state.KEMr) : null;
+          const stateKemRBytes = state.KEMr ? b64ToBytes(state.KEMr) : null
 
-          const isNewKey = !stateKemRBytes || 
-                           (headerKemPk.length !== stateKemRBytes.length) || 
-                           (sodium.compare(headerKemPk, stateKemRBytes) !== 0);
+          const isNewKey =
+            !stateKemRBytes ||
+            headerKemPk.length !== stateKemRBytes.length ||
+            sodium.compare(headerKemPk, stateKemRBytes) !== 0
 
           if (isNewKey) {
-            const MAX_SKIP = 1000;
+            const MAX_SKIP = 1000
             if (header.pn - state.Nr > MAX_SKIP) {
-              throw new Error(`Too many skipped messages: ${header.pn - state.Nr}`);
+              throw new Error(`Too many skipped messages: ${header.pn - state.Nr}`)
             }
 
-            let ckrBytes = state.CKr ? b64ToBytes(state.CKr) : null;
+            let ckrBytes = state.CKr ? b64ToBytes(state.CKr) : null
             if (ckrBytes && state.KEMr) {
               while (state.Nr < header.pn) {
-                const [nextCKr, skippedMK] = await kdfChain(ckrBytes);
-                skippedKeys.push({ kemPk: state.KEMr, n: state.Nr, mk: bytesToB64(skippedMK) || '' });
-                sodium.memzero(ckrBytes);
-                ckrBytes = nextCKr;
-                state.Nr++;
+                const [nextCKr, skippedMK] = await kdfChain(ckrBytes)
+                skippedKeys.push({
+                  kemPk: state.KEMr,
+                  n: state.Nr,
+                  mk: bytesToB64(skippedMK) || ''
+                })
+                sodium.memzero(ckrBytes)
+                ckrBytes = nextCKr
+                state.Nr++
               }
-              state.CKr = bytesToB64(ckrBytes) || null;
+              state.CKr = bytesToB64(ckrBytes) || null
             }
 
             if (headerCt && state.KEMs_priv) {
-              const kemsPrivBytes = b64ToBytes(state.KEMs_priv);
+              const kemsPrivBytes = b64ToBytes(state.KEMs_priv)
               if (kemsPrivBytes) {
-                const pqSharedSecret = sodium.crypto_kem_xwing_dec(headerCt, kemsPrivBytes);
-                sharedSecret1 = new Uint8Array(32 + pqSharedSecret.length);
-                sharedSecret1.set(rkBytes, 0);
-                sharedSecret1.set(pqSharedSecret, 32);
+                const pqSharedSecret = sodium.crypto_kem_xwing_dec(headerCt, kemsPrivBytes)
+                sharedSecret1 = new Uint8Array(32 + pqSharedSecret.length)
+                sharedSecret1.set(rkBytes, 0)
+                sharedSecret1.set(pqSharedSecret, 32)
 
-                const KDF1 = sodium.crypto_generichash(64, sharedSecret1, null);
-                
-                rkBytes.set(KDF1.slice(0, 32));
-                state.RK = bytesToB64(rkBytes) || null;
-                state.CKr = bytesToB64(KDF1.slice(32, 64)) || null;
-                
-                sodium.memzero(pqSharedSecret);
-                sodium.memzero(KDF1);
-                sodium.memzero(kemsPrivBytes);
+                const KDF1 = sodium.crypto_generichash(64, sharedSecret1, null)
+
+                rkBytes.set(KDF1.slice(0, 32))
+                state.RK = bytesToB64(rkBytes) || null
+                state.CKr = bytesToB64(KDF1.slice(32, 64)) || null
+
+                sodium.memzero(pqSharedSecret)
+                sodium.memzero(KDF1)
+                sodium.memzero(kemsPrivBytes)
               }
             }
 
-            state.PN = state.Ns;
-            state.Ns = 0;
-            state.Nr = 0;
-            state.KEMr = header.kemPk;
+            state.PN = state.Ns
+            state.Ns = 0
+            state.Nr = 0
+            state.KEMr = header.kemPk
 
-            newKEMs = sodium.crypto_kem_xwing_keypair();
-            if (!newKEMs) throw new Error("KEM Keypair generation failed");
-            const pqResult = sodium.crypto_kem_xwing_enc(headerKemPk);
-            state.savedCt = bytesToB64(pqResult.ciphertext) || null;
+            newKEMs = sodium.crypto_kem_xwing_keypair()
+            if (!newKEMs) throw new Error('KEM Keypair generation failed')
+            const pqResult = sodium.crypto_kem_xwing_enc(headerKemPk)
+            state.savedCt = bytesToB64(pqResult.ciphertext) || null
 
-            sharedSecret2 = new Uint8Array(32 + pqResult.sharedSecret.length);
-            sharedSecret2.set(rkBytes, 0);
-            sharedSecret2.set(pqResult.sharedSecret, 32);
+            sharedSecret2 = new Uint8Array(32 + pqResult.sharedSecret.length)
+            sharedSecret2.set(rkBytes, 0)
+            sharedSecret2.set(pqResult.sharedSecret, 32)
 
-            const KDF2 = sodium.crypto_generichash(64, sharedSecret2, null);
-            rkBytes.set(KDF2.slice(0, 32));
-            state.RK = bytesToB64(rkBytes) || null;
-            state.CKs = bytesToB64(KDF2.slice(32, 64)) || null;
-            
-            sodium.memzero(pqResult.sharedSecret);
-            sodium.memzero(KDF2);
+            const KDF2 = sodium.crypto_generichash(64, sharedSecret2, null)
+            rkBytes.set(KDF2.slice(0, 32))
+            state.RK = bytesToB64(rkBytes) || null
+            state.CKs = bytesToB64(KDF2.slice(32, 64)) || null
 
-            state.KEMs_pub = bytesToB64(newKEMs.publicKey) || null;
-            state.KEMs_priv = bytesToB64(newKEMs.privateKey) || null;
+            sodium.memzero(pqResult.sharedSecret)
+            sodium.memzero(KDF2)
+
+            state.KEMs_pub = bytesToB64(newKEMs.publicKey) || null
+            state.KEMs_priv = bytesToB64(newKEMs.privateKey) || null
           }
 
-          const MAX_SKIP = 1000;
+          const MAX_SKIP = 1000
           if (header.n - state.Nr > MAX_SKIP) {
-            throw new Error(`Too many skipped messages: ${header.n - state.Nr}`);
+            throw new Error(`Too many skipped messages: ${header.n - state.Nr}`)
           }
 
-          let ckrBytes = state.CKr ? b64ToBytes(state.CKr) : null;
+          let ckrBytes = state.CKr ? b64ToBytes(state.CKr) : null
           while (state.Nr < header.n) {
-            if (!ckrBytes) throw new Error("CKr is missing");
-            const [nextCKr, skippedMK] = await kdfChain(ckrBytes);
-            skippedKeys.push({ kemPk: header.kemPk, n: state.Nr, mk: bytesToB64(skippedMK) || '' });
-            sodium.memzero(ckrBytes);
-            ckrBytes = nextCKr;
-            state.Nr++;
+            if (!ckrBytes) throw new Error('CKr is missing')
+            const [nextCKr, skippedMK] = await kdfChain(ckrBytes)
+            skippedKeys.push({ kemPk: header.kemPk, n: state.Nr, mk: bytesToB64(skippedMK) || '' })
+            sodium.memzero(ckrBytes)
+            ckrBytes = nextCKr
+            state.Nr++
           }
 
           if (state.Nr === header.n) {
-            if (!ckrBytes) throw new Error("CKr is missing");
-            const [nextCKr, messageKey] = await kdfChain(ckrBytes);
-            mk = messageKey;
-            sodium.memzero(ckrBytes);
-            ckrBytes = nextCKr;
-            state.Nr++;
+            if (!ckrBytes) throw new Error('CKr is missing')
+            const [nextCKr, messageKey] = await kdfChain(ckrBytes)
+            mk = messageKey
+            sodium.memzero(ckrBytes)
+            ckrBytes = nextCKr
+            state.Nr++
           } else if (state.Nr > header.n) {
-            const skipKeyId = `${header.kemPk}_${header.n}`;
+            const skipKeyId = `${header.kemPk}_${header.n}`
             if (state.skippedKeys && state.skippedKeys[skipKeyId]) {
-               const skippedMkBase64 = state.skippedKeys[skipKeyId];
-               mk = b64ToBytes(skippedMkBase64);
-               if (!mk) throw new Error("Invalid skipped message key");
-               delete state.skippedKeys[skipKeyId];
+              const skippedMkBase64 = state.skippedKeys[skipKeyId]
+              mk = b64ToBytes(skippedMkBase64)
+              if (!mk) throw new Error('Invalid skipped message key')
+              delete state.skippedKeys[skipKeyId]
             } else {
-               throw new Error(`Ratchet Advanced! Cannot decrypt old message (header.n=${header.n}, state.Nr=${state.Nr})`);
+              throw new Error(
+                `Ratchet Advanced! Cannot decrypt old message (header.n=${header.n}, state.Nr=${state.Nr})`
+              )
             }
           } else {
-            throw new Error("Message N is older than current state");
+            throw new Error('Message N is older than current state')
           }
-          state.CKr = ckrBytes ? bytesToB64(ckrBytes) || null : null;
+          state.CKr = ckrBytes ? bytesToB64(ckrBytes) || null : null
 
-          const nonce = ciphertextBytes.slice(0, 24);
-          const ctext = ciphertextBytes.slice(24);
-          const decrypted = sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(null, ctext, null, nonce, mk);
-          if (!decrypted) throw new Error("Decryption failed");
+          const nonce = ciphertextBytes.slice(0, 24)
+          const ctext = ciphertextBytes.slice(24)
+          const decrypted = sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(
+            null,
+            ctext,
+            null,
+            nonce,
+            mk
+          )
+          if (!decrypted) throw new Error('Decryption failed')
 
-          const FINAL_OVERHEAD = 24 + 16;
-          plaintext = unpadBuffer(decrypted, PADDING_BLOCK_SIZE - FINAL_OVERHEAD);
+          const FINAL_OVERHEAD = 24 + 16
+          plaintext = unpadBuffer(decrypted, PADDING_BLOCK_SIZE - FINAL_OVERHEAD)
 
-          if (!state.skippedKeys) state.skippedKeys = {};
+          if (!state.skippedKeys) state.skippedKeys = {}
           for (const sk of skippedKeys) {
-             state.skippedKeys[`${sk.kemPk}_${sk.n}`] = sk.mk;
+            state.skippedKeys[`${sk.kemPk}_${sk.n}`] = sk.mk
           }
 
           result = {
@@ -2167,30 +2734,29 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
             plaintext: plaintext.slice(),
             skippedKeys,
             mk: mk.slice()
-          };
+          }
         } finally {
-          if (sharedSecret1) sodium.memzero(sharedSecret1);
-          if (sharedSecret2) sodium.memzero(sharedSecret2);
-          if (mk) sodium.memzero(mk);
-          if (headerKemPk) sodium.memzero(headerKemPk);
-          if (headerCt) sodium.memzero(headerCt);
-          if (newKEMs) sodium.memzero(newKEMs.privateKey);
-          if (plaintext) sodium.memzero(plaintext);
-          if (rkBytes) sodium.memzero(rkBytes);
+          if (sharedSecret1) sodium.memzero(sharedSecret1)
+          if (sharedSecret2) sodium.memzero(sharedSecret2)
+          if (mk) sodium.memzero(mk)
+          if (headerKemPk) sodium.memzero(headerKemPk)
+          if (headerCt) sodium.memzero(headerCt)
+          if (newKEMs) sodium.memzero(newKEMs.privateKey)
+          if (plaintext) sodium.memzero(plaintext)
+          if (rkBytes) sodium.memzero(rkBytes)
         }
-        break;
+        break
       }
 
       default:
-        self.postMessage({ type: 'error', id, error: `Unknown worker command: ${type}` });
-        return;
+        self.postMessage({ type: 'error', id, error: `Unknown worker command: ${type}` })
+        return
     }
-    
-    self.postMessage({ success: true, id, result }, collectTransferables(result));
 
+    self.postMessage({ success: true, id, result }, collectTransferables(result))
   } catch (error: unknown) {
-    const sanitizedError = _sanitizeError(error);
-    console.error('Error in crypto worker for type:', type, sanitizedError);
-    self.postMessage({ success: false, id, error: sanitizedError });
+    const sanitizedError = _sanitizeError(error)
+    console.error('Error in crypto worker for type:', type, sanitizedError)
+    self.postMessage({ success: false, id, error: sanitizedError })
   }
-};
+}

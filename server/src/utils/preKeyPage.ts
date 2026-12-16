@@ -14,7 +14,7 @@ export interface PackedPreKeyPage {
   pqPublicKeys: Buffer
 }
 
-export function packPreKeyPage (
+export function packPreKeyPage(
   keys: ReadonlyArray<{ keyId: number; pqPublicKey: Uint8Array }>
 ): PackedPreKeyPage {
   if (keys.length === 0) {
@@ -35,7 +35,10 @@ export function packPreKeyPage (
     }
     const bytes = Buffer.from(key.pqPublicKey)
     if (bytes.length !== XWING_PUBLIC_KEY_BYTES) {
-      throw new ApiError(400, `A one-time pre-key must be a ${XWING_PUBLIC_KEY_BYTES}-byte X-Wing public key.`)
+      throw new ApiError(
+        400,
+        `A one-time pre-key must be a ${XWING_PUBLIC_KEY_BYTES}-byte X-Wing public key.`
+      )
     }
     buffers.push(bytes)
     previousKeyId = key.keyId
@@ -56,7 +59,7 @@ interface PreKeyPageRow {
   pqPublicKeys: Uint8Array
 }
 
-export function readPreKeyAt (page: PreKeyPageRow, index: number): OneTimePreKeyRow | null {
+export function readPreKeyAt(page: PreKeyPageRow, index: number): OneTimePreKeyRow | null {
   const span = page.endKeyId - page.startKeyId
   if (!Number.isInteger(index) || index < 0 || index > span) return null
 
@@ -72,7 +75,7 @@ export function readPreKeyAt (page: PreKeyPageRow, index: number): OneTimePreKey
 }
 
 // Claim in one statement: SKIP LOCKED would drop a second claimant while the first commits.
-export async function claimOneTimePreKey (deviceId: string): Promise<OneTimePreKeyRow | null> {
+export async function claimOneTimePreKey(deviceId: string): Promise<OneTimePreKeyRow | null> {
   const rows = await prisma.$queryRaw<PreKeyPageRow[]>`
     UPDATE "PreKeyPage"
     SET "nextIndex" = "nextIndex" + 1
@@ -97,7 +100,7 @@ export async function claimOneTimePreKey (deviceId: string): Promise<OneTimePreK
   return readPreKeyAt(page, page.nextIndex - 1)
 }
 
-export async function countRemainingPreKeys (deviceId: string): Promise<number> {
+export async function countRemainingPreKeys(deviceId: string): Promise<number> {
   const rows = await prisma.$queryRaw<Array<{ remaining: number }>>`
     SELECT COALESCE(SUM("endKeyId" - "startKeyId" + 1 - "nextIndex"), 0)::int AS remaining
     FROM "PreKeyPage"

@@ -35,21 +35,23 @@ describe('classifyKickPayload', () => {
   it('kick this device without reason (revoke via /api/sessions) → force_logout', () => {
     expect(classifyKickPayload({ deviceId: 'dev-a' }, 'dev-a')).toEqual({
       action: 'force_logout',
-      payload: { deviceId: 'dev-a' },
+      payload: { deviceId: 'dev-a' }
     })
   })
 
   it('kick ANOTHER device → ignore (do not log out a device with a valid session)', () => {
-    expect(classifyKickPayload({ reason: 'HARDWARE_MISMATCH', deviceId: 'dev-b' }, 'dev-a')).toEqual({
+    expect(
+      classifyKickPayload({ reason: 'HARDWARE_MISMATCH', deviceId: 'dev-b' }, 'dev-a')
+    ).toEqual({
       action: 'ignore',
-      deviceId: 'dev-b',
+      deviceId: 'dev-b'
     })
   })
 
   it('account payload (no deviceId, reason present) → auth:banned', () => {
     expect(classifyKickPayload({ reason: 'Account deleted' }, 'dev-a')).toEqual({
       action: 'auth_banned',
-      reason: 'Account deleted',
+      reason: 'Account deleted'
     })
   })
 
@@ -62,7 +64,7 @@ describe('classifyKickPayload', () => {
   it('local deviceId unknown → device-specific payload still applies', () => {
     expect(classifyKickPayload({ deviceId: 'dev-b' }, null)).toEqual({
       action: 'force_logout',
-      payload: { deviceId: 'dev-b' },
+      payload: { deviceId: 'dev-b' }
     })
   })
 })

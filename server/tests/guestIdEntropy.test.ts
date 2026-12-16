@@ -8,14 +8,14 @@ import { fileURLToPath } from 'node:url'
 
 const source = readFileSync(
   fileURLToPath(new URL('../src/routes/auth.ts', import.meta.url)),
-  'utf8',
+  'utf8'
 )
 
 test('no guest/device id is truncated to 32 bits', () => {
   assert.doesNotMatch(
     source,
     /randomUUID\(\)\.substring\(\s*0\s*,\s*8\s*\)/,
-    'guest ids must not be truncated to 8 hex characters',
+    'guest ids must not be truncated to 8 hex characters'
   )
 })
 

@@ -1,171 +1,183 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useEffect, useState, useRef, useCallback } from 'react';
-import FullScreenDialog from './ui/FullScreenDialog';
-import type { Message } from '@store/conversation';
-import { decryptFile } from '@utils/crypto';
-import { useKeychainStore } from '@store/keychain';
-import { useMessageStore } from '@store/message';
-import { toAbsoluteUrl } from '@utils/url';
-import { readImageDimensions, type ImageDimensions } from '@lib/imageDimensions';
-import { Spinner } from './Spinner';
-import { useTranslation } from 'react-i18next';
-import { FiDownload, FiX } from 'react-icons/fi';
+import { useEffect, useState, useRef, useCallback } from 'react'
+import FullScreenDialog from './ui/FullScreenDialog'
+import type { Message } from '@store/conversation'
+import { decryptFile } from '@utils/crypto'
+import { useKeychainStore } from '@store/keychain'
+import { useMessageStore } from '@store/message'
+import { toAbsoluteUrl } from '@utils/url'
+import { readImageDimensions, type ImageDimensions } from '@lib/imageDimensions'
+import { Spinner } from './Spinner'
+import { useTranslation } from 'react-i18next'
+import { FiDownload, FiX } from 'react-icons/fi'
 
 interface LightboxProps {
-  message: Message;
-  onClose: () => void;
+  message: Message
+  onClose: () => void
 }
 
 export default function Lightbox({ message, onClose }: LightboxProps) {
-  const { t } = useTranslation(['chat']);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [decryptedUrl, setDecryptedUrl] = useState<string | null>(null);
-  const [imageDims, setImageDims] = useState<ImageDimensions | null>(null);
-  const lastKeychainUpdate = useKeychainStore(s => s.lastUpdated);
-  const isMountedRef = useRef(true);
-  const hasDecryptedSuccessfully = useRef(false);
+  const { t } = useTranslation(['chat'])
+  const [isLoading, setIsLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [decryptedUrl, setDecryptedUrl] = useState<string | null>(null)
+  const [imageDims, setImageDims] = useState<ImageDimensions | null>(null)
+  const lastKeychainUpdate = useKeychainStore((s) => s.lastUpdated)
+  const isMountedRef = useRef(true)
+  const hasDecryptedSuccessfully = useRef(false)
 
   useEffect(() => {
-      isMountedRef.current = true;
-      return () => { isMountedRef.current = false; };
-  }, []);
+    isMountedRef.current = true
+    return () => {
+      isMountedRef.current = false
+    }
+  }, [])
 
   const handleClose = useCallback(() => {
     if (message.isViewOnce && !message.isViewed) {
-      useMessageStore.getState().updateMessage(message.conversationId, message.id, { isViewed: true });
-      void import('@lib/conversationAuth').then(({ conversationFetch }) =>
-        conversationFetch(
-          message.conversationId,
-          `/api/messages/${encodeURIComponent(message.conversationId)}/view-once-opened`,
-          {
-            method: 'POST',
-            body: JSON.stringify({ messageId: message.id, targetRecipient: message.senderId }),
-          },
-        ),
-      ).catch((error: unknown) => {
-        console.warn('[ViewOnce] failed to report open:', error);
-      });
-      useMessageStore.getState().updateMessage(message.conversationId, message.id, { fileUrl: undefined, content: null });
+      useMessageStore
+        .getState()
+        .updateMessage(message.conversationId, message.id, { isViewed: true })
+      void import('@lib/conversationAuth')
+        .then(({ conversationFetch }) =>
+          conversationFetch(
+            message.conversationId,
+            `/api/messages/${encodeURIComponent(message.conversationId)}/view-once-opened`,
+            {
+              method: 'POST',
+              body: JSON.stringify({ messageId: message.id, targetRecipient: message.senderId })
+            }
+          )
+        )
+        .catch((error: unknown) => {
+          console.warn('[ViewOnce] failed to report open:', error)
+        })
+      useMessageStore
+        .getState()
+        .updateMessage(message.conversationId, message.id, { fileUrl: undefined, content: null })
     }
-    onClose();
-  }, [message.conversationId, message.id, message.isViewOnce, message.isViewed, onClose]);
+    onClose()
+  }, [message.conversationId, message.id, message.isViewOnce, message.isViewed, onClose])
 
   useEffect(() => {
-    let objectUrl: string | null = null;
-    let isMounted = true;
+    let objectUrl: string | null = null
+    let isMounted = true
 
     const handleDecryption = async () => {
       if (!message.fileUrl) {
-        if (isMounted) setError(t('media.no_url'));
-        return;
+        if (isMounted) setError(t('media.no_url'))
+        return
       }
 
-      const rawFileKey = message.fileKey || '';
+      const rawFileKey = message.fileKey || ''
 
       if (!rawFileKey && message.content !== 'waiting_for_key') {
         if (isMounted) {
-             setError(t('media.waiting_key'));
-             setIsLoading(false);
+          setError(t('media.waiting_key'))
+          setIsLoading(false)
         }
-        return;
+        return
       } else if (!rawFileKey) {
         if (isMounted) {
-          setError(t('media.waiting_key'));
-          setIsLoading(false);
+          setError(t('media.waiting_key'))
+          setIsLoading(false)
         }
-        return;
+        return
       }
 
       if (isMounted) {
-        setIsLoading(true);
-        setError(null);
+        setIsLoading(true)
+        setError(null)
       }
 
       try {
-        const { getCachedBlobUrl } = await import('@utils/blobCache');
-        const cachedUrl = getCachedBlobUrl(rawFileKey);
+        const { getCachedBlobUrl } = await import('@utils/blobCache')
+        const cachedUrl = getCachedBlobUrl(rawFileKey)
         if (cachedUrl) {
-            if (isMounted) {
-                const dims = await readImageDimensions(cachedUrl);
-                if (!isMounted) return;
-                setImageDims(dims);
-                setDecryptedUrl(cachedUrl);
-                setIsLoading(false);
-                hasDecryptedSuccessfully.current = true;
-            }
-            return;
+          if (isMounted) {
+            const dims = await readImageDimensions(cachedUrl)
+            if (!isMounted) return
+            setImageDims(dims)
+            setDecryptedUrl(cachedUrl)
+            setIsLoading(false)
+            hasDecryptedSuccessfully.current = true
+          }
+          return
         }
 
-        const { getEncryptedFromOPFS, saveEncryptedToOPFS } = await import('@lib/opfsStorage');
+        const { getEncryptedFromOPFS, saveEncryptedToOPFS } = await import('@lib/opfsStorage')
 
-        let encryptedBlob = await getEncryptedFromOPFS(rawFileKey);
+        let encryptedBlob = await getEncryptedFromOPFS(rawFileKey)
 
         if (!encryptedBlob) {
-            const absoluteUrl = toAbsoluteUrl(message.fileUrl);
-            if (!absoluteUrl) throw new Error(t('media.invalid_url'));
+          const absoluteUrl = toAbsoluteUrl(message.fileUrl)
+          if (!absoluteUrl) throw new Error(t('media.invalid_url'))
 
-            const response = await fetch(absoluteUrl);
-            if (!response.ok) {
-              if (response.status === 404) throw new Error(t('media.not_found'));
-              throw new Error(`HTTP error! status: ${response.status}`);
-            }
-            encryptedBlob = await response.blob();
-            
-            saveEncryptedToOPFS(rawFileKey, encryptedBlob).catch(console.warn);
+          const response = await fetch(absoluteUrl)
+          if (!response.ok) {
+            if (response.status === 404) throw new Error(t('media.not_found'))
+            throw new Error(`HTTP error! status: ${response.status}`)
+          }
+          encryptedBlob = await response.blob()
+
+          saveEncryptedToOPFS(rawFileKey, encryptedBlob).catch(console.warn)
         }
 
-        let originalType = message.fileType?.split(';')[0] || 'application/octet-stream';
+        let originalType = message.fileType?.split(';')[0] || 'application/octet-stream'
         if (message.fileName?.toLowerCase().endsWith('.svg')) {
-            originalType = 'image/svg+xml';
+          originalType = 'image/svg+xml'
         }
-        
-        let decryptedBlob = await decryptFile(encryptedBlob, rawFileKey, originalType);
+
+        let decryptedBlob = await decryptFile(encryptedBlob, rawFileKey, originalType)
 
         if (originalType === 'image/svg+xml') {
-            const svgText = await decryptedBlob.text();
-            const DOMPurify = (await import('dompurify')).default;
-            const sanitizedSvg = DOMPurify.sanitize(svgText, { USE_PROFILES: { svg: true } });
-            decryptedBlob = new Blob([sanitizedSvg], { type: 'image/svg+xml' });
+          const svgText = await decryptedBlob.text()
+          const DOMPurify = (await import('dompurify')).default
+          const sanitizedSvg = DOMPurify.sanitize(svgText, { USE_PROFILES: { svg: true } })
+          decryptedBlob = new Blob([sanitizedSvg], { type: 'image/svg+xml' })
         }
 
         if (isMounted) {
-          objectUrl = URL.createObjectURL(decryptedBlob);
+          objectUrl = URL.createObjectURL(decryptedBlob)
 
-          const dims = await readImageDimensions(objectUrl);
-          if (!isMounted) return;
+          const dims = await readImageDimensions(objectUrl)
+          if (!isMounted) return
 
-          const { setCachedBlobUrl } = await import('@utils/blobCache');
-          if (!isMounted) return;
-          setCachedBlobUrl(rawFileKey, objectUrl);
+          const { setCachedBlobUrl } = await import('@utils/blobCache')
+          if (!isMounted) return
+          setCachedBlobUrl(rawFileKey, objectUrl)
 
-          setImageDims(dims);
-          setDecryptedUrl(objectUrl);
-          hasDecryptedSuccessfully.current = true;
+          setImageDims(dims)
+          setDecryptedUrl(objectUrl)
+          hasDecryptedSuccessfully.current = true
         }
       } catch (e: unknown) {
-        console.error("Lightbox decryption failed:", e);
-        if (isMounted) setError((e instanceof Error ? e.message : 'Unknown error') || t('media.decrypt_image_failed'));
+        console.error('Lightbox decryption failed:', e)
+        if (isMounted)
+          setError(
+            (e instanceof Error ? e.message : 'Unknown error') || t('media.decrypt_image_failed')
+          )
       } finally {
-        if (isMounted) setIsLoading(false);
+        if (isMounted) setIsLoading(false)
       }
-    };
+    }
 
-    handleDecryption();
+    handleDecryption()
 
     return () => {
-      isMounted = false;
+      isMounted = false
       if (objectUrl && !hasDecryptedSuccessfully.current) {
-          try { URL.revokeObjectURL(objectUrl); } catch {}
+        try {
+          URL.revokeObjectURL(objectUrl)
+        } catch {}
       }
-    };
-  }, [message, lastKeychainUpdate, t]);
+    }
+  }, [message, lastKeychainUpdate, t])
 
-
-  const isVideo = message.fileType?.startsWith('video/');
-  const isAudio = message.fileType?.startsWith('audio/');
+  const isVideo = message.fileType?.startsWith('video/')
+  const isAudio = message.fileType?.startsWith('audio/')
 
   const content = (
     <FullScreenDialog
@@ -195,39 +207,64 @@ export default function Lightbox({ message, onClose }: LightboxProps) {
           <FiX size={24} />
         </button>
       </div>
-      <div className="relative max-w-[90vw] max-h-[90vh] flex items-center justify-center" onClick={(e) => e.stopPropagation()}>
+      <div
+        className="relative max-w-[90vw] max-h-[90vh] flex items-center justify-center"
+        onClick={(e) => e.stopPropagation()}
+      >
         {isLoading && <Spinner size="lg" />}
         {error && !isLoading && (
           <div className="text-white text-center p-4 bg-destructive/50 rounded-lg">
             <p>{error}</p>
           </div>
         )}
-        {!isLoading && !error && decryptedUrl && (
-          isVideo ? (
-            <video src={decryptedUrl} autoPlay controls playsInline className="max-w-full max-h-[90vh] shadow-2xl rounded-lg outline-none bg-black" onEnded={handleClose} />
+        {!isLoading &&
+          !error &&
+          decryptedUrl &&
+          (isVideo ? (
+            <video
+              src={decryptedUrl}
+              autoPlay
+              controls
+              playsInline
+              className="max-w-full max-h-[90vh] shadow-2xl rounded-lg outline-none bg-black"
+              onEnded={handleClose}
+            />
           ) : isAudio ? (
-             <div className="bg-bg-surface p-8 rounded-3xl flex flex-col items-center justify-center gap-6 border border-text-secondary/10 shadow-2xl min-w-[280px]">
-                <div className="w-24 h-24 bg-accent/20 rounded-full flex items-center justify-center relative">
-                   <div className="absolute inset-0 rounded-full border-4 border-accent animate-ping opacity-50"></div>
-                   <span className="text-4xl text-accent">🎵</span>
-                </div>
-                <audio src={decryptedUrl} autoPlay controls className="w-full outline-none" onEnded={handleClose} />
-                <p className="text-xs text-text-secondary uppercase tracking-widest font-mono">{t('media.view_once_audio')}</p>
-             </div>
+            <div className="bg-bg-surface p-8 rounded-3xl flex flex-col items-center justify-center gap-6 border border-text-secondary/10 shadow-2xl min-w-[280px]">
+              <div className="w-24 h-24 bg-accent/20 rounded-full flex items-center justify-center relative">
+                <div className="absolute inset-0 rounded-full border-4 border-accent animate-ping opacity-50"></div>
+                <span className="text-4xl text-accent">🎵</span>
+              </div>
+              <audio
+                src={decryptedUrl}
+                autoPlay
+                controls
+                className="w-full outline-none"
+                onEnded={handleClose}
+              />
+              <p className="text-xs text-text-secondary uppercase tracking-widest font-mono">
+                {t('media.view_once_audio')}
+              </p>
+            </div>
           ) : (
-            <img loading="eager" fetchPriority="high" decoding="async"
-              src={decryptedUrl} 
+            <img
+              loading="eager"
+              fetchPriority="high"
+              decoding="async"
+              src={decryptedUrl}
               width={imageDims?.width}
               height={imageDims?.height}
-              alt={message.fileName || t('media.lightbox_view')} 
-              className={`object-contain max-w-full max-h-[90vh] select-none shadow-2xl rounded-lg ${message.fileType === 'image/svg+xml' ? 'bg-black/5 dark:bg-white/5 p-4' : ''}`} 
-              onError={() => { setError(t('media.load_failed')); setIsLoading(false); }} 
+              alt={message.fileName || t('media.lightbox_view')}
+              className={`object-contain max-w-full max-h-[90vh] select-none shadow-2xl rounded-lg ${message.fileType === 'image/svg+xml' ? 'bg-black/5 dark:bg-white/5 p-4' : ''}`}
+              onError={() => {
+                setError(t('media.load_failed'))
+                setIsLoading(false)
+              }}
             />
-          )
-        )}
+          ))}
       </div>
     </FullScreenDialog>
-  );
+  )
 
-  return content;
+  return content
 }

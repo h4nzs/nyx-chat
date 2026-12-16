@@ -1,42 +1,43 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useConnectionStore } from '@store/connection';
-import { Spinner } from './Spinner';
-import { motion, AnimatePresence } from 'framer-motion';
-import { FiZap, FiAlertTriangle } from 'react-icons/fi';
-import { useTranslation } from 'react-i18next';
+import { useConnectionStore } from '@store/connection'
+import { Spinner } from './Spinner'
+import { motion, AnimatePresence } from 'framer-motion'
+import { FiZap, FiAlertTriangle } from 'react-icons/fi'
+import { useTranslation } from 'react-i18next'
 
 export default function ConnectionStatusBanner() {
-  const { t } = useTranslation(['common']);
-  const { status } = useConnectionStore();
+  const { t } = useTranslation(['common'])
+  const { status } = useConnectionStore()
 
-  const isVisible = status === 'connecting' || status === 'disconnected';
+  const isVisible = status === 'connecting' || status === 'disconnected'
 
-  const config = status === 'disconnected' 
-    ? {
-        message: t('status.connection_lost'),
-        bg: 'bg-red-500',
-        stripeColor: '#991b1b',
-        text: 'text-white',
-        showDonate: true
-      }
-    : {
-        message: t('status.establishing_uplink'),
-        bg: 'bg-yellow-500',
-        stripeColor: '#a16207',
-        text: 'text-black',
-        showDonate: false
-      };
+  const config =
+    status === 'disconnected'
+      ? {
+          message: t('status.connection_lost'),
+          bg: 'bg-red-500',
+          stripeColor: '#991b1b',
+          text: 'text-white',
+          showDonate: true
+        }
+      : {
+          message: t('status.establishing_uplink'),
+          bg: 'bg-yellow-500',
+          stripeColor: '#a16207',
+          text: 'text-black',
+          showDonate: false
+        }
 
   return (
     <AnimatePresence>
       {isVisible && (
         <motion.div
-          initial={{ y: "-100%" }}
-          animate={{ y: "0%" }}
-          exit={{ y: "-100%" }}
-          transition={{ type: "spring", stiffness: 120, damping: 20, mass: 1.5 }}
+          initial={{ y: '-100%' }}
+          animate={{ y: '0%' }}
+          exit={{ y: '-100%' }}
+          transition={{ type: 'spring', stiffness: 120, damping: 20, mass: 1.5 }}
           className={`
             fixed top-0 left-0 w-full z-[100]
             pt-safe
@@ -46,7 +47,7 @@ export default function ConnectionStatusBanner() {
             shadow-[0_10px_30px_rgba(0,0,0,0.5)]
           `}
         >
-          <div 
+          <div
             className="absolute inset-0 opacity-20 pointer-events-none"
             style={{
               backgroundImage: `repeating-linear-gradient(
@@ -90,10 +91,10 @@ export default function ConnectionStatusBanner() {
               </a>
             )}
           </div>
-          
+
           <div className="h-1 bg-black/30 w-full"></div>
         </motion.div>
       )}
     </AnimatePresence>
-  );
+  )
 }

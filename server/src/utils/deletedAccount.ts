@@ -12,30 +12,30 @@ export interface DeletedAccountLookup {
   }
 }
 
-export function deletedAccountExpiry (retentionDays: number, now: Date = new Date()): Date {
+export function deletedAccountExpiry(retentionDays: number, now: Date = new Date()): Date {
   return new Date(now.getTime() + retentionDays * 24 * 60 * 60 * 1000)
 }
 
 // Deletion and registration take the same pg_advisory_xact_lock key, so a late registration sees the tombstone.
-export function usernameLockKey (usernameHash: string): string {
+export function usernameLockKey(usernameHash: string): string {
   return `nyx:username:${usernameHash}`
 }
 
-export async function lockUsername (
+export async function lockUsername(
   db: { $queryRaw<T = unknown>(query: TemplateStringsArray, ...values: unknown[]): Promise<T> },
-  usernameHash: string,
+  usernameHash: string
 ): Promise<void> {
   await db.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${usernameLockKey(usernameHash)}))`
 }
 
-export async function isUsernameTombstoned (
+export async function isUsernameTombstoned(
   db: DeletedAccountLookup,
   usernameHash: string,
-  now: Date = new Date(),
+  now: Date = new Date()
 ): Promise<boolean> {
   const row = await db.deletedAccount.findUnique({
     where: { usernameHash },
-    select: { expiresAt: true },
+    select: { expiresAt: true }
   })
   return row !== null && new Date(row.expiresAt).getTime() > now.getTime()
 }

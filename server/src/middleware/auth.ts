@@ -9,9 +9,10 @@ import { prisma } from '../lib/prisma.js'
 import { isOhttpScopeRequestAllowed, isOhttpScopedPayload } from '../utils/ohttpToken.js'
 import { evaluateTokenGate, type TokenGateDb } from '../utils/authGate.js'
 
-export async function requireAuth (req: Request, res: Response, next: NextFunction) {
+export async function requireAuth(req: Request, res: Response, next: NextFunction) {
   // Normal session: the HttpOnly cookie. Bearer is the fallback for non-browser clients.
-  const token = req.cookies?.at ||
+  const token =
+    req.cookies?.at ||
     (req.headers.authorization?.startsWith('Bearer ')
       ? req.headers.authorization.split(' ')[1]
       : null)
@@ -26,19 +27,21 @@ export async function requireAuth (req: Request, res: Response, next: NextFuncti
       return res.status(401).json({ error: 'Unauthorized' })
     }
 
-    if (isOhttpScopedPayload(payload as unknown as { scope?: unknown }) &&
-        !isOhttpScopeRequestAllowed(req.method, req.originalUrl)) {
+    if (
+      isOhttpScopedPayload(payload as unknown as { scope?: unknown }) &&
+      !isOhttpScopeRequestAllowed(req.method, req.originalUrl)
+    ) {
       return res.status(403).json({ error: 'OHTTP_SCOPE_DENIED' })
     }
 
     const gate = await evaluateTokenGate(payload, {
       redis: redisClient,
-      db: prisma as unknown as TokenGateDb,
+      db: prisma as unknown as TokenGateDb
     })
     if (!gate.ok) {
-      return res.status(gate.status).json(
-        gate.reason ? { error: gate.error, reason: gate.reason } : { error: gate.error }
-      )
+      return res
+        .status(gate.status)
+        .json(gate.reason ? { error: gate.error, reason: gate.reason } : { error: gate.error })
     }
 
     req.user = payload
@@ -63,7 +66,7 @@ export const requireAdmin = async (req: Request, res: Response, next: NextFuncti
   }
 }
 
-export function verifyAuth (token?: string): AuthPayload | null {
+export function verifyAuth(token?: string): AuthPayload | null {
   if (!token) return null
   return verifyTypedToken(token, ['access']) as AuthPayload | null
 }

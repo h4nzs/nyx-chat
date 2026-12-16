@@ -7,7 +7,7 @@ import { Buffer } from 'buffer'
 import { XWING_PUBLIC_KEY_BYTES } from '@nyx/shared'
 import { MAX_PREKEY_PAGE_SIZE, packPreKeyPage, readPreKeyAt } from '../src/utils/preKeyPage.js'
 
-function key (fill: number): Buffer {
+function key(fill: number): Buffer {
   return Buffer.alloc(XWING_PUBLIC_KEY_BYTES, fill)
 }
 
@@ -21,10 +21,7 @@ test('packPreKeyPage concatenates consecutive keys into one page', () => {
   assert.equal(page.startKeyId, 10)
   assert.equal(page.endKeyId, 12)
   assert.equal(page.pqPublicKeys.length, 3 * XWING_PUBLIC_KEY_BYTES)
-  assert.deepEqual(
-    page.pqPublicKeys,
-    Buffer.concat([key(1), key(2), key(3)])
-  )
+  assert.deepEqual(page.pqPublicKeys, Buffer.concat([key(1), key(2), key(3)]))
 })
 
 test('packPreKeyPage rejects an empty page', () => {
@@ -41,26 +38,25 @@ test('packPreKeyPage enforces the page size cap', () => {
 
 test('packPreKeyPage rejects non-consecutive or descending ids', () => {
   assert.throws(
-    () => packPreKeyPage([
-      { keyId: 10, pqPublicKey: key(1) },
-      { keyId: 12, pqPublicKey: key(2) }
-    ]),
+    () =>
+      packPreKeyPage([
+        { keyId: 10, pqPublicKey: key(1) },
+        { keyId: 12, pqPublicKey: key(2) }
+      ]),
     /consecutive and ascending/
   )
   assert.throws(
-    () => packPreKeyPage([
-      { keyId: 10, pqPublicKey: key(1) },
-      { keyId: 9, pqPublicKey: key(2) }
-    ]),
+    () =>
+      packPreKeyPage([
+        { keyId: 10, pqPublicKey: key(1) },
+        { keyId: 9, pqPublicKey: key(2) }
+      ]),
     /consecutive and ascending/
   )
 })
 
 test('packPreKeyPage rejects negative ids and wrong key length', () => {
-  assert.throws(
-    () => packPreKeyPage([{ keyId: -1, pqPublicKey: key(1) }]),
-    /non-negative integers/
-  )
+  assert.throws(() => packPreKeyPage([{ keyId: -1, pqPublicKey: key(1) }]), /non-negative integers/)
   assert.throws(
     () => packPreKeyPage([{ keyId: 0, pqPublicKey: Buffer.alloc(XWING_PUBLIC_KEY_BYTES - 1) }]),
     /1216-byte X-Wing public key/

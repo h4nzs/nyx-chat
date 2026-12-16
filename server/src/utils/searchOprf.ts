@@ -3,58 +3,58 @@
 
 // The seed never enters the DB; a dump alone cannot evaluate guesses.
 
-import { createHmac } from 'node:crypto';
+import { createHmac } from 'node:crypto'
 import {
   blindSearchIdentifier,
   deriveSearchOprfServerKeys,
   evaluateSearchOprfBlinded,
   finalizeSearchOprfIndex,
-  type SearchOprfServerKeys,
-} from '@nyx/shared';
-import { getAtRestPepper } from './atRestSecrets.js';
+  type SearchOprfServerKeys
+} from '@nyx/shared'
+import { getAtRestPepper } from './atRestSecrets.js'
 
-const SEED_INFO = 'NYX_OPRF_SEED_V1';
-const SEED_BYTES = 32;
+const SEED_INFO = 'NYX_OPRF_SEED_V1'
+const SEED_BYTES = 32
 
-let cached: { source: string; keys: SearchOprfServerKeys } | null = null;
+let cached: { source: string; keys: SearchOprfServerKeys } | null = null
 
 export function isSearchOprfEnabled(): boolean {
-  const value = (process.env.PIR_OPRF_ENABLED || '').trim().toLowerCase();
-  return value === '1' || value === 'true';
+  const value = (process.env.PIR_OPRF_ENABLED || '').trim().toLowerCase()
+  return value === '1' || value === 'true'
 }
 
 function deriveSeed(): { source: string; seed: Uint8Array } {
-  const explicit = (process.env.NYX_OPRF_SEED || '').trim();
+  const explicit = (process.env.NYX_OPRF_SEED || '').trim()
   if (explicit) {
-    const seed = Buffer.from(explicit, 'base64url');
+    const seed = Buffer.from(explicit, 'base64url')
     if (seed.length !== SEED_BYTES || seed.toString('base64url') !== explicit) {
-      throw new Error('NYX_OPRF_SEED must be base64url of exactly 32 bytes');
+      throw new Error('NYX_OPRF_SEED must be base64url of exactly 32 bytes')
     }
-    return { source: `explicit:${explicit}`, seed: new Uint8Array(seed) };
+    return { source: `explicit:${explicit}`, seed: new Uint8Array(seed) }
   }
 
-  const pepper = getAtRestPepper();
-  const seed = createHmac('sha256', pepper).update(SEED_INFO).digest();
-  return { source: `pepper:${pepper}`, seed: new Uint8Array(seed) };
+  const pepper = getAtRestPepper()
+  const seed = createHmac('sha256', pepper).update(SEED_INFO).digest()
+  return { source: `pepper:${pepper}`, seed: new Uint8Array(seed) }
 }
 
 export function getSearchOprfServerKeys(): SearchOprfServerKeys {
-  const { source, seed } = deriveSeed();
-  if (cached?.source === source) return cached.keys;
-  const keys = deriveSearchOprfServerKeys(seed);
-  cached = { source, keys };
-  return keys;
+  const { source, seed } = deriveSeed()
+  if (cached?.source === source) return cached.keys
+  const keys = deriveSearchOprfServerKeys(seed)
+  cached = { source, keys }
+  return keys
 }
 
 export function evaluateSearchOprf(blinded: Uint8Array): Uint8Array {
-  return evaluateSearchOprfBlinded(getSearchOprfServerKeys().secretKey, blinded);
+  return evaluateSearchOprfBlinded(getSearchOprfServerKeys().secretKey, blinded)
 }
 
 export function searchOprfIndexForIdentifier(identifierB64: string): string | null {
-  if (!isSearchOprfEnabled()) return null;
-  const raw = Buffer.from(identifierB64, 'base64url');
-  if (raw.length !== 32 || raw.toString('base64url') !== identifierB64) return null;
-  const { input, blind, blinded } = blindSearchIdentifier(new Uint8Array(raw));
-  const evaluated = evaluateSearchOprf(blinded);
-  return finalizeSearchOprfIndex(input, blind, evaluated);
+  if (!isSearchOprfEnabled()) return null
+  const raw = Buffer.from(identifierB64, 'base64url')
+  if (raw.length !== 32 || raw.toString('base64url') !== identifierB64) return null
+  const { input, blind, blinded } = blindSearchIdentifier(new Uint8Array(raw))
+  const evaluated = evaluateSearchOprf(blinded)
+  return finalizeSearchOprfIndex(input, blind, evaluated)
 }

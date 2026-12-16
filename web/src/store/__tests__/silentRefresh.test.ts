@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import {describe, it, expect, vi, beforeEach} from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const apiMock = vi.fn()
 const runExclusiveMock = vi.fn(async (fn: () => Promise<unknown>) => fn())
@@ -12,13 +12,15 @@ const refreshWithRetryMock = vi.fn(async (refreshOnce: () => Promise<unknown>) =
 
 vi.mock('@lib/api', () => ({
   authFetch: vi.fn(),
-  api: (...a: unknown[]) => (apiMock as (...args: unknown[]) => Promise<unknown>)(...a),
+  api: (...a: unknown[]) => (apiMock as (...args: unknown[]) => Promise<unknown>)(...a)
 }))
 vi.mock('@lib/refreshLock', () => ({
-  runExclusive: (...a: unknown[]) => (runExclusiveMock as (...args: unknown[]) => Promise<unknown>)(...a),
+  runExclusive: (...a: unknown[]) =>
+    (runExclusiveMock as (...args: unknown[]) => Promise<unknown>)(...a)
 }))
 vi.mock('@lib/refreshRetry', () => ({
-  refreshWithRetry: (...a: unknown[]) => (refreshWithRetryMock as (...args: unknown[]) => Promise<unknown>)(...a),
+  refreshWithRetry: (...a: unknown[]) =>
+    (refreshWithRetryMock as (...args: unknown[]) => Promise<unknown>)(...a)
 }))
 
 vi.mock('@lib/transportClient', () => ({ disconnectSocket: vi.fn(), connectSocket: vi.fn() }))
@@ -26,14 +28,24 @@ vi.mock('@lib/tokenStorage', () => ({ clearAuthCookies: vi.fn() }))
 vi.mock('../modal', () => ({ useModalStore: { getState: () => ({}) } }))
 vi.mock('../conversation', () => ({ useConversationStore: { getState: () => ({}) } }))
 vi.mock('../message', () => ({ useMessageStore: { getState: () => ({}) } }))
-vi.mock('react-hot-toast', () => ({ default: { error: vi.fn(), success: vi.fn(), loading: vi.fn() } }))
+vi.mock('react-hot-toast', () => ({
+  default: { error: vi.fn(), success: vi.fn(), loading: vi.fn() }
+}))
 vi.mock('@lib/keyStorage', () => ({
-  getEncryptedKeys: vi.fn(), saveEncryptedKeys: vi.fn(), clearKeys: vi.fn(),
-  hasStoredKeys: vi.fn(), getDeviceAutoUnlockKey: vi.fn(), saveDeviceAutoUnlockKey: vi.fn(),
-  setDeviceAutoUnlockReady: vi.fn(), setAutoUnlockIdentity: vi.fn(),
+  getEncryptedKeys: vi.fn(),
+  saveEncryptedKeys: vi.fn(),
+  clearKeys: vi.fn(),
+  hasStoredKeys: vi.fn(),
+  getDeviceAutoUnlockKey: vi.fn(),
+  saveDeviceAutoUnlockKey: vi.fn(),
+  setDeviceAutoUnlockReady: vi.fn(),
+  setAutoUnlockIdentity: vi.fn()
 }))
 vi.mock('@utils/fingerprint', () => ({ getBrowserFingerprint: vi.fn(async () => 'fp') }))
-vi.mock('@utils/crypto', () => ({ checkAndRefillOneTimePreKeys: vi.fn(), resetOneTimePreKeys: vi.fn() }))
+vi.mock('@utils/crypto', () => ({
+  checkAndRefillOneTimePreKeys: vi.fn(),
+  resetOneTimePreKeys: vi.fn()
+}))
 vi.mock('@lib/nukeProtocol', () => ({ executeLocalWipe: vi.fn() }))
 vi.mock('../../i18n', () => ({ default: { t: (k: string) => k } }))
 vi.mock('@lib/prefetch', () => ({ prefetchAppChunks: vi.fn() }))
@@ -76,9 +88,7 @@ describe('silentRefresh cross-tab single-flight (FIX)', () => {
 
     expect(r1).toBe(true)
     expect(r2).toBe(true)
-    const refreshPosts = apiMock.mock.calls.filter(
-      (c) => c[0] === '/api/auth/refresh'
-    )
+    const refreshPosts = apiMock.mock.calls.filter((c) => c[0] === '/api/auth/refresh')
     expect(refreshPosts).toHaveLength(1)
     expect(useAuthStore.getState().accessToken).toBe('new-token')
   })
@@ -97,9 +107,7 @@ describe('silentRefresh cross-tab single-flight (FIX)', () => {
     const r = await useAuthStore.getState().silentRefresh()
 
     expect(r).toBe(true)
-    const refreshPosts = apiMock.mock.calls.filter(
-      (c) => c[0] === '/api/auth/refresh'
-    )
+    const refreshPosts = apiMock.mock.calls.filter((c) => c[0] === '/api/auth/refresh')
     expect(refreshPosts).toHaveLength(1)
     expect(useAuthStore.getState().accessToken).toBe('new-token')
   })
@@ -120,9 +128,7 @@ describe('silentRefresh cross-tab single-flight (FIX)', () => {
 
     expect(r).toBe(true)
     expect(lockRequest).not.toHaveBeenCalled()
-    const refreshPosts = apiMock.mock.calls.filter(
-      (c) => c[0] === '/api/auth/refresh'
-    )
+    const refreshPosts = apiMock.mock.calls.filter((c) => c[0] === '/api/auth/refresh')
     expect(refreshPosts).toHaveLength(1)
   })
 
@@ -138,9 +144,7 @@ describe('silentRefresh cross-tab single-flight (FIX)', () => {
     const r = await useAuthStore.getState().silentRefresh()
 
     expect(r).toBe(true)
-    const refreshPosts = apiMock.mock.calls.filter(
-      (c) => c[0] === '/api/auth/refresh'
-    )
+    const refreshPosts = apiMock.mock.calls.filter((c) => c[0] === '/api/auth/refresh')
     expect(refreshPosts).toHaveLength(0)
   })
 })

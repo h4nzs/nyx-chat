@@ -7,15 +7,15 @@ import { Agent, fetch as undiciFetch, type Response as UndiciResponse } from 'un
 import { sanitizeForLog } from './logger.js'
 
 export interface LinkPreviewData {
-  url: string;
-  title: string;
-  description: string;
-  image: string | null;
-  siteName: string;
+  url: string
+  title: string
+  description: string
+  image: string | null
+  siteName: string
 }
 
 // Only global unicast is reachable; ipaddr.js categories miss ipv4Mapped, uniqueLocal and CGNAT.
-export function isPublicAddress (address: string): boolean {
+export function isPublicAddress(address: string): boolean {
   const parsed = ipaddr.parse(address)
   if (parsed.kind() === 'ipv6') {
     const v6 = parsed as ipaddr.IPv6
@@ -26,12 +26,11 @@ export function isPublicAddress (address: string): boolean {
   return parsed.range() === 'unicast'
 }
 
-export async function resolveDns (urlOrHostname: string): Promise<string> {
-  let hostname = urlOrHostname;
+export async function resolveDns(urlOrHostname: string): Promise<string> {
+  let hostname = urlOrHostname
   try {
-    hostname = new URL(urlOrHostname).hostname.replace(/^\[|\]$/g, '');
-  } catch (_e) {
-  }
+    hostname = new URL(urlOrHostname).hostname.replace(/^\[|\]$/g, '')
+  } catch (_e) {}
 
   const addresses = await dns.lookup(hostname, { all: true, verbatim: true })
   if (addresses.length === 0) {
@@ -47,9 +46,9 @@ export async function resolveDns (urlOrHostname: string): Promise<string> {
 }
 
 // The connection is pinned to the validated address: a plain fetch re-resolves and enables rebinding.
-async function pinnedFetch (
+async function pinnedFetch(
   url: string,
-  init: NonNullable<Parameters<typeof undiciFetch>[1]>,
+  init: NonNullable<Parameters<typeof undiciFetch>[1]>
 ): Promise<{ response: UndiciResponse; close: () => Promise<void> }> {
   const parsed = new URL(url)
   const address = await resolveDns(url)
@@ -58,7 +57,7 @@ async function pinnedFetch (
 
   const dispatcher = new Agent({
     connect: {
-      lookup (hostname, options, callback) {
+      lookup(hostname, options, callback) {
         if (hostname.toLowerCase() !== expectedHostname) {
           callback(new Error('SSRF: hostname changed after DNS validation'), '', 4)
           return
@@ -68,15 +67,15 @@ async function pinnedFetch (
           return
         }
         callback(null, address, family)
-      },
-    },
+      }
+    }
   })
 
   try {
     const response = await undiciFetch(url, {
       ...init,
       dispatcher,
-      redirect: 'manual',
+      redirect: 'manual'
     })
     return { response, close: () => dispatcher.close().catch(() => {}) }
   } catch (error) {
@@ -96,23 +95,23 @@ export const PROXY_IMAGE_CONTENT_TYPES: ReadonlySet<string> = new Set([
   'image/jpeg',
   'image/gif',
   'image/webp',
-  'image/avif',
+  'image/avif'
 ])
 
-export function proxiedImageContentType (raw: string | null | undefined): string | null {
+export function proxiedImageContentType(raw: string | null | undefined): string | null {
   if (typeof raw !== 'string') return null
   const mediaType = (raw.split(';', 1)[0] ?? '').trim().toLowerCase()
   return PROXY_IMAGE_CONTENT_TYPES.has(mediaType) ? mediaType : null
 }
 
-export async function fetchImagePinned (
+export async function fetchImagePinned(
   url: string,
-  maxBytes = 5 * 1024 * 1024,
+  maxBytes = 5 * 1024 * 1024
 ): Promise<PinnedImage> {
   const { response, close } = await pinnedFetch(url, {
     method: 'GET',
     signal: AbortSignal.timeout(5000),
-    headers: { 'User-Agent': 'NYX-Preview-Bot/1.0', Accept: 'image/*' },
+    headers: { 'User-Agent': 'NYX-Preview-Bot/1.0', Accept: 'image/*' }
   })
 
   try {
@@ -146,9 +145,9 @@ export async function fetchImagePinned (
 }
 
 export async function validateRedirectChain(initialUrl: string): Promise<string> {
-  const parsedUrl = new URL(initialUrl);
+  const parsedUrl = new URL(initialUrl)
   if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
-    throw new Error('SSRF attempt blocked: Invalid URL protocol.');
+    throw new Error('SSRF attempt blocked: Invalid URL protocol.')
   }
 
   let currentUrl = parsedUrl.toString()
@@ -161,7 +160,7 @@ export async function validateRedirectChain(initialUrl: string): Promise<string>
     try {
       const pinned = await pinnedFetch(currentUrl, {
         method: 'HEAD',
-        signal: AbortSignal.timeout(5000),
+        signal: AbortSignal.timeout(5000)
       })
       res = pinned.response
       close = pinned.close
@@ -169,7 +168,7 @@ export async function validateRedirectChain(initialUrl: string): Promise<string>
       if (res.status >= 300 && res.status < 400) {
         const location = res.headers.get('location')
         if (!location) {
-           return currentUrl
+          return currentUrl
         }
 
         currentUrl = new URL(location, currentUrl).toString()
@@ -196,116 +195,121 @@ export async function validateRedirectChain(initialUrl: string): Promise<string>
   throw new Error('Too many redirects')
 }
 
-const HTML_MAX_BYTES = 512 * 1024;
+const HTML_MAX_BYTES = 512 * 1024
 
-const META_TAG = /<meta\b[^>]*>/gi;
-const TITLE_TAG = /<title\b[^>]*>([\s\S]*?)<\/title>/i;
-const ATTR = /([a-zA-Z][\w:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/g;
-const TAGS = /<[^>]+>/g;
+const META_TAG = /<meta\b[^>]*>/gi
+const TITLE_TAG = /<title\b[^>]*>([\s\S]*?)<\/title>/i
+const ATTR = /([a-zA-Z][\w:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/g
+const TAGS = /<[^>]+>/g
 
 const ENTITIES: Record<string, string> = {
-  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ',
-};
-
-function codePointOrRaw (code: number, raw: string): string {
-  if (!Number.isFinite(code) || code <= 0 || code > 0x10ffff) return raw;
-  return String.fromCodePoint(code);
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  nbsp: ' '
 }
 
-export function decodeHtmlEntities (value: string): string {
+function codePointOrRaw(code: number, raw: string): string {
+  if (!Number.isFinite(code) || code <= 0 || code > 0x10ffff) return raw
+  return String.fromCodePoint(code)
+}
+
+export function decodeHtmlEntities(value: string): string {
   return value.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (raw: string, name: string) => {
-    const lower = name.toLowerCase();
-    if (lower.startsWith('#x')) return codePointOrRaw(parseInt(lower.slice(2), 16), raw);
-    if (lower.startsWith('#')) return codePointOrRaw(parseInt(lower.slice(1), 10), raw);
-    return ENTITIES[lower] ?? raw;
-  });
+    const lower = name.toLowerCase()
+    if (lower.startsWith('#x')) return codePointOrRaw(parseInt(lower.slice(2), 16), raw)
+    if (lower.startsWith('#')) return codePointOrRaw(parseInt(lower.slice(1), 10), raw)
+    return ENTITIES[lower] ?? raw
+  })
 }
 
-function collapse (value: string): string {
-  return value.replace(/\s+/g, ' ').trim();
+function collapse(value: string): string {
+  return value.replace(/\s+/g, ' ').trim()
 }
 
-function firstNonEmpty (...values: Array<string | undefined>): string | undefined {
+function firstNonEmpty(...values: Array<string | undefined>): string | undefined {
   for (const value of values) {
-    if (value && value.trim()) return value;
+    if (value && value.trim()) return value
   }
-  return undefined;
+  return undefined
 }
 
-function metaTags (html: string): Map<string, string> {
-  const tags = new Map<string, string>();
+function metaTags(html: string): Map<string, string> {
+  const tags = new Map<string, string>()
   for (const tag of html.match(META_TAG) ?? []) {
-    let key: string | undefined;
-    let content: string | undefined;
+    let key: string | undefined
+    let content: string | undefined
     for (const match of tag.matchAll(ATTR)) {
-      const name = match[1]!.toLowerCase();
-      const value = match[2] ?? match[3] ?? match[4] ?? '';
+      const name = match[1]!.toLowerCase()
+      const value = match[2] ?? match[3] ?? match[4] ?? ''
       if (name === 'property' || name === 'name' || name === 'itemprop') {
-        key ??= value.trim().toLowerCase();
+        key ??= value.trim().toLowerCase()
       } else if (name === 'content') {
-        content = value;
+        content = value
       }
     }
-    if (key && content && !tags.has(key)) tags.set(key, decodeHtmlEntities(content));
+    if (key && content && !tags.has(key)) tags.set(key, decodeHtmlEntities(content))
   }
-  return tags;
+  return tags
 }
 
-function resolveHttpUrl (raw: string, base: string): string | null {
+function resolveHttpUrl(raw: string, base: string): string | null {
   try {
-    const url = new URL(raw, base);
-    return url.protocol === 'http:' || url.protocol === 'https:' ? url.toString() : null;
+    const url = new URL(raw, base)
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.toString() : null
   } catch {
-    return null;
+    return null
   }
 }
 
-export function parseHtmlPreview (html: string, baseUrl: string): LinkPreviewData {
-  const meta = metaTags(html);
-  const titleTag = TITLE_TAG.exec(html)?.[1];
+export function parseHtmlPreview(html: string, baseUrl: string): LinkPreviewData {
+  const meta = metaTags(html)
+  const titleTag = TITLE_TAG.exec(html)?.[1]
   const title = firstNonEmpty(
     meta.get('og:title'),
     meta.get('twitter:title'),
-    titleTag ? decodeHtmlEntities(titleTag.replace(TAGS, ' ')) : undefined,
-  );
+    titleTag ? decodeHtmlEntities(titleTag.replace(TAGS, ' ')) : undefined
+  )
   const description = firstNonEmpty(
     meta.get('og:description'),
     meta.get('description'),
-    meta.get('twitter:description'),
-  );
+    meta.get('twitter:description')
+  )
   const image = firstNonEmpty(
     meta.get('og:image'),
     meta.get('og:image:url'),
-    meta.get('twitter:image'),
-  );
-  const siteName = firstNonEmpty(meta.get('og:site_name'));
+    meta.get('twitter:image')
+  )
+  const siteName = firstNonEmpty(meta.get('og:site_name'))
 
   return {
     url: baseUrl,
     title: title ? collapse(title).slice(0, 300) : '',
     description: description ? collapse(description).slice(0, 1000) : '',
     image: image ? resolveHttpUrl(image.trim(), baseUrl) : null,
-    siteName: siteName ? collapse(siteName).slice(0, 200) : '',
-  };
-}
-
-async function readCappedBody (
-  body: AsyncIterable<Uint8Array> | null | undefined,
-  maxBytes: number,
-): Promise<Buffer> {
-  if (!body) throw new Error('Target has no body');
-  const chunks: Uint8Array[] = [];
-  let totalLength = 0;
-  for await (const chunk of body) {
-    const bytes = chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk);
-    totalLength += bytes.length;
-    if (totalLength > maxBytes) throw new Error('Target body exceeds size limit');
-    chunks.push(bytes);
+    siteName: siteName ? collapse(siteName).slice(0, 200) : ''
   }
-  return Buffer.concat(chunks);
 }
 
-export async function getSecureLinkPreview (url: string): Promise<LinkPreviewData> {
+async function readCappedBody(
+  body: AsyncIterable<Uint8Array> | null | undefined,
+  maxBytes: number
+): Promise<Buffer> {
+  if (!body) throw new Error('Target has no body')
+  const chunks: Uint8Array[] = []
+  let totalLength = 0
+  for await (const chunk of body) {
+    const bytes = chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk)
+    totalLength += bytes.length
+    if (totalLength > maxBytes) throw new Error('Target body exceeds size limit')
+    chunks.push(bytes)
+  }
+  return Buffer.concat(chunks)
+}
+
+export async function getSecureLinkPreview(url: string): Promise<LinkPreviewData> {
   try {
     const safeUrl = await validateRedirectChain(url)
     const { response, close } = await pinnedFetch(safeUrl, {
@@ -313,8 +317,8 @@ export async function getSecureLinkPreview (url: string): Promise<LinkPreviewDat
       signal: AbortSignal.timeout(5000),
       headers: {
         'User-Agent': 'NYX-Preview-Bot/1.0',
-        Accept: 'text/html,application/xhtml+xml',
-      },
+        Accept: 'text/html,application/xhtml+xml'
+      }
     })
 
     try {
@@ -336,8 +340,13 @@ export async function getSecureLinkPreview (url: string): Promise<LinkPreviewDat
       await close()
     }
   } catch (error) {
-    const errString = error instanceof Error ? error.message : String(error);
-    console.error('Secure link preview failed for URL:', sanitizeForLog(url), ':', sanitizeForLog(errString));
+    const errString = error instanceof Error ? error.message : String(error)
+    console.error(
+      'Secure link preview failed for URL:',
+      sanitizeForLog(url),
+      ':',
+      sanitizeForLog(errString)
+    )
     throw error
   }
 }

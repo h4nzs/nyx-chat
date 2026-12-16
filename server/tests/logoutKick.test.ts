@@ -18,7 +18,7 @@ test('unknown deviceId → NO kick (do not log out all devices)', () => {
     assert.equal(
       planDeviceLogoutKick({ userId: 'u1', deviceId }),
       null,
-      `deviceId=${JSON.stringify(deviceId)} must not produce a kick`,
+      `deviceId=${JSON.stringify(deviceId)} must not produce a kick`
     )
   }
 })
@@ -31,10 +31,10 @@ test('empty userId → no kick', () => {
 test('/logout uses the planner and sends a device-scoped kick', () => {
   const source = readFileSync(
     fileURLToPath(new URL('../src/routes/auth.ts', import.meta.url)),
-    'utf8',
+    'utf8'
   )
   const start = source.indexOf("router.post('/logout'")
-  assert.ok(start >= 0, "POST /logout handler not found in routes/auth.ts")
+  assert.ok(start >= 0, 'POST /logout handler not found in routes/auth.ts')
   const end = source.indexOf('router.get(', start)
   const block = source.slice(start, end > start ? end : undefined)
 
@@ -42,11 +42,11 @@ test('/logout uses the planner and sends a device-scoped kick', () => {
   assert.match(
     block,
     /emitEventToUser\(\s*kick\.userId,\s*'force_logout',\s*\{ reason: kick\.reason, deviceId: kick\.deviceId \},\s*kick\.deviceId,?\s*\)/,
-    'force_logout must target kick.deviceId',
+    'force_logout must target kick.deviceId'
   )
   assert.match(
     block,
     /sendJsonToUser\(\s*kick\.userId,\s*TransportOpCode\.KICK,\s*\{ reason: 'LOGOUT', deviceId: kick\.deviceId \},\s*false,\s*kick\.deviceId,?\s*\)/,
-    'KICK must target kick.deviceId',
+    'KICK must target kick.deviceId'
   )
 })

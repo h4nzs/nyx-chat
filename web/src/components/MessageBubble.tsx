@@ -1,35 +1,35 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useEffect, useState, memo, lazy, Suspense } from "react";
-import { Message } from "@store/conversation";
-import { useAuthStore } from "@store/auth";
-import { FiClock, FiEyeOff, FiCamera, FiVideo, FiMic, FiEye, FiVolumeX } from "react-icons/fi";
-import LinkPreviewCard from "./LinkPreviewCard";
-import LazyImage from "./LazyImage";
-import { formatTime } from "@utils/date";
-import MarkdownMessage from "./MarkdownMessage";
-import clsx from 'clsx';
-import { useUserProfile } from '@hooks/useUserProfile';
-import { useSettingsStore } from '@store/settings';
-import { useMessageStore } from "@store/message";
-import { useTranslation } from 'react-i18next';
+import { useEffect, useState, memo, lazy, Suspense } from 'react'
+import { Message } from '@store/conversation'
+import { useAuthStore } from '@store/auth'
+import { FiClock, FiEyeOff, FiCamera, FiVideo, FiMic, FiEye, FiVolumeX } from 'react-icons/fi'
+import LinkPreviewCard from './LinkPreviewCard'
+import LazyImage from './LazyImage'
+import { formatTime } from '@utils/date'
+import MarkdownMessage from './MarkdownMessage'
+import clsx from 'clsx'
+import { useUserProfile } from '@hooks/useUserProfile'
+import { useSettingsStore } from '@store/settings'
+import { useMessageStore } from '@store/message'
+import { useTranslation } from 'react-i18next'
 
-const FileAttachment = lazy(() => import("./FileAttachment"));
-const VoiceMessagePlayer = lazy(() => import("./VoiceMessagePlayer"));
+const FileAttachment = lazy(() => import('./FileAttachment'))
+const VoiceMessagePlayer = lazy(() => import('./VoiceMessagePlayer'))
 
 const ReplyQuote = ({ message }: { message: Message }) => {
-  const profile = useUserProfile(message.sender as { id: string; encryptedProfile?: string | null });
-  const currentUser = useAuthStore.getState().user;
-  const isMe = message.senderId === currentUser?.id;
-  const authorName = isMe ? 'You' : (profile.name || 'Unknown');
-  let contentPreview: string;
-  
-  if (message.duration) contentPreview = 'Voice Message';
-  else if (message.fileName) contentPreview = message.fileName;
-  else if (message.fileUrl) contentPreview = 'File';
-  else contentPreview = message.content || '...';
-  
+  const profile = useUserProfile(message.sender as { id: string; encryptedProfile?: string | null })
+  const currentUser = useAuthStore.getState().user
+  const isMe = message.senderId === currentUser?.id
+  const authorName = isMe ? 'You' : profile.name || 'Unknown'
+  let contentPreview: string
+
+  if (message.duration) contentPreview = 'Voice Message'
+  else if (message.fileName) contentPreview = message.fileName
+  else if (message.fileUrl) contentPreview = 'File'
+  else contentPreview = message.content || '...'
+
   return (
     <div className="mb-1.5 p-2 rounded-lg bg-black/20 border-l-4 border-accent/50">
       <p className="text-xs font-bold text-accent/80">{authorName}</p>
@@ -37,91 +37,97 @@ const ReplyQuote = ({ message }: { message: Message }) => {
         <MarkdownMessage content={contentPreview} isOwn={isMe} />
       </div>
     </div>
-  );
-};
+  )
+}
 
 interface Props {
-  message: Message;
-  isOwn: boolean;
-  onImageClick?: (message: Message) => void;
-  isLastInSequence?: boolean;
+  message: Message
+  isOwn: boolean
+  onImageClick?: (message: Message) => void
+  isLastInSequence?: boolean
 }
 
 function MessageBubble({ message, isOwn, onImageClick, isLastInSequence = true }: Props) {
-  const { t } = useTranslation('chat');
-  const privacyCloak = useSettingsStore(s => s.privacyCloak);
-  const [timeLeft, setTimeLeft] = useState<string | null>(null);
-  const [isTextExpanded, setIsTextExpanded] = useState(false);
+  const { t } = useTranslation('chat')
+  const privacyCloak = useSettingsStore((s) => s.privacyCloak)
+  const [timeLeft, setTimeLeft] = useState<string | null>(null)
+  const [isTextExpanded, setIsTextExpanded] = useState(false)
 
-  const content = message.content || '';
-  const isLongMessage = content.length > 800 || content.split('\n').length > 12;
-  const isDecryptionFailure = content === '<Decryption Failed>' || content.includes('[Decryption Failed');
-  const isPlaceholder = content === 'waiting_for_key' || content.startsWith('[') || content === 'Decryption failed' || isDecryptionFailure;
+  const content = message.content || ''
+  const isLongMessage = content.length > 800 || content.split('\n').length > 12
+  const isDecryptionFailure =
+    content === '<Decryption Failed>' || content.includes('[Decryption Failed')
+  const isPlaceholder =
+    content === 'waiting_for_key' ||
+    content.startsWith('[') ||
+    content === 'Decryption failed' ||
+    isDecryptionFailure
 
-  const cloakClass = privacyCloak ? "blur-[6px] opacity-75 hover:blur-none hover:opacity-100 active:blur-none active:opacity-100 transition-all duration-300 select-none" : "";
+  const cloakClass = privacyCloak
+    ? 'blur-[6px] opacity-75 hover:blur-none hover:opacity-100 active:blur-none active:opacity-100 transition-all duration-300 select-none'
+    : ''
 
   useEffect(() => {
     if (!message.autoDelete || !message.expiresAt || message.deletedAt) {
-      setTimeLeft(null);
-      return;
+      setTimeLeft(null)
+      return
     }
 
     const checkExpiration = () => {
-      const expireTime = new Date(message.expiresAt!).getTime();
-      const now = Date.now();
-      const diff = expireTime - now;
+      const expireTime = new Date(message.expiresAt!).getTime()
+      const now = Date.now()
+      const diff = expireTime - now
 
       if (diff <= 0) {
-        useMessageStore.getState().removeMessage(message.conversationId, message.id);
-        setTimeLeft(null);
+        useMessageStore.getState().removeMessage(message.conversationId, message.id)
+        setTimeLeft(null)
       } else {
-        const hours = Math.floor(diff / 3600000);
-        const minutes = Math.floor((diff % 3600000) / 60000);
-        
+        const hours = Math.floor(diff / 3600000)
+        const minutes = Math.floor((diff % 3600000) / 60000)
+
         if (hours > 0) {
-           setTimeLeft(`${hours}h ${minutes}m`);
+          setTimeLeft(`${hours}h ${minutes}m`)
         } else if (minutes > 0) {
-           setTimeLeft(`${minutes}m`);
+          setTimeLeft(`${minutes}m`)
         } else {
-           setTimeLeft(`< 1m`);
+          setTimeLeft(`< 1m`)
         }
       }
-    };
-
-    checkExpiration();
-    
-    const interval = setInterval(checkExpiration, 30000); 
-    return () => clearInterval(interval);
-  }, [message.autoDelete, message.expiresAt, message.deletedAt, message.id, message.conversationId]);
-
-  const isImage = message.fileType?.startsWith('image/');
-  const isVoiceMessage = message.fileType?.startsWith('audio/webm');
-  const isDeleted = !!message.deletedAt;
-
-  const hasBubbleStyle = !isPlaceholder && (!message.fileUrl || (message.fileUrl && !isImage && !isVoiceMessage));
-
-  const bubbleClasses = clsx(
-    'relative max-w-md md:max-w-lg shadow-neumorphic-bubble rounded-2xl',
-    {
-      'px-4 py-3': hasBubbleStyle,
-      'bg-accent text-accent-foreground': isOwn && !isDeleted,
-      'bg-bg-surface text-text-primary': !isOwn && !isDeleted,
-      'bg-bg-main text-text-secondary rounded-xl shadow-neumorphic-concave italic text-xs py-2 px-3': isDeleted,
-      'rounded-bl-2xl': isOwn, 'rounded-br-2xl': !isOwn,
-      'rounded-br-sm': isOwn && isLastInSequence, 'rounded-bl-sm': !isOwn && isLastInSequence,
-      'p-1': isImage && !message.content, 
     }
-  );
+
+    checkExpiration()
+
+    const interval = setInterval(checkExpiration, 30000)
+    return () => clearInterval(interval)
+  }, [message.autoDelete, message.expiresAt, message.deletedAt, message.id, message.conversationId])
+
+  const isImage = message.fileType?.startsWith('image/')
+  const isVoiceMessage = message.fileType?.startsWith('audio/webm')
+  const isDeleted = !!message.deletedAt
+
+  const hasBubbleStyle =
+    !isPlaceholder && (!message.fileUrl || (message.fileUrl && !isImage && !isVoiceMessage))
+
+  const bubbleClasses = clsx('relative max-w-md md:max-w-lg shadow-neumorphic-bubble rounded-2xl', {
+    'px-4 py-3': hasBubbleStyle,
+    'bg-accent text-accent-foreground': isOwn && !isDeleted,
+    'bg-bg-surface text-text-primary': !isOwn && !isDeleted,
+    'bg-bg-main text-text-secondary rounded-xl shadow-neumorphic-concave italic text-xs py-2 px-3':
+      isDeleted,
+    'rounded-bl-2xl': isOwn,
+    'rounded-br-2xl': !isOwn,
+    'rounded-br-sm': isOwn && isLastInSequence,
+    'rounded-bl-sm': !isOwn && isLastInSequence,
+    'p-1': isImage && !message.content
+  })
 
   return (
     <div className={bubbleClasses}>
       {message.repliedTo && <ReplyQuote message={message.repliedTo} />}
-      
+
       <div className={cloakClass}>
         {isDeleted ? (
-          <span className="flex items-center gap-2 opacity-60">
-            🚫 Message deleted
-          </span>
+          <span className="flex items-center gap-2 opacity-60">🚫 Message deleted</span>
         ) : (
           <>
             {message.isViewOnce ? (
@@ -132,15 +138,23 @@ function MessageBubble({ message, isOwn, onImageClick, isLastInSequence = true }
                     <span className="text-sm font-medium">{t('messages.opened', 'Opened')}</span>
                   </div>
                 ) : (
-                  <button 
-                    onClick={() => onImageClick?.(message)} 
+                  <button
+                    onClick={() => onImageClick?.(message)}
                     className="flex items-center gap-2 text-accent hover:text-indigo-400 hover:scale-105 active:scale-95 transition-all"
                   >
-                    {message.fileType?.startsWith('video/') ? <FiVideo size={20} /> : 
-                     message.fileType?.startsWith('audio/') ? <FiMic size={20} /> : 
-                     message.fileUrl ? <FiCamera size={20} /> : <FiEye size={20} />}
-                    <span className="text-sm font-bold tracking-wider uppercase">{t('messages.view_once', 'View Once')}</span>
-                    </button>
+                    {message.fileType?.startsWith('video/') ? (
+                      <FiVideo size={20} />
+                    ) : message.fileType?.startsWith('audio/') ? (
+                      <FiMic size={20} />
+                    ) : message.fileUrl ? (
+                      <FiCamera size={20} />
+                    ) : (
+                      <FiEye size={20} />
+                    )}
+                    <span className="text-sm font-bold tracking-wider uppercase">
+                      {t('messages.view_once', 'View Once')}
+                    </span>
+                  </button>
                 )}
               </div>
             ) : (
@@ -152,17 +166,20 @@ function MessageBubble({ message, isOwn, onImageClick, isLastInSequence = true }
                     </Suspense>
                   </div>
                 )}
-                
+
                 {message.fileUrl && isImage && (
-                  <button onClick={() => onImageClick?.(message)} className="block w-full min-w-[200px] sm:min-w-[250px] relative">
-                    <LazyImage 
-                      message={message} 
+                  <button
+                    onClick={() => onImageClick?.(message)}
+                    className="block w-full min-w-[200px] sm:min-w-[250px] relative"
+                  >
+                    <LazyImage
+                      message={message}
                       alt={message.fileName || t('media.image_alt')}
-                      className="rounded-lg max-h-[350px] w-full object-cover cursor-pointer hover:opacity-95" 
+                      className="rounded-lg max-h-[350px] w-full object-cover cursor-pointer hover:opacity-95"
                     />
                   </button>
                 )}
-                
+
                 {message.fileUrl && !isImage && !isVoiceMessage && (
                   <Suspense fallback={null}>
                     <FileAttachment message={message} isOwn={isOwn} />
@@ -170,34 +187,51 @@ function MessageBubble({ message, isOwn, onImageClick, isLastInSequence = true }
                 )}
 
                 {!!content && (
-                  <div className={message.fileUrl ? "mt-2" : ""}>
+                  <div className={message.fileUrl ? 'mt-2' : ''}>
                     {isPlaceholder ? (
                       <p className="text-base whitespace-pre-wrap break-words italic text-text-secondary">
-                        {isDecryptionFailure 
-                            ? "Waiting for the key of this message. The message will appear when the sender is online."
-                            : content}
+                        {isDecryptionFailure
+                          ? 'Waiting for the key of this message. The message will appear when the sender is online.'
+                          : content}
                       </p>
                     ) : (
-                      <div className={clsx("text-base break-words w-full", { "text-white/95": isOwn, "text-text-primary": !isOwn })}>
-                        <div 
-                          className={clsx("relative overflow-hidden transition-all duration-300", {
-                            "max-h-[250px]": isLongMessage && !isTextExpanded,
-                            "max-h-none": !isLongMessage || isTextExpanded
+                      <div
+                        className={clsx('text-base break-words w-full', {
+                          'text-white/95': isOwn,
+                          'text-text-primary': !isOwn
+                        })}
+                      >
+                        <div
+                          className={clsx('relative overflow-hidden transition-all duration-300', {
+                            'max-h-[250px]': isLongMessage && !isTextExpanded,
+                            'max-h-none': !isLongMessage || isTextExpanded
                           })}
-                          style={isLongMessage && !isTextExpanded ? { maskImage: 'linear-gradient(to bottom, black 60%, transparent 100%)', WebkitMaskImage: 'linear-gradient(to bottom, black 60%, transparent 100%)' } : {}}
+                          style={
+                            isLongMessage && !isTextExpanded
+                              ? {
+                                  maskImage:
+                                    'linear-gradient(to bottom, black 60%, transparent 100%)',
+                                  WebkitMaskImage:
+                                    'linear-gradient(to bottom, black 60%, transparent 100%)'
+                                }
+                              : {}
+                          }
                         >
                           <MarkdownMessage content={content} isOwn={isOwn} />
-                        </div>                  
-                        
+                        </div>
+
                         {isLongMessage && (
                           <button
                             onClick={() => setIsTextExpanded(!isTextExpanded)}
-                            className={clsx("mt-2 text-xs font-bold uppercase tracking-wider block active:scale-95 transition-all", {
-                              "text-white/80 hover:text-white": isOwn,
-                              "text-accent hover:text-indigo-400": !isOwn
-                            })}
+                            className={clsx(
+                              'mt-2 text-xs font-bold uppercase tracking-wider block active:scale-95 transition-all',
+                              {
+                                'text-white/80 hover:text-white': isOwn,
+                                'text-accent hover:text-indigo-400': !isOwn
+                              }
+                            )}
                           >
-                            {isTextExpanded ? "Show Less" : "Read More"}
+                            {isTextExpanded ? 'Show Less' : 'Read More'}
                           </button>
                         )}
                       </div>
@@ -207,24 +241,42 @@ function MessageBubble({ message, isOwn, onImageClick, isLastInSequence = true }
               </>
             )}
 
-
             {message.linkPreview && !message.fileUrl && !message.isViewOnce && (
               <div className="mt-2">
-                <LinkPreviewCard preview={message.linkPreview as { url: string; title: string; description: string; image: string; siteName: string }} />
+                <LinkPreviewCard
+                  preview={
+                    message.linkPreview as {
+                      url: string
+                      title: string
+                      description: string
+                      image: string
+                      siteName: string
+                    }
+                  }
+                />
               </div>
             )}
           </>
         )}
       </div>
 
-      <div className={clsx("text-xs mt-1.5 flex items-center gap-1.5 select-none", {
-        "absolute bottom-2 right-2 bg-black/40 backdrop-blur-sm px-1.5 py-0.5 rounded text-white shadow-sm": isImage && !message.content && !message.isViewOnce,
-        "justify-end": !isImage || message.content || message.isViewOnce,
-        "text-white/80": isOwn && (!isImage || message.content || message.isViewOnce),
-        "text-text-secondary": !isOwn && (!isImage || message.content || message.isViewOnce)
-      })}>
+      <div
+        className={clsx('text-xs mt-1.5 flex items-center gap-1.5 select-none', {
+          'absolute bottom-2 right-2 bg-black/40 backdrop-blur-sm px-1.5 py-0.5 rounded text-white shadow-sm':
+            isImage && !message.content && !message.isViewOnce,
+          'justify-end': !isImage || message.content || message.isViewOnce,
+          'text-white/80': isOwn && (!isImage || message.content || message.isViewOnce),
+          'text-text-secondary': !isOwn && (!isImage || message.content || message.isViewOnce)
+        })}
+      >
         {message.isViewOnce && <FiEye size={12} className="opacity-70" />}
-        {message.isSilent && <FiVolumeX size={12} className="opacity-60 text-text-secondary" title={t('messages.sent_silently')} />}
+        {message.isSilent && (
+          <FiVolumeX
+            size={12}
+            className="opacity-60 text-text-secondary"
+            title={t('messages.sent_silently')}
+          />
+        )}
         {timeLeft && (
           <span className="flex items-center gap-1 text-2xs font-bold text-red-500 bg-red-500/10 px-1 rounded mr-1">
             <FiClock size={10} /> {timeLeft}
@@ -236,10 +288,12 @@ function MessageBubble({ message, isOwn, onImageClick, isLastInSequence = true }
         >
           {formatTime(message.sentAt ? new Date(message.sentAt).toISOString() : message.createdAt)}
         </time>
-        {message.isEdited && <span className="opacity-70 italic text-2xs">{t('messages.edited', '(edited)')}</span>}
+        {message.isEdited && (
+          <span className="opacity-70 italic text-2xs">{t('messages.edited', '(edited)')}</span>
+        )}
       </div>
     </div>
-  );
+  )
 }
 
-export default memo(MessageBubble);
+export default memo(MessageBubble)

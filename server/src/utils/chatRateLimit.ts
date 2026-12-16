@@ -34,10 +34,12 @@ export async function checkRestChatRateLimit(
   const bucket = Math.floor(Date.now() / (windowSeconds * 1000))
   const key = `rl:chat-rest:${scope}:${identityTag(userId)}:${bucket}`
   try {
-    const count = Number(await redis.eval(RATE_LIMIT_LUA, {
-      keys: [key],
-      arguments: [String(windowSeconds)],
-    }))
+    const count = Number(
+      await redis.eval(RATE_LIMIT_LUA, {
+        keys: [key],
+        arguments: [String(windowSeconds)]
+      })
+    )
     return count <= limit ? 'allowed' : 'limited'
   } catch {
     return 'unavailable'

@@ -9,40 +9,66 @@ let conversations: unknown[] = []
 
 const connectHandlers: Array<() => void> = []
 const disconnectHandlers: Array<(reason?: string) => void> = []
-const burnerHandlers: Array<(payload: { roomId?: string; ciphertext: string }) => Promise<void> | void> = []
-const conversationDeletedHandlers: Array<(data: { id: string; reason?: 'removed' | 'hidden' }) => void> = []
-const deletedRemotelyHandlers: Array<(data: { conversationId: string; messageId: string; deletedBy?: string }) => void> = []
-const deletedBatchHandlers: Array<(data: { conversationId: string; messageIds: string[] }) => void> = []
+const burnerHandlers: Array<
+  (payload: { roomId?: string; ciphertext: string }) => Promise<void> | void
+> = []
+const conversationDeletedHandlers: Array<
+  (data: { id: string; reason?: 'removed' | 'hidden' }) => void
+> = []
+const deletedRemotelyHandlers: Array<
+  (data: { conversationId: string; messageId: string; deletedBy?: string }) => void
+> = []
+const deletedBatchHandlers: Array<
+  (data: { conversationId: string; messageIds: string[] }) => void
+> = []
 const viewedHandlers: Array<(data: { conversationId: string; messageId: string }) => void> = []
-const sessionKeyRequestHandlers: Array<(data: { conversationId: string; sessionId: string; requesterId: string; requesterPqPublicKey?: string; requesterDeviceId?: string }) => void> = []
+const sessionKeyRequestHandlers: Array<
+  (data: {
+    conversationId: string
+    sessionId: string
+    requesterId: string
+    requesterPqPublicKey?: string
+    requesterDeviceId?: string
+  }) => void
+> = []
 const transportClientOn = vi.fn((event: string, cb: (arg?: unknown) => void) => {
   if (event === 'connect') connectHandlers.push(cb as () => void)
   else if (event === 'disconnect') disconnectHandlers.push(cb as (reason?: string) => void)
   else if (event === 'burner:receive')
-    burnerHandlers.push(cb as (payload: { roomId?: string; ciphertext: string }) => Promise<void> | void)
+    burnerHandlers.push(
+      cb as (payload: { roomId?: string; ciphertext: string }) => Promise<void> | void
+    )
   else if (event === 'conversation:deleted')
-    conversationDeletedHandlers.push(cb as (data: { id: string; reason?: 'removed' | 'hidden' }) => void)
+    conversationDeletedHandlers.push(
+      cb as (data: { id: string; reason?: 'removed' | 'hidden' }) => void
+    )
   else if (event === 'message:deleted_remotely')
-    deletedRemotelyHandlers.push(cb as (data: { conversationId: string; messageId: string }) => void)
+    deletedRemotelyHandlers.push(
+      cb as (data: { conversationId: string; messageId: string }) => void
+    )
   else if (event === 'message:deleted_batch')
-    deletedBatchHandlers.push(cb as (data: { conversationId: string; messageIds: string[] }) => void)
+    deletedBatchHandlers.push(
+      cb as (data: { conversationId: string; messageIds: string[] }) => void
+    )
   else if (event === 'message:viewed')
     viewedHandlers.push(cb as (data: { conversationId: string; messageId: string }) => void)
   else if (event === 'session:request_key')
-    sessionKeyRequestHandlers.push(cb as (data: { conversationId: string; sessionId: string; requesterId: string }) => void)
+    sessionKeyRequestHandlers.push(
+      cb as (data: { conversationId: string; sessionId: string; requesterId: string }) => void
+    )
 })
 
 vi.mock('../transportClient', () => ({
   transportClient: { on: transportClientOn, sendEvent: vi.fn() },
-  emitSessionKeyRequest: vi.fn(),
+  emitSessionKeyRequest: vi.fn()
 }))
 
 let burnerActiveSessions: Record<string, unknown> = {}
 const burnerReceiveMessage = vi.fn()
 vi.mock('../../store/burner', () => ({
   useBurnerStore: {
-    getState: () => ({ activeSessions: burnerActiveSessions, receiveMessage: burnerReceiveMessage }),
-  },
+    getState: () => ({ activeSessions: burnerActiveSessions, receiveMessage: burnerReceiveMessage })
+  }
 }))
 const updateMessage = vi.fn()
 type LoadedMessage = { id: string; autoDelete?: boolean; content?: string | null }
@@ -53,22 +79,25 @@ vi.mock('@store/message', () => ({
       loadMessagesForConversation,
       processOfflineQueue,
       updateMessage,
-      messages: messageState,
-    }),
-  },
+      messages: messageState
+    })
+  }
 }))
 const removeConversation = vi.fn()
 vi.mock('@store/conversation', () => ({
-  useConversationStore: { getState: () => ({ conversations, removeConversation }), subscribe: () => () => {} },
+  useConversationStore: {
+    getState: () => ({ conversations, removeConversation }),
+    subscribe: () => () => {}
+  }
 }))
 vi.mock('@store/auth', () => ({
-  useAuthStore: { getState: () => ({ logout: vi.fn() }) },
+  useAuthStore: { getState: () => ({ logout: vi.fn() }) }
 }))
 
 const fulfillKeyRequest = vi.fn(async () => {})
 vi.mock('../../utils/crypto', () => ({ fulfillKeyRequest }))
 vi.mock('@store/connection', () => ({
-  useConnectionStore: { getState: () => ({ setStatus: vi.fn() }) },
+  useConnectionStore: { getState: () => ({ setStatus: vi.fn() }) }
 }))
 vi.mock('@store/presence', () => ({ usePresenceStore: { getState: () => ({}) } }))
 
@@ -171,7 +200,10 @@ describe('doSyncMessages failure retry (FIX 3)', () => {
     const socketListeners = await loadModule()
     socketListeners.initSocketListeners()
 
-    conversations = [{ id: 'c1', isGroup: false }, { id: 'c2', isGroup: false }]
+    conversations = [
+      { id: 'c1', isGroup: false },
+      { id: 'c2', isGroup: false }
+    ]
     loadMessagesForConversation.mockImplementation((id: string) => {
       if (id === 'c1') return Promise.reject(new Error('network glitch'))
       return Promise.resolve()
@@ -215,7 +247,10 @@ describe('doSyncMessages failure retry (FIX 3)', () => {
     conversations = [{ id: 'c1', isGroup: false }]
     let releaseFirst: () => void = () => {}
     loadMessagesForConversation.mockImplementationOnce(
-      () => new Promise<void>((resolve) => { releaseFirst = resolve })
+      () =>
+        new Promise<void>((resolve) => {
+          releaseFirst = resolve
+        })
     )
 
     const first = socketListeners.doSyncMessages()
@@ -246,7 +281,10 @@ describe('socketListeners robustness (ROBUSTNESS 2026-10-06)', () => {
     const socketListeners = await loadModule()
     socketListeners.initSocketListeners()
     connectHandlers.forEach((h) => h())
-    conversations = [{ id: 'c1', isGroup: false }, { id: 'c2', isGroup: false }]
+    conversations = [
+      { id: 'c1', isGroup: false },
+      { id: 'c2', isGroup: false }
+    ]
     loadMessagesForConversation.mockRejectedValue(new Error('server unreachable'))
 
     await vi.advanceTimersByTimeAsync(300)
@@ -302,32 +340,49 @@ describe('server events that previously had no listener (GAP 2026-10-18)', () =>
     messageState = {
       c1: [
         { id: 'm1', autoDelete: true },
-        { id: 'm2', autoDelete: true },
-      ],
+        { id: 'm2', autoDelete: true }
+      ]
     }
     await initHandlers()
-    deletedBatchHandlers[0]!({ conversationId: 'c1', messageIds: ['m1', 'm2', 42 as unknown as string] })
+    deletedBatchHandlers[0]!({
+      conversationId: 'c1',
+      messageIds: ['m1', 'm2', 42 as unknown as string]
+    })
     expect(updateMessage).toHaveBeenCalledTimes(2)
-    expect(updateMessage).toHaveBeenNthCalledWith(1, 'c1', 'm1', { isDeletedLocal: true, content: null })
-    expect(updateMessage).toHaveBeenNthCalledWith(2, 'c1', 'm2', { isDeletedLocal: true, content: null })
+    expect(updateMessage).toHaveBeenNthCalledWith(1, 'c1', 'm1', {
+      isDeletedLocal: true,
+      content: null
+    })
+    expect(updateMessage).toHaveBeenNthCalledWith(2, 'c1', 'm2', {
+      isDeletedLocal: true,
+      content: null
+    })
   })
 
   it('message:deleted_batch does NOT blank regular messages whose server copy was dropped (retention/READ grace)', async () => {
     messageState = {
       c1: [
         { id: 'regular-old', content: 'halo' },
-        { id: 'timer', autoDelete: true },
-      ],
+        { id: 'timer', autoDelete: true }
+      ]
     }
     await initHandlers()
-    deletedBatchHandlers[0]!({ conversationId: 'c1', messageIds: ['regular-old', 'timer', 'not-loaded'] })
+    deletedBatchHandlers[0]!({
+      conversationId: 'c1',
+      messageIds: ['regular-old', 'timer', 'not-loaded']
+    })
     expect(updateMessage).toHaveBeenCalledTimes(1)
-    expect(updateMessage).toHaveBeenCalledWith('c1', 'timer', { isDeletedLocal: true, content: null })
+    expect(updateMessage).toHaveBeenCalledWith('c1', 'timer', {
+      isDeletedLocal: true,
+      content: null
+    })
   })
 
   it('message:deleted_batch ignores malformed payloads without throwing', async () => {
     await initHandlers()
-    expect(() => deletedBatchHandlers[0]!({ conversationId: '', messageIds: undefined as unknown as string[] })).not.toThrow()
+    expect(() =>
+      deletedBatchHandlers[0]!({ conversationId: '', messageIds: undefined as unknown as string[] })
+    ).not.toThrow()
     expect(updateMessage).not.toHaveBeenCalled()
   })
 
@@ -356,9 +411,14 @@ describe('server events that previously had no listener (GAP 2026-10-18)', () =>
     })
   })
 
-  it('session:request_key without the requester\'s PQ public key is skipped (not an error)', async () => {
+  it("session:request_key without the requester's PQ public key is skipped (not an error)", async () => {
     await initHandlers()
-    sessionKeyRequestHandlers[0]!({ conversationId: 'c1', sessionId: 's1', requesterId: 'u2', requesterDeviceId: 'd2' })
+    sessionKeyRequestHandlers[0]!({
+      conversationId: 'c1',
+      sessionId: 's1',
+      requesterId: 'u2',
+      requesterDeviceId: 'd2'
+    })
     for (let i = 0; i < 10; i++) await Promise.resolve()
     expect(fulfillKeyRequest).not.toHaveBeenCalled()
   })

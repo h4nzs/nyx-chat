@@ -9,7 +9,7 @@ vi.mock('@utils/crypto', () => ({
   decryptGroupMetadata: vi.fn().mockResolvedValue(null),
   forceRotateGroupSenderKey: vi.fn().mockResolvedValue(undefined),
   ensureGroupSession: vi.fn().mockResolvedValue(undefined),
-  checkAndRefillOneTimePreKeys: vi.fn(),
+  checkAndRefillOneTimePreKeys: vi.fn()
 }))
 vi.mock('@lib/api', () => ({ api: vi.fn().mockResolvedValue([]), authFetch: vi.fn() }))
 vi.mock('@lib/transportClient', () => ({
@@ -19,19 +19,21 @@ vi.mock('@lib/transportClient', () => ({
   emitMetadataUpdated: vi.fn(),
   fireGhostSync: vi.fn(),
   disconnectSocket: vi.fn(),
-  connectSocket: vi.fn(),
+  connectSocket: vi.fn()
 }))
 vi.mock('../verification', () => ({
-  useVerificationStore: { getState: () => ({ loadInitialStatus: vi.fn() }) },
+  useVerificationStore: { getState: () => ({ loadInitialStatus: vi.fn() }) }
 }))
 vi.mock('../auth', () => ({
   useAuthStore: {
     getState: () => ({ user: { id: 'me' }, loginGeneration: 0 }),
     setState: vi.fn(),
-    subscribe: vi.fn(),
-  },
+    subscribe: vi.fn()
+  }
 }))
-vi.mock('react-hot-toast', () => ({ default: { error: vi.fn(), success: vi.fn(), loading: vi.fn() } }))
+vi.mock('react-hot-toast', () => ({
+  default: { error: vi.fn(), success: vi.fn(), loading: vi.fn() }
+}))
 vi.mock('@utils/feedback', () => ({ captureAndLog: vi.fn() }))
 vi.mock('../../i18n', () => ({ default: { t: (k: string) => k } }))
 
@@ -48,31 +50,35 @@ function makeMessage(id: string, senderId: string, createdAt: string) {
     createdAt,
     content: `msg-${id}`,
     isSilent: false,
-    reactions: [],
+    reactions: []
   }
 }
 
 describe('updateConversationLastMessage anti re-count (issue #98)', () => {
   beforeEach(() => {
     useConversationStore.setState({
-      conversations: [{
-        id: convId,
-        isGroup: false,
-        participants: [
-          { id: asUserId('me'), role: 'MEMBER' },
-          { id: asUserId('peer'), role: 'MEMBER' },
-        ],
-        lastMessage: null,
-        unreadCount: 0,
-      }],
-      activeId: null,
+      conversations: [
+        {
+          id: convId,
+          isGroup: false,
+          participants: [
+            { id: asUserId('me'), role: 'MEMBER' },
+            { id: asUserId('peer'), role: 'MEMBER' }
+          ],
+          lastMessage: null,
+          unreadCount: 0
+        }
+      ],
+      activeId: null
     } as never)
   })
 
   it('a new live message raises unread by exactly +1', () => {
     const t1 = new Date('2026-01-01T10:00:00Z').toISOString()
-    useConversationStore.getState().updateConversationLastMessage(convId, makeMessage('m1', 'peer', t1))
-    const conv = useConversationStore.getState().conversations.find(c => c.id === convId)!
+    useConversationStore
+      .getState()
+      .updateConversationLastMessage(convId, makeMessage('m1', 'peer', t1))
+    const conv = useConversationStore.getState().conversations.find((c) => c.id === convId)!
     expect(conv.unreadCount).toBe(1)
   })
 
@@ -80,10 +86,14 @@ describe('updateConversationLastMessage anti re-count (issue #98)', () => {
     const t1 = new Date('2026-01-01T10:00:00Z').toISOString()
     const t2 = new Date('2026-01-01T10:00:01Z').toISOString()
 
-    useConversationStore.getState().updateConversationLastMessage(convId, makeMessage('dup1', 'peer', t1))
-    useConversationStore.getState().updateConversationLastMessage(convId, makeMessage('dup1', 'peer', t2))
+    useConversationStore
+      .getState()
+      .updateConversationLastMessage(convId, makeMessage('dup1', 'peer', t1))
+    useConversationStore
+      .getState()
+      .updateConversationLastMessage(convId, makeMessage('dup1', 'peer', t2))
 
-    const conv = useConversationStore.getState().conversations.find(c => c.id === convId)!
+    const conv = useConversationStore.getState().conversations.find((c) => c.id === convId)!
     expect(conv.unreadCount).toBe(1)
   })
 
@@ -91,26 +101,36 @@ describe('updateConversationLastMessage anti re-count (issue #98)', () => {
     const t1 = new Date('2026-01-01T10:00:00Z').toISOString()
     const t0 = new Date('2026-01-01T09:00:00Z').toISOString()
 
-    useConversationStore.getState().updateConversationLastMessage(convId, makeMessage('re1', 'peer', t1))
-    useConversationStore.getState().updateConversationLastMessage(convId, makeMessage('re1', 'peer', t0))
-    const conv = useConversationStore.getState().conversations.find(c => c.id === convId)!
+    useConversationStore
+      .getState()
+      .updateConversationLastMessage(convId, makeMessage('re1', 'peer', t1))
+    useConversationStore
+      .getState()
+      .updateConversationLastMessage(convId, makeMessage('re1', 'peer', t0))
+    const conv = useConversationStore.getState().conversations.find((c) => c.id === convId)!
     expect(conv.unreadCount).toBe(1)
   })
 
   it('re-delivery of an old message NOT yet counted is still counted once (correct unread)', () => {
     const t2 = new Date('2026-01-01T10:00:02Z').toISOString()
     const t0 = new Date('2026-01-01T09:00:00Z').toISOString()
-    useConversationStore.getState().updateConversationLastMessage(convId, makeMessage('later2', 'peer', t2))
-    useConversationStore.getState().updateConversationLastMessage(convId, makeMessage('older2', 'peer', t0))
+    useConversationStore
+      .getState()
+      .updateConversationLastMessage(convId, makeMessage('later2', 'peer', t2))
+    useConversationStore
+      .getState()
+      .updateConversationLastMessage(convId, makeMessage('older2', 'peer', t0))
 
-    const conv = useConversationStore.getState().conversations.find(c => c.id === convId)!
+    const conv = useConversationStore.getState().conversations.find((c) => c.id === convId)!
     expect(conv.unreadCount).toBe(2)
   })
 
   it('own messages never raise unread', () => {
     const t1 = new Date('2026-01-01T10:00:00Z').toISOString()
-    useConversationStore.getState().updateConversationLastMessage(convId, makeMessage('mine2', 'me', t1))
-    const conv = useConversationStore.getState().conversations.find(c => c.id === convId)!
+    useConversationStore
+      .getState()
+      .updateConversationLastMessage(convId, makeMessage('mine2', 'me', t1))
+    const conv = useConversationStore.getState().conversations.find((c) => c.id === convId)!
     expect(conv.unreadCount).toBe(0)
   })
 })

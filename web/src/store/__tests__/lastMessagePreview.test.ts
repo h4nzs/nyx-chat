@@ -9,7 +9,7 @@ vi.mock('@utils/crypto', () => ({
   decryptGroupMetadata: vi.fn().mockResolvedValue(null),
   forceRotateGroupSenderKey: vi.fn().mockResolvedValue(undefined),
   ensureGroupSession: vi.fn().mockResolvedValue(undefined),
-  checkAndRefillOneTimePreKeys: vi.fn(),
+  checkAndRefillOneTimePreKeys: vi.fn()
 }))
 vi.mock('@lib/api', () => ({ api: vi.fn().mockResolvedValue([]), authFetch: vi.fn() }))
 vi.mock('@lib/transportClient', () => ({
@@ -19,26 +19,28 @@ vi.mock('@lib/transportClient', () => ({
   emitMetadataUpdated: vi.fn(),
   fireGhostSync: vi.fn(),
   disconnectSocket: vi.fn(),
-  connectSocket: vi.fn(),
+  connectSocket: vi.fn()
 }))
 vi.mock('../verification', () => ({
-  useVerificationStore: { getState: () => ({ loadInitialStatus: vi.fn() }) },
+  useVerificationStore: { getState: () => ({ loadInitialStatus: vi.fn() }) }
 }))
 vi.mock('../auth', () => ({
   useAuthStore: {
     getState: () => ({ user: { id: 'me' }, loginGeneration: 0 }),
     setState: vi.fn(),
-    subscribe: vi.fn(),
-  },
+    subscribe: vi.fn()
+  }
 }))
-vi.mock('react-hot-toast', () => ({ default: { error: vi.fn(), success: vi.fn(), loading: vi.fn() } }))
+vi.mock('react-hot-toast', () => ({
+  default: { error: vi.fn(), success: vi.fn(), loading: vi.fn() }
+}))
 vi.mock('@utils/feedback', () => ({ captureAndLog: vi.fn() }))
 vi.mock('../../i18n', () => ({ default: { t: (k: string) => k } }))
 vi.mock('@lib/shadowVaultDb', () => ({
   shadowVault: {
     saveConversation: vi.fn().mockResolvedValue(undefined),
-    getMessagesByConversation: vi.fn().mockResolvedValue([]),
-  },
+    getMessagesByConversation: vi.fn().mockResolvedValue([])
+  }
 }))
 
 import { useConversationStore } from '../conversation'
@@ -49,7 +51,7 @@ const convId = asConversationId('conv-preview')
 const { shadowVault } = await import('@lib/shadowVaultDb')
 
 function findConv(): Conversation {
-  return useConversationStore.getState().conversations.find(c => c.id === convId)!
+  return useConversationStore.getState().conversations.find((c) => c.id === convId)!
 }
 
 function makeMessage(id: string, content: string, seq: number, senderId = 'peer'): Message {
@@ -60,7 +62,7 @@ function makeMessage(id: string, content: string, seq: number, senderId = 'peer'
     createdAt: new Date(Date.UTC(2026, 0, 1, 10, 0, seq)).toISOString(),
     seq,
     content,
-    reactions: [],
+    reactions: []
   } as Message
 }
 
@@ -71,37 +73,44 @@ function controlPayload(type: string, extra: Record<string, unknown> = {}): stri
 describe('chat list preview — control messages must not overwrite it', () => {
   beforeEach(() => {
     useConversationStore.setState({
-      conversations: [{
-        id: convId,
-        isGroup: false,
-        participants: [
-          { id: asUserId('me'), role: 'MEMBER' },
-          { id: asUserId('peer'), role: 'MEMBER' },
-        ],
-        lastMessage: null,
-        unreadCount: 0,
-      }],
-      activeId: null,
+      conversations: [
+        {
+          id: convId,
+          isGroup: false,
+          participants: [
+            { id: asUserId('me'), role: 'MEMBER' },
+            { id: asUserId('peer'), role: 'MEMBER' }
+          ],
+          lastMessage: null,
+          unreadCount: 0
+        }
+      ],
+      activeId: null
     } as never)
   })
 
   it('a real message fills the preview', () => {
-    useConversationStore.getState().updateConversationLastMessage(convId, makeMessage('real', 'halo', 1))
+    useConversationStore
+      .getState()
+      .updateConversationLastMessage(convId, makeMessage('real', 'halo', 1))
     expect(findConv().lastMessage?.preview).toBe('halo')
     expect(findConv().unreadCount).toBe(1)
   })
 
   it('CALL_INIT / GHOST_SYNC after a real message → preview is NOT emptied, unread does not rise', () => {
-    useConversationStore.getState().updateConversationLastMessage(convId, makeMessage('real-2', 'halo', 10))
+    useConversationStore
+      .getState()
+      .updateConversationLastMessage(convId, makeMessage('real-2', 'halo', 10))
 
-    useConversationStore.getState().updateConversationLastMessage(
-      convId,
-      makeMessage('call', controlPayload('CALL_INIT', { key: 'k' }), 11),
-    )
-    useConversationStore.getState().updateConversationLastMessage(
-      convId,
-      makeMessage('ghost', controlPayload('GHOST_SYNC'), 12),
-    )
+    useConversationStore
+      .getState()
+      .updateConversationLastMessage(
+        convId,
+        makeMessage('call', controlPayload('CALL_INIT', { key: 'k' }), 11)
+      )
+    useConversationStore
+      .getState()
+      .updateConversationLastMessage(convId, makeMessage('ghost', controlPayload('GHOST_SYNC'), 12))
 
     const conv = findConv()
     expect(conv.lastMessage?.id).toBe('real-2')
@@ -110,11 +119,15 @@ describe('chat list preview — control messages must not overwrite it', () => {
   })
 
   it('PROFILE_SYNC does not leak JSON payload to the chat list', () => {
-    useConversationStore.getState().updateConversationLastMessage(convId, makeMessage('real', 'halo', 1))
-    useConversationStore.getState().updateConversationLastMessage(
-      convId,
-      makeMessage('profile', controlPayload('PROFILE_SYNC', { profileKey: 'SECRET' }), 2),
-    )
+    useConversationStore
+      .getState()
+      .updateConversationLastMessage(convId, makeMessage('real', 'halo', 1))
+    useConversationStore
+      .getState()
+      .updateConversationLastMessage(
+        convId,
+        makeMessage('profile', controlPayload('PROFILE_SYNC', { profileKey: 'SECRET' }), 2)
+      )
 
     const conv = findConv()
     expect(conv.lastMessage?.id).toBe('real')
@@ -122,11 +135,15 @@ describe('chat list preview — control messages must not overwrite it', () => {
   })
 
   it('UNSEND on a preview message → preview is recomputed via force (not a control payload)', () => {
-    useConversationStore.getState().updateConversationLastMessage(convId, makeMessage('real', 'halo', 1))
-    useConversationStore.getState().updateConversationLastMessage(
-      convId,
-      makeMessage('unsend', controlPayload('UNSEND', { targetMessageId: 'real' }), 2),
-    )
+    useConversationStore
+      .getState()
+      .updateConversationLastMessage(convId, makeMessage('real', 'halo', 1))
+    useConversationStore
+      .getState()
+      .updateConversationLastMessage(
+        convId,
+        makeMessage('unsend', controlPayload('UNSEND', { targetMessageId: 'real' }), 2)
+      )
     expect(findConv().lastMessage?.id).toBe('real')
 
     useConversationStore.getState().forceConversationLastMessage(convId, null)
@@ -134,18 +151,19 @@ describe('chat list preview — control messages must not overwrite it', () => {
   })
 
   it('forceConversationLastMessage rejects control messages (never become a preview)', () => {
-    useConversationStore.getState().forceConversationLastMessage(
-      convId,
-      makeMessage('ghost', controlPayload('GHOST_SYNC'), 5),
-    )
+    useConversationStore
+      .getState()
+      .forceConversationLastMessage(convId, makeMessage('ghost', controlPayload('GHOST_SYNC'), 5))
     expect(findConv().lastMessage).toBeNull()
   })
 
   it('message "silent" text type still becomes the preview (it is visible)', () => {
-    useConversationStore.getState().updateConversationLastMessage(
-      convId,
-      makeMessage('silent-text', controlPayload('silent', { text: 'psst' }), 1),
-    )
+    useConversationStore
+      .getState()
+      .updateConversationLastMessage(
+        convId,
+        makeMessage('silent-text', controlPayload('silent', { text: 'psst' }), 1)
+      )
     expect(findConv().lastMessage?.preview).toBe('psst')
   })
 })
@@ -166,13 +184,13 @@ describe('chat list preview — messages that arrive before their conversation e
       isGroup: false,
       participants: [
         { id: asUserId('me'), role: 'MEMBER' },
-        { id: asUserId('peer'), role: 'MEMBER' },
+        { id: asUserId('peer'), role: 'MEMBER' }
       ],
       lastMessage: null,
-      unreadCount: 0,
+      unreadCount: 0
     } as unknown as Conversation)
 
-    const conv = useConversationStore.getState().conversations.find(c => c.id === convId)!
+    const conv = useConversationStore.getState().conversations.find((c) => c.id === convId)!
     expect(conv.lastMessage?.id).toBe('first')
     expect(conv.lastMessage?.preview).toBe('first message')
     await vi.waitFor(() => expect(shadowVault.saveConversation).toHaveBeenCalled())

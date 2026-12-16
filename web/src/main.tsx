@@ -1,28 +1,30 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import './zodSetup';
-import { Buffer } from 'buffer';
-window.Buffer = Buffer;
+import './zodSetup'
+import { Buffer } from 'buffer'
+window.Buffer = Buffer
 
-import './i18n';
-import React from 'react';
-import { createRoot } from 'react-dom/client';
-import './index.css';
-import App from './App';
-import { registerServiceWorker } from '@lib/serviceWorkerRegistration';
-import { setAuthFailureHandler } from '@lib/api';
-import { clientVersionHeaders } from '@lib/clientVersion';
-import { useAuthStore } from '@store/auth';
-import { installOtpkMidSessionRefill } from '@utils/crypto';
-import { installFormA11y } from '@lib/formA11y';
+import './i18n'
+import React from 'react'
+import { createRoot } from 'react-dom/client'
+import './index.css'
+import App from './App'
+import { registerServiceWorker } from '@lib/serviceWorkerRegistration'
+import { setAuthFailureHandler } from '@lib/api'
+import { clientVersionHeaders } from '@lib/clientVersion'
+import { useAuthStore } from '@store/auth'
+import { installOtpkMidSessionRefill } from '@utils/crypto'
+import { installFormA11y } from '@lib/formA11y'
 
 function initWebMCP(): void {
-  if (typeof navigator === 'undefined' || !('modelContext' in navigator)) return;
-  
+  if (typeof navigator === 'undefined' || !('modelContext' in navigator)) return
+
   try {
-    const mc = (navigator as unknown as { modelContext: { provideContext: (ctx: unknown) => void } }).modelContext;
-    
+    const mc = (
+      navigator as unknown as { modelContext: { provideContext: (ctx: unknown) => void } }
+    ).modelContext
+
     mc.provideContext({
       tools: [
         {
@@ -36,13 +38,16 @@ function initWebMCP(): void {
             required: ['query']
           },
           execute: async (args: { query: string }) => {
-            const raw = args.query.trim();
-            const isHash = /^[A-Za-z0-9_-]{43}$/.test(raw) || /^[a-f0-9]{64}$/i.test(raw);
+            const raw = args.query.trim()
+            const isHash = /^[A-Za-z0-9_-]{43}$/.test(raw) || /^[a-f0-9]{64}$/i.test(raw)
             const query = isHash
               ? raw
-              : await (await import('./lib/crypto-worker-proxy')).hashUsername(raw);
-            const response = await fetch('/api/users/search?q=' + encodeURIComponent(query), { credentials: 'include', headers: clientVersionHeaders() });
-            return response.json();
+              : await (await import('./lib/crypto-worker-proxy')).hashUsername(raw)
+            const response = await fetch('/api/users/search?q=' + encodeURIComponent(query), {
+              credentials: 'include',
+              headers: clientVersionHeaders()
+            })
+            return response.json()
           }
         },
         {
@@ -51,14 +56,20 @@ function initWebMCP(): void {
           inputSchema: {
             type: 'object',
             properties: {
-              conversationId: { type: 'string', description: 'Conversation ID to fetch messages from' },
+              conversationId: {
+                type: 'string',
+                description: 'Conversation ID to fetch messages from'
+              },
               limit: { type: 'integer', description: 'Max messages to return', default: 50 }
             },
             required: ['conversationId']
           },
           execute: async (args: { conversationId: string; limit?: number }) => {
-            const { conversationFetch } = await import('./lib/conversationAuth');
-            return conversationFetch(args.conversationId, '/api/messages/' + encodeURIComponent(args.conversationId));
+            const { conversationFetch } = await import('./lib/conversationAuth')
+            return conversationFetch(
+              args.conversationId,
+              '/api/messages/' + encodeURIComponent(args.conversationId)
+            )
           }
         },
         {
@@ -69,21 +80,24 @@ function initWebMCP(): void {
             properties: {}
           },
           execute: async () => {
-            const response = await fetch('/api/system/status', { credentials: 'include', headers: clientVersionHeaders() });
-            return response.json();
+            const response = await fetch('/api/system/status', {
+              credentials: 'include',
+              headers: clientVersionHeaders()
+            })
+            return response.json()
           }
         }
       ]
-    });
-    
-    console.log('[WebMCP] Tools registered with navigator.modelContext');
+    })
+
+    console.log('[WebMCP] Tools registered with navigator.modelContext')
   } catch (e) {
-    console.debug('[WebMCP] Not available:', e);
+    console.debug('[WebMCP] Not available:', e)
   }
 }
 
 if (typeof window !== 'undefined') {
-  setTimeout(initWebMCP, 2000);
+  setTimeout(initWebMCP, 2000)
 }
 
 if (typeof window !== 'undefined') {
@@ -98,74 +112,83 @@ if (typeof window !== 'undefined') {
   ZERO-KNOWLEDGE MESSENGER
   Powered by NYX Core Architecture.
   License: AGPL-3.0-only
-  `;
+  `
 
   setTimeout(() => {
-    console.log(`%c${insignia}`, "color: #00ffcc; font-family: monospace; font-weight: bold; text-shadow: 0 0 5px #00ffcc;");
-    console.log("%c⚠️ SECURITY WARNING: If you are not the admin, someone might be trying to execute a Self-XSS attack. If you are an auditor, welcome to the Enigma.", "color: red; font-weight: bold; font-size: 14px;");
-  }, 1000);
+    console.log(
+      `%c${insignia}`,
+      'color: #00ffcc; font-family: monospace; font-weight: bold; text-shadow: 0 0 5px #00ffcc;'
+    )
+    console.log(
+      '%c⚠️ SECURITY WARNING: If you are not the admin, someone might be trying to execute a Self-XSS attack. If you are an auditor, welcome to the Enigma.',
+      'color: red; font-weight: bold; font-size: 14px;'
+    )
+  }, 1000)
 }
 
 window.onerror = function (message, source, lineno, colno) {
-  console.error('[Global] Uncaught error:', message, 'at', source, lineno + ':' + colno);
-};
+  console.error('[Global] Uncaught error:', message, 'at', source, lineno + ':' + colno)
+}
 
 window.addEventListener('unhandledrejection', function (event) {
-  console.error('[Global] Unhandled Promise rejection:', event.reason);
-});
+  console.error('[Global] Unhandled Promise rejection:', event.reason)
+})
 
 setAuthFailureHandler(async () => {
-  const { isBootstrapping, logout } = useAuthStore.getState();
+  const { isBootstrapping, logout } = useAuthStore.getState()
   if (!isBootstrapping) {
-    await logout();
+    await logout()
   }
-});
+})
 
 if (!import.meta.env.VITE_APP_SECRET) {
-  const errorMessage = "FATAL: VITE_APP_SECRET is not defined in the environment. This is required for key encryption.";
+  const errorMessage =
+    'FATAL: VITE_APP_SECRET is not defined in the environment. This is required for key encryption.'
   if (import.meta.env.PROD) {
-    throw new Error(errorMessage);
+    throw new Error(errorMessage)
   } else {
-    console.warn(`[Config] ${errorMessage}`);
+    console.warn(`[Config] ${errorMessage}`)
   }
 }
 
 if (navigator.storage && navigator.storage.persist) {
-  navigator.storage.persist().then(persistent => {
-    if (persistent) {
-      console.log("Storage will not be cleared except by explicit user action.");
-    } else {
-      console.warn("Storage may be cleared by the UA under storage pressure.");
-    }
-  }).catch(err => {
-    console.warn("Persistent storage request rejected (best-effort, ignored):", err);
-  });
+  navigator.storage
+    .persist()
+    .then((persistent) => {
+      if (persistent) {
+        console.log('Storage will not be cleared except by explicit user action.')
+      } else {
+        console.warn('Storage may be cleared by the UA under storage pressure.')
+      }
+    })
+    .catch((err) => {
+      console.warn('Persistent storage request rejected (best-effort, ignored):', err)
+    })
 }
 
-import { HelmetProvider } from 'react-helmet-async';
-import i18n from './i18n';
+import { HelmetProvider } from 'react-helmet-async'
+import i18n from './i18n'
 
 async function bootstrap() {
   try {
     if (!i18n.isInitialized) {
       await new Promise<void>((resolve) => {
-        i18n.on('initialized', () => resolve());
-        i18n.on('failedLoading', () => resolve());
-      });
+        i18n.on('initialized', () => resolve())
+        i18n.on('failedLoading', () => resolve())
+      })
     }
-  } catch (_e) {
-  }
-  installOtpkMidSessionRefill();
-  installFormA11y();
+  } catch (_e) {}
+  installOtpkMidSessionRefill()
+  installFormA11y()
   createRoot(document.getElementById('root')!).render(
     <React.StrictMode>
       <HelmetProvider>
         <App />
       </HelmetProvider>
     </React.StrictMode>
-  );
+  )
 }
 
-bootstrap();
+bootstrap()
 
-registerServiceWorker();
+registerServiceWorker()

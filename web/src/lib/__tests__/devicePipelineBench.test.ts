@@ -1,84 +1,84 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest'
 
-const inflight = { current: 0, peak: 0 };
+const inflight = { current: 0, peak: 0 }
 
 vi.mock('@lib/crypto-worker-proxy', () => ({
   workerXChaChaSeal: vi.fn(async (key: string, plaintext: string) => {
-    inflight.current += 1;
-    inflight.peak = Math.max(inflight.peak, inflight.current);
-    await new Promise((resolve) => setTimeout(resolve, 1));
-    inflight.current -= 1;
-    return `SEAL:${key.length}:${Buffer.from(plaintext, 'utf8').toString('base64')}`;
+    inflight.current += 1
+    inflight.peak = Math.max(inflight.peak, inflight.current)
+    await new Promise((resolve) => setTimeout(resolve, 1))
+    inflight.current -= 1
+    return `SEAL:${key.length}:${Buffer.from(plaintext, 'utf8').toString('base64')}`
   }),
   workerXChaChaOpen: vi.fn(async (_key: string, sealed: string) => {
-    if (!sealed.startsWith('SEAL:')) throw new Error('stub: unknown envelope');
-    const rest = sealed.slice('SEAL:'.length);
-    const separator = rest.indexOf(':');
-    if (separator < 0) throw new Error('stub: wrong format');
-    return Buffer.from(rest.slice(separator + 1), 'base64').toString('utf8');
-  }),
-}));
+    if (!sealed.startsWith('SEAL:')) throw new Error('stub: unknown envelope')
+    const rest = sealed.slice('SEAL:'.length)
+    const separator = rest.indexOf(':')
+    if (separator < 0) throw new Error('stub: wrong format')
+    return Buffer.from(rest.slice(separator + 1), 'base64').toString('utf8')
+  })
+}))
 
 import {
   PIPELINE_CONCURRENCY,
   PIPELINE_COVER_BYTES,
   PIPELINE_MESSAGE_BYTES,
   runRealPathBench,
-  runWorkerPipelineBench,
-} from '../devicePipelineBench';
+  runWorkerPipelineBench
+} from '../devicePipelineBench'
 
 describe('runWorkerPipelineBench', () => {
   it('measures seal+open for 256 B and an 8 KB traffic-cover payload', async () => {
-    const result = await runWorkerPipelineBench({ messages: 6, concurrency: 3 });
+    const result = await runWorkerPipelineBench({ messages: 6, concurrency: 3 })
 
-    expect(result.messages).toBe(6);
-    expect(result.concurrency).toBe(3);
+    expect(result.messages).toBe(6)
+    expect(result.concurrency).toBe(3)
     expect(result.runs.map((run) => run.payloadBytes)).toEqual([
       PIPELINE_MESSAGE_BYTES,
-      PIPELINE_COVER_BYTES,
-    ]);
+      PIPELINE_COVER_BYTES
+    ])
 
     for (const run of result.runs) {
-      expect(run.ciphertextBytes).toBeGreaterThan(run.payloadBytes);
+      expect(run.ciphertextBytes).toBeGreaterThan(run.payloadBytes)
       for (const timing of [run.encrypt, run.decrypt]) {
-        expect(timing.meanMs).toBeGreaterThanOrEqual(0);
-        expect(timing.p50Ms).toBeGreaterThanOrEqual(0);
-        expect(timing.p95Ms).toBeGreaterThanOrEqual(timing.p50Ms);
+        expect(timing.meanMs).toBeGreaterThanOrEqual(0)
+        expect(timing.p50Ms).toBeGreaterThanOrEqual(0)
+        expect(timing.p95Ms).toBeGreaterThanOrEqual(timing.p50Ms)
       }
     }
 
-    expect(result.totalMs).toBeGreaterThan(0);
-    expect(result.operationsPerSecond).toBeGreaterThan(0);
-  });
+    expect(result.totalMs).toBeGreaterThan(0)
+    expect(result.operationsPerSecond).toBeGreaterThan(0)
+  })
 
   it('keeps the number of in-flight requests within concurrency', async () => {
-    inflight.current = 0;
-    inflight.peak = 0;
+    inflight.current = 0
+    inflight.peak = 0
 
-    await runWorkerPipelineBench({ messages: 8, concurrency: PIPELINE_CONCURRENCY });
+    await runWorkerPipelineBench({ messages: 8, concurrency: PIPELINE_CONCURRENCY })
 
-    expect(inflight.peak).toBeGreaterThan(1);
-    expect(inflight.peak).toBeLessThanOrEqual(PIPELINE_CONCURRENCY);
-  });
+    expect(inflight.peak).toBeGreaterThan(1)
+    expect(inflight.peak).toBeLessThanOrEqual(PIPELINE_CONCURRENCY)
+  })
 
   it('never uses more lanes than the message count', async () => {
-    const result = await runWorkerPipelineBench({ messages: 2, concurrency: 8 });
-    expect(result.concurrency).toBe(2);
-  });
-});
+    const result = await runWorkerPipelineBench({ messages: 2, concurrency: 8 })
+    expect(result.concurrency).toBe(2)
+  })
+})
 
 describe('runRealPathBench', () => {
   it('runs the worker pipeline for real message sizes', async () => {
-    const pipeline = await runRealPathBench({ messages: 3 });
+    const pipeline = await runRealPathBench({ messages: 3 })
 
-    expect(pipeline.messages).toBe(3);
-    expect(pipeline.runs).toHaveLength(2);
+    expect(pipeline.messages).toBe(3)
+    expect(pipeline.runs).toHaveLength(2)
     expect(pipeline.runs.map((run) => run.payloadBytes)).toEqual([
       PIPELINE_MESSAGE_BYTES,
-      PIPELINE_COVER_BYTES,
-    ]);
-  });
-});
+      PIPELINE_COVER_BYTES
+    ])
+  })
+})

@@ -1,11 +1,7 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import {
-  evaluateMemberToken,
-  hashGroupToken,
-  type MemberTokenStatus,
-} from './groupTokens.js'
+import { evaluateMemberToken, hashGroupToken, type MemberTokenStatus } from './groupTokens.js'
 
 export interface SyncConversationRow {
   id: string
@@ -20,19 +16,21 @@ export interface SyncConversationRow {
 
 export interface SyncDb {
   userHiddenConversation: {
-    findMany (args: {
+    findMany(args: {
       where: { tokenHash: { in: string[] } }
       select?: Record<string, boolean>
-    }): Promise<Array<{
-      id: string
-      conversationId: string
-      tokenEpoch: number
-      expiresAt: Date
-      tokenHash: string
-    }>>
+    }): Promise<
+      Array<{
+        id: string
+        conversationId: string
+        tokenEpoch: number
+        expiresAt: Date
+        tokenHash: string
+      }>
+    >
   }
   conversation: {
-    findMany (args: {
+    findMany(args: {
       where: { id: { in: string[] } }
       select?: Record<string, unknown>
     }): Promise<SyncConversationRow[]>
@@ -58,7 +56,7 @@ export interface SyncResolution {
 // Cap 200 tokens: the same endpoint is reachable through a 64 KB OHTTP body.
 export const MAX_SYNC_TOKENS = 200
 
-export async function resolveSyncMemberships (
+export async function resolveSyncMemberships(
   db: SyncDb,
   tokens: readonly string[],
   now: Date = new Date()
@@ -81,27 +79,28 @@ export async function resolveSyncMemberships (
 
   const rows = await db.userHiddenConversation.findMany({
     where: { tokenHash: { in: [...hashToIndexes.keys()] } },
-    select: { id: true, conversationId: true, tokenEpoch: true, expiresAt: true, tokenHash: true },
+    select: { id: true, conversationId: true, tokenEpoch: true, expiresAt: true, tokenHash: true }
   })
 
   const conversationIds = [...new Set(rows.map((row) => row.conversationId))]
-  const conversations = conversationIds.length === 0
-    ? []
-    : await db.conversation.findMany({
-      where: { id: { in: conversationIds } },
-      select: {
-        id: true,
-        createdAt: true,
-        updatedAt: true,
-        groupState: {
+  const conversations =
+    conversationIds.length === 0
+      ? []
+      : await db.conversation.findMany({
+          where: { id: { in: conversationIds } },
           select: {
-            encryptedMetadata: true,
-            groupEpoch: true,
-            groupTokenExpiresAt: true,
-          },
-        },
-      },
-    })
+            id: true,
+            createdAt: true,
+            updatedAt: true,
+            groupState: {
+              select: {
+                encryptedMetadata: true,
+                groupEpoch: true,
+                groupTokenExpiresAt: true
+              }
+            }
+          }
+        })
 
   const byId = new Map(conversations.map((conversation) => [conversation.id, conversation]))
   const memberships: SyncMembership[] = []
@@ -120,7 +119,7 @@ export async function resolveSyncMemberships (
         status,
         conversationId: row.conversationId,
         epoch: conversation.groupState?.groupEpoch ?? 0,
-        expiresAt: new Date(row.expiresAt),
+        expiresAt: new Date(row.expiresAt)
       })
     }
   }
@@ -134,9 +133,11 @@ export async function resolveSyncMemberships (
 
   return {
     memberships,
-    conversations: conversations.filter((conversation) => readableConversationIds.has(conversation.id)),
+    conversations: conversations.filter((conversation) =>
+      readableConversationIds.has(conversation.id)
+    ),
     unknown: hashToIndexes.size - knownHashes.size,
     stale,
-    truncated,
+    truncated
   }
 }

@@ -1,51 +1,62 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import DefaultAvatar from "@/components/ui/DefaultAvatar";
-import { useCallback, useRef, useState, useEffect, useMemo, lazy, Suspense } from "react";
-import { useAuthStore } from "@store/auth";
-import { useTranslation } from "react-i18next";
-import { transportClient, } from '@lib/transportClient';
-import { Virtuoso, VirtuosoHandle } from 'react-virtuoso';
-import MessageItem from "@components/MessageItem";
-import { useConversation } from "@hooks/useConversation";
-import { Spinner } from "./Spinner";
-import { useConversationStore, type Conversation, type Message } from "@store/conversation";
-import { useMessageStore } from '@store/message';
-import { authFetch } from '@lib/api';
-import { useMessageInputStore } from '@store/messageInput';
-import { scrollBehavior } from '@lib/motion';
-import { getMyPseudonym, resolvePseudonymToUserId } from '@utils/crypto';
-import { useMessageSearchStore } from '@store/messageSearch';
-import { usePresenceStore } from "@store/presence";
-import { toAbsoluteUrl } from "@utils/url";
-import { useModalStore } from "@store/modal";
-import { useShallow } from 'zustand/react/shallow';
-import clsx from "clsx";
-import { useVerificationStore } from '@store/verification';
-import { FiShield, FiMoreHorizontal, FiArrowLeft, FiInfo, FiUsers, FiPhone, FiVideo, FiX, FiTrash2, FiChevronDown } from 'react-icons/fi';
-import { motion, AnimatePresence } from 'framer-motion';
-import { useNavigate } from 'react-router-dom';
-import toast from 'react-hot-toast';
-import MessageInput from './MessageInput';
-import MessageSkeleton from './MessageSkeleton';
-import MessageRequestBanner from './MessageRequestBanner';
-import { useUserProfile } from '@hooks/useUserProfile';
-import { useDecryptedAvatar } from '@hooks/useDecryptedAvatar';
-import { useEdgeSwipe } from '@hooks/useEdgeSwipe';
-import { usePresenceChannel } from '@hooks/usePresenceChannel';
-import { sendConversationTyping } from '@lib/presenceChannel';
-import { useSettingsStore } from '@store/settings';
-import { getParticipantUserId } from '@nyx/shared';
-import type { MinimalProfile } from '@store/callStore';
-import { asConversationId } from '@nyx/shared';
+import DefaultAvatar from '@/components/ui/DefaultAvatar'
+import { useCallback, useRef, useState, useEffect, useMemo, lazy, Suspense } from 'react'
+import { useAuthStore } from '@store/auth'
+import { useTranslation } from 'react-i18next'
+import { transportClient } from '@lib/transportClient'
+import { Virtuoso, VirtuosoHandle } from 'react-virtuoso'
+import MessageItem from '@components/MessageItem'
+import { useConversation } from '@hooks/useConversation'
+import { Spinner } from './Spinner'
+import { useConversationStore, type Conversation, type Message } from '@store/conversation'
+import { useMessageStore } from '@store/message'
+import { authFetch } from '@lib/api'
+import { useMessageInputStore } from '@store/messageInput'
+import { scrollBehavior } from '@lib/motion'
+import { getMyPseudonym, resolvePseudonymToUserId } from '@utils/crypto'
+import { useMessageSearchStore } from '@store/messageSearch'
+import { usePresenceStore } from '@store/presence'
+import { toAbsoluteUrl } from '@utils/url'
+import { useModalStore } from '@store/modal'
+import { useShallow } from 'zustand/react/shallow'
+import clsx from 'clsx'
+import { useVerificationStore } from '@store/verification'
+import {
+  FiShield,
+  FiMoreHorizontal,
+  FiArrowLeft,
+  FiInfo,
+  FiUsers,
+  FiPhone,
+  FiVideo,
+  FiX,
+  FiTrash2,
+  FiChevronDown
+} from 'react-icons/fi'
+import { motion, AnimatePresence } from 'framer-motion'
+import { useNavigate } from 'react-router-dom'
+import toast from 'react-hot-toast'
+import MessageInput from './MessageInput'
+import MessageSkeleton from './MessageSkeleton'
+import MessageRequestBanner from './MessageRequestBanner'
+import { useUserProfile } from '@hooks/useUserProfile'
+import { useDecryptedAvatar } from '@hooks/useDecryptedAvatar'
+import { useEdgeSwipe } from '@hooks/useEdgeSwipe'
+import { usePresenceChannel } from '@hooks/usePresenceChannel'
+import { sendConversationTyping } from '@lib/presenceChannel'
+import { useSettingsStore } from '@store/settings'
+import { getParticipantUserId } from '@nyx/shared'
+import type { MinimalProfile } from '@store/callStore'
+import { asConversationId } from '@nyx/shared'
 
-const SearchMessages = lazy(() => import('./SearchMessages'));
-const Lightbox = lazy(() => import('./Lightbox'));
-const GroupInfoPanel = lazy(() => import('./GroupInfoPanel'));
+const SearchMessages = lazy(() => import('./SearchMessages'))
+const Lightbox = lazy(() => import('./Lightbox'))
+const GroupInfoPanel = lazy(() => import('./GroupInfoPanel'))
 
 const KeyRotationBanner = () => {
-  const { t } = useTranslation(['chat']);
+  const { t } = useTranslation(['chat'])
   return (
     <div className="bg-yellow-500/10 border-y border-yellow-500/20 px-4 py-3 text-yellow-600 dark:text-yellow-400">
       <div className="flex items-center gap-3">
@@ -56,11 +67,11 @@ const KeyRotationBanner = () => {
         </div>
       </div>
     </div>
-  );
-};
+  )
+}
 
 const KtUnavailableBanner = () => {
-  const { t } = useTranslation(['chat']);
+  const { t } = useTranslation(['chat'])
   return (
     <div className="bg-amber-500/10 border-y border-amber-500/20 px-4 py-3 text-amber-600 dark:text-amber-400">
       <div className="flex items-center gap-3">
@@ -71,18 +82,12 @@ const KtUnavailableBanner = () => {
         </div>
       </div>
     </div>
-  );
-};
+  )
+}
 
-const IdentityChangeBanner = ({
-  peerId,
-  source,
-}: {
-  peerId?: string;
-  source?: 'tofu' | 'kt';
-}) => {
-  const { t } = useTranslation(['chat']);
-  const fromLog = source === 'kt';
+const IdentityChangeBanner = ({ peerId, source }: { peerId?: string; source?: 'tofu' | 'kt' }) => {
+  const { t } = useTranslation(['chat'])
+  const fromLog = source === 'kt'
   return (
     <div className="bg-red-500/10 border-y border-red-500/20 px-4 py-3 text-red-600 dark:text-red-400">
       <div className="flex items-center gap-3">
@@ -105,110 +110,131 @@ const IdentityChangeBanner = ({
         )}
       </div>
     </div>
-  );
-};
+  )
+}
 
 const NewConversationBanner = () => {
-  const { t } = useTranslation(['chat']);
+  const { t } = useTranslation(['chat'])
   return (
     <div className="bg-blue-500/10 border-y border-blue-500/20 px-4 py-3 text-blue-600 dark:text-blue-400">
       <div className="flex items-start gap-3">
         <FiInfo className="flex-shrink-0 mt-0.5" size={18} />
         <div className="font-mono text-xs">
-          <p className="font-bold uppercase tracking-wider mb-1">{t('banners.encryption_recommendation')}</p>
-          <p className="opacity-90 leading-relaxed">
-            {t('banners.encryption_desc')}
+          <p className="font-bold uppercase tracking-wider mb-1">
+            {t('banners.encryption_recommendation')}
           </p>
+          <p className="opacity-90 leading-relaxed">{t('banners.encryption_desc')}</p>
         </div>
       </div>
     </div>
-  );
-};
+  )
+}
 
-const ChatHeader = ({ conversation, onBack, onInfoToggle, onMenuClick }: { conversation: Conversation; onBack: () => void; onInfoToggle: () => void; onMenuClick: () => void; }) => {
-  const { t } = useTranslation(['chat', 'common']);
-  const user = useAuthStore((s) => s.user);
-  const meId = user?.id;
-  const onlineUsers = usePresenceStore((s) => s.onlineUsers);
-  const { openProfileModal, openChatInfoModal } = useModalStore(useShallow(s => ({ openProfileModal: s.openProfileModal, openChatInfoModal: s.openChatInfoModal })));
-  const { verifiedStatus } = useVerificationStore();
-  const privacyCloak = useSettingsStore(s => s.privacyCloak);
-  
-  const cloakClass = privacyCloak ? "blur-[6px] opacity-70 group-hover:blur-none group-hover:opacity-100 group-active:blur-none group-active:opacity-100 transition-all duration-300 select-none" : "";
+const ChatHeader = ({
+  conversation,
+  onBack,
+  onInfoToggle,
+  onMenuClick
+}: {
+  conversation: Conversation
+  onBack: () => void
+  onInfoToggle: () => void
+  onMenuClick: () => void
+}) => {
+  const { t } = useTranslation(['chat', 'common'])
+  const user = useAuthStore((s) => s.user)
+  const meId = user?.id
+  const onlineUsers = usePresenceStore((s) => s.onlineUsers)
+  const { openProfileModal, openChatInfoModal } = useModalStore(
+    useShallow((s) => ({
+      openProfileModal: s.openProfileModal,
+      openChatInfoModal: s.openChatInfoModal
+    }))
+  )
+  const { verifiedStatus } = useVerificationStore()
+  const privacyCloak = useSettingsStore((s) => s.privacyCloak)
 
-  const peerUser = !conversation.isGroup ? conversation.participants?.find((p) => getParticipantUserId(p) !== meId) : null;
-  const peerProfile = useUserProfile(peerUser as { id: string; encryptedProfile?: string | null });
-  const title = conversation.isGroup 
-    ? (conversation.decryptedMetadata?.title || t('common:defaults.group_unknown', 'Unknown Group'))
-    : peerProfile.name;
+  const cloakClass = privacyCloak
+    ? 'blur-[6px] opacity-70 group-hover:blur-none group-hover:opacity-100 group-active:blur-none group-active:opacity-100 transition-all duration-300 select-none'
+    : ''
+
+  const peerUser = !conversation.isGroup
+    ? conversation.participants?.find((p) => getParticipantUserId(p) !== meId)
+    : null
+  const peerProfile = useUserProfile(peerUser as { id: string; encryptedProfile?: string | null })
+  const title = conversation.isGroup
+    ? conversation.decryptedMetadata?.title || t('common:defaults.group_unknown', 'Unknown Group')
+    : peerProfile.name
   const groupAvatarUrl = useDecryptedAvatar(
     conversation.isGroup ? conversation.decryptedMetadata?.avatarUrl : undefined,
     conversation.isGroup ? conversation.decryptedMetadata?.avatarKey : undefined,
-    conversation.isGroup ? conversation.decryptedMetadata?.avatarType : undefined,
-  );
-  const avatarUrl = conversation.isGroup ? groupAvatarUrl : peerProfile.avatarUrl;
-  usePresenceChannel(conversation.id);
+    conversation.isGroup ? conversation.decryptedMetadata?.avatarType : undefined
+  )
+  const avatarUrl = conversation.isGroup ? groupAvatarUrl : peerProfile.avatarUrl
+  usePresenceChannel(conversation.id)
 
-  const isOnline = peerUser ? onlineUsers.has(peerUser.id) : false;
-  const isConvVerified = verifiedStatus[conversation.id] || false;
+  const isOnline = peerUser ? onlineUsers.has(peerUser.id) : false
+  const isConvVerified = verifiedStatus[conversation.id] || false
 
   const handleHeaderClick = () => {
     if (peerUser) {
-      openProfileModal(peerUser.id);
+      openProfileModal(peerUser.id)
     } else {
-      onInfoToggle();
+      onInfoToggle()
     }
-  };
+  }
 
   const getStatus = () => {
     if (conversation.isGroup) {
-      return t('header.members', { count: conversation.participants.length });
+      return t('header.members', { count: conversation.participants.length })
     }
-    return isOnline ? t('header.online') : t('header.offline');
-  };
+    return isOnline ? t('header.online') : t('header.offline')
+  }
 
   const handleVoiceCall = async () => {
     if (peerUser) {
-      const { startCall } = await import('@lib/webrtc');
-      startCall(peerUser.id, false, (user as MinimalProfile) || { id: user?.id || 'unknown' });
+      const { startCall } = await import('@lib/webrtc')
+      startCall(peerUser.id, false, (user as MinimalProfile) || { id: user?.id || 'unknown' })
     }
-  };
+  }
 
   const handleVideoCall = async () => {
     if (peerUser) {
-      const { startCall } = await import('@lib/webrtc');
-      startCall(peerUser.id, true, (user as MinimalProfile) || { id: user?.id || 'unknown' });
+      const { startCall } = await import('@lib/webrtc')
+      startCall(peerUser.id, true, (user as MinimalProfile) || { id: user?.id || 'unknown' })
     }
-  };
+  }
 
-  const isBurner = conversation.id.startsWith('burner_');
+  const isBurner = conversation.id.startsWith('burner_')
 
   const handleDestroyBurner = async () => {
-    const { useBurnerStore } = await import('@store/burner');
-    useBurnerStore.getState().destroyBurnerSession(conversation.id);
-    import('react-hot-toast').then(m => m.default.success(t('chat:burner.burner_destroyed')));
-    useConversationStore.getState().openConversation(null);
-  };
+    const { useBurnerStore } = await import('@store/burner')
+    useBurnerStore.getState().destroyBurnerSession(conversation.id)
+    import('react-hot-toast').then((m) => m.default.success(t('chat:burner.burner_destroyed')))
+    useConversationStore.getState().openConversation(null)
+  }
 
   return (
-    <div className="
+    <div
+      className="
       flex items-center justify-between px-4 py-3 z-30
       bg-bg-main
       border-b border-text-secondary/10
       shadow-[0_1px_0_rgba(255,255,255,0.05)] dark:shadow-[0_1px_0_rgba(0,0,0,0.2)]
       relative
-    ">
+    "
+    >
       <div className="flex items-center gap-4">
-        <button 
-          onClick={onMenuClick} 
-          aria-label={t('common:actions.menu', 'Menu')} 
+        <button
+          onClick={onMenuClick}
+          aria-label={t('common:actions.menu', 'Menu')}
           className="md:hidden p-3 text-text-secondary active:scale-95 transition-transform"
         >
           <FiMoreHorizontal size={24} />
         </button>
-        <button 
-          onClick={onBack} 
-          aria-label={t('common:actions.back', 'Back')} 
+        <button
+          onClick={onBack}
+          aria-label={t('common:actions.back', 'Back')}
           className="hidden md:block p-3 text-text-secondary hover:text-accent active:scale-95 transition-transform"
         >
           <FiArrowLeft size={20} />
@@ -220,36 +246,46 @@ const ChatHeader = ({ conversation, onBack, onInfoToggle, onMenuClick }: { conve
           className="group flex items-center gap-3 p-1 pr-4 rounded-xl transition-all"
         >
           <div className="relative">
-             <div className="w-10 h-10 rounded-full shadow-neu-pressed dark:shadow-neu-pressed-dark border-2 border-bg-main p-0.5">
-                {avatarUrl ? (
-                  <img width="40" height="40" loading="eager" decoding="async"
-                    src={toAbsoluteUrl(avatarUrl)}
-                    alt={t('common:defaults.avatar', 'Avatar')}
-                    className={clsx("w-full h-full rounded-full object-cover", cloakClass)}
-                  />
-                ) : (
-                  <DefaultAvatar
-                    name={title}
-                    id={conversation.isGroup ? conversation.id : peerUser?.id}
-                    className={clsx("w-full h-full", cloakClass)}
-                  />
-                )}
-             </div>
-             {isOnline && <div className="absolute bottom-0 right-0 w-2.5 h-2.5 bg-green-500 rounded-full border-2 border-bg-surface shadow-sm"></div>}
+            <div className="w-10 h-10 rounded-full shadow-neu-pressed dark:shadow-neu-pressed-dark border-2 border-bg-main p-0.5">
+              {avatarUrl ? (
+                <img
+                  width="40"
+                  height="40"
+                  loading="eager"
+                  decoding="async"
+                  src={toAbsoluteUrl(avatarUrl)}
+                  alt={t('common:defaults.avatar', 'Avatar')}
+                  className={clsx('w-full h-full rounded-full object-cover', cloakClass)}
+                />
+              ) : (
+                <DefaultAvatar
+                  name={title}
+                  id={conversation.isGroup ? conversation.id : peerUser?.id}
+                  className={clsx('w-full h-full', cloakClass)}
+                />
+              )}
+            </div>
+            {isOnline && (
+              <div className="absolute bottom-0 right-0 w-2.5 h-2.5 bg-green-500 rounded-full border-2 border-bg-surface shadow-sm"></div>
+            )}
           </div>
-          
+
           <div className="text-left">
             <div className="flex items-center gap-2">
-              <p className={clsx("font-bold text-text-primary text-sm group-hover:text-accent transition-colors", cloakClass)}>{title}</p>
+              <p
+                className={clsx(
+                  'font-bold text-text-primary text-sm group-hover:text-accent transition-colors',
+                  cloakClass
+                )}
+              >
+                {title}
+              </p>
               {isConvVerified && <FiShield className="text-accent w-3 h-3" />}
             </div>
-            <p className="text-xs text-text-secondary">
-              {getStatus()}
-            </p>
+            <p className="text-xs text-text-secondary">{getStatus()}</p>
           </div>
         </button>
       </div>
-
       <div className="flex items-center gap-2 md:gap-3">
         {isBurner && (
           <button
@@ -260,7 +296,7 @@ const ChatHeader = ({ conversation, onBack, onInfoToggle, onMenuClick }: { conve
             Destroy
           </button>
         )}
-        
+
         {!conversation.isGroup && !isBurner && (
           <>
             <button
@@ -279,9 +315,9 @@ const ChatHeader = ({ conversation, onBack, onInfoToggle, onMenuClick }: { conve
             </button>
           </>
         )}
-        
+
         <Suspense fallback={<div className="w-9 h-9"></div>}>
-            <SearchMessages conversationId={conversation.id} />
+          <SearchMessages conversationId={conversation.id} />
         </Suspense>
 
         <button
@@ -296,219 +332,248 @@ const ChatHeader = ({ conversation, onBack, onInfoToggle, onMenuClick }: { conve
         >
           {conversation.isGroup ? <FiUsers size={18} /> : <FiInfo size={18} />}
         </button>
-      </div>    </div>
-  );
-};
+      </div>{' '}
+    </div>
+  )
+}
 
 const ChatSpinner = () => (
   <div className="py-6 flex justify-center items-center">
     <Spinner size="sm" />
   </div>
-);
+)
 
-export default function ChatWindow({ id, onMenuClick }: { id: string, onMenuClick: () => void }) {
-  const { t } = useTranslation(['chat', 'common']);
-  const meId = useAuthStore((s) => s.user?.id);
-  const { conversation, messages: rawMessages, isLoading, error, actions, isFetchingMore } = useConversation(id);
-  const messages = useMemo(() => rawMessages.filter(m => m.type !== 'SYSTEM' && String(m.type) !== 'SYSTEM_KEY_REQUEST'), [rawMessages]);
-  const { loadMessagesForConversation, selectedMessageIds, clearMessageSelection, removeMessages } = useMessageStore(useShallow(s => ({
-      loadMessagesForConversation: s.loadMessagesForConversation,
-      selectedMessageIds: s.selectedMessageIds,
-      clearMessageSelection: s.clearMessageSelection,
-      removeMessages: s.removeMessages
-  })));
-  const isSelectionMode = selectedMessageIds.length > 0;
-  const messageRequest = useMessageStore(s => s.messageRequests[id]);
-  const resolveMessageRequest = useMessageStore(s => s.resolveMessageRequest);
-  const loadMessageContext = useMessageStore(s => s.loadMessageContext);
-  const openConversation = useConversationStore(state => state.openConversation);
-  const showConfirm = useModalStore(s => s.showConfirm);
-  
+export default function ChatWindow({ id, onMenuClick }: { id: string; onMenuClick: () => void }) {
+  const { t } = useTranslation(['chat', 'common'])
+  const meId = useAuthStore((s) => s.user?.id)
+  const {
+    conversation,
+    messages: rawMessages,
+    isLoading,
+    error,
+    actions,
+    isFetchingMore
+  } = useConversation(id)
+  const messages = useMemo(
+    () => rawMessages.filter((m) => m.type !== 'SYSTEM' && String(m.type) !== 'SYSTEM_KEY_REQUEST'),
+    [rawMessages]
+  )
+  const { loadMessagesForConversation, selectedMessageIds, clearMessageSelection, removeMessages } =
+    useMessageStore(
+      useShallow((s) => ({
+        loadMessagesForConversation: s.loadMessagesForConversation,
+        selectedMessageIds: s.selectedMessageIds,
+        clearMessageSelection: s.clearMessageSelection,
+        removeMessages: s.removeMessages
+      }))
+    )
+  const isSelectionMode = selectedMessageIds.length > 0
+  const messageRequest = useMessageStore((s) => s.messageRequests[id])
+  const resolveMessageRequest = useMessageStore((s) => s.resolveMessageRequest)
+  const loadMessageContext = useMessageStore((s) => s.loadMessageContext)
+  const openConversation = useConversationStore((state) => state.openConversation)
+  const showConfirm = useModalStore((s) => s.showConfirm)
+
   useEdgeSwipe(() => {
     if (window.innerWidth < 768) {
-      openConversation(null);
+      openConversation(null)
     }
-  });
+  })
 
-  const { highlightedMessageId, setHighlightedMessageId } = useMessageSearchStore(useShallow(state => ({
-    highlightedMessageId: state.highlightedMessageId,
-    setHighlightedMessageId: state.setHighlightedMessageId,
-  })));
+  const { highlightedMessageId, setHighlightedMessageId } = useMessageSearchStore(
+    useShallow((state) => ({
+      highlightedMessageId: state.highlightedMessageId,
+      setHighlightedMessageId: state.setHighlightedMessageId
+    }))
+  )
 
-  const handleStopRecording = useMessageInputStore(state => state.handleStopRecording);
-  
-  const typingIndicators = usePresenceStore(state => state.typingIndicators);
-  const identityAlert = useVerificationStore(s => s.identityAlerts[id]);
-  const ktUnavailable = useVerificationStore(s => s.identityKtUnavailable[id]);
-  const gatePeerId = conversation && !conversation.isGroup
-    ? conversation.participants?.find(p => getParticipantUserId(p) !== meId)
-    : undefined;
-  const gatePeerUserId = gatePeerId ? String(getParticipantUserId(gatePeerId)) : undefined;
-  const virtuosoRef = useRef<VirtuosoHandle>(null);
-  const [lightboxMessage, setLightboxMessage] = useState<Message | null>(null);
-  const [isGroupInfoOpen, setIsGroupInfoOpen] = useState(false);
-  const [isAtBottom, setIsAtBottom] = useState(true);
-  const navigate = useNavigate();
+  const handleStopRecording = useMessageInputStore((state) => state.handleStopRecording)
+
+  const typingIndicators = usePresenceStore((state) => state.typingIndicators)
+  const identityAlert = useVerificationStore((s) => s.identityAlerts[id])
+  const ktUnavailable = useVerificationStore((s) => s.identityKtUnavailable[id])
+  const gatePeerId =
+    conversation && !conversation.isGroup
+      ? conversation.participants?.find((p) => getParticipantUserId(p) !== meId)
+      : undefined
+  const gatePeerUserId = gatePeerId ? String(getParticipantUserId(gatePeerId)) : undefined
+  const virtuosoRef = useRef<VirtuosoHandle>(null)
+  const [lightboxMessage, setLightboxMessage] = useState<Message | null>(null)
+  const [isGroupInfoOpen, setIsGroupInfoOpen] = useState(false)
+  const [isAtBottom, setIsAtBottom] = useState(true)
+  const navigate = useNavigate()
 
   const scrollToBottom = useCallback(() => {
     virtuosoRef.current?.scrollToIndex({
       index: messages.length - 1,
       align: 'end',
       behavior: scrollBehavior()
-    });
-  }, [messages.length]);
+    })
+  }, [messages.length])
 
   useEffect(() => {
     if (id) {
-        loadMessagesForConversation(id);
+      loadMessagesForConversation(id)
     }
-    clearMessageSelection();
-  }, [id, loadMessagesForConversation, clearMessageSelection]);
+    clearMessageSelection()
+  }, [id, loadMessagesForConversation, clearMessageSelection])
 
-
-  const visibleMessageIdsRef = useRef<Set<string>>(new Set());
+  const visibleMessageIdsRef = useRef<Set<string>>(new Set())
 
   useEffect(() => {
-    if (!id || !messages || !meId) return;
+    if (!id || !messages || !meId) return
 
     const markUnreadAsRead = async () => {
-         await new Promise(r => setTimeout(r, 300));
+      await new Promise((r) => setTimeout(r, 300))
 
-         const socket = transportClient;
-         if (!socket?.connected) return;
+      const socket = transportClient
+      if (!socket?.connected) return
 
-         const myPseudonym = await getMyPseudonym(id);
-         const visibleMessageIds = visibleMessageIdsRef.current;
-         const isMine = (senderId: string) =>
-             senderId === meId || (myPseudonym !== undefined && senderId === myPseudonym);
-         const unreadVisible = messages.filter(m =>
-             !isMine(m.senderId) &&
-             visibleMessageIds.has(m.id) &&
-             m.receipt !== 'READ'
-         );
+      const myPseudonym = await getMyPseudonym(id)
+      const visibleMessageIds = visibleMessageIdsRef.current
+      const isMine = (senderId: string) =>
+        senderId === meId || (myPseudonym !== undefined && senderId === myPseudonym)
+      const unreadVisible = messages.filter(
+        (m) => !isMine(m.senderId) && visibleMessageIds.has(m.id) && m.receipt !== 'READ'
+      )
 
-         const msgsToAck = unreadVisible.slice(-20);
-         if (msgsToAck.length === 0) return;
-         const { sendDeliveryReceipts } = await import('@lib/deliveryReceipts');
-         await sendDeliveryReceipts(
-           id,
-           isGroup,
-           msgsToAck.map((m) => ({ id: m.id, senderId: m.senderId, sessionId: m.sessionId ?? null })),
-           'READ',
-           (m) => resolvePseudonymToUserId(id, m.senderId as string) ?? (m.senderId as string),
-         ).catch((error: unknown) => console.warn('[Receipt] READ batch failed:', error));
-    };
+      const msgsToAck = unreadVisible.slice(-20)
+      if (msgsToAck.length === 0) return
+      const { sendDeliveryReceipts } = await import('@lib/deliveryReceipts')
+      await sendDeliveryReceipts(
+        id,
+        isGroup,
+        msgsToAck.map((m) => ({ id: m.id, senderId: m.senderId, sessionId: m.sessionId ?? null })),
+        'READ',
+        (m) => resolvePseudonymToUserId(id, m.senderId as string) ?? (m.senderId as string)
+      ).catch((error: unknown) => console.warn('[Receipt] READ batch failed:', error))
+    }
 
-    markUnreadAsRead();
-  }, [id, meId, messages.length]);
+    markUnreadAsRead()
+  }, [id, meId, messages.length])
 
   const trackMessageVisibility = useCallback((messageId: string, visible: boolean) => {
     if (visible) {
-      visibleMessageIdsRef.current.add(messageId);
+      visibleMessageIdsRef.current.add(messageId)
     } else {
-      visibleMessageIdsRef.current.delete(messageId);
+      visibleMessageIdsRef.current.delete(messageId)
     }
-  }, []);
+  }, [])
 
-  const handleImageClick = useCallback((message: Message) => setLightboxMessage(message), []);
+  const handleImageClick = useCallback((message: Message) => setLightboxMessage(message), [])
 
   const handleBulkDelete = () => {
-    if (!conversation || !messages || !meId) return;
+    if (!conversation || !messages || !meId) return
 
-    const selectedMessages = messages.filter(m => selectedMessageIds.includes(m.id));
-    const allMine = selectedMessages.every(m => m.senderId === meId);
+    const selectedMessages = messages.filter((m) => selectedMessageIds.includes(m.id))
+    const allMine = selectedMessages.every((m) => m.senderId === meId)
 
-    const confirmMessage = allMine 
+    const confirmMessage = allMine
       ? t('messages.bulk_delete_confirm', { count: selectedMessageIds.length })
-      : t('messages.bulk_delete_confirm_mixed', { 
-          count: selectedMessageIds.length, 
-          defaultValue: `${t('messages.bulk_delete_confirm', { count: selectedMessageIds.length })} ${t('messages.bulk_delete_desc')}` 
-        });
+      : t('messages.bulk_delete_confirm_mixed', {
+          count: selectedMessageIds.length,
+          defaultValue: `${t('messages.bulk_delete_confirm', { count: selectedMessageIds.length })} ${t('messages.bulk_delete_desc')}`
+        })
 
-    showConfirm(
-      t('actions.bulk_delete_title'),
-      confirmMessage,
-      async () => {
-          await removeMessages(conversation.id, selectedMessageIds);
-          toast.success(t('messages.processed', { count: selectedMessageIds.length }));
-      }
-    );
-  };
-  
+    showConfirm(t('actions.bulk_delete_title'), confirmMessage, async () => {
+      await removeMessages(conversation.id, selectedMessageIds)
+      toast.success(t('messages.processed', { count: selectedMessageIds.length }))
+    })
+  }
+
   useEffect(() => {
-    if (!highlightedMessageId) return;
+    if (!highlightedMessageId) return
 
     const handleJump = async () => {
-      let el = document.getElementById(`msg-${highlightedMessageId}`);
-      
+      let el = document.getElementById(`msg-${highlightedMessageId}`)
+
       if (!el) {
-        await loadMessageContext(highlightedMessageId);
-        await new Promise(resolve => setTimeout(resolve, 300));
-        el = document.getElementById(`msg-${highlightedMessageId}`);
+        await loadMessageContext(highlightedMessageId)
+        await new Promise((resolve) => setTimeout(resolve, 300))
+        el = document.getElementById(`msg-${highlightedMessageId}`)
       }
 
       if (el) {
-        el.scrollIntoView({ behavior: scrollBehavior(), block: 'center' });
-        el.classList.add('ring-2', 'ring-accent', 'ring-offset-2', 'ring-offset-bg-main', 'scale-[1.02]', 'transition-all', 'duration-500', 'z-10');
-        
+        el.scrollIntoView({ behavior: scrollBehavior(), block: 'center' })
+        el.classList.add(
+          'ring-2',
+          'ring-accent',
+          'ring-offset-2',
+          'ring-offset-bg-main',
+          'scale-[1.02]',
+          'transition-all',
+          'duration-500',
+          'z-10'
+        )
+
         setTimeout(() => {
-          el?.classList.remove('ring-2', 'ring-accent', 'ring-offset-2', 'ring-offset-bg-main', 'scale-[1.02]', 'z-10');
-          setHighlightedMessageId(null);
-        }, 2000);
+          el?.classList.remove(
+            'ring-2',
+            'ring-accent',
+            'ring-offset-2',
+            'ring-offset-bg-main',
+            'scale-[1.02]',
+            'z-10'
+          )
+          setHighlightedMessageId(null)
+        }, 2000)
       }
-    };
+    }
 
-    handleJump();
-  }, [highlightedMessageId, loadMessageContext, setHighlightedMessageId]);
+    handleJump()
+  }, [highlightedMessageId, loadMessageContext, setHighlightedMessageId])
 
-  const typingUsersInThisConvo = typingIndicators.filter(i => i.conversationId === id && i.id !== meId && i.isTyping);
-  const typingTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const typingUsersInThisConvo = typingIndicators.filter(
+    (i) => i.conversationId === id && i.id !== meId && i.isTyping
+  )
+  const typingTimeoutRef = useRef<NodeJS.Timeout | null>(null)
 
   const handleTyping = useCallback(() => {
-    sendConversationTyping(id, true);
-    if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
+    sendConversationTyping(id, true)
+    if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current)
     typingTimeoutRef.current = setTimeout(() => {
-      sendConversationTyping(id, false);
-    }, 3500);
-  }, [id]);
+      sendConversationTyping(id, false)
+    }, 3500)
+  }, [id])
 
   const handleMessageRequest = async (decision: 'accept' | 'decline') => {
     try {
-      await authFetch(`/api/conversations/${id}/message-request/${decision}`, { method: 'POST' });
-      resolveMessageRequest(id, decision === 'accept' ? 'ACCEPTED' : 'DECLINED');
-      if (decision === 'accept') void loadMessagesForConversation(id);
+      await authFetch(`/api/conversations/${id}/message-request/${decision}`, { method: 'POST' })
+      resolveMessageRequest(id, decision === 'accept' ? 'ACCEPTED' : 'DECLINED')
+      if (decision === 'accept') void loadMessagesForConversation(id)
     } catch (error) {
-      console.warn('[MessageRequest] decision failed:', error);
-      toast.error(t('banners.message_request_failed'));
+      console.warn('[MessageRequest] decision failed:', error)
+      toast.error(t('banners.message_request_failed'))
     }
-  };
+  }
 
   const handleSendMessage = (data: { content: string }) => {
-    actions.sendMessage(data);
-    if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
-    sendConversationTyping(id, false);
-    setTimeout(scrollToBottom, 100);
-  };
+    actions.sendMessage(data)
+    if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current)
+    sendConversationTyping(id, false)
+    setTimeout(scrollToBottom, 100)
+  }
 
   const handleVoiceSend = (blob: Blob, duration: number) => {
-    handleStopRecording(id, blob, duration);
-  };
+    handleStopRecording(id, blob, duration)
+  }
 
-  const participants = useMemo(() => conversation?.participants || [], [conversation?.participants]);
-  const isGroup = conversation?.isGroup || false;
+  const participants = useMemo(() => conversation?.participants || [], [conversation?.participants])
+  const isGroup = conversation?.isGroup || false
 
-  const messagesRef = useRef<Message[]>([]);
+  const messagesRef = useRef<Message[]>([])
   // Latest-value ref keeps itemContent stable; otherwise every new message re-renders the list.
-  messagesRef.current = messages;
+  messagesRef.current = messages
 
-  const itemContent = useCallback((index: number, message: Message) => {
-      const currentMessages = messagesRef.current;
-      const prevMessage = currentMessages[index - 1];
-      const nextMessage = currentMessages[index + 1];
-      
-      const isFirstInSequence = !prevMessage || prevMessage.senderId !== message.senderId;
-      const isLastInSequence = !nextMessage || nextMessage.senderId !== message.senderId;
-  
+  const itemContent = useCallback(
+    (index: number, message: Message) => {
+      const currentMessages = messagesRef.current
+      const prevMessage = currentMessages[index - 1]
+      const nextMessage = currentMessages[index + 1]
+
+      const isFirstInSequence = !prevMessage || prevMessage.senderId !== message.senderId
+      const isLastInSequence = !nextMessage || nextMessage.senderId !== message.senderId
+
       return (
         <div className="px-1 md:px-4 py-0.5" key={message.id}>
           <MessageItem
@@ -522,8 +587,10 @@ export default function ChatWindow({ id, onMenuClick }: { id: string, onMenuClic
             onVisibilityChange={trackMessageVisibility}
           />
         </div>
-      );
-    }, [isGroup, participants, highlightedMessageId, handleImageClick, trackMessageVisibility]);
+      )
+    },
+    [isGroup, participants, highlightedMessageId, handleImageClick, trackMessageVisibility]
+  )
 
   return (
     <AnimatePresence mode="wait">
@@ -542,7 +609,7 @@ export default function ChatWindow({ id, onMenuClick }: { id: string, onMenuClic
                 <p className="uppercase tracking-widest">{t('status.signal_lost')}</p>
                 <p className="text-xs mt-2 opacity-70">{error}</p>
               </div>
-            );
+            )
           }
 
           if (isLoading || !conversation) {
@@ -550,62 +617,70 @@ export default function ChatWindow({ id, onMenuClick }: { id: string, onMenuClic
               <div className="flex-1 flex flex-col justify-end pb-20">
                 <MessageSkeleton />
               </div>
-            );
+            )
           }
 
           return (
             <>
               {isSelectionMode ? (
-                  <div
-                      role="toolbar"
-                      aria-label={t('messages.selected_count', { count: selectedMessageIds.length })}
-                      className="h-14 sm:h-16 flex items-center justify-between gap-3 px-3 sm:px-4 bg-accent/10 border-b border-text-secondary/10 backdrop-blur-md z-30"
-                  >
-                      <div className="flex min-w-0 items-center gap-2 sm:gap-4">
-                          <button
-                              type="button"
-                              onClick={clearMessageSelection}
-                              aria-label={t('common:actions.cancel_bracket')}
-                              className="p-2.5 rounded-full text-text-secondary hover:text-text-primary hover:bg-black/10 dark:hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent transition-colors"
-                          >
-                              <FiX size={20} />
-                          </button>
-                          <span className="truncate font-bold text-sm sm:text-lg text-accent tracking-wide">
-                              {t('messages.selected_count', { count: selectedMessageIds.length })}
-                          </span>
-                      </div>
-                      <button
-                          type="button"
-                          onClick={handleBulkDelete}
-                          className="flex min-h-10 min-w-10 shrink-0 items-center justify-center gap-2 rounded-full bg-red-500/10 px-2.5 py-2 text-red-500 hover:bg-red-500/20 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 transition-all"
-                          title={t('actions.delete_selected')}
-                          aria-label={t('actions.delete_selected')}
-                      >
-                          <FiTrash2 size={18} />
-                          <span className="hidden sm:inline text-sm font-semibold">{t('actions.delete_selected')}</span>
-                      </button>
+                <div
+                  role="toolbar"
+                  aria-label={t('messages.selected_count', { count: selectedMessageIds.length })}
+                  className="h-14 sm:h-16 flex items-center justify-between gap-3 px-3 sm:px-4 bg-accent/10 border-b border-text-secondary/10 backdrop-blur-md z-30"
+                >
+                  <div className="flex min-w-0 items-center gap-2 sm:gap-4">
+                    <button
+                      type="button"
+                      onClick={clearMessageSelection}
+                      aria-label={t('common:actions.cancel_bracket')}
+                      className="p-2.5 rounded-full text-text-secondary hover:text-text-primary hover:bg-black/10 dark:hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent transition-colors"
+                    >
+                      <FiX size={20} />
+                    </button>
+                    <span className="truncate font-bold text-sm sm:text-lg text-accent tracking-wide">
+                      {t('messages.selected_count', { count: selectedMessageIds.length })}
+                    </span>
                   </div>
+                  <button
+                    type="button"
+                    onClick={handleBulkDelete}
+                    className="flex min-h-10 min-w-10 shrink-0 items-center justify-center gap-2 rounded-full bg-red-500/10 px-2.5 py-2 text-red-500 hover:bg-red-500/20 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 transition-all"
+                    title={t('actions.delete_selected')}
+                    aria-label={t('actions.delete_selected')}
+                  >
+                    <FiTrash2 size={18} />
+                    <span className="hidden sm:inline text-sm font-semibold">
+                      {t('actions.delete_selected')}
+                    </span>
+                  </button>
+                </div>
               ) : (
-                  <ChatHeader 
-                    conversation={conversation} 
-                    onBack={() => navigate('/chat')} 
-                    onInfoToggle={() => setIsGroupInfoOpen(true)} 
-                    onMenuClick={onMenuClick} 
-                  />
+                <ChatHeader
+                  conversation={conversation}
+                  onBack={() => navigate('/chat')}
+                  onInfoToggle={() => setIsGroupInfoOpen(true)}
+                  onMenuClick={onMenuClick}
+                />
               )}
-              
-              {messages.length === 0 && messageRequest !== 'PENDING' && messageRequest !== 'DECLINED' && (
-                <NewConversationBanner />
-              )}
+
+              {messages.length === 0 &&
+                messageRequest !== 'PENDING' &&
+                messageRequest !== 'DECLINED' && <NewConversationBanner />}
               {messageRequest === 'PENDING' && (
                 <MessageRequestBanner
-                  onAccept={() => { void handleMessageRequest('accept'); }}
-                  onDecline={() => { void handleMessageRequest('decline'); }}
+                  onAccept={() => {
+                    void handleMessageRequest('accept')
+                  }}
+                  onDecline={() => {
+                    void handleMessageRequest('decline')
+                  }}
                 />
               )}
               {messageRequest === 'DECLINED' && (
                 <div className="bg-bg-surface border-y border-text-secondary/20 px-4 py-3 text-text-secondary">
-                  <p className="font-mono text-xs uppercase tracking-wider">{t('banners.message_request_declined')}</p>
+                  <p className="font-mono text-xs uppercase tracking-wider">
+                    {t('banners.message_request_declined')}
+                  </p>
                 </div>
               )}
 
@@ -616,40 +691,48 @@ export default function ChatWindow({ id, onMenuClick }: { id: string, onMenuClic
                     initialTopMostItemIndex={messages.length - 1}
                     data={messages}
                     startReached={actions.loadPrevious}
-                    components={{ Header: () => isFetchingMore ? <ChatSpinner /> : <div className="h-4" /> }}
+                    components={{
+                      Header: () => (isFetchingMore ? <ChatSpinner /> : <div className="h-4" />)
+                    }}
                     itemContent={itemContent}
                     followOutput="auto"
                     atBottomStateChange={(bottom) => setIsAtBottom(bottom)}
                     increaseViewportBy={200}
-                    computeItemKey={(index, item) => item.tempId ? `virtuoso-t-${item.tempId}` : `virtuoso-r-${item.id}`}
+                    computeItemKey={(index, item) =>
+                      item.tempId ? `virtuoso-t-${item.tempId}` : `virtuoso-r-${item.id}`
+                    }
                   />
                 </div>
 
                 <AnimatePresence>
                   {typingUsersInThisConvo.length > 0 && (
-                    <motion.div 
+                    <motion.div
                       initial={{ opacity: 0, y: 10 }}
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0, y: 10 }}
                       className="absolute bottom-4 left-6 z-20"
                     >
-                      <div className="
+                      <div
+                        className="
                         px-4 py-2 rounded-full
                         bg-bg-surface/80 backdrop-blur-md border border-text-secondary/10
                         shadow-neumorphic-convex
                         flex items-center gap-3
-                      ">
+                      "
+                      >
                         <div className="flex gap-1">
                           <span className="w-1.5 h-1.5 bg-accent rounded-full animate-bounce [animation-delay:-0.3s]"></span>
                           <span className="w-1.5 h-1.5 bg-accent rounded-full animate-bounce [animation-delay:-0.15s]"></span>
                           <span className="w-1.5 h-1.5 bg-accent rounded-full animate-bounce"></span>
                         </div>
-                        <span className="text-2xs font-bold uppercase tracking-wider text-text-secondary">{t('header.typing')}</span>
+                        <span className="text-2xs font-bold uppercase tracking-wider text-text-secondary">
+                          {t('header.typing')}
+                        </span>
                       </div>
                     </motion.div>
                   )}
                 </AnimatePresence>
-                
+
                 <AnimatePresence>
                   {!isAtBottom && (
                     <motion.button
@@ -671,7 +754,7 @@ export default function ChatWindow({ id, onMenuClick }: { id: string, onMenuClic
                 <IdentityChangeBanner peerId={gatePeerUserId} source={identityAlert.source} />
               )}
               {ktUnavailable && !identityAlert && <KtUnavailableBanner />}
-              
+
               {messageRequest !== 'PENDING' && messageRequest !== 'DECLINED' && (
                 <MessageInput
                   onSend={handleSendMessage}
@@ -682,13 +765,20 @@ export default function ChatWindow({ id, onMenuClick }: { id: string, onMenuClic
               )}
 
               <Suspense fallback={null}>
-                {lightboxMessage && <Lightbox message={lightboxMessage} onClose={() => setLightboxMessage(null)} />}
-                {isGroupInfoOpen && <GroupInfoPanel conversationId={asConversationId(id)} onClose={() => setIsGroupInfoOpen(false)} />}
+                {lightboxMessage && (
+                  <Lightbox message={lightboxMessage} onClose={() => setLightboxMessage(null)} />
+                )}
+                {isGroupInfoOpen && (
+                  <GroupInfoPanel
+                    conversationId={asConversationId(id)}
+                    onClose={() => setIsGroupInfoOpen(false)}
+                  />
+                )}
               </Suspense>
             </>
-          );
+          )
         })()}
       </motion.div>
     </AnimatePresence>
-  );
+  )
 }

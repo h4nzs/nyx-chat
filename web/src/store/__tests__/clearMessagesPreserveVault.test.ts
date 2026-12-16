@@ -5,7 +5,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const { deleteConversationMessages, deleteConversationKeychain } = vi.hoisted(() => ({
   deleteConversationMessages: vi.fn().mockResolvedValue(undefined),
-  deleteConversationKeychain: vi.fn().mockResolvedValue(undefined),
+  deleteConversationKeychain: vi.fn().mockResolvedValue(undefined)
 }))
 
 vi.mock('@lib/shadowVaultDb', () => ({
@@ -13,9 +13,9 @@ vi.mock('@lib/shadowVaultDb', () => ({
     deleteConversationMessages,
     upsertMessages: vi.fn().mockResolvedValue(undefined),
     getMessagesByConversation: vi.fn().mockResolvedValue([]),
-    getMessage: vi.fn().mockResolvedValue(undefined),
+    getMessage: vi.fn().mockResolvedValue(undefined)
   },
-  saveStoryKey: vi.fn(),
+  saveStoryKey: vi.fn()
 }))
 
 vi.mock('@utils/crypto', () => ({
@@ -23,26 +23,30 @@ vi.mock('@utils/crypto', () => ({
   deleteConversationKeychain,
   storeMessageKeySecurely: vi.fn().mockResolvedValue(undefined),
   retrieveMessageKeySecurely: vi.fn().mockResolvedValue(null),
-  ensureGroupSession: vi.fn().mockResolvedValue(undefined),
+  ensureGroupSession: vi.fn().mockResolvedValue(undefined)
 }))
 vi.mock('@lib/sodiumInitializer', () => ({
   getSodium: vi.fn().mockResolvedValue({
     from_base64: () => new Uint8Array(8),
     to_base64: () => 'x',
-    base64_variants: { URLSAFE_NO_PADDING: 0, ORIGINAL: 1, URLSAFE: 2 },
-  }),
+    base64_variants: { URLSAFE_NO_PADDING: 0, ORIGINAL: 1, URLSAFE: 2 }
+  })
 }))
 vi.mock('@lib/crypto-worker-proxy', () => ({}))
 vi.mock('../profile', () => ({
-  useProfileStore: { getState: () => ({ decryptAndCache: vi.fn(), profiles: {} }) },
+  useProfileStore: { getState: () => ({ decryptAndCache: vi.fn(), profiles: {} }) }
 }))
 vi.mock('../conversation', () => ({
   useConversationStore: {
-    getState: () => ({ conversations: [], updateConversationLastMessage: vi.fn(), markKeyRotationNeeded: vi.fn() }),
-  },
+    getState: () => ({
+      conversations: [],
+      updateConversationLastMessage: vi.fn(),
+      markKeyRotationNeeded: vi.fn()
+    })
+  }
 }))
 vi.mock('../auth', () => ({
-  useAuthStore: { getState: () => ({ user: { id: 'u1' }, hasRestoredKeys: true }) },
+  useAuthStore: { getState: () => ({ user: { id: 'u1' }, hasRestoredKeys: true }) }
 }))
 vi.mock('../dynamicIsland', () => ({ default: { getState: () => ({}) }, UploadActivity: class {} }))
 vi.mock('../connection', () => ({ useConnectionStore: { getState: () => ({}) } }))
@@ -50,14 +54,16 @@ vi.mock('../keychain', () => ({ useKeychainStore: { getState: () => ({}) } }))
 vi.mock('@lib/keychainDb', () => ({
   getProfileKey: vi.fn().mockResolvedValue(undefined),
   getGroupSenderState: vi.fn().mockResolvedValue(null),
-  saveGroupSenderState: vi.fn().mockResolvedValue(undefined),
+  saveGroupSenderState: vi.fn().mockResolvedValue(undefined)
 }))
 vi.mock('@lib/transportClient', () => ({
   transportClient: { connected: false, sendEvent: vi.fn(), emit: vi.fn(), timeout: vi.fn() },
   emitSessionKeyRequest: vi.fn(),
-  emitGroupKeyDistribution: vi.fn(),
+  emitGroupKeyDistribution: vi.fn()
 }))
-vi.mock('react-hot-toast', () => ({ default: { error: vi.fn(), success: vi.fn(), loading: vi.fn() } }))
+vi.mock('react-hot-toast', () => ({
+  default: { error: vi.fn(), success: vi.fn(), loading: vi.fn() }
+}))
 vi.mock('../../i18n', () => ({ default: { t: (k: string, d: string) => d } }))
 
 import { useMessageStore } from '../message'
@@ -72,7 +78,7 @@ describe('clearMessagesForConversation — preserveVault (kick)', () => {
     deleteConversationMessages.mockClear()
     deleteConversationKeychain.mockClear()
     useMessageStore.setState({
-      messages: { g1: [{ id: 'm1', conversationId: 'g1' } as never] },
+      messages: { g1: [{ id: 'm1', conversationId: 'g1' } as never] }
     })
   })
 

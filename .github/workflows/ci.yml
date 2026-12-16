@@ -30,12 +30,12 @@ jobs:
       # Fail fast when the WASM artifacts (spqr/keytrans) are not committed or their
       # hash does not match the manifest; without them `pnpm run build` breaks inside
       # Vite.
-      - name: Guard artefak WASM ter-commit + hash manifest (docs/33 · docs/34)
+      - name: Committed WASM artifact guard + manifest hash (docs/33 · docs/34)
         run: bash scripts/check-wasm-artifacts.sh
       # Fail fast when the vendored Signal sources (vendor/signal,
       # server/kt-query/vendor) are missing, stale, or untracked — a clean clone could
       # not build, and NOTICE would misstate what is distributed.
-      - name: Guard sumber Signal ter-vendor (NOTICE · docs/30 §30.2)
+      - name: Vendored Signal source guard (NOTICE · docs/30 §30.2)
         run: bash scripts/check-vendor.sh
       # Proof that the vendored Go module really builds and passes its tests without
       # an upstream checkout (vendor mode, no `replace`).
@@ -180,7 +180,7 @@ jobs:
       # Not blocking merges yet: the number is reported first and becomes a gate after
       # the global numbers are stable for 10 runs. The script is plain Node — no
       # `diff-cover` or pip to pin.
-      - name: Changed-lines coverage web (PR saja)
+      - name: Changed-lines coverage web (PR only)
         if: github.event_name == 'pull_request'
         continue-on-error: true
         run: >-
@@ -283,6 +283,27 @@ jobs:
       # there; without this gate the status table goes stale again.
       - name: STATUS.md drift guard
         run: pnpm run check:status
+
+  format:
+    # oxfmt is the single formatter; `--check` blocks a PR that drifts from the
+    # committed formatting. 0.79.x is pinned: 0.80+ requires AVX2 and SIGILLs on
+    # non-AVX2 dev hosts.
+    name: Format (oxfmt — check)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: 'pnpm'
+      - name: Install dependencies (lockfile enforced)
+        run: pnpm install --frozen-lockfile --reporter=append-only
+        env:
+          PUPPETEER_SKIP_DOWNLOAD: 'true'
+      - name: Format check
+        run: pnpm run format:check
 
   alerts:
     # Alert DRILL (gate): a Prometheus rule must be proven able to FIRE, not just to
@@ -588,7 +609,7 @@ jobs:
       # this spec. This step starts its own stack (API 4100 + Vite 5273, P-256 keys made
       # at config load) and proves the search leaves through the relay as an envelope —
       # not through /api/users/search.
-      - name: Run E2E OHTTP (gateway nyata, port terpisah)
+      - name: Run E2E OHTTP (real gateway, separate port)
         working-directory: web
         env:
           VITE_FORCE_WSS: '1'
@@ -617,7 +638,7 @@ jobs:
       # 127.0.0.1:9464 in this very process (Postgres/Redis are already up in this job).
       # It rejects a metric name that is emitted but not declared — a typo means the
       # rule never fires, with no error at all.
-      - name: Start API & drill alert terhadap exporter nyata
+      - name: Start API & drill alert against the real exporter
         working-directory: server
         run: |
           npx tsx src/index.ts > /tmp/nyx-api.live.log 2>&1 &
@@ -821,7 +842,7 @@ jobs:
           echo "VITE_TRANSPORT_CERT_HASH=$CERT_HASH" >> "$GITHUB_ENV"
           echo "VITE_TRANSPORT_URL=http://127.0.0.1:33333" >> "$GITHUB_ENV"
           cat /tmp/sidecar.log
-      - name: Run E2E WebTransport (transport/chat/burner + call nyata)
+      - name: Run E2E WebTransport (transport/chat/burner + real call)
         working-directory: web
         env:
           # See the note in the `e2e` job.

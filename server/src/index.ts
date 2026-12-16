@@ -29,7 +29,7 @@ async function main() {
     ABUSE_GUARD_ENABLED,
     ATTESTATION_ROOTS_EXPIRED_CERTS,
     ATTESTATION_ROOTS_NEXT_UPDATE,
-    setGauge,
+    setGauge
   } = await import('./utils/metrics.js')
   const { abuseGuardStates, startupWarnings } = await import('./utils/startupSignals.js')
   for (const state of abuseGuardStates(process.env)) {
@@ -40,9 +40,8 @@ async function main() {
   }
 
   // Stale attestation roots only show up when a new device gets rejected.
-  const { attestationRootsWarnings, readAttestationRootsHealth } = await import(
-    './utils/attestationRootsHealth.js'
-  )
+  const { attestationRootsWarnings, readAttestationRootsHealth } =
+    await import('./utils/attestationRootsHealth.js')
   const rootsHealth = readAttestationRootsHealth(process.env)
   if (rootsHealth) {
     setGauge(ATTESTATION_ROOTS_EXPIRED_CERTS, rootsHealth.expired.length)

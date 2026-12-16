@@ -109,7 +109,7 @@ test('account deleted → cloud backup objects are also deleted (before the user
   assert.match(
     ledger,
     /deriveBackupObjectKey\(env\.backupKeySecret, userId\)/,
-    'the helper must derive the account\'s backup object keys'
+    "the helper must derive the account's backup object keys"
   )
   assert.match(
     ledger,
@@ -119,7 +119,11 @@ test('account deleted → cloud backup objects are also deleted (before the user
 
   const cleanupIndex = users.indexOf('await purgeUserCloudObjects(')
   const deleteUserIndex = users.search(/\.user\.delete\(\{ where: \{ id: userId \} \}\)/)
-  assert.match(users, /\.user\.delete\(\{ where: \{ id: userId \} \}\)/, 'user row is still deleted')
+  assert.match(
+    users,
+    /\.user\.delete\(\{ where: \{ id: userId \} \}\)/,
+    'user row is still deleted'
+  )
   assert.ok(cleanupIndex >= 0 && deleteUserIndex >= 0, 'both steps must exist')
   assert.ok(cleanupIndex < deleteUserIndex, 'delete the backup before the user row is deleted')
 

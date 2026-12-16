@@ -52,7 +52,7 @@ describe('runExclusive (localStorage fallback)', () => {
     expect(localStorage.getItem('nyx_refresh_lock')).toBeNull()
   })
 
-  it('only releases its own lock (does not delete another tab\'s)', async () => {
+  it("only releases its own lock (does not delete another tab's)", async () => {
     let valueDuringFn: string | null = null
     await runExclusive(async () => {
       localStorage.setItem('nyx_refresh_lock', `tab-lain|${Date.now()}`)

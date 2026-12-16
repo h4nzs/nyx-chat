@@ -1,199 +1,208 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import type { Conversation } from '@nyx/shared';
-import { getApiBaseUrl } from '@lib/api';
-import { CLIENT_VERSION_HEADER, CLIENT_VERSION_VALUE } from '@lib/clientVersion';
-import { ohttpFetch, ohttpServerAvailable } from '@lib/ohttpClient';
+import type { Conversation } from '@nyx/shared'
+import { getApiBaseUrl } from '@lib/api'
+import { CLIENT_VERSION_HEADER, CLIENT_VERSION_VALUE } from '@lib/clientVersion'
+import { ohttpFetch, ohttpServerAvailable } from '@lib/ohttpClient'
 import {
   consumePrivacyPassProof,
   dropPrivacyPassTokens,
   ensurePrivacyPassProof,
-  takePrivacyPassProof,
-} from '@lib/privacyPass';
+  takePrivacyPassProof
+} from '@lib/privacyPass'
 
 export interface GroupSyncMembership {
-  index: number;
-  status: 'ok' | 'refresh' | 'stale';
-  conversationId: string;
-  epoch: number;
-  expiresAt: string;
+  index: number
+  status: 'ok' | 'refresh' | 'stale'
+  conversationId: string
+  epoch: number
+  expiresAt: string
 }
 
 export interface GroupSyncResponse {
-  conversations: Conversation[];
-  memberships: GroupSyncMembership[];
-  unknown?: number;
-  truncated?: boolean;
+  conversations: Conversation[]
+  memberships: GroupSyncMembership[]
+  unknown?: number
+  truncated?: boolean
 }
 
-export const MAX_SYNC_TOKENS = 200;
+export const MAX_SYNC_TOKENS = 200
 
-let nextBatchCursor = 0;
+let nextBatchCursor = 0
 
-function warnIfTruncated (response: GroupSyncResponse): void {
+function warnIfTruncated(response: GroupSyncResponse): void {
   if (response.truncated) {
-    console.warn('[GroupSync] Some tokens are not synced yet; the failed batch goes first on the next sync.');
+    console.warn(
+      '[GroupSync] Some tokens are not synced yet; the failed batch goes first on the next sync.'
+    )
   }
 }
 
 export interface GroupSyncOptions {
-  conversationId?: string;
+  conversationId?: string
 }
 
-function parseSyncBody (bytes: Uint8Array): GroupSyncResponse {
-  return JSON.parse(new TextDecoder().decode(bytes)) as GroupSyncResponse;
+function parseSyncBody(bytes: Uint8Array): GroupSyncResponse {
+  return JSON.parse(new TextDecoder().decode(bytes)) as GroupSyncResponse
 }
 
-async function anonymousPost<T> (path: string, body: string): Promise<T> {
+async function anonymousPost<T>(path: string, body: string): Promise<T> {
   const response = await fetch(`${getApiBaseUrl()}${path}`, {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
-      [CLIENT_VERSION_HEADER]: CLIENT_VERSION_VALUE,
+      [CLIENT_VERSION_HEADER]: CLIENT_VERSION_VALUE
     },
     body,
     credentials: 'omit',
-    signal: AbortSignal.timeout(30_000),
-  });
-  const text = await response.text();
-  let parsed: unknown = null;
+    signal: AbortSignal.timeout(30_000)
+  })
+  const text = await response.text()
+  let parsed: unknown = null
   try {
-    parsed = text ? JSON.parse(text) : null;
+    parsed = text ? JSON.parse(text) : null
   } catch {
-    parsed = null;
+    parsed = null
   }
   if (!response.ok) {
-    const message = (parsed as { error?: string } | null)?.error;
-    throw new Error(message ?? `HTTP ${response.status}`);
+    const message = (parsed as { error?: string } | null)?.error
+    throw new Error(message ?? `HTTP ${response.status}`)
   }
-  return parsed as T;
+  return parsed as T
 }
 
-async function refreshDueMemberships (tokens: string[], memberships: GroupSyncMembership[]): Promise<void> {
-  const due = memberships.filter((membership) =>
-    membership.status === 'refresh' && typeof tokens[membership.index] === 'string'
-  );
-  await Promise.all(due.map(async (membership) => {
-    const token = tokens[membership.index]!;
-    await anonymousPost('/api/groups/token/refresh', JSON.stringify({ token })).catch((error) => {
-      console.warn('[GroupSync] Member token refresh failed:', error);
-    });
-  }));
+async function refreshDueMemberships(
+  tokens: string[],
+  memberships: GroupSyncMembership[]
+): Promise<void> {
+  const due = memberships.filter(
+    (membership) => membership.status === 'refresh' && typeof tokens[membership.index] === 'string'
+  )
+  await Promise.all(
+    due.map(async (membership) => {
+      const token = tokens[membership.index]!
+      await anonymousPost('/api/groups/token/refresh', JSON.stringify({ token })).catch((error) => {
+        console.warn('[GroupSync] Member token refresh failed:', error)
+      })
+    })
+  )
 }
 
-function isProofRequired (error: unknown): boolean {
-  return error instanceof Error && error.message.includes('PP_PROOF_REQUIRED');
+function isProofRequired(error: unknown): boolean {
+  return error instanceof Error && error.message.includes('PP_PROOF_REQUIRED')
 }
 
-async function syncOnce (
+async function syncOnce(
   tokens: string[],
   conversationId: string | undefined,
-  proof: string | undefined,
+  proof: string | undefined
 ): Promise<GroupSyncResponse> {
-  const body = JSON.stringify({ tokens, ...(proof ? { proofs: [proof] } : {}) });
+  const body = JSON.stringify({ tokens, ...(proof ? { proofs: [proof] } : {}) })
 
   if (await ohttpServerAvailable()) {
-    let result: Awaited<ReturnType<typeof ohttpFetch>>;
+    let result: Awaited<ReturnType<typeof ohttpFetch>>
     try {
       result = await ohttpFetch('/api/groups/sync', {
         method: 'POST',
         headers: [['content-type', 'application/json']],
         body: new TextEncoder().encode(body),
-        withToken: false,
-      });
+        withToken: false
+      })
     } catch (error) {
-      console.warn('[OHTTP] Sync failed inside the envelope:', error);
-      throw error;
+      console.warn('[OHTTP] Sync failed inside the envelope:', error)
+      throw error
     }
     if (result.status >= 200 && result.status < 300) {
-      if (conversationId) await consumePrivacyPassProof(conversationId, proof);
-      const parsed = parseSyncBody(result.body);
-      warnIfTruncated(parsed);
-      await refreshDueMemberships(tokens, parsed.memberships ?? []);
-      return parsed;
+      if (conversationId) await consumePrivacyPassProof(conversationId, proof)
+      const parsed = parseSyncBody(result.body)
+      warnIfTruncated(parsed)
+      await refreshDueMemberships(tokens, parsed.memberships ?? [])
+      return parsed
     }
     if (result.status === 403 && conversationId) {
-      const text = new TextDecoder().decode(result.body);
+      const text = new TextDecoder().decode(result.body)
       if (text.includes('PP_PROOF_REQUIRED')) {
-        await dropPrivacyPassTokens(conversationId);
-        throw new Error('PP_PROOF_REQUIRED');
+        await dropPrivacyPassTokens(conversationId)
+        throw new Error('PP_PROOF_REQUIRED')
       }
     }
-    console.warn(`[OHTTP] Sync answered HTTP ${result.status}`);
-    throw new Error(`GROUP_SYNC_OHTTP_${result.status}`);
+    console.warn(`[OHTTP] Sync answered HTTP ${result.status}`)
+    throw new Error(`GROUP_SYNC_OHTTP_${result.status}`)
   }
 
-  const response = await anonymousPost<GroupSyncResponse>('/api/groups/sync', body);
-  warnIfTruncated(response);
-  if (conversationId) await consumePrivacyPassProof(conversationId, proof);
-  await refreshDueMemberships(tokens, response.memberships ?? []);
-  return response;
+  const response = await anonymousPost<GroupSyncResponse>('/api/groups/sync', body)
+  warnIfTruncated(response)
+  if (conversationId) await consumePrivacyPassProof(conversationId, proof)
+  await refreshDueMemberships(tokens, response.memberships ?? [])
+  return response
 }
 
-async function syncBatch (
-  tokens: string[],
-  conversationId?: string,
-): Promise<GroupSyncResponse> {
+async function syncBatch(tokens: string[], conversationId?: string): Promise<GroupSyncResponse> {
   const proof = conversationId
     ? await takePrivacyPassProof(conversationId).catch((error) => {
-        console.warn('[PP] Privacy Pass proof is not available:', error);
-        return undefined;
+        console.warn('[PP] Privacy Pass proof is not available:', error)
+        return undefined
       })
-    : undefined;
+    : undefined
 
   try {
-    return await syncOnce(tokens, conversationId, proof);
+    return await syncOnce(tokens, conversationId, proof)
   } catch (error) {
-    if (!conversationId || !isProofRequired(error)) throw error;
+    if (!conversationId || !isProofRequired(error)) throw error
 
-    await dropPrivacyPassTokens(conversationId);
-    const fresh = await ensurePrivacyPassProof(conversationId);
-    if (!fresh) throw error;
-    return await syncOnce(tokens, conversationId, fresh);
+    await dropPrivacyPassTokens(conversationId)
+    const fresh = await ensurePrivacyPassProof(conversationId)
+    if (!fresh) throw error
+    return await syncOnce(tokens, conversationId, fresh)
   }
 }
 
-export async function syncGroupMemberships (
+export async function syncGroupMemberships(
   tokens: string[],
-  options: GroupSyncOptions = {},
+  options: GroupSyncOptions = {}
 ): Promise<GroupSyncResponse> {
-  if (tokens.length <= MAX_SYNC_TOKENS) return syncBatch(tokens, options.conversationId);
+  if (tokens.length <= MAX_SYNC_TOKENS) return syncBatch(tokens, options.conversationId)
 
-  const totalBatches = Math.ceil(tokens.length / MAX_SYNC_TOKENS);
-  const merged: GroupSyncResponse = { conversations: [], memberships: [], unknown: 0, truncated: false };
-  const seenConversations = new Set<string>();
-  let processed = 0;
-  let lastError: unknown = null;
+  const totalBatches = Math.ceil(tokens.length / MAX_SYNC_TOKENS)
+  const merged: GroupSyncResponse = {
+    conversations: [],
+    memberships: [],
+    unknown: 0,
+    truncated: false
+  }
+  const seenConversations = new Set<string>()
+  let processed = 0
+  let lastError: unknown = null
 
   for (let step = 0; step < totalBatches; step += 1) {
-    const batchIndex = (nextBatchCursor + step) % totalBatches;
-    const offset = batchIndex * MAX_SYNC_TOKENS;
-    const batch = tokens.slice(offset, offset + MAX_SYNC_TOKENS);
+    const batchIndex = (nextBatchCursor + step) % totalBatches
+    const offset = batchIndex * MAX_SYNC_TOKENS
+    const batch = tokens.slice(offset, offset + MAX_SYNC_TOKENS)
     try {
-      const response = await syncBatch(batch, options.conversationId);
+      const response = await syncBatch(batch, options.conversationId)
       for (const conversation of response.conversations ?? []) {
-        if (seenConversations.has(conversation.id)) continue;
-        seenConversations.add(conversation.id);
-        merged.conversations.push(conversation);
+        if (seenConversations.has(conversation.id)) continue
+        seenConversations.add(conversation.id)
+        merged.conversations.push(conversation)
       }
       for (const membership of response.memberships ?? []) {
-        merged.memberships.push({ ...membership, index: membership.index + offset });
+        merged.memberships.push({ ...membership, index: membership.index + offset })
       }
-      merged.unknown = (merged.unknown ?? 0) + (response.unknown ?? 0);
-      processed += 1;
+      merged.unknown = (merged.unknown ?? 0) + (response.unknown ?? 0)
+      processed += 1
     } catch (error) {
-      nextBatchCursor = batchIndex;
-      merged.truncated = true;
-      lastError = error;
-      console.warn(`[GroupSync] Batch ${batchIndex + 1}/${totalBatches} failed:`, error);
-      break;
+      nextBatchCursor = batchIndex
+      merged.truncated = true
+      lastError = error
+      console.warn(`[GroupSync] Batch ${batchIndex + 1}/${totalBatches} failed:`, error)
+      break
     }
   }
 
-  if (processed === totalBatches) nextBatchCursor = 0;
-  else if (processed === 0) throw lastError ?? new Error('Group sync failed');
-  else warnIfTruncated(merged);
-  merged.memberships.sort((a, b) => a.index - b.index);
-  return merged;
+  if (processed === totalBatches) nextBatchCursor = 0
+  else if (processed === 0) throw lastError ?? new Error('Group sync failed')
+  else warnIfTruncated(merged)
+  merged.memberships.sort((a, b) => a.index - b.index)
+  return merged
 }

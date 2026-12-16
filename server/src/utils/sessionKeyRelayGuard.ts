@@ -4,10 +4,7 @@
 // SessionKey writes are gated on proof the caller cannot write: a membership row or a tagged receipt.
 
 import { conversationScopedTag } from './atRestSecrets.js'
-import {
-  filterConversationMembers,
-  type ConversationMembershipLookup,
-} from './routingIdentity.js'
+import { filterConversationMembers, type ConversationMembershipLookup } from './routingIdentity.js'
 import type { ClientSessionKeyPayload } from './sessionKeys.js'
 
 export const MAX_RELAY_KEYS = 500
@@ -35,10 +32,12 @@ export interface SessionKeyRelayGuardDb extends ConversationMembershipLookup {
     findMany(args: {
       where: Record<string, unknown>
       select: { deviceId?: boolean; device?: { select: { userId?: boolean } } }
-    }): Promise<Array<{
-      deviceId?: string
-      device?: { userId?: string | null } | null
-    }>>
+    }): Promise<
+      Array<{
+        deviceId?: string
+        device?: { userId?: string | null } | null
+      }>
+    >
   }
 }
 
@@ -57,11 +56,18 @@ export type InitialSessionDecision =
   | { ok: false; status: number; error: string }
 
 function isBase64Standard(value: unknown, max: number): value is string {
-  return typeof value === 'string' && value.length > 0 && value.length <= max && BASE64_STANDARD.test(value)
+  return (
+    typeof value === 'string' &&
+    value.length > 0 &&
+    value.length <= max &&
+    BASE64_STANDARD.test(value)
+  )
 }
 
 function isBase64Url(value: unknown, max: number): value is string {
-  return typeof value === 'string' && value.length > 0 && value.length <= max && BASE64URL.test(value)
+  return (
+    typeof value === 'string' && value.length > 0 && value.length <= max && BASE64URL.test(value)
+  )
 }
 
 function normalizeKeys(keys: unknown): ClientSessionKeyPayload[] | { error: string } {
@@ -73,14 +79,21 @@ function normalizeKeys(keys: unknown): ClientSessionKeyPayload[] | { error: stri
   for (const raw of keys) {
     if (!raw || typeof raw !== 'object') return { error: 'invalid key entry' }
     const entry = raw as Record<string, unknown>
-    if (typeof entry.deviceId !== 'string' || entry.deviceId.length === 0 || entry.deviceId.length > MAX_DEVICE_ID) {
+    if (
+      typeof entry.deviceId !== 'string' ||
+      entry.deviceId.length === 0 ||
+      entry.deviceId.length > MAX_DEVICE_ID
+    ) {
       return { error: 'invalid deviceId' }
     }
     if (!isBase64Url(entry.encryptedKey, MAX_KEY_B64)) {
       return { error: 'invalid encryptedKey' }
     }
-    if (entry.initiatorCiphertexts !== undefined && entry.initiatorCiphertexts !== null
-        && !isBase64Url(entry.initiatorCiphertexts, MAX_KEY_B64)) {
+    if (
+      entry.initiatorCiphertexts !== undefined &&
+      entry.initiatorCiphertexts !== null &&
+      !isBase64Url(entry.initiatorCiphertexts, MAX_KEY_B64)
+    ) {
       return { error: 'invalid initiatorCiphertexts' }
     }
     if (byDevice.has(entry.deviceId)) continue
@@ -90,7 +103,7 @@ function normalizeKeys(keys: unknown): ClientSessionKeyPayload[] | { error: stri
       ...(typeof entry.initiatorCiphertexts === 'string'
         ? { initiatorCiphertexts: entry.initiatorCiphertexts }
         : {}),
-      ...(entry.isInitiator === true ? { isInitiator: true } : {}),
+      ...(entry.isInitiator === true ? { isInitiator: true } : {})
     })
   }
   return Array.from(byDevice.values())
@@ -101,19 +114,24 @@ async function provenParticipants(
   conversationId: string,
   userIds: string[]
 ): Promise<Set<string>> {
-  const wanted = Array.from(new Set(userIds.filter((id) => typeof id === 'string' && id.length > 0)))
+  const wanted = Array.from(
+    new Set(userIds.filter((id) => typeof id === 'string' && id.length > 0))
+  )
   if (wanted.length === 0) return new Set()
 
   const members = new Set(
-    await filterConversationMembers(db, conversationId, wanted, { verifiedOnly: true })
-      .catch(() => [] as string[])
+    await filterConversationMembers(db, conversationId, wanted, { verifiedOnly: true }).catch(
+      () => [] as string[]
+    )
   )
 
   // A SessionKey row written at creation is a valid bootstrap anchor; the ratchet cannot create one.
-  const bootstrapOwners = await db.sessionKey.findMany({
-    where: { conversationId, issuedByServer: true },
-    select: { device: { select: { userId: true } } },
-  }).catch(() => [] as Array<{ device?: { userId?: string | null } | null }>)
+  const bootstrapOwners = await db.sessionKey
+    .findMany({
+      where: { conversationId, issuedByServer: true },
+      select: { device: { select: { userId: true } } }
+    })
+    .catch(() => [] as Array<{ device?: { userId?: string | null } | null }>)
   for (const row of bootstrapOwners) {
     const owner = row.device?.userId
     if (typeof owner === 'string' && wanted.includes(owner)) members.add(owner)
@@ -122,15 +140,19 @@ async function provenParticipants(
   const remaining = wanted.filter((id) => !members.has(id))
   if (remaining.length === 0) return members
 
-  const receipts = await db.receiptBatch.findMany({
-    where: {
-      conversationId,
-      readerTag: { in: remaining.map((id) => conversationScopedTag(conversationId, id)) },
-    },
-    select: { readerTag: true },
-  }).catch(() => [] as Array<{ readerTag?: string }>)
+  const receipts = await db.receiptBatch
+    .findMany({
+      where: {
+        conversationId,
+        readerTag: { in: remaining.map((id) => conversationScopedTag(conversationId, id)) }
+      },
+      select: { readerTag: true }
+    })
+    .catch(() => [] as Array<{ readerTag?: string }>)
 
-  const tags = new Set(receipts.map((row) => row.readerTag).filter((tag): tag is string => typeof tag === 'string'))
+  const tags = new Set(
+    receipts.map((row) => row.readerTag).filter((tag): tag is string => typeof tag === 'string')
+  )
   for (const userId of remaining) {
     if (tags.has(conversationScopedTag(conversationId, userId))) members.add(userId)
   }
@@ -145,7 +167,9 @@ export async function authorizeInitialSessionKeys(
     initiatorCiphertextsPerDevice?: Record<string, unknown>
   }
 ): Promise<InitialSessionDecision> {
-  const allowed = new Set(input.allowedUserIds.filter((id) => typeof id === 'string' && id.length > 0))
+  const allowed = new Set(
+    input.allowedUserIds.filter((id) => typeof id === 'string' && id.length > 0)
+  )
   const entriesByDevice = new Map<string, InitialSessionEntry>()
 
   const deviceIds: string[] = []
@@ -158,16 +182,24 @@ export async function authorizeInitialSessionKeys(
     }
     const cipher = input.initiatorCiphertextsPerDevice?.[deviceId]
     if (cipher !== undefined && cipher !== null && !isBase64Standard(cipher, MAX_KEY_B64)) {
-      return { ok: false, status: 400, error: 'INVALID_INITIATOR_CIPHERTEXT: expected base64 up to 8 KB' }
+      return {
+        ok: false,
+        status: 400,
+        error: 'INVALID_INITIATOR_CIPHERTEXT: expected base64 up to 8 KB'
+      }
     }
     if (entriesByDevice.size >= MAX_INITIAL_SESSION_KEYS && !entriesByDevice.has(deviceId)) {
-      return { ok: false, status: 400, error: `too many initial keys (max ${MAX_INITIAL_SESSION_KEYS})` }
+      return {
+        ok: false,
+        status: 400,
+        error: `too many initial keys (max ${MAX_INITIAL_SESSION_KEYS})`
+      }
     }
     deviceIds.push(deviceId)
     entriesByDevice.set(deviceId, {
       deviceId,
       encryptedKey,
-      initiatorCiphertexts: typeof cipher === 'string' ? cipher : null,
+      initiatorCiphertexts: typeof cipher === 'string' ? cipher : null
     })
   }
 
@@ -175,10 +207,12 @@ export async function authorizeInitialSessionKeys(
     return { ok: false, status: 400, error: 'INITIAL_SESSION_EMPTY: no device keys provided' }
   }
 
-  const devices = await db.device.findMany({
-    where: { id: { in: deviceIds } },
-    select: { id: true, userId: true },
-  }).catch(() => [] as Array<{ id: string; userId?: string | null }>)
+  const devices = await db.device
+    .findMany({
+      where: { id: { in: deviceIds } },
+      select: { id: true, userId: true }
+    })
+    .catch(() => [] as Array<{ id: string; userId?: string | null }>)
   const ownerByDevice = new Map(devices.map((device) => [device.id, device.userId ?? null]))
 
   const entries: InitialSessionEntry[] = []
@@ -188,7 +222,11 @@ export async function authorizeInitialSessionKeys(
       return { ok: false, status: 403, error: 'SESSION_KEY_UNKNOWN_DEVICE: device not found' }
     }
     if (owner === null || !allowed.has(owner)) {
-      return { ok: false, status: 403, error: 'SESSION_KEY_FOREIGN_DEVICE: device owner is not in this conversation' }
+      return {
+        ok: false,
+        status: 403,
+        error: 'SESSION_KEY_FOREIGN_DEVICE: device owner is not in this conversation'
+      }
     }
     entries.push(entry)
   }
@@ -202,7 +240,11 @@ export async function authorizeSessionKeyRelay(
 ): Promise<RelayDecision> {
   const { conversationId, callerId } = input
   if (!conversationId) return { ok: false, status: 400, error: 'conversationId required' }
-  if (typeof input.sessionId !== 'string' || input.sessionId.length === 0 || input.sessionId.length > MAX_SESSION_ID) {
+  if (
+    typeof input.sessionId !== 'string' ||
+    input.sessionId.length === 0 ||
+    input.sessionId.length > MAX_SESSION_ID
+  ) {
     return { ok: false, status: 400, error: 'invalid sessionId' }
   }
 
@@ -213,14 +255,20 @@ export async function authorizeSessionKeyRelay(
 
   const callerProven = await provenParticipants(db, conversationId, [callerId])
   if (!callerProven.has(callerId)) {
-    return { ok: false, status: 403, error: 'SESSION_KEY_NOT_PARTICIPANT: caller has no proof of membership in this conversation' }
+    return {
+      ok: false,
+      status: 403,
+      error: 'SESSION_KEY_NOT_PARTICIPANT: caller has no proof of membership in this conversation'
+    }
   }
 
   const deviceIds = normalized.map((key) => key.deviceId)
-  const devices = await db.device.findMany({
-    where: { id: { in: deviceIds } },
-    select: { id: true, userId: true },
-  }).catch(() => [] as Array<{ id: string; userId?: string | null }>)
+  const devices = await db.device
+    .findMany({
+      where: { id: { in: deviceIds } },
+      select: { id: true, userId: true }
+    })
+    .catch(() => [] as Array<{ id: string; userId?: string | null }>)
   const ownerByDevice = new Map(devices.map((device) => [device.id, device.userId ?? null]))
 
   const unknownDevice = deviceIds.find((id) => !ownerByDevice.has(id))
@@ -229,28 +277,42 @@ export async function authorizeSessionKeyRelay(
   }
 
   // A write is a rotation for an existing device or the caller's own device, never a registration.
-  const enrolledRows = await db.sessionKey.findMany({
-    where: { conversationId, deviceId: { in: deviceIds } },
-    select: { deviceId: true },
-  }).catch(() => [] as Array<{ deviceId?: string }>)
+  const enrolledRows = await db.sessionKey
+    .findMany({
+      where: { conversationId, deviceId: { in: deviceIds } },
+      select: { deviceId: true }
+    })
+    .catch(() => [] as Array<{ deviceId?: string }>)
   const enrolled = new Set(
     enrolledRows.map((row) => row.deviceId).filter((id): id is string => typeof id === 'string')
   )
-  const notEnrolled = normalized.find((key) => ownerByDevice.get(key.deviceId) !== callerId && !enrolled.has(key.deviceId))
+  const notEnrolled = normalized.find(
+    (key) => ownerByDevice.get(key.deviceId) !== callerId && !enrolled.has(key.deviceId)
+  )
   if (notEnrolled) {
-    return { ok: false, status: 403, error: 'SESSION_KEY_NOT_ENROLLED: device was never part of this conversation' }
+    return {
+      ok: false,
+      status: 403,
+      error: 'SESSION_KEY_NOT_ENROLLED: device was never part of this conversation'
+    }
   }
 
-  const peerIds = Array.from(new Set(
-    normalized
-      .map((key) => ownerByDevice.get(key.deviceId) ?? '')
-      .filter((owner): owner is string => owner.length > 0 && owner !== callerId)
-  ))
+  const peerIds = Array.from(
+    new Set(
+      normalized
+        .map((key) => ownerByDevice.get(key.deviceId) ?? '')
+        .filter((owner): owner is string => owner.length > 0 && owner !== callerId)
+    )
+  )
   if (peerIds.length > 0) {
     const peerProven = await provenParticipants(db, conversationId, [...peerIds, callerId])
     const unprovenPeer = peerIds.find((id) => !peerProven.has(id))
     if (unprovenPeer !== undefined) {
-      return { ok: false, status: 403, error: 'SESSION_KEY_UNKNOWN_PEER: target device owner is not a proven participant' }
+      return {
+        ok: false,
+        status: 403,
+        error: 'SESSION_KEY_UNKNOWN_PEER: target device owner is not a proven participant'
+      }
     }
   }
 

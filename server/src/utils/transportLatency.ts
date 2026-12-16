@@ -3,15 +3,15 @@
 
 // Measure from event receipt to handler end; rejected paths count, throws do not.
 
-import { WSS_INGRESS_SECONDS, observeHistogram } from './metrics.js';
+import { WSS_INGRESS_SECONDS, observeHistogram } from './metrics.js'
 
 function nowMilliseconds(): number {
-  return performance.now();
+  return performance.now()
 }
 
 export async function measureWssIngress<T>(run: () => Promise<T>): Promise<T> {
-  const started = nowMilliseconds();
-  const result = await run();
-  observeHistogram(WSS_INGRESS_SECONDS, (nowMilliseconds() - started) / 1000);
-  return result;
+  const started = nowMilliseconds()
+  const result = await run()
+  observeHistogram(WSS_INGRESS_SECONDS, (nowMilliseconds() - started) / 1000)
+  return result
 }

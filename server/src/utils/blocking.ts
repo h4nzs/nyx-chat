@@ -1,25 +1,25 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { blockedUserTag, resolveRoutingUser, tagCandidates } from './routingIdentity.js';
+import { blockedUserTag, resolveRoutingUser, tagCandidates } from './routingIdentity.js'
 
 export interface MembershipAccountLookup {
   userHiddenConversation: {
     findUnique(args: {
-      where: { id: string };
-      select: { userId: true };
-    }): Promise<{ userId: string | null } | null>;
-  };
+      where: { id: string }
+      select: { userId: true }
+    }): Promise<{ userId: string | null } | null>
+  }
 }
 
 export interface BlockedUserDb {
   blockedUser: {
     findMany(args: {
-      where: Record<string, unknown>;
-      select: { blockerTag: true; blockedTag: true };
-      take?: number;
-    }): Promise<Array<{ blockerTag: string; blockedTag: string }>>;
-  };
+      where: Record<string, unknown>
+      select: { blockerTag: true; blockedTag: true }
+      take?: number
+    }): Promise<Array<{ blockerTag: string; blockedTag: string }>>
+  }
 }
 
 export async function resolveMembershipAccount(
@@ -28,9 +28,9 @@ export async function resolveMembershipAccount(
 ): Promise<string | null> {
   const row = await db.userHiddenConversation.findUnique({
     where: { id: membershipId },
-    select: { userId: true },
-  });
-  return row?.userId ? resolveRoutingUser(row.userId) : null;
+    select: { userId: true }
+  })
+  return row?.userId ? resolveRoutingUser(row.userId) : null
 }
 
 export async function blockedPairExists(
@@ -40,21 +40,21 @@ export async function blockedPairExists(
 ): Promise<boolean> {
   const candidates = Array.from(
     new Set(otherUserIds.filter((id) => typeof id === 'string' && id.length > 0 && id !== userId))
-  );
-  if (candidates.length === 0) return false;
+  )
+  if (candidates.length === 0) return false
 
-  const myTags = await tagCandidates(userId);
-  const otherTags = await Promise.all(candidates.map((id) => blockedUserTag(id)));
+  const myTags = await tagCandidates(userId)
+  const otherTags = await Promise.all(candidates.map((id) => blockedUserTag(id)))
 
   const rows = await db.blockedUser.findMany({
     where: {
       OR: [
         { blockerTag: { in: otherTags }, blockedTag: { in: myTags } },
-        { blockerTag: { in: myTags }, blockedTag: { in: otherTags } },
-      ],
+        { blockerTag: { in: myTags }, blockedTag: { in: otherTags } }
+      ]
     },
     select: { blockerTag: true, blockedTag: true },
-    take: 1,
-  });
-  return rows.length > 0;
+    take: 1
+  })
+  return rows.length > 0
 }

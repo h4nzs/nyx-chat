@@ -13,89 +13,91 @@
 //      documented, so a new one cannot slip by;
 //   5. the PIR suite and routes match `@nyx/shared` and the PIR router.
 
-import { readFileSync, readdirSync, statSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { readFileSync, readdirSync, statSync } from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const problems = [];
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const problems = []
 
-const read = (relative) => readFileSync(path.join(root, relative), 'utf8');
+const read = (relative) => readFileSync(path.join(root, relative), 'utf8')
 
-const status = read('STATUS.md');
-const lines = status.split('\n');
+const status = read('STATUS.md')
+const lines = status.split('\n')
 
 /** Lines under `## <title>` until the next heading. */
 function section(title) {
-  const start = lines.findIndex((line) => line.trim() === `## ${title}`);
+  const start = lines.findIndex((line) => line.trim() === `## ${title}`)
   if (start < 0) {
-    problems.push(`STATUS.md: section "## ${title}" is missing`);
-    return [];
+    problems.push(`STATUS.md: section "## ${title}" is missing`)
+    return []
   }
-  const out = [];
+  const out = []
   for (let index = start + 1; index < lines.length; index += 1) {
-    if (lines[index].startsWith('## ')) break;
-    out.push(lines[index]);
+    if (lines[index].startsWith('## ')) break
+    out.push(lines[index])
   }
-  return out;
+  return out
 }
 
 const bullets = (title) =>
   section(title)
     .map((line) => line.match(/^\s*-\s+(.+?)\s*$/)?.[1])
-    .filter(Boolean);
+    .filter(Boolean)
 
 // 1. Version
 const versionLine = section('Version')
   .map((line) => line.match(/^-\s+app:\s*(\S+)/))
-  .find(Boolean);
-const packageVersion = JSON.parse(read('package.json')).version;
+  .find(Boolean)
+const packageVersion = JSON.parse(read('package.json')).version
 if (!versionLine) {
-  problems.push('STATUS.md: line "- app: <version>" not found');
+  problems.push('STATUS.md: line "- app: <version>" not found')
 } else if (versionLine[1] !== packageVersion) {
-  problems.push(`STATUS.md: app version ${versionLine[1]} ≠ package.json ${packageVersion}`);
+  problems.push(`STATUS.md: app version ${versionLine[1]} ≠ package.json ${packageVersion}`)
 }
 
 // 2. Relay capabilities
-const transport = read('packages/shared/src/transport.ts');
-const clientCapabilities = new Map();
-for (const match of transport.matchAll(/^\s{2}([A-Z0-9_]+):\s*'([a-z0-9-]+)',/gm)) {
-  clientCapabilities.set(match[1], match[2]);
+const transport = read('packages/shared/src/transport.ts')
+const clientCapabilities = new Map()
+for (const match of transport.matchAll(/^\s{2}([A-Z0-9_]+):\s*'([a-z0-9-]+)',?/gm)) {
+  clientCapabilities.set(match[1], match[2])
 }
-const serverBlock = transport.match(/SERVER_CAPABILITIES: readonly string\[\]\s*=\s*\[([\s\S]*?)\];/);
+const serverBlock = transport.match(
+  /SERVER_CAPABILITIES: readonly string\[\]\s*=\s*\[([\s\S]*?)\];?/
+)
 const serverCapabilities = serverBlock
   ? [...serverBlock[1].matchAll(/CLIENT_CAPABILITIES\.([A-Z0-9_]+)/g)].map((match) => {
-      const resolved = clientCapabilities.get(match[1]);
-      if (!resolved) problems.push(`transport.ts: ${match[1]} is not in CLIENT_CAPABILITIES`);
-      return resolved;
+      const resolved = clientCapabilities.get(match[1])
+      if (!resolved) problems.push(`transport.ts: ${match[1]} is not in CLIENT_CAPABILITIES`)
+      return resolved
     })
-  : [];
+  : []
 
 if (serverCapabilities.length === 0) {
-  problems.push('packages/shared/src/transport.ts: SERVER_CAPABILITIES could not be read');
+  problems.push('packages/shared/src/transport.ts: SERVER_CAPABILITIES could not be read')
 }
-const documentedCapabilities = bullets('Relay capabilities (SERVER_CAPABILITIES)');
+const documentedCapabilities = bullets('Relay capabilities (SERVER_CAPABILITIES)')
 for (const capability of serverCapabilities) {
   if (capability && !documentedCapabilities.includes(capability)) {
-    problems.push(`STATUS.md: capability "${capability}" exists in the code but is not documented`);
+    problems.push(`STATUS.md: capability "${capability}" exists in the code but is not documented`)
   }
 }
 for (const documented of documentedCapabilities) {
   if (!serverCapabilities.includes(documented)) {
-    problems.push(`STATUS.md: capability "${documented}" is not in SERVER_CAPABILITIES`);
+    problems.push(`STATUS.md: capability "${documented}" is not in SERVER_CAPABILITIES`)
   }
 }
 
 // 3. Privacy routes
-const appSource = read('server/src/app.ts');
+const appSource = read('server/src/app.ts')
 for (const route of bullets('Privacy routes (installed in server/src/app.ts)')) {
   if (!appSource.includes(`"${route}"`) && !appSource.includes(`'${route}'`)) {
-    problems.push(`STATUS.md: route "${route}" is not mounted in server/src/app.ts`);
+    problems.push(`STATUS.md: route "${route}" is not mounted in server/src/app.ts`)
   }
 }
 
 // 4. Privacy switches
-const documentedFlags = [...status.matchAll(/^\|\s*`([A-Z0-9_]+)`\s*\|/gm)].map((match) => match[1]);
+const documentedFlags = [...status.matchAll(/^\|\s*`([A-Z0-9_]+)`\s*\|/gm)].map((match) => match[1])
 const PRIVACY_SWITCHES = [
   'PIR_ENABLED',
   'OHTTP_ENABLED',
@@ -103,70 +105,81 @@ const PRIVACY_SWITCHES = [
   'KT_V2_SERVER_URL',
   'VITE_OHTTP_ENABLED',
   'VITE_PIR_ENABLED',
-  'VITE_PIR_OPRF_ENABLED',
-];
+  'VITE_PIR_OPRF_ENABLED'
+]
 
 /** Every source file (minus tests/dist) as one string. */
 function sourceBlob(directories) {
-  const chunks = [];
+  const chunks = []
   const walk = (directory) => {
     for (const entry of readdirSync(directory)) {
-      if (entry === 'node_modules' || entry === 'dist' || entry === '__tests__' || entry === 'vendor') continue;
-      const full = path.join(directory, entry);
-      const stats = statSync(full);
-      if (stats.isDirectory()) walk(full);
+      if (
+        entry === 'node_modules' ||
+        entry === 'dist' ||
+        entry === '__tests__' ||
+        entry === 'vendor'
+      )
+        continue
+      const full = path.join(directory, entry)
+      const stats = statSync(full)
+      if (stats.isDirectory()) walk(full)
       else if (/\.(ts|tsx|mjs|js)$/.test(entry) && !/\.test\.|\.spec\./.test(entry)) {
-        chunks.push(readFileSync(full, 'utf8'));
+        chunks.push(readFileSync(full, 'utf8'))
       }
     }
-  };
-  for (const directory of directories) walk(path.join(root, directory));
-  return chunks.join('\n');
+  }
+  for (const directory of directories) walk(path.join(root, directory))
+  return chunks.join('\n')
 }
 
-const sources = sourceBlob(['server/src', 'web/src']);
+const sources = sourceBlob(['server/src', 'web/src'])
 // The read may be `process.env.X`, `import.meta.env.X`, or an injected `env` parameter
 // used by tests (`env.X`); what matters is that the property is read.
-const present = (flag) => new RegExp(`\\.${flag}\\b`).test(sources);
+const present = (flag) => new RegExp(`\\.${flag}\\b`).test(sources)
 
 for (const flag of documentedFlags) {
   if (!present(flag)) {
-    problems.push(`STATUS.md: switch "${flag}" is not used in the code (wrong name or removed)`);
+    problems.push(`STATUS.md: switch "${flag}" is not used in the code (wrong name or removed)`)
   }
 }
 for (const flag of PRIVACY_SWITCHES) {
   if (present(flag) && !documentedFlags.includes(flag)) {
-    problems.push(`STATUS.md: privacy switch "${flag}" exists in the code but is not documented`);
+    problems.push(`STATUS.md: privacy switch "${flag}" exists in the code but is not documented`)
   }
 }
 
 // 5. PIR suite and routes. The "## PIR" section may only name the suite and routes
 // that really exist: the suite comes from the `@nyx/shared` contract, the routes from
 // the PIR router.
-const pirBullets = bullets('PIR');
-const pirSuite = read('packages/shared/src/pir.ts').match(/PIR_SUITE\s*=\s*'([^']+)'/)?.[1];
+const pirBullets = bullets('PIR')
+const pirSuite = read('packages/shared/src/pir.ts').match(/PIR_SUITE\s*=\s*'([^']+)'/)?.[1]
 const documentedSuite = pirBullets
   .map((line) => line.match(/^suite:\s*`([^`]+)`$/)?.[1])
-  .find(Boolean);
+  .find(Boolean)
 if (!pirSuite || documentedSuite !== pirSuite) {
-  problems.push(`STATUS.md: PIR suite ${documentedSuite ?? '(not documented)'} ≠ code ${pirSuite ?? '(PIR_SUITE unreadable)'}`);
+  problems.push(
+    `STATUS.md: PIR suite ${documentedSuite ?? '(not documented)'} ≠ code ${pirSuite ?? '(PIR_SUITE unreadable)'}`
+  )
 }
-const pirRouter = read('server/src/routes/pir.ts');
-for (const route of pirBullets.filter((line) => line.startsWith('route:')).join(' ').matchAll(/`((?:GET|POST) [^`]+)`/g)) {
-  const smell = route[1].split(' ')[1];
+const pirRouter = read('server/src/routes/pir.ts')
+for (const route of pirBullets
+  .filter((line) => line.startsWith('route:'))
+  .join(' ')
+  .matchAll(/`((?:GET|POST) [^`]+)`/g)) {
+  const smell = route[1].split(' ')[1]
   if (!pirRouter.includes(`'${smell}'`)) {
-    problems.push(`STATUS.md: PIR route "${route[1]}" is not in server/src/routes/pir.ts`);
+    problems.push(`STATUS.md: PIR route "${route[1]}" is not in server/src/routes/pir.ts`)
   }
 }
 
 // Result
 if (problems.length > 0) {
-  console.error('❌ STATUS.md does not match the code:');
-  for (const problem of problems) console.error(`   - ${problem}`);
-  console.error('\nFix STATUS.md (or the code) in the same commit.');
-  process.exit(1);
+  console.error('❌ STATUS.md does not match the code:')
+  for (const problem of problems) console.error(`   - ${problem}`)
+  console.error('\nFix STATUS.md (or the code) in the same commit.')
+  process.exit(1)
 }
 console.log(
   `✅ STATUS.md matches: version ${packageVersion}, ${serverCapabilities.length} capabilities, ` +
     `${bullets('Privacy routes (installed in server/src/app.ts)').length} routes, ${documentedFlags.length} privacy switches.`
-);
+)

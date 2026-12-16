@@ -18,7 +18,7 @@ import {
   collectCoverArmedIds,
   _resetCoverTrafficStateForTests,
   COVER_MIN_INTERVAL_MS,
-  COVER_MAX_INTERVAL_MS,
+  COVER_MAX_INTERVAL_MS
 } from '../coverTraffic'
 
 describe('samplePoissonInterval', () => {
@@ -37,7 +37,9 @@ describe('samplePoissonInterval', () => {
 
   it('deterministic for the injected rng', () => {
     expect(samplePoissonInterval(0.5, () => 0.5)).toBe(samplePoissonInterval(0.5, () => 0.5))
-    expect(samplePoissonInterval(2, () => 0.5)).toBeLessThanOrEqual(samplePoissonInterval(0.5, () => 0.5))
+    expect(samplePoissonInterval(2, () => 0.5)).toBeLessThanOrEqual(
+      samplePoissonInterval(0.5, () => 0.5)
+    )
   })
 })
 
@@ -73,7 +75,9 @@ describe('coverShouldYield (rate-limit backoff 26.10.4)', () => {
 })
 
 describe('CoverTrafficScheduler', () => {
-  function makeScheduler(overrides: Partial<ConstructorParameters<typeof CoverTrafficScheduler>[0]> = {}) {
+  function makeScheduler(
+    overrides: Partial<ConstructorParameters<typeof CoverTrafficScheduler>[0]> = {}
+  ) {
     const sentTo: string[] = []
     const scheduler = new CoverTrafficScheduler({
       masterEnabled: true,
@@ -81,7 +85,7 @@ describe('CoverTrafficScheduler', () => {
       isVisible: () => true,
       isTransportConnected: () => true,
       onSendCover: (id) => sentTo.push(id),
-      ...overrides,
+      ...overrides
     })
     return { scheduler, sentTo }
   }
@@ -155,7 +159,7 @@ describe('[26.10.5 Q5] burner default Maximum', () => {
       maximumGroups: new Set<string>(),
       isVisible: () => true,
       isTransportConnected: () => true,
-      onSendCover: (id) => sentTo.push(id),
+      onSendCover: (id) => sentTo.push(id)
     })
     scheduler.start('burner_abc123')
     vi.advanceTimersByTime(COVER_MAX_INTERVAL_MS + 1000)
@@ -169,7 +173,7 @@ describe('[26.10.5 Q5] burner default Maximum', () => {
       maximumGroups: new Set<string>(),
       isVisible: () => true,
       isTransportConnected: () => true,
-      onSendCover: (id) => sentTo.push(id),
+      onSendCover: (id) => sentTo.push(id)
     })
     scheduler.start('burner_abc123')
     vi.advanceTimersByTime(COVER_MAX_INTERVAL_MS * 3)
@@ -179,14 +183,17 @@ describe('[26.10.5 Q5] burner default Maximum', () => {
   it('collectCoverArmedIds merges Maximum groups + all burners (dedupe)', () => {
     const armed = collectCoverArmedIds(
       ['g1', 'g2'],
-      [{ id: 'burner_a' }, { id: 'conv-x' }, { id: 'g1' }, { id: 'burner_b' }],
+      [{ id: 'burner_a' }, { id: 'conv-x' }, { id: 'g1' }, { id: 'burner_b' }]
     )
     expect(armed).toEqual(['g1', 'g2', 'burner_a', 'burner_b'])
     expect(collectCoverArmedIds(['burner_a'], [{ id: 'burner_a' }])).toEqual(['burner_a'])
   })
 
   it('collectCoverArmedIds ignores non-string ids / empty entries', () => {
-    const armed = collectCoverArmedIds([], [{ id: undefined as unknown as string }, { id: 'burner_ok' }])
+    const armed = collectCoverArmedIds(
+      [],
+      [{ id: undefined as unknown as string }, { id: 'burner_ok' }]
+    )
     expect(armed).toEqual(['burner_ok'])
   })
 
@@ -205,7 +212,7 @@ describe('[26.10.5 Q5] burner default Maximum', () => {
       maximumGroups: new Set<string>(),
       isVisible: () => true,
       isTransportConnected: () => true,
-      onSendCover: (id) => sentTo.push(id),
+      onSendCover: (id) => sentTo.push(id)
     })
     scheduler.sync(collectCoverArmedIds([], [{ id: 'burner_new' }]))
     vi.advanceTimersByTime(COVER_MAX_INTERVAL_MS + 1000)
@@ -224,7 +231,7 @@ describe('[docs/35 Fase 3] cover traffic 1:1 opt-in', () => {
       maximumGroups: new Set(['dm-conv-1']),
       isVisible: () => true,
       isTransportConnected: () => true,
-      onSendCover: (id) => sentTo.push(id),
+      onSendCover: (id) => sentTo.push(id)
     })
     scheduler.start('dm-conv-1')
     vi.advanceTimersByTime(COVER_MAX_INTERVAL_MS + 1000)
@@ -232,10 +239,18 @@ describe('[docs/35 Fase 3] cover traffic 1:1 opt-in', () => {
   })
 
   it('coverTargetAllowed: groups & burners are always allowed, a DM only after history exists', () => {
-    expect(coverTargetAllowed({ conversationId: 'conv-x', isGroup: true, hasHistory: false })).toBe(true)
-    expect(coverTargetAllowed({ conversationId: 'burner_a', isGroup: false, hasHistory: false })).toBe(true)
-    expect(coverTargetAllowed({ conversationId: 'conv-dm', isGroup: false, hasHistory: false })).toBe(false)
-    expect(coverTargetAllowed({ conversationId: 'conv-dm', isGroup: false, hasHistory: true })).toBe(true)
+    expect(coverTargetAllowed({ conversationId: 'conv-x', isGroup: true, hasHistory: false })).toBe(
+      true
+    )
+    expect(
+      coverTargetAllowed({ conversationId: 'burner_a', isGroup: false, hasHistory: false })
+    ).toBe(true)
+    expect(
+      coverTargetAllowed({ conversationId: 'conv-dm', isGroup: false, hasHistory: false })
+    ).toBe(false)
+    expect(
+      coverTargetAllowed({ conversationId: 'conv-dm', isGroup: false, hasHistory: true })
+    ).toBe(true)
   })
 })
 
@@ -282,10 +297,12 @@ describe('[docs/35 Phase 3] adaptive λ + daily budget', () => {
     const budget = new CoverBudget({
       storage: {
         getItem: (key) => storage.get(key) ?? null,
-        setItem: (key, value) => { storage.set(key, value) },
+        setItem: (key, value) => {
+          storage.set(key, value)
+        }
       },
       now: () => now,
-      dailyBytes: 16_384,
+      dailyBytes: 16_384
     })
     expect(budget.canSend('conv-a', 8192)).toBe(true)
     budget.record('conv-a', 8192)
@@ -301,10 +318,12 @@ describe('[docs/35 Phase 3] adaptive λ + daily budget', () => {
     const budget = new CoverBudget({
       storage: {
         getItem: (key) => storage.get(key) ?? null,
-        setItem: (key, value) => { storage.set(key, value) },
+        setItem: (key, value) => {
+          storage.set(key, value)
+        }
       },
       now: () => current,
-      dailyBytes: 8192,
+      dailyBytes: 8192
     })
     budget.record('conv-a', 8192)
     expect(budget.canSend('conv-a', 8192)).toBe(false)
@@ -324,7 +343,7 @@ describe('[docs/35 Phase 3] adaptive λ + daily budget', () => {
         isTransportConnected: () => true,
         onSendCover: (id) => sentTo.push(id),
         budget,
-        now: () => now,
+        now: () => now
       })
       scheduler.start('conv-budget')
       vi.advanceTimersByTime(COVER_MAX_INTERVAL_MS + 1000)

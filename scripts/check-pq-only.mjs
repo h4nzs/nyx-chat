@@ -1,21 +1,21 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { readFileSync, readdirSync, statSync, writeFileSync, existsSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import path from 'node:path';
+import { readFileSync, readdirSync, statSync, writeFileSync, existsSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import path from 'node:path'
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const repo = path.join(here, '..');
-const baselinePath = path.join(here, 'pq-only-baseline.json');
-const exceptionsPath = path.join(here, 'pq-only-exceptions.json');
+const here = path.dirname(fileURLToPath(import.meta.url))
+const repo = path.join(here, '..')
+const baselinePath = path.join(here, 'pq-only-baseline.json')
+const exceptionsPath = path.join(here, 'pq-only-exceptions.json')
 // No classic primitive is left on the crypto path, so the `hybrid-v2-identity` tier
 // is gone. The remaining tier only covers legacy code.
-const EXCEPTION_TIERS = new Set(['legacy-v1-fallback', 'tier-b']);
+const EXCEPTION_TIERS = new Set(['legacy-v1-fallback', 'tier-b'])
 
-const ROOTS = ['web/src', 'server/src', 'packages/shared/src'];
-const SKIP_DIRS = new Set(['node_modules', 'dist', '__tests__', 'target', 'vendor']);
-const SKIP_SUFFIXES = ['.test.ts', '.test.tsx', '.spec.ts', '.spec.tsx'];
+const ROOTS = ['web/src', 'server/src', 'packages/shared/src']
+const SKIP_DIRS = new Set(['node_modules', 'dist', '__tests__', 'target', 'vendor'])
+const SKIP_SUFFIXES = ['.test.ts', '.test.tsx', '.spec.ts', '.spec.tsx']
 
 const PATTERNS = [
   ['crypto_box_seal', /crypto_box_seal\(/g],
@@ -29,144 +29,146 @@ const PATTERNS = [
   ['crypto_sign_detached', /crypto_sign_detached/g],
   ['crypto_sign_verify_detached', /crypto_sign_verify_detached/g],
   ['RSABSSA', /RSABSSA/g],
-  ['ECVRF', /ECVRF|ecvrf/g],
-];
+  ['ECVRF', /ECVRF|ecvrf/g]
+]
 
 function collectFiles(relativeDir, out) {
-  const absolute = path.join(repo, relativeDir);
-  if (!existsSync(absolute)) return;
+  const absolute = path.join(repo, relativeDir)
+  if (!existsSync(absolute)) return
   for (const entry of readdirSync(absolute)) {
-    if (SKIP_DIRS.has(entry)) continue;
-    const childAbsolute = path.join(absolute, entry);
-    const childRelative = `${relativeDir}/${entry}`;
+    if (SKIP_DIRS.has(entry)) continue
+    const childAbsolute = path.join(absolute, entry)
+    const childRelative = `${relativeDir}/${entry}`
     if (statSync(childAbsolute).isDirectory()) {
-      collectFiles(childRelative, out);
-      continue;
+      collectFiles(childRelative, out)
+      continue
     }
-    if (!/\.(ts|tsx)$/.test(entry)) continue;
-    if (SKIP_SUFFIXES.some((suffix) => entry.endsWith(suffix))) continue;
-    out.push(childRelative);
+    if (!/\.(ts|tsx)$/.test(entry)) continue
+    if (SKIP_SUFFIXES.some((suffix) => entry.endsWith(suffix))) continue
+    out.push(childRelative)
   }
 }
 
 function scan() {
-  const files = [];
-  for (const root of ROOTS) collectFiles(root, files);
+  const files = []
+  for (const root of ROOTS) collectFiles(root, files)
 
-  const found = {};
+  const found = {}
   for (const relative of files) {
-    const source = readFileSync(path.join(repo, relative), 'utf8');
+    const source = readFileSync(path.join(repo, relative), 'utf8')
     for (const [name, pattern] of PATTERNS) {
-      pattern.lastIndex = 0;
-      const matches = source.match(pattern);
-      if (!matches || matches.length === 0) continue;
-      found[relative] ??= {};
-      found[relative][name] = matches.length;
+      pattern.lastIndex = 0
+      const matches = source.match(pattern)
+      if (!matches || matches.length === 0) continue
+      found[relative] ??= {}
+      found[relative][name] = matches.length
     }
   }
 
-  const sorted = {};
+  const sorted = {}
   for (const file of Object.keys(found).sort()) {
-    const symbols = {};
-    for (const name of Object.keys(found[file]).sort()) symbols[name] = found[file][name];
-    sorted[file] = symbols;
+    const symbols = {}
+    for (const name of Object.keys(found[file]).sort()) symbols[name] = found[file][name]
+    sorted[file] = symbols
   }
-  return sorted;
+  return sorted
 }
 
 function readBaseline() {
-  return JSON.parse(readFileSync(baselinePath, 'utf8'));
+  return JSON.parse(readFileSync(baselinePath, 'utf8'))
 }
 
 function readExceptions() {
-  return JSON.parse(readFileSync(exceptionsPath, 'utf8'));
+  return JSON.parse(readFileSync(exceptionsPath, 'utf8'))
 }
 
 function validateExceptions(baseline, exceptions) {
-  const problems = [];
+  const problems = []
   for (const file of Object.keys(baseline)) {
-    const entry = exceptions[file];
+    const entry = exceptions[file]
     if (!entry) {
-      problems.push(`${file}: has no entry in pq-only-exceptions.json`);
-      continue;
+      problems.push(`${file}: has no entry in pq-only-exceptions.json`)
+      continue
     }
     if (!EXCEPTION_TIERS.has(entry.tier)) {
-      problems.push(`${file}: unknown tier (${entry.tier})`);
+      problems.push(`${file}: unknown tier (${entry.tier})`)
     }
     if (!entry.rationale || entry.rationale.trim() === '') {
-      problems.push(`${file}: empty rationale`);
+      problems.push(`${file}: empty rationale`)
     }
     if (!entry.removalGate || entry.removalGate.trim() === '') {
-      problems.push(`${file}: empty removalGate`);
+      problems.push(`${file}: empty removalGate`)
     }
   }
   for (const file of Object.keys(exceptions)) {
-    if (!baseline[file]) problems.push(`${file}: stale exception entry (not in the baseline)`);
+    if (!baseline[file]) problems.push(`${file}: stale exception entry (not in the baseline)`)
   }
-  return problems;
+  return problems
 }
 
 function diff(expected, actual) {
-  const problems = [];
-  const files = new Set([...Object.keys(expected), ...Object.keys(actual)]);
+  const problems = []
+  const files = new Set([...Object.keys(expected), ...Object.keys(actual)])
   for (const file of [...files].sort()) {
-    const exp = expected[file] ?? {};
-    const act = actual[file] ?? {};
-    const symbols = new Set([...Object.keys(exp), ...Object.keys(act)]);
+    const exp = expected[file] ?? {}
+    const act = actual[file] ?? {}
+    const symbols = new Set([...Object.keys(exp), ...Object.keys(act)])
     for (const symbol of [...symbols].sort()) {
-      const before = exp[symbol] ?? 0;
-      const after = act[symbol] ?? 0;
+      const before = exp[symbol] ?? 0
+      const after = act[symbol] ?? 0
       if (after > before) {
-        problems.push(`${file}: ${symbol} ${before} -> ${after} (new classic-only)`);
+        problems.push(`${file}: ${symbol} ${before} -> ${after} (new classic-only)`)
       } else if (after < before) {
-        problems.push(`${file}: ${symbol} ${before} -> ${after} (stale baseline, run --write)`);
+        problems.push(`${file}: ${symbol} ${before} -> ${after} (stale baseline, run --write)`)
       }
     }
   }
-  return problems;
+  return problems
 }
 
-const mode = process.argv.includes('--write') ? 'write' : 'check';
-const actual = scan();
+const mode = process.argv.includes('--write') ? 'write' : 'check'
+const actual = scan()
 
 if (mode === 'write') {
-  writeFileSync(baselinePath, `${JSON.stringify(actual, null, 2)}\n`);
-  console.log(`PQ-only baseline written: ${path.relative(repo, baselinePath)} (${Object.keys(actual).length} files)`);
-  process.exit(0);
+  writeFileSync(baselinePath, `${JSON.stringify(actual, null, 2)}\n`)
+  console.log(
+    `PQ-only baseline written: ${path.relative(repo, baselinePath)} (${Object.keys(actual).length} files)`
+  )
+  process.exit(0)
 }
 
 if (!existsSync(baselinePath)) {
-  console.error('PQ-only baseline is missing. Run: node scripts/check-pq-only.mjs --write');
-  process.exit(1);
+  console.error('PQ-only baseline is missing. Run: node scripts/check-pq-only.mjs --write')
+  process.exit(1)
 }
 
-const baseline = readBaseline();
-const problems = diff(baseline, actual);
+const baseline = readBaseline()
+const problems = diff(baseline, actual)
 if (problems.length > 0) {
-  console.error('PQ-only guard failed:');
-  for (const problem of problems) console.error(`  - ${problem}`);
-  console.error('Add a replacement PQ implementation, not a new baseline without a reason.');
-  process.exit(1);
+  console.error('PQ-only guard failed:')
+  for (const problem of problems) console.error(`  - ${problem}`)
+  console.error('Add a replacement PQ implementation, not a new baseline without a reason.')
+  process.exit(1)
 }
 
 if (!existsSync(exceptionsPath)) {
-  console.error(`Exception manifest is missing: ${path.relative(repo, exceptionsPath)}`);
-  process.exit(1);
+  console.error(`Exception manifest is missing: ${path.relative(repo, exceptionsPath)}`)
+  process.exit(1)
 }
 
-const exceptions = readExceptions();
-const exceptionProblems = validateExceptions(baseline, exceptions);
+const exceptions = readExceptions()
+const exceptionProblems = validateExceptions(baseline, exceptions)
 if (exceptionProblems.length > 0) {
-  console.error('PQ-only guard failed (exception manifest):');
-  for (const problem of exceptionProblems) console.error(`  - ${problem}`);
-  process.exit(1);
+  console.error('PQ-only guard failed (exception manifest):')
+  for (const problem of exceptionProblems) console.error(`  - ${problem}`)
+  process.exit(1)
 }
 
 const tiers = Object.values(exceptions).reduce((counts, entry) => {
-  counts[entry.tier] = (counts[entry.tier] ?? 0) + 1;
-  return counts;
-}, {});
+  counts[entry.tier] = (counts[entry.tier] ?? 0) + 1
+  return counts
+}, {})
 console.log(
   `PQ-only guard passed (${Object.keys(actual).length} legacy/exception files; ` +
     `New Tier A: 0; Tier B: ${tiers['tier-b'] ?? 0}; legacy v1: ${tiers['legacy-v1-fallback'] ?? 0}).`
-);
+)

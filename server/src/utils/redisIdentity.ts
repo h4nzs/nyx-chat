@@ -7,7 +7,6 @@ import { openAtRest, pepperedIdentifier, sealAtRest } from './atRestSecrets.js'
 
 const TAG_NAMESPACE = 'redis:v1'
 
-
 export function identityTag(userId: string): string {
   return pepperedIdentifier(`${TAG_NAMESPACE}:${userId}`)
 }
@@ -29,7 +28,10 @@ export async function openIdentityMembers(members: string[]): Promise<string[]> 
   return resolved.filter((m): m is string => typeof m === 'string' && m.length > 0)
 }
 
-export async function identityMatches(stored: string | null | undefined, userId: string): Promise<boolean> {
+export async function identityMatches(
+  stored: string | null | undefined,
+  userId: string
+): Promise<boolean> {
   if (!stored) return false
   return stored === (await sealIdentity(userId))
 }

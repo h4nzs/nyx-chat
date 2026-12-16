@@ -1,46 +1,46 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { useTranslation } from 'react-i18next';
-import { FiChevronLeft, FiRefreshCw, FiShield } from 'react-icons/fi';
+import { useCallback, useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { useTranslation } from 'react-i18next'
+import { FiChevronLeft, FiRefreshCw, FiShield } from 'react-icons/fi'
 import {
   collectPrivacyStatus,
   type PrivacyEvidence,
   type PrivacyLayerId,
-  type PrivacyLayerStatus,
-} from '@lib/privacyStatus';
+  type PrivacyLayerStatus
+} from '@lib/privacyStatus'
 
 const STATE_STYLE: Record<PrivacyEvidence, string> = {
   active: 'text-green-800 dark:text-green-400 border-green-500/40 bg-green-500/10',
   configured: 'text-amber-800 dark:text-amber-400 border-amber-500/40 bg-amber-500/10',
   off: 'text-red-700 dark:text-red-400 border-red-400/40 bg-red-400/10',
-  unknown: 'text-text-secondary border-white/10 bg-bg-main',
-};
+  unknown: 'text-text-secondary border-white/10 bg-bg-main'
+}
 
 export default function PrivacyStatusPage() {
-  const { t } = useTranslation('settings');
-  const [layers, setLayers] = useState<PrivacyLayerStatus[] | null>(null);
-  const [failed, setFailed] = useState(false);
+  const { t } = useTranslation('settings')
+  const [layers, setLayers] = useState<PrivacyLayerStatus[] | null>(null)
+  const [failed, setFailed] = useState(false)
 
   const refresh = useCallback(async () => {
-    setFailed(false);
-    setLayers(null);
+    setFailed(false)
+    setLayers(null)
     try {
-      setLayers(await collectPrivacyStatus());
+      setLayers(await collectPrivacyStatus())
     } catch {
-      setFailed(true);
-      setLayers([]);
+      setFailed(true)
+      setLayers([])
     }
-  }, []);
+  }, [])
 
   useEffect(() => {
-    void refresh();
-  }, [refresh]);
+    void refresh()
+  }, [refresh])
 
-  const layerName = (id: PrivacyLayerId) => t(`privacy_status.layer_${id}`);
-  const layerDesc = (id: PrivacyLayerId) => t(`privacy_status.layer_${id}_desc`);
+  const layerName = (id: PrivacyLayerId) => t(`privacy_status.layer_${id}`)
+  const layerDesc = (id: PrivacyLayerId) => t(`privacy_status.layer_${id}_desc`)
 
   return (
     <div className="p-4 md:p-8 max-w-3xl mx-auto text-text-primary">
@@ -74,9 +74,7 @@ export default function PrivacyStatusPage() {
         <p className="text-sm text-text-secondary">{t('privacy_status.loading')}</p>
       )}
 
-      {failed && (
-        <p className="text-sm text-red-400 mb-4">{t('privacy_status.load_failed')}</p>
-      )}
+      {failed && <p className="text-sm text-red-400 mb-4">{t('privacy_status.load_failed')}</p>}
 
       <div className="space-y-3">
         {(layers ?? []).map((layer) => (
@@ -107,7 +105,7 @@ export default function PrivacyStatusPage() {
                 {layer.params.ageMs !== undefined && (
                   <span>
                     {t('privacy_status.kt_last_verified', {
-                      when: new Date(Date.now() - Number(layer.params.ageMs)).toLocaleString(),
+                      when: new Date(Date.now() - Number(layer.params.ageMs)).toLocaleString()
                     })}
                   </span>
                 )}
@@ -117,7 +115,7 @@ export default function PrivacyStatusPage() {
             {layer.id !== 'kt' && layer.params?.ageMs !== undefined && (
               <p className="text-xs text-text-secondary mt-3">
                 {t('privacy_status.last_roundtrip', {
-                  when: new Date(Date.now() - Number(layer.params.ageMs)).toLocaleString(),
+                  when: new Date(Date.now() - Number(layer.params.ageMs)).toLocaleString()
                 })}
               </p>
             )}
@@ -131,9 +129,7 @@ export default function PrivacyStatusPage() {
         ))}
       </div>
 
-      <p className="text-xs text-text-secondary mt-6 leading-relaxed">
-        {t('privacy_status.note')}
-      </p>
+      <p className="text-xs text-text-secondary mt-6 leading-relaxed">{t('privacy_status.note')}</p>
     </div>
-  );
+  )
 }
