@@ -106,6 +106,15 @@ while [[ "$(psql_svc "$OTHER_SVC" "select count(*) from ha_drill where id = 1;" 
   sleep 1
 done
 
+# Synchronous_mode only allows promoting the synchronous standby; give Patroni a
+# loop tick to select the replica as sync before stopping the leader.
+log "waiting for the synchronous standby"
+started=$(date +%s)
+while [[ "$(psql_svc "$FIRST_SVC" "select count(*) from pg_stat_replication where state = 'streaming' and sync_state = 'sync';" | tr -d '[:space:]')" != "1" ]]; do
+  (( $(date +%s) - started < DEADLINE )) || fail "the replica did not become synchronous standby"
+  sleep 1
+done
+
 log "stopping leader $FIRST_SVC (simulated host failure)"
 "${COMPOSE[@]}" stop "$FIRST_SVC" >/dev/null
 
