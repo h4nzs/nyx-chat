@@ -36,6 +36,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: main
+          fetch-depth: 0
           token: ${{ secrets.GITHUB_TOKEN }}
           persist-credentials: true
 
@@ -58,8 +59,8 @@ jobs:
             git fetch origin "$branch"
             git checkout -B "$branch" "origin/$branch"
             if ! git merge --no-edit origin/main; then
-              echo "merge conflict with main; skipping $branch"
-              git merge --abort
+              echo "merge failed for $branch; skipping"
+              git merge --abort 2>/dev/null || true
               continue
             fi
             pnpm install --lockfile-only --no-frozen-lockfile
