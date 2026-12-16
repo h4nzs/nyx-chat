@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 package main
@@ -18,38 +18,38 @@ import (
 
 var (
 	metricWritesTotal = defineCounter("nyx_kt_query_writes_total",
-		"Penulisan entri log KT di proses log, per hasil",
+		"KT log entry writes in the log process, per result",
 		"result",
 	)
 
 	metricReadsTotal = defineCounter("nyx_kt_query_reads_total",
-		"Operasi baca log KT, per operasi dan hasil",
+		"KT log read operations, per operation and result",
 		"op", "result",
 	)
 
 	metricSnapshotTotal = defineCounter("nyx_kt_query_snapshot_total",
-		"Percobaan snapshot lokal basis data log KT, per hasil",
+		"KT log database local snapshot attempts, per result",
 		"result",
 	)
 
 	metricTreeSize = defineGauge("nyx_kt_query_tree_size",
-		"Ukuran pohon log KT menurut proses log (jumlah update)",
+		"KT log tree size as reported by the log process (update count)",
 	)
 
 	metricSnapshotLastTimestamp = defineGauge("nyx_kt_query_snapshot_last_timestamp_seconds",
-		"Unix timestamp snapshot lokal terakhir yang tersimpan dan terverifikasi (tidak ada sebelum snapshot pertama)",
+		"Unix timestamp of the last stored and verified local snapshot (absent before the first snapshot)",
 	)
 
 	metricDistinguishedTimestamp = defineGauge("nyx_kt_query_distinguished_timestamp_seconds",
-		"Unix timestamp kunci distinguished yang tersimpan di log (anchor klien tanpa kontak)",
+		"Unix timestamp of the distinguished key stored in the log (contactless client anchor)",
 	)
 
 	metricUptimeSeconds = defineGauge("nyx_kt_query_uptime_seconds",
-		"Umur proses log KT dalam detik (sejak proses start)",
+		"KT log process age in seconds (since process start)",
 	)
 
 	metricMetricsRejected = defineCounter("nyx_kt_query_metrics_rejected_total",
-		"Percobaan mencatat metrik log KT dengan label tidak sah (indikasi kebocoran identitas ke metrik)",
+		"Attempts to record a KT log metric with an invalid label (indicates identity leaking into metrics)",
 		"reason",
 	)
 )
@@ -140,11 +140,11 @@ type metricDef struct {
 
 func defineMetric(name string, kind metricKind, help string, labels ...string) metricDef {
 	if !strings.HasPrefix(name, "nyx_") {
-		panic("nama metrik harus berawalan nyx_: " + name)
+		panic("metric name must start with nyx_: " + name)
 	}
 	for _, label := range labels {
 		if _, known := allowedLabelValues[label]; !known {
-			panic("nama label tanpa tabel nilai: " + label)
+			panic("label name without a value table: " + label)
 		}
 	}
 	return metricDef{name: name, kind: kind, help: help, labels: labels}
@@ -301,7 +301,7 @@ func (m *queryMetricsState) render() string {
 	return out.String()
 }
 
-var errMetricsAddrNotLoopback = errors.New("alamat metrik harus loopback (127.0.0.1 / ::1)")
+var errMetricsAddrNotLoopback = errors.New("metrics address must be loopback (127.0.0.1 / ::1)")
 
 func isLoopbackHost(host string) bool {
 	if host == "localhost" || host == "::1" {
@@ -313,12 +313,12 @@ func isLoopbackHost(host string) bool {
 
 func startQueryMetrics(ctx context.Context, addr string, metrics *queryMetricsState, logf func(string, ...any)) (net.Addr, error) {
 	if addr == "" || addr == "0" {
-		logf("metrik: dimatikan (alamat %q)", addr)
+		logf("metrics: disabled (address %q)", addr)
 		return nil, nil
 	}
 	host, _, err := net.SplitHostPort(addr)
 	if err != nil {
-		return nil, fmt.Errorf("alamat metrik %q tidak sah: %w", addr, err)
+		return nil, fmt.Errorf("metrics address %q invalid: %w", addr, err)
 	}
 	if !isLoopbackHost(host) {
 		return nil, fmt.Errorf("%w: %s", errMetricsAddrNotLoopback, addr)
@@ -326,7 +326,7 @@ func startQueryMetrics(ctx context.Context, addr string, metrics *queryMetricsSt
 
 	listener, err := net.Listen("tcp", addr)
 	if err != nil {
-		return nil, fmt.Errorf("metrik tidak bisa listen di %s: %w", addr, err)
+		return nil, fmt.Errorf("metrics cannot listen on %s: %w", addr, err)
 	}
 
 	mux := http.NewServeMux()
@@ -351,7 +351,7 @@ func startQueryMetrics(ctx context.Context, addr string, metrics *queryMetricsSt
 
 	go func() {
 		if err := server.Serve(listener); err != nil && err != http.ErrServerClosed {
-			logf("metrik berhenti: %v", err)
+			logf("metrics stopped: %v", err)
 		}
 	}()
 
@@ -362,6 +362,6 @@ func startQueryMetrics(ctx context.Context, addr string, metrics *queryMetricsSt
 		_ = server.Shutdown(shutdownCtx)
 	}()
 
-	logf("metrik: http://%s/metrics (loopback)", listener.Addr().String())
+	logf("metrics: http://%s/metrics (loopback)", listener.Addr().String())
 	return listener.Addr(), nil
 }

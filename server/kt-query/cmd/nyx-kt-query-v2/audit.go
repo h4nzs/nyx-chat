@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 package main
@@ -45,20 +45,20 @@ func (s *auditorService) TreeSize(ctx context.Context, _ *emptypb.Empty) (*pb.Tr
 	}
 	head := tree.GetTransparencyTreeHead()
 	if head == nil {
-		return nil, status.Error(codes.FailedPrecondition, "tree head hilang")
+		return nil, status.Error(codes.FailedPrecondition, "tree head missing")
 	}
 	return &pb.TreeSizeResponse{TreeSize: head.TreeSize}, nil
 }
 
 func (s *auditorService) Audit(ctx context.Context, req *pb.AuditRequest) (*pb.AuditResponse, error) {
 	if req == nil {
-		return nil, status.Error(codes.InvalidArgument, "permintaan audit kosong")
+		return nil, status.Error(codes.InvalidArgument, "empty audit request")
 	}
 	if req.Limit == 0 {
-		return nil, status.Error(codes.InvalidArgument, "limit wajib > 0")
+		return nil, status.Error(codes.InvalidArgument, "limit must be > 0")
 	}
 	if req.Limit > maxAuditLimit {
-		return nil, status.Errorf(codes.InvalidArgument, "limit melebihi batas %d", maxAuditLimit)
+		return nil, status.Errorf(codes.InvalidArgument, "limit exceeds the bound %d", maxAuditLimit)
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, status.Error(codes.DeadlineExceeded, err.Error())
@@ -81,7 +81,7 @@ func (s *auditorService) SetAuditorHead(ctx context.Context, head *tpb.AuditorTr
 		return nil, err
 	}
 	if _, ok := s.cfg.AuditorKeys[name]; !ok {
-		return nil, status.Errorf(codes.PermissionDenied, "auditor %q tidak terkonfigurasi", name)
+		return nil, status.Errorf(codes.PermissionDenied, "auditor %q is not configured", name)
 	}
 
 	s.mu.Lock()
@@ -94,26 +94,26 @@ func (s *auditorService) SetAuditorHead(ctx context.Context, head *tpb.AuditorTr
 	if err := tree.SetAuditorHead(head, name); err != nil {
 		var signatureFailed *tr.ErrAuditorSignatureVerificationFailed
 		if errors.As(err, &signatureFailed) {
-			log.Printf("[kt-query-v2] auditor %q: tanda tangan tree head DITOLAK: %v", name, err)
+			log.Printf("[kt-query-v2] auditor %q: tree head signature REJECTED: %v", name, err)
 			return nil, auditorErrorToStatus(err)
 		}
 		return nil, auditorErrorToStatus(err)
 	}
-	log.Printf("[kt-query-v2] auditor %q: tree head diterima (treeSize=%d)", name, head.GetTreeSize())
+	log.Printf("[kt-query-v2] auditor %q: tree head accepted (treeSize=%d)", name, head.GetTreeSize())
 	return &emptypb.Empty{}, nil
 }
 
 func auditorNameFromContext(ctx context.Context) (string, error) {
 	md, ok := metadata.FromIncomingContext(ctx)
 	if !ok {
-		return "", status.Error(codes.InvalidArgument, "tanpa metadata auditor")
+		return "", status.Error(codes.InvalidArgument, "without auditor metadata")
 	}
 	values := md.Get(auditorNameMetadataKey)
 	if len(values) == 0 || values[0] == "" {
-		return "", status.Errorf(codes.InvalidArgument, "header %q wajib ada", auditorNameMetadataKey)
+		return "", status.Errorf(codes.InvalidArgument, "header %q is required", auditorNameMetadataKey)
 	}
 	if len(values) > 1 {
-		return "", status.Errorf(codes.InvalidArgument, "header %q hanya boleh satu nilai", auditorNameMetadataKey)
+		return "", status.Errorf(codes.InvalidArgument, "header %q must have only one value", auditorNameMetadataKey)
 	}
 	return values[0], nil
 }

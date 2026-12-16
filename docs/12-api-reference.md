@@ -1,6 +1,6 @@
 # 12 — API Reference (complete catalog)
 
-Base URL: `https://api.nyx-app.my.id/api`. All request bodies are JSON (limit 1MB; uploads 1MB). Cookies: `at` (access, 15m) and `rt` (refresh, 30d), HttpOnly. CSRF: header `CSRF-Token` for non-GET when cookies are used. Most routes require `requireAuth` (cookie or `Authorization: Bearer`).
+Base URL: `https://api.nyx.example/api`. All request bodies are JSON (limit 1MB; uploads 1MB). Cookies: `at` (access, 15m) and `rt` (refresh, 30d), HttpOnly. CSRF: header `CSRF-Token` for non-GET when cookies are used. Most routes require `requireAuth` (cookie or `Authorization: Bearer`).
 
 Conventions: `:id` = CUID, keys are base64url, ciphertexts are opaque strings. Responses are JSON; errors use `{ "error": "..." }`.
 
@@ -50,7 +50,7 @@ The gate is **off when `MIN_CLIENT_VERSION` is unset**, and a request **without*
 | GET | `/pow/challenge` | requireAuth | PoW challenge for trust verification |
 | POST | `/pow/verify` | requireAuth | Submit PoW solution → verified tier |
 | GET | `/transport-ticket` | requireAuth | Short-lived ticket for WebTransport connect |
-| POST | `/burner` | public | Create a burner guest session (`burnerLimiter`: 30/jam per IP) |
+| POST | `/burner` | public | Create a burner guest session (`burnerLimiter`: 30/hour per IP) |
 | POST | `/ohttp-token` | requireAuth + CSRF | The 120 sec bearer token, `scope=ohttp`, is only valid for OHTTP allowlist targets; placed **in an envelope** (cookie `HttpOnly` cannot be read by JS). `404` if `OHTTP_ENABLED` is empty |
 
 ## users — `/api/users`
@@ -97,7 +97,7 @@ there is a handler that writes/reads `userId` (`docs/37` §37.3).
 | POST | `/sync` | Anonymous discovery: `{tokens[], ids?, proofs?}` → `{conversations, memberships, unknown}`. `proofs` = Privacy Pass token (one token = one sync, bound to `conversationId`). `PP_SYNC_REQUIRED=1` → 403 `PP_PROOF_REQUIRED` without valid proof. Allowlist OHTTP: `POST` (body ≤ 64 KB) |
 | POST | `/token/refresh` | `{token}` (member token) → `{expiresAt, epoch}`; 410 `TOKEN_STALE` when the era is over |
 | POST | `/:id/mailbox` | `{token, items[{kind,tag?,payload}]}` — ≤32 item, payload base64url ≤8 KB, kind ∈ `KEY_REQUEST\|KEY_ENVELOPE\|META\|COVER` → 201 `{written, epoch}` |
-| POST | `/:id/mailbox/pull` | `{token, cursor?, limit?}` → `{epoch, items, nextCursor, truncated}` (filter era + TTL 7 hari, ≤200 item) |
+| POST | `/:id/mailbox/pull` | `{token, cursor?, limit?}` → `{epoch, items, nextCursor, truncated}` (filter era + TTL 7 days, ≤200 items) |
 | GET | `/:id/epoch` | Admin capability → `{epoch, rotatedAt, createdAt, messageSeq}` — basis for PCS rotation decisions at clients (`docs/37` §37.3.6) |
 | POST | `/:id/epoch` | Admin capability → token group rotation `{token, epoch, expiresAt}`; Raw tokens are only returned to capability holders |
 | DELETE | `/:id/membership` | Revoke by token holder: delete own row (epoch **not** up) |
@@ -109,7 +109,7 @@ there is a handler that writes/reads `userId` (`docs/37` §37.3).
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/:conversationId?limit=250` | Pending store-and-forward messages (last 14 days). Auth (`requireAuth`) **plus server participant proof** (UHC row / SessionKey / receipt); non-participants → **404**, not 403, so as not to become an oracle of existence. See `docs/03` §3.7.1 (D2) |
-| POST | `/` | Send (blind relay): `{conversationId, content, sessionId?, tempId?, expiresIn?, isViewOnce?, targetRecipients? (≤500; ≤2 untuk GUEST)}`. Unknown conversation → **404** (was 500) |
+| POST | `/` | Send (blind relay): `{conversationId, content, sessionId?, tempId?, expiresIn?, isViewOnce?, targetRecipients? (≤500; ≤2 for GUEST)}`. Unknown conversation → **404** (was 500) |
 | DELETE | `/:id` | Blind delete — header `X-Delete-Token` must match `deleteSecret` (constant-time); `?r2Key=` cleans the R2 blob |
 
 ## keys — `/api/keys`

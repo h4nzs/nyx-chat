@@ -26,7 +26,7 @@ has been deleted, so the equivalent:
 | §30.2 (Signal pins) | `NOTICE` (single source of the commit pins) |
 | §30.8 WS-D (SPQR) | `33-spqr-wasm.md` |
 | §30.9 WS-E (calls/TURN) | `10-deployment-ops.md` §10.6, `12-api-reference.md` (`/api/keys/turn`) |
-| §30.11 WS-G (engineering, fuzz ≥1 jam, oracle) | `11-testing.md`, `41-quality-ci-roadmap.md` §6.3/§9.4 |
+| §30.11 WS-G (engineering, fuzz ≥1 hour, oracle) | `11-testing.md`, `41-quality-ci-roadmap.md` §6.3/§9.4 |
 | §30.12 WS-H (anti-abuse, `ABUSE_REGISTRATION_GUARD`) | `10-deployment-ops.md` env table, `docs/41` |
 | §30.10 WS-F (local storage + search) | `05-message-pipeline.md`, `42-pir-two-server-sharded.md`, `41` §6.7 |
 | §30.5 WS-A (KT) | `32-key-transparency-kt.md`, `34-key-transparency-verifier.md` |

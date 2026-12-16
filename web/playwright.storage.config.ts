@@ -1,6 +1,9 @@
-import { defineConfig, devices } from '@playwright/test';
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
 
-const WEB_PORT = 5274;
+import { defineConfig, devices } from '@playwright/test'
+
+const WEB_PORT = 5274
 
 export default defineConfig({
   testDir: './e2e',
@@ -9,13 +12,13 @@ export default defineConfig({
   reporter: [['list']],
   use: {
     baseURL: `http://localhost:${WEB_PORT}`,
-    trace: 'retain-on-failure',
+    trace: 'retain-on-failure'
   },
   projects: [
     {
       name: 'chromium',
-      use: { ...devices['Desktop Chrome'] },
-    },
+      use: { ...devices['Desktop Chrome'] }
+    }
   ],
   webServer: [
     {
@@ -26,8 +29,8 @@ export default defineConfig({
       env: {
         VITE_API_URL: '/api',
         VITE_PIR_ENABLED: '0',
-        VITE_OHTTP_ENABLED: '0',
-      },
-    },
-  ],
-});
+        VITE_OHTTP_ENABLED: '0'
+      }
+    }
+  ]
+})

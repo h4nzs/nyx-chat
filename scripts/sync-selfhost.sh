@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copyright (c) 2026 [han]. All rights reserved.
+# Copyright (c) 2026 Dehan Amada. All rights reserved.
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # Copy the ops files that originate from the repo onto the host.
@@ -49,24 +49,24 @@ for arg in "$@"; do
       exit 0
       ;;
     *)
-      echo "sync-selfhost: argumen tidak dikenal: $arg" >&2
+      echo "sync-selfhost: unknown argument: $arg" >&2
       exit 2
       ;;
   esac
 done
 
 if [[ -z "$SELFHOST_DIR" ]]; then
-  echo "sync-selfhost: SELFHOST_DIR wajib diisi (mis. $HOME/nyx-selfhost)" >&2
+  echo "sync-selfhost: SELFHOST_DIR is required (e.g. $HOME/nyx-selfhost)" >&2
   exit 2
 fi
 if [[ ! -d "$SELFHOST_DIR" ]]; then
-  echo "sync-selfhost: direktori tidak ada: $SELFHOST_DIR" >&2
+  echo "sync-selfhost: directory is missing: $SELFHOST_DIR" >&2
   exit 2
 fi
 case "$PROFILE" in
   selfhost|docker) ;;
   *)
-    echo "sync-selfhost: SELFHOST_PROFILE harus 'selfhost' atau 'docker'" >&2
+    echo "sync-selfhost: SELFHOST_PROFILE must be 'selfhost' or 'docker'" >&2
     exit 2
     ;;
 esac
@@ -105,14 +105,14 @@ transform_selfhost_nginx() {
 # missing file_sd) and every API alert loses its data.
 transform_selfhost_prometheus() {
   awk '
-    /^  # Aplikasi NYX \(Express \+ bridge \+ sweeper\)\. Tiap worker pm2 membuka$/ {
-      print "  # Aplikasi NYX (Express + bridge + sweeper). Selfhost: SATU proses di"
-      print "  # 127.0.0.1:9464 (METRICS_PORT default); VPS memakai file_sd yang ditulis"
-      print "  # scripts/metrics-targets.mjs — profil ini menggantinya dengan static target."
+    /^  # The NYX app \(Express \+ bridge \+ sweeper\)\. Each pm2 worker opens$/ {
+      print "  # NYX app (Express + bridge + sweeper). Selfhost: ONE process on"
+      print "  # 127.0.0.1:9464 (default METRICS_PORT); the VPS uses file_sd written"
+      print "  # by scripts/metrics-targets.mjs — this profile replaces it with a static target."
       next
     }
-    /^  # METRICS_PORT \+ NODE_APP_INSTANCE \* 10 \(default 9464, 9474, \.\.\.\)\. File ini dibuat$/ { next }
-    /^  # deploy dengan `scripts\/metrics-targets\.mjs` setelah pm2 start\.$/ { next }
+    /^  # METRICS_PORT \+ NODE_APP_INSTANCE \* 10 \(default 9464, 9474, \.\.\.\)\. The deploy writes$/ { next }
+    /^  # scripts\/metrics-targets\.mjs after pm2 start\.$/ { next }
     /^  - job_name: nyx-api$/ { api=1; print; next }
     api && /^    file_sd_configs:$/ {
       print "    static_configs:"
@@ -127,7 +127,7 @@ transform_selfhost_prometheus() {
   ' "$1"
 }
 
-pairs=()   # format: src|dest_rel|transform(0=tidak, 1=nginx, 2=prometheus)
+pairs=()   # format: src|dest_rel|transform(0=no, 1=nginx, 2=prometheus)
 
 if [[ "$PROFILE" == "selfhost" ]]; then
   pairs+=("$ROOT_DIR/ops/nginx/nginx.conf.in|nginx/nginx.conf|0")
@@ -184,7 +184,7 @@ for pair in "${pairs[@]}"; do
   prepare_candidate "$src" "$transform" "$candidate"
 
   if [[ ! -f "$dest" ]]; then
-    echo "MISSING  $dest_rel  (belum ada di mesin)"
+    echo "MISSING  $dest_rel  (not on the machine yet)"
     missing=$((missing + 1))
     drift=$((drift + 1))
     if [[ "$MODE" == "apply" ]]; then
@@ -200,27 +200,27 @@ for pair in "${pairs[@]}"; do
   fi
 
   drift=$((drift + 1))
-  echo "DRIFT    $dest_rel  (repo ≠ mesin)"
+  echo "DRIFT    $dest_rel  (repo ≠ machine)"
   if [[ "$MODE" == "apply" ]]; then
     install -m 0644 "$candidate" "$dest"
-    echo "         → disalin"
+    echo "         → copied"
   fi
 done
 
-echo "sync-selfhost: profile=$PROFILE, $same sama, $drift berbeda ($missing belum ada), mode=$MODE"
+echo "sync-selfhost: profile=$PROFILE, $same same, $drift different ($missing missing), mode=$MODE"
 
 if [[ "$MODE" == "check" && "$drift" -gt 0 ]]; then
-  echo "sync-selfhost: drift terdeteksi — jalankan --apply setelah meninjau diff." >&2
+  echo "sync-selfhost: drift detected — run --apply after reviewing the diff." >&2
   exit 1
 fi
 
 if [[ "$MODE" == "apply" && "$drift" -gt 0 ]]; then
-  echo "sync-selfhost: salinan diperbarui. Muat ulang yang terkena:"
+  echo "sync-selfhost: copies updated. Reload the affected units:"
   if [[ "$PROFILE" == "selfhost" ]]; then
     echo "  nginx -t -c $SELFHOST_DIR/nginx/nginx.conf && systemctl --user reload nyx-nginx"
-    echo "  systemctl --user daemon-reload   # bila unit berubah"
+    echo "  systemctl --user daemon-reload   # if units changed"
     echo "  $SELFHOST_DIR/prometheus/bin/promtool check config $SELFHOST_DIR/prometheus/conf/prometheus.yml"
-    echo "  systemctl --user reload nyx-prometheus   # bila config/aturan berubah"
+    echo "  systemctl --user reload nyx-prometheus   # if config/rules changed"
   else
     echo "  sudo nginx -t && sudo systemctl reload nginx"
     echo "  sudo systemctl daemon-reload"

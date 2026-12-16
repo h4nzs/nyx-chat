@@ -1,91 +1,91 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Link state lives in Redis sealed; pendingId is a bearer secret only the new device holds.
 
-import { randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto'
 
-export const LINK_PENDING_TTL_SECONDS = 300;
+export const LINK_PENDING_TTL_SECONDS = 300
 
-export const LINK_TOKEN_PATTERN = /^[0-9a-f]{64}$/;
+export const LINK_TOKEN_PATTERN = /^[0-9a-f]{64}$/
 
-export const linkTokenKey = (token: string) => `linking_token:${token}`;
-export const pendingLinkKey = (pendingId: string) => `link_pending:${pendingId}`;
-export const linkStateKey = (pendingId: string) => `link_state:${pendingId}`;
+export const linkTokenKey = (token: string) => `linking_token:${token}`
+export const pendingLinkKey = (pendingId: string) => `link_pending:${pendingId}`
+export const linkStateKey = (pendingId: string) => `link_state:${pendingId}`
 
 export interface LinkingStore {
-  get(key: string): Promise<string | null>;
-  setEx(key: string, ttlSeconds: number, value: string): Promise<unknown>;
-  del(...keys: string[]): Promise<unknown>;
+  get(key: string): Promise<string | null>
+  setEx(key: string, ttlSeconds: number, value: string): Promise<unknown>
+  del(...keys: string[]): Promise<unknown>
   // GETDEL: a QR token must be read and burned in one atomic step.
-  getDel(key: string): Promise<string | null>;
+  getDel(key: string): Promise<string | null>
 }
 
 export interface LinkingSealer {
-  seal(plaintext: string): Promise<string>;
-  open(sealed: string | null | undefined): Promise<string | null>;
+  seal(plaintext: string): Promise<string>
+  open(sealed: string | null | undefined): Promise<string | null>
 }
 
 export interface LinkTokenOwner {
-  userId: string;
-  deviceId: string;
+  userId: string
+  deviceId: string
 }
 
 export interface PendingDeviceLink {
-  userId: string;
-  requestDeviceId: string;
-  deviceName?: string;
-  pqPublicKey: string;
-  signingKeyV2: string;
-  encryptedPrivateKey: string;
+  userId: string
+  requestDeviceId: string
+  deviceName?: string
+  pqPublicKey: string
+  signingKeyV2: string
+  encryptedPrivateKey: string
   // Device binding is captured at claim, not approve, or the new device would bind the old fingerprint.
-  fingerprint?: string;
-  installationTag?: string | null;
+  fingerprint?: string
+  installationTag?: string | null
   // The server only relays the QR MAC; the old device verifies it.
-  linkTag: string;
+  linkTag: string
 }
 
 export interface ApprovedDeviceLink {
-  pending: PendingDeviceLink;
-  deviceId: string;
+  pending: PendingDeviceLink
+  deviceId: string
 }
 
-export type LinkState = 'pending' | 'approved' | 'expired';
+export type LinkState = 'pending' | 'approved' | 'expired'
 
-const STATE_APPROVED_PREFIX = 'approved:';
+const STATE_APPROVED_PREFIX = 'approved:'
 
 function parseObject(raw: string | null): Record<string, unknown> | null {
-  if (!raw) return null;
+  if (!raw) return null
   try {
-    const parsed = JSON.parse(raw) as unknown;
+    const parsed = JSON.parse(raw) as unknown
     return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
       ? (parsed as Record<string, unknown>)
-      : null;
+      : null
   } catch {
-    return null;
+    return null
   }
 }
 
 function nonEmptyString(value: unknown): string | null {
-  return typeof value === 'string' && value.length > 0 ? value : null;
+  return typeof value === 'string' && value.length > 0 ? value : null
 }
 
 function parseTokenOwner(raw: string | null): LinkTokenOwner | null {
-  const obj = parseObject(raw);
-  const userId = nonEmptyString(obj?.userId);
-  const deviceId = nonEmptyString(obj?.deviceId) ?? '';
-  return userId ? { userId, deviceId } : null;
+  const obj = parseObject(raw)
+  const userId = nonEmptyString(obj?.userId)
+  const deviceId = nonEmptyString(obj?.deviceId) ?? ''
+  return userId ? { userId, deviceId } : null
 }
 
 function parsePending(raw: string | null): PendingDeviceLink | null {
-  const obj = parseObject(raw);
-  if (!obj) return null;
-  const userId = nonEmptyString(obj.userId);
-  const pqPublicKey = nonEmptyString(obj.pqPublicKey);
-  const signingKeyV2 = nonEmptyString(obj.signingKeyV2);
-  const encryptedPrivateKey = nonEmptyString(obj.encryptedPrivateKey);
-  const linkTag = nonEmptyString(obj.linkTag);
-  if (!userId || !pqPublicKey || !signingKeyV2 || !encryptedPrivateKey || !linkTag) return null;
+  const obj = parseObject(raw)
+  if (!obj) return null
+  const userId = nonEmptyString(obj.userId)
+  const pqPublicKey = nonEmptyString(obj.pqPublicKey)
+  const signingKeyV2 = nonEmptyString(obj.signingKeyV2)
+  const encryptedPrivateKey = nonEmptyString(obj.encryptedPrivateKey)
+  const linkTag = nonEmptyString(obj.linkTag)
+  if (!userId || !pqPublicKey || !signingKeyV2 || !encryptedPrivateKey || !linkTag) return null
   return {
     userId,
     requestDeviceId: nonEmptyString(obj.requestDeviceId) ?? '',
@@ -95,8 +95,8 @@ function parsePending(raw: string | null): PendingDeviceLink | null {
     encryptedPrivateKey,
     fingerprint: nonEmptyString(obj.fingerprint) ?? undefined,
     installationTag: nonEmptyString(obj.installationTag) ?? null,
-    linkTag,
-  };
+    linkTag
+  }
 }
 
 export async function readLinkToken(
@@ -104,10 +104,10 @@ export async function readLinkToken(
   sealer: LinkingSealer,
   token: string
 ): Promise<LinkTokenOwner | null> {
-  if (!LINK_TOKEN_PATTERN.test(token)) return null;
-  const sealed = await store.get(linkTokenKey(token));
-  if (!sealed) return null;
-  return parseTokenOwner(await sealer.open(sealed));
+  if (!LINK_TOKEN_PATTERN.test(token)) return null
+  const sealed = await store.get(linkTokenKey(token))
+  if (!sealed) return null
+  return parseTokenOwner(await sealer.open(sealed))
 }
 
 export async function consumeLinkToken(
@@ -115,10 +115,10 @@ export async function consumeLinkToken(
   sealer: LinkingSealer,
   token: string
 ): Promise<LinkTokenOwner | null> {
-  if (!LINK_TOKEN_PATTERN.test(token)) return null;
-  const sealed = await store.getDel(linkTokenKey(token));
-  if (!sealed) return null;
-  return parseTokenOwner(await sealer.open(sealed));
+  if (!LINK_TOKEN_PATTERN.test(token)) return null
+  const sealed = await store.getDel(linkTokenKey(token))
+  if (!sealed) return null
+  return parseTokenOwner(await sealer.open(sealed))
 }
 
 export async function createPendingLink(
@@ -126,14 +126,14 @@ export async function createPendingLink(
   sealer: LinkingSealer,
   pending: PendingDeviceLink
 ): Promise<string> {
-  const pendingId = randomUUID();
+  const pendingId = randomUUID()
   await store.setEx(
     pendingLinkKey(pendingId),
     LINK_PENDING_TTL_SECONDS,
     await sealer.seal(JSON.stringify(pending))
-  );
-  await store.setEx(linkStateKey(pendingId), LINK_PENDING_TTL_SECONDS, 'pending');
-  return pendingId;
+  )
+  await store.setEx(linkStateKey(pendingId), LINK_PENDING_TTL_SECONDS, 'pending')
+  return pendingId
 }
 
 export async function readPendingLink(
@@ -141,26 +141,26 @@ export async function readPendingLink(
   sealer: LinkingSealer,
   pendingId: string
 ): Promise<PendingDeviceLink | null> {
-  const sealed = await store.get(pendingLinkKey(pendingId));
-  if (!sealed) return null;
-  return parsePending(await sealer.open(sealed));
+  const sealed = await store.get(pendingLinkKey(pendingId))
+  if (!sealed) return null
+  return parsePending(await sealer.open(sealed))
 }
 
 export async function getApprovedDeviceId(
   store: LinkingStore,
   pendingId: string
 ): Promise<string | null> {
-  const state = await store.get(linkStateKey(pendingId));
-  if (!state || !state.startsWith(STATE_APPROVED_PREFIX)) return null;
-  const deviceId = state.slice(STATE_APPROVED_PREFIX.length);
-  return deviceId.length > 0 ? deviceId : null;
+  const state = await store.get(linkStateKey(pendingId))
+  if (!state || !state.startsWith(STATE_APPROVED_PREFIX)) return null
+  const deviceId = state.slice(STATE_APPROVED_PREFIX.length)
+  return deviceId.length > 0 ? deviceId : null
 }
 
 export async function getLinkState(store: LinkingStore, pendingId: string): Promise<LinkState> {
-  const state = await store.get(linkStateKey(pendingId));
-  if (!state) return 'expired';
-  if (state.startsWith(STATE_APPROVED_PREFIX)) return 'approved';
-  return (await store.get(pendingLinkKey(pendingId))) ? 'pending' : 'expired';
+  const state = await store.get(linkStateKey(pendingId))
+  if (!state) return 'expired'
+  if (state.startsWith(STATE_APPROVED_PREFIX)) return 'approved'
+  return (await store.get(pendingLinkKey(pendingId))) ? 'pending' : 'expired'
 }
 
 // Approve twice must not create a second device.
@@ -171,19 +171,19 @@ export async function approvePendingLink(
   approverUserId: string,
   deviceId: string
 ): Promise<ApprovedDeviceLink | null> {
-  const pending = await readPendingLink(store, sealer, pendingId);
-  if (!pending || pending.userId !== approverUserId) return null;
-  if (await getLinkState(store, pendingId) !== 'pending') return null;
+  const pending = await readPendingLink(store, sealer, pendingId)
+  if (!pending || pending.userId !== approverUserId) return null
+  if ((await getLinkState(store, pendingId)) !== 'pending') return null
   await store.setEx(
     linkStateKey(pendingId),
     LINK_PENDING_TTL_SECONDS,
     `${STATE_APPROVED_PREFIX}${deviceId}`
-  );
-  return { pending, deviceId };
+  )
+  return { pending, deviceId }
 }
 
 export async function denyPendingLink(store: LinkingStore, pendingId: string): Promise<void> {
-  await store.del(pendingLinkKey(pendingId), linkStateKey(pendingId));
+  await store.del(pendingLinkKey(pendingId), linkStateKey(pendingId))
 }
 
 export async function takeApprovedLink(
@@ -191,11 +191,11 @@ export async function takeApprovedLink(
   sealer: LinkingSealer,
   pendingId: string
 ): Promise<ApprovedDeviceLink | null> {
-  const state = await store.get(linkStateKey(pendingId));
-  if (!state || !state.startsWith(STATE_APPROVED_PREFIX)) return null;
-  const deviceId = state.slice(STATE_APPROVED_PREFIX.length);
-  const pending = await readPendingLink(store, sealer, pendingId);
-  await store.del(pendingLinkKey(pendingId), linkStateKey(pendingId));
-  if (!pending || !deviceId) return null;
-  return { pending, deviceId };
+  const state = await store.get(linkStateKey(pendingId))
+  if (!state || !state.startsWith(STATE_APPROVED_PREFIX)) return null
+  const deviceId = state.slice(STATE_APPROVED_PREFIX.length)
+  const pending = await readPendingLink(store, sealer, pendingId)
+  await store.del(pendingLinkKey(pendingId), linkStateKey(pendingId))
+  if (!pending || !deviceId) return null
+  return { pending, deviceId }
 }

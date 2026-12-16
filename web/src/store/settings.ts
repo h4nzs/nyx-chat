@@ -1,24 +1,29 @@
-import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
-import { z } from 'zod';
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { create } from 'zustand'
+import { persist } from 'zustand/middleware'
+import { z } from 'zod'
 
 interface SettingsState {
-  privacyCloak: boolean;
-  setPrivacyCloak: (val: boolean) => void;
-  coverTrafficMasterEnabled: boolean;
-  setCoverTrafficMasterEnabled: (val: boolean) => void;
-  coverTrafficMaximumGroups: string[];
-  setGroupCoverTraffic: (conversationId: string, enabled: boolean) => void;
-  ephemeralReceiptsGroups: string[];
-  setGroupEphemeralReceipts: (conversationId: string, enabled: boolean) => void;
+  privacyCloak: boolean
+  setPrivacyCloak: (val: boolean) => void
+  coverTrafficMasterEnabled: boolean
+  setCoverTrafficMasterEnabled: (val: boolean) => void
+  coverTrafficMaximumGroups: string[]
+  setGroupCoverTraffic: (conversationId: string, enabled: boolean) => void
+  ephemeralReceiptsGroups: string[]
+  setGroupEphemeralReceipts: (conversationId: string, enabled: boolean) => void
 }
 
-const SettingsSchema = z.object({
-  privacyCloak: z.boolean().optional(),
-  coverTrafficMasterEnabled: z.boolean().optional(),
-  coverTrafficMaximumGroups: z.array(z.string()).optional(),
-  ephemeralReceiptsGroups: z.array(z.string()).optional(),
-}).passthrough();
+const SettingsSchema = z
+  .object({
+    privacyCloak: z.boolean().optional(),
+    coverTrafficMasterEnabled: z.boolean().optional(),
+    coverTrafficMaximumGroups: z.array(z.string()).optional(),
+    ephemeralReceiptsGroups: z.array(z.string()).optional()
+  })
+  .passthrough()
 
 export const useSettingsStore = create<SettingsState>()(
   persist(
@@ -32,28 +37,28 @@ export const useSettingsStore = create<SettingsState>()(
         set((s) => ({
           coverTrafficMaximumGroups: enabled
             ? Array.from(new Set([...s.coverTrafficMaximumGroups, conversationId]))
-            : s.coverTrafficMaximumGroups.filter((id) => id !== conversationId),
+            : s.coverTrafficMaximumGroups.filter((id) => id !== conversationId)
         })),
       ephemeralReceiptsGroups: [],
       setGroupEphemeralReceipts: (conversationId, enabled) =>
         set((s) => ({
           ephemeralReceiptsGroups: enabled
             ? Array.from(new Set([...s.ephemeralReceiptsGroups, conversationId]))
-            : s.ephemeralReceiptsGroups.filter((id) => id !== conversationId),
-        })),
+            : s.ephemeralReceiptsGroups.filter((id) => id !== conversationId)
+        }))
     }),
-    { 
+    {
       name: 'nyx-app-settings',
       merge: (persistedState: unknown, currentState) => {
-        if (!persistedState || typeof persistedState !== 'object') return currentState;
-        const parsed = SettingsSchema.safeParse(persistedState);
+        if (!persistedState || typeof persistedState !== 'object') return currentState
+        const parsed = SettingsSchema.safeParse(persistedState)
         if (parsed.success) {
-            return { ...currentState, ...parsed.data };
+          return { ...currentState, ...parsed.data }
         } else {
-            console.warn("[Zustand Persist] Corrupted settings data in localStorage, dropping...");
-            return currentState;
+          console.warn('[Zustand Persist] Corrupted settings data in localStorage, dropping...')
+          return currentState
         }
       }
     }
   )
-);
+)

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { test } from 'node:test'
@@ -8,18 +8,18 @@ import { fileURLToPath } from 'node:url'
 
 const source = readFileSync(
   fileURLToPath(new URL('../src/routes/auth.ts', import.meta.url)),
-  'utf8',
+  'utf8'
 )
 
-test('tidak ada id guest/perangkat yang dipotong jadi 32 bit', () => {
+test('no guest/device id is truncated to 32 bits', () => {
   assert.doesNotMatch(
     source,
     /randomUUID\(\)\.substring\(\s*0\s*,\s*8\s*\)/,
-    'id guest tidak boleh dipotong ke 8 karakter hex',
+    'guest ids must not be truncated to 8 hex characters'
   )
 })
 
-test('guestId & guestDeviceId memakai UUID penuh', () => {
+test('guestId & guestDeviceId use full UUIDs', () => {
   assert.match(source, /const guestId = `guest_\$\{crypto\.randomUUID\(\)\}`/)
   assert.match(source, /const guestDeviceId = `burner_\$\{crypto\.randomUUID\(\)\}`/)
 })

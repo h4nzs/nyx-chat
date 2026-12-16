@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // One sealed tag per target serves both the block and the message-request lookup.
@@ -36,18 +36,22 @@ export async function filterDeliveryRecipients(
   db: DeliveryFilterDb,
   input: DeliveryFilterInput
 ): Promise<string[]> {
-  const candidates = Array.from(new Set(
-    input.targetUserIds.filter((id) =>
-      typeof id === 'string' && id.length > 0 && id !== input.senderUserId
+  const candidates = Array.from(
+    new Set(
+      input.targetUserIds.filter(
+        (id) => typeof id === 'string' && id.length > 0 && id !== input.senderUserId
+      )
     )
-  ))
+  )
   if (candidates.length === 0) return []
 
   const senderTags = await tagCandidates(input.senderUserId)
   const sealedToUser = new Map<string, string>()
-  await Promise.all(candidates.map(async (id) => {
-    sealedToUser.set(await blockedUserTag(id), id)
-  }))
+  await Promise.all(
+    candidates.map(async (id) => {
+      sealedToUser.set(await blockedUserTag(id), id)
+    })
+  )
   const targetTags = [...sealedToUser.keys()]
 
   const [blockRows, heldRows] = await Promise.all([
@@ -55,21 +59,21 @@ export async function filterDeliveryRecipients(
       where: {
         OR: [
           { blockerTag: { in: targetTags }, blockedTag: { in: senderTags } },
-          { blockerTag: { in: senderTags }, blockedTag: { in: targetTags } },
-        ],
+          { blockerTag: { in: senderTags }, blockedTag: { in: targetTags } }
+        ]
       },
-      select: { blockerTag: true, blockedTag: true },
+      select: { blockerTag: true, blockedTag: true }
     }),
     input.checkPendingRequests
       ? db.messageRequest.findMany({
           where: {
             conversationId: input.conversationId,
             status: { in: ['PENDING', 'DECLINED'] },
-            userId: { in: targetTags },
+            userId: { in: targetTags }
           },
-          select: { userId: true },
+          select: { userId: true }
         })
-      : Promise.resolve([]),
+      : Promise.resolve([])
   ])
 
   const dropped = new Set<string>()

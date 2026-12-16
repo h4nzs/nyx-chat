@@ -9,13 +9,13 @@ remains legal, but it's the equivalent of a tier 4-host with all the compromises
 
 | Component | Host (tier 5) | Where | Notes |
 |---|---|---|---|
-| Web app | `core` `10.44.0.1` | `https://app.nyx-app.my.id` | Static build in `/var/www/nyx-web` (nginx) |
-| API | `core` `10.44.0.1` | `https://api.nyx-app.my.id` → `localhost:4000` | pm2 `nyx-api` (cluster); The WSS gateway is only here when `WSS_GATEWAY=api` (default) |
+| Web app | `core` `10.44.0.1` | `https://app.nyx.example` | Static build in `/var/www/nyx-web` (nginx) |
+| API | `core` `10.44.0.1` | `https://api.nyx.example` → `localhost:4000` | pm2 `nyx-api` (cluster); The WSS gateway is only here when `WSS_GATEWAY=api` (default) |
 | WSS Relays | `core` `10.44.0.1` | `127.0.0.1:4001` (loopback) | pm2 `nyx-relay` (fork), same socket.io gateway; ingress `/socket.io` from nginx/cloudflared; class I, so **not** in `edge`; `WSS_GATEWAY=relay` move gateway here (§10.10.0) |
-| Marketing | `core` `10.44.0.1` | `https://nyx-app.my.id` | `/var/www/nyx-marketing` |
+| Marketing | `core` `10.44.0.1` | `https://nyx.example` | `/var/www/nyx-marketing` |
 | DB | `core` `10.44.0.1` | `127.0.0.1:5432/nyx_app` (user `nyx`) | Local PostgreSQL 18 (prod version of dump — `docs/28` §28.7); mandatory one host with API |
 | Redis | `core` `10.44.0.1` | `127.0.0.1:6379` (or `10.44.0.1:6379` from `edge`) | pub/sub bridge + caches; Rust client without TLS → WG + `requirepass` (§10.1.1) |
-| WebTransport | `edge` `10.44.0.2` | `https://rt.nyx-app.my.id:33333` | pm2 `nyx-sidecar` (Rust, one fork) or systemd unit; see §10.1.1 for cross-host Redis |
+| WebTransport | `edge` `10.44.0.2` | `https://rt.nyx.example:33333` | pm2 `nyx-sidecar` (Rust, one fork) or systemd unit; see §10.1.1 for cross-host Redis |
 | OHTTP Relays | `edge` `10.44.0.2` | `127.0.0.1:4100` (separate process) | unit `nyx-ohttp-relay` shipped `deploy.yml` on single-host deployment; in tier 5-host the operator installs it on `edge`, and the API gateway is on `10.44.0.1:4000` via WG (§10.1.1, §10.18) |
 | TURN (WebRTC) | `edge` `10.44.0.2` | coturn `:3478/udp+tcp`, `:5349/tls` + relay range | **primary** for credential `/api/keys/turn`; Cloudflare TURN is backup only; the process systemd = owner ops (§10.9) |
 | Key Transparency | `kt` `10.44.0.3` | `10.44.0.3:8089` (HTTP read), `:8088` (gRPC write), `:8087` (gRPC auditor) — loopback only if one host | his Go binary `nyx-kt-query-v2` + LevelDB — **the only** owner of KT logs since v1 was retired (`docs/38`); binary + systemd unit sent `deploy.yml` (config + fixed log key owner ops, §10.15) |
@@ -52,7 +52,7 @@ Things that can easily go wrong:
 - **OHTTP Gateway.** On `edge`, set `OHTTP_GATEWAY_TARGET=http://10.44.0.1:4000/api/ohttp/gateway` **and** `OHTTP_GATEWAY_TRUSTED_HOSTS=10.44.0.1`. Without that pair the relay refuses start (non-loopback target) or fails to forward the client tag. The `core` API should listen on the WG address (`HOST=10.44.0.1`, **not** `0.0.0.0`) or relay directed to the nginx that proxies to loopback; do not open `:4000` to the internet. The fixed relay must not be in `core`.
 - **KT.** `KT_QUERY_URL=http://10.44.0.3:8089`, `KT_V2_SERVER_URL=http://10.44.0.3:8088` in `.env` `core`; `NYX_KT_V2_AUDITOR_ADDR=10.44.0.3:8087` and `NYX_KT_V2_QUERY_URL=http://10.44.0.3:8089` in the auditor unit. LevelDB remains owned by one process; WG does not change flock rules. Add `10.44.0.3` to `ReadWritePaths`? No — the path is local; the only thing that changes is the listener address.
 - **PIR.** `PIR_SERVERS='[{"id":"a","url":"http://10.44.0.4:9470"},{"id":"b","url":"http://10.44.0.5:9471"}]'` and `PIR_ALLOW_INSECURE_HTTP=1` **only** when all URLs are WG addresses. The flag is coarse (allows any host to pass parse), so what guards against it is the firewall + "WG address only" rule. Sidecar PIR binds to WG addresses (`PIR_BIND=10.44.0.4:9470`, `PIR_ALLOW_NON_LOOPBACK_BIND=1`) and never to `0.0.0.0`.
-- **Cookie/CORS when origin is split.** Relative REST on `app.*`, relay on `api.*`: `CORS_ORIGIN` must load origin app, `COOKIE_DOMAIN` must be parent domain (`.nyx-app.my.id`), and socket still sends `handshake.auth.token` as second path (incident 2026-10-25, §10.20).
+- **Cookie/CORS when origin is split.** Relative REST on `app.*`, relay on `api.*`: `CORS_ORIGIN` must load origin app, `COOKIE_DOMAIN` must be parent domain (`.nyx.example`), and socket still sends `handshake.auth.token` as second path (incident 2026-10-25, §10.20).
 
 The per host config is generated **`scripts/mesh/gen.sh`** from two data files:
 `scripts/mesh/hosts.tsv` (WG address, public IP or `-` = behind NAT, `ListenPort`,
@@ -180,14 +180,14 @@ systemctl status nginx coturn            # reverse proxy + TURN primary (if alre
 pg_isready && redis-cli ping
 free -m                                 # RAM pressure watch
 ls /root/backups/                       # nightly pg_dumps
-curl -s 127.0.0.1:9464/metrics | head    # exporter metrik NYX (loopback, §10.12)
+curl -s 127.0.0.1:9464/metrics | head    # NYX metrics exporter (loopback, §10.12)
 curl -s 127.0.0.1:8089/healthz           # KT v2 service: {treeSize,timestamp} (§10.15)
-ls /var/lib/nyx/kt-v2-snapshots/         # arsip snapshot KT terverifikasi (§10.13)
+ls /var/lib/nyx/kt-v2-snapshots/         # verified KT snapshot archive (§10.13)
 ```
 
 ## 10.5 Post-deploy checklist
 
-1. `curl https://api.nyx-app.my.id/health` → `{"status":"ok"}`.
+1. `curl https://api.nyx.example/health` → `{"status":"ok"}`.
 2. `pm2 logs nyx-api` — no `DatabaseNotReachable` / `TlsConnectionError`; sweeper started. If it's `WSS_GATEWAY=relay`, checks `pm2 status nyx-relay`, handshakes `/socket.io` via ingress, and the API replies **404** for `/socket.io` (the gateway must not remain attached to two processes).
 3. Open the app with a **hard reload** (service worker update) — check console for `missingKey` or CSP violations.
 4. Register + send a message between two accounts.
@@ -219,7 +219,7 @@ ls /var/lib/nyx/kt-v2-snapshots/         # arsip snapshot KT terverifikasi (§10
 | `DATABASE_URL` | `postgres://nyx:<pw>@127.0.0.1:5432/nyx_app` (local PostgreSQL, plaintext — `server/src/lib/prisma.ts` adds `sslmode=require` **only** for non-local hosts) |
 | `DIRECT_URL` | (optional) URL for `prisma db push`; `prisma.config.ts` uses `DIRECT_URL \|\| DATABASE_URL` |
 | `PORT` | Express Port (default `4000`) — join mandatory env list `config.ts` |
-| `CORS_ORIGIN` | Allowed origins, separated by commas (production default `https://app.nyx-app.my.id`) |
+| `CORS_ORIGIN` | Allowed origins, separated by commas (production default `https://app.nyx.example`) |
 | `JWT_SECRET` | Token signing (≥32 chars). Production refuses to boot if empty / value `dev-secret` |
 | `CSRF_SECRET` | CSRF state secret. Empty in production → falls to `JWT_SECRET` + boot warning (weaker isolation) |
 | `NYX_AT_REST_PEPPER` | [docs/28 Tier 0] Pepper hash identifier at-rest + key seal `p1`. **Required**: `utils/atRestSecrets.ts` throws an error in production without this; leak = reversible DB dump |
@@ -292,8 +292,8 @@ no KT ports should be public.
 | Var | Purpose |
 |---|---|
 | `VITE_API_URL` | Origin REST API |
-| `VITE_TRANSPORT_URL` | Origin WebTransport (ex. `https://rt.nyx-app.my.id:33333`); empty = derived from `VITE_API_URL` **only if absolute**. With the relative `VITE_API_URL`, WebTransport is bypassed and the client directly uses WSS (§10.20) |
-| `VITE_TRANSPORT_CERT_HASH` | Sidecar certificate pin. Used when this variable is set — dev/localhost and simulation stack production build; real production leaves it blank so uses trust CA `rt.nyx-app.my.id` |
+| `VITE_TRANSPORT_URL` | Origin WebTransport (ex. `https://rt.nyx.example:33333`); empty = derived from `VITE_API_URL` **only if absolute**. With the relative `VITE_API_URL`, WebTransport is bypassed and the client directly uses WSS (§10.20) |
+| `VITE_TRANSPORT_CERT_HASH` | Sidecar certificate pin. Used when this variable is set — dev/localhost and simulation stack production build; real production leaves it blank so uses trust CA `rt.nyx.example` |
 | `VITE_TURNSTILE_SITE_KEY` | Turnstile site — the only secret that is asserted `deploy.yml` |
 | `VITE_VAPID_PUBLIC_KEY` | Web Push public key |
 | `VITE_APP_SECRET` | Client application secret (taken from CI secrets during build) |
@@ -362,14 +362,14 @@ If the VPS splits server blocks into `sites-*` includes instead of consuming thi
 ```bash
 # a) Forged XFF must no longer split rate-limit buckets:
 #    both requests must report IDENTICAL RateLimit-* reset/remaining values.
-curl -sS -D - -o /dev/null -H 'X-Forwarded-For: 1.2.3.4'       https://api.nyx-app.my.id/api/csrf-token | grep -i ratelimit
-curl -sS -D - -o /dev/null -H 'X-Forwarded-For: 5.6.7.8'       https://api.nyx-app.my.id/api/csrf-token | grep -i ratelimit
+curl -sS -D - -o /dev/null -H 'X-Forwarded-For: 1.2.3.4'       https://api.nyx.example/api/csrf-token | grep -i ratelimit
+curl -sS -D - -o /dev/null -H 'X-Forwarded-For: 5.6.7.8'       https://api.nyx.example/api/csrf-token | grep -i ratelimit
 
 # b) Disallowed origin: HTTP 200, NO access-control-allow-origin header, NOT 500.
-curl -sS -D - -o /dev/null -H 'Origin: https://evil.example'   https://api.nyx-app.my.id/health
+curl -sS -D - -o /dev/null -H 'Origin: https://evil.example'   https://api.nyx.example/health
 
 # c) /api/keys mutations are CSRF-protected now: expect 403 EBADCSRFTOKEN.
-curl -sS -D - -o /dev/null -X POST https://api.nyx-app.my.id/api/keys/prekey-bundle \
+curl -sS -D - -o /dev/null -X POST https://api.nyx.example/api/keys/prekey-bundle \
   -H 'Content-Type: application/json' -d '{"userIds":["x"]}'
 ```
 
@@ -377,9 +377,9 @@ Also re-check §10.5 items 3–5 (console free of CSP violations after hard relo
 
 ### Step 5 — L1 hardening (updated 2026-08-24, "Option A" decision)
 
-`rt.nyx-app.my.id` must stay **direct-to-origin**: Cloudflare does not proxy
+`rt.nyx.example` must stay **direct-to-origin**: Cloudflare does not proxy
 WebTransport sessions (edge terminates HTTP/3; tunnel is HTTP(S) off-ramp only),
-and Spectrum is out of budget. So `dig rt.nyx-app.my.id` keeps revealing the VPS
+and Spectrum is out of budget. So `dig rt.nyx.example` keeps revealing the VPS
 IP (`103.169.207.156`). The mitigation is to make that knowledge worthless:
 
 1. **Loopback-bind every TCP listener** so nothing answers on the public IP:
@@ -427,10 +427,10 @@ Actual prod topology (confirmed with owner): **all** web/API traffic rides a Clo
 Tunnel (`cloudflared` makes outbound-only connections; nothing listens on :80/:443 by design):
 
 ```
-CF edge ──tunnel──► nginx :3000      (app.nyx-app.my.id static, nyx-app.my.id marketing)
-CF edge ──tunnel──► Express :4000    (api.nyx-app.my.id REST — DIRECT, bypasses nginx)
-CF edge ──tunnel──► nyx-relay :4001  (api.nyx-app.my.id/socket.io — after the WSS_GATEWAY=relay cutover)
-P2P QUIC ─────────► sidecar :33333   (rt.nyx-app.my.id WebTransport)
+CF edge ──tunnel──► nginx :3000      (app.nyx.example static, nyx.example marketing)
+CF edge ──tunnel──► Express :4000    (api.nyx.example REST — DIRECT, bypasses nginx)
+CF edge ──tunnel──► nyx-relay :4001  (api.nyx.example/socket.io — after the WSS_GATEWAY=relay cutover)
+P2P QUIC ─────────► sidecar :33333   (rt.nyx.example WebTransport)
 ```
 
 Implications:
@@ -503,7 +503,7 @@ the `/socket.io` route will make that endpoint 404.
 # 1. run relay (deploy.yml already does it as pm2 `nyx-relay`)
 pm2 start server/dist/realtime/relay.js --name nyx-relay --cwd server
 # 2. move ingress /socket.io to relay. Select one:
-#    a) cloudflared (current topology): path api.nyx-app.my.id/socket.io*
+#    a) cloudflared (current topology): path api.nyx.example/socket.io*
 #       → http://127.0.0.1:4001
 #    b) nginx: move api.* to nginx, then
 #       location /socket.io/ { proxy_pass http://127.0.0.1:4001; ... }
@@ -712,7 +712,7 @@ can be dead for days without a single error anywhere:
 | `nyx_transport_rejected_frames_total{reason}` | Frames are discarded before forwarding (`chaff` = normal traffic-cover, not anomaly) |
 | `nyx_transport_relay_published_total{path}` | **Successful** frames are forwarded to `nyx:upstream` (`bidi` / `uni` / `datagram`) |
 | `nyx_transport_downstream_total{result}` | Order `nyx:downstream` (`delivered` / `no_session` / `dropped`) |
-| `nyx_transport_bytes_total{direction}` | Byte payload per arah (`in` / `out`) |
+| `nyx_transport_bytes_total{direction}` | Payload bytes per direction (`in` / `out`) |
 | `nyx_transport_active_sessions` | The WebTransport session is active when scrape |
 | `nyx_transport_uptime_seconds` | Process life (restart seen from decreasing value) |
 | `nyx_transport_ingress_seconds` (histogram) | **WebTransport** path ingress latency: from full client frame received until forwarded to Redis (`nyx:upstream`). This hop is the only part of the ingress that the sidecar has — see "Path latency" below |
@@ -767,7 +767,7 @@ prometheus --config.file=/etc/prometheus/prometheus.yml \
 #      conf/custom.ini                     → http_addr=127.0.0.1, http_port=3001, path
 #      provisioning/datasources/prometheus.yml → uid `prometheus` (MUST be the same as
 #                                                datasource.uid di JSON dashboard)
-#      provisioning/dashboards/nyx.yml     → provider folder NYX, muat ulang 60 s
+#      provisioning/dashboards/nyx.yml     → NYX provider folder, reload every 60 s
 #      dashboards/nyx-overview.json        → SALINAN ops/grafana/dashboards/
 #    Admin password + secret key cookie via GF_SECURITY_ADMIN_PASSWORD /
 #    GF_SECURITY_SECRET_KEY (EnvironmentFile 0600), not in the config file.
@@ -851,7 +851,7 @@ browser (`docs/11`), because k6 doesn't have WebTransport.
 **Drill alert (gate M1) — run before trusting any rules:**
 
 ```bash
-scripts/drill-alerts.sh                              # 4 lapis, promtool di-cache
+scripts/drill-alerts.sh                              # 4 layers, promtool cached
 METRICS_URL=http://127.0.0.1:9464/metrics scripts/drill-alerts.sh
 SKIP_LIVE=1 scripts/drill-alerts.sh                   # without a live exporter
 ```
@@ -859,7 +859,7 @@ SKIP_LIVE=1 scripts/drill-alerts.sh                   # without a live exporter
 Four layers: config + compile rules → **`promtool test rules`** (case
 on **and** not-on per rule) → metric contract (name `nyx_*` which
 referenced rules **or dashboard panels** must be **in one of the four
-sumber deklarasi**: `server/src/utils/metrics.ts`,
+declaration source**: `server/src/utils/metrics.ts`,
 `server/kt-query/cmd/nyx-kt-auditor-v2/metrics.go`,
 `server/kt-query/cmd/nyx-kt-query-v2/metrics.go`,
 `server/transport-sidecar/src/metrics.rs`) → drill coverage (mandatory new rule
@@ -928,7 +928,7 @@ security incident), head rejected (`…HeadRejected`), and two mutual pairs
 close: `…HeadStale` + `…Restarting`. The couple was born from drill 2026-10-16:
 branch "never had a tree head" on `…HeadStale` **fires 30 minutes after
 every restart** (the first head does wait for the signature beat), so
-now that branch is guarded `nyx_kt_auditor_uptime_seconds > 2 jam`; temporary
+now that branch is guarded `nyx_kt_auditor_uptime_seconds > 2 hours`; temporary
 process that keeps restarting (it's always young, so `…HeadStale` is blind)
 captured `…Restarting` via `changes(up[1h])` **or**
 `resets(nyx_kt_auditor_uptime_seconds[1h])` — second signal for restart
@@ -967,7 +967,7 @@ install -m 600 ops/alertmanager/ntfy-relay.env.example \
 # 3. Two systemd units: nyx-alertmanager (:9093) + nyx-ntfy-relay (:9095).
 #    The relay port is intentionally 9095, NOT 9094: 9094/tcp is used by Alertmanager as
 #    gossip listener HA — using 9094 makes the process fail to start
-#    (`listen tcp 0.0.0.0:9094: bind: address already in use`, terlihat 2026-10-17).
+#    (`listen tcp 0.0.0.0:9094: bind: address already in use`, seen 2026-10-17).
 #    The gossip cluster is also turned off (`--cluster.listen-address=`) because this is one
 #    instances without HA — gossip just adds ports and warnings.
 
@@ -980,7 +980,7 @@ amtool alert add alertname=NyxChannelTest severity=critical \
 ```
 
 The final step 4 is the only correct proof: the test alert must actually
-right up to the device. The relay journal records `terkirim: "1 firing: …"`
+right up to the device. The relay journal records `sent: "1 firing: …"`
 for every shipment that ntfy receives, so network failure is not possible
 disguised as "already sent".
 
@@ -1025,7 +1025,7 @@ This job doesn't show up in the daily sweeper metrics — if retention is stuck,
 symptom is a growing table `Message`. The sequence is `expiresAt` the longest
 first (NULL = row >14 days, precedence) and one run drains up to 20 pages
 × 500 lines (10,000 messages/minute); if the limit is reached, the log writes
-`Message Sweeper mencapai batas … halaman`. The continuing backlog matters
+`Message Sweeper reached the limit … pages`. The continuing backlog matters
 burst expiration > 10k/min — increase the limit, don't rely on the next run.
 
 - Endpoint response contains count per type + `errors`. **HTTP 500 if available
@@ -1040,7 +1040,7 @@ burst expiration > 10k/min — increase the limit, don't rely on the next run.
   `nyx_admin_cleanup_total{result}` (`ok`/`partial`/`error`/`forbidden`/
 `rate_limited`) — so **rejected** calls are visible, not silent.
 - Manual path for operators (private secret first, fallback `CHAT_SECRET`):
-  `curl -sS -X POST -H "x-admin-key: $ADMIN_CLEANUP_SECRET" https://api.nyx-app.my.id/api/admin/cleanup`
+  `curl -sS -X POST -H "x-admin-key: $ADMIN_CLEANUP_SECRET" https://api.nyx.example/api/admin/cleanup`
 
 **Key Transparency log snapshot.** KT logs only exist in proprietary LevelDB
 `nyx-kt-query-v2` (§10.15). Set `NYX_KT_V2_SNAPSHOT_DIR` in that service (eg.
@@ -1056,10 +1056,10 @@ burst expiration > 10k/min — increase the limit, don't rely on the next run.
    the auditor goes first (`docs/39` §39.5d). The log process writes a warning
    when it happens; the snapshot is still created (stopping it deletes it instead
    recovery path just as the risk rises).
-2. Archive `kt-snapshot-<waktu>Z.tar.gz` + `latest.json`; local archive pruned to
+2. Archive `kt-snapshot-<time>Z.tar.gz` + `latest.json`; local archive pruned to
    `NYX_KT_V2_SNAPSHOT_KEEP` (default 7).
 3. The NYX server process (`KT_SNAPSHOT_DIR` in `.env`) uploads the latest archive to R2
-every 03:30 (`kt-snapshots/<nama arsip>`, object credentials only there),
+every 03:30 (`kt-snapshots/<archive name>`, object credentials only there),
    idempotent, and deletes objects older than **30 days**.
 
 - Metric: `nyx_kt_snapshot_upload_total{result}` (alert when `error` increases)
@@ -1088,7 +1088,7 @@ any symptoms**. Two sides fix it:
   `common:security_legacy_group_key`) and new service worker **force one time
   reload** per tab per session, so old bundles don't persist silently.
 - **Server side:** client version gateway. Client sends
-  `x-nyx-client-version: <versi build>` in every REST request; when
+  `x-nyx-client-version: <build version>` in every REST request; when
   `MIN_CLIENT_VERSION` is set and the client version is smaller, the request was rejected
   **`426 CLIENT_TOO_OLD`** with the message "update app" (metric
   `nyx_client_version_rejected_total{result="too-old"}`).
@@ -1178,7 +1178,7 @@ nyx-kt-query-v2 \
   -snapshot-dir /var/lib/nyx/kt-v2-snapshots
 ```
 
-Flag/env lengkap (`-config`/`KT_V2_CONFIG_FILE`, `-read-addr`/`NYX_KT_V2_QUERY_ADDR`,
+Full flag/env list (`-config`/`KT_V2_CONFIG_FILE`, `-read-addr`/`NYX_KT_V2_QUERY_ADDR`,
 `-write-addr`/`NYX_KT_V2_WRITE_ADDR`, `-auditor-addr`/`NYX_KT_V2_AUDITOR_ADDR`,
 `-snapshot-dir`/`NYX_KT_V2_SNAPSHOT_DIR`, `NYX_KT_V2_SNAPSHOT_INTERVAL`,
 `NYX_KT_V2_SNAPSHOT_KEEP`, `-metrics-addr`/`NYX_KT_V2_METRICS_ADDR`, `-check`,
@@ -1414,7 +1414,7 @@ new. Do not clear the key ring after the line `ENC2`: value has been written
 with a new slot that can only be opened if the slot is still in `keys`; without slots
 the `openAtRest` returns `null` (visible read failure).
 
-**What doesn't change.** Blind index (`HMAC(pepper, nilai)`), installation tag,
+**What doesn't change.** Blind index (`HMAC(pepper, value)`), installation tag,
 receipt tags, and OPRF seeds still use pepper: one-way HMAC + no plaintext
 stored on the server, so it cannot be reindexed from the server side (docs/28 §R4).
 Scheduling a “pepper rotation” in the hope that the column will change is a mistake.
@@ -1437,7 +1437,7 @@ both. Now the relay can be run as its own process.
 | App relay | `server/src/ohttp/relayApp.ts` | `POST /relay` + `GET /healthz`; forward **byte** envelope, discarding entire client header |
 | User units (selfhost) | `ops/systemd/user/nyx-ohttp-relay.service` | `systemctl --user`, no root |
 | Entrypoint | `server/src/ohttp/relay.ts` | read env, validate loopback, listen; without DB/Redis/JWT |
-| Script | `pnpm --filter nyx-server run relay` | dev lokal |
+| Script | `pnpm --filter nyx-server run relay` | local dev |
 | Unit | `ops/systemd/nyx-ohttp-relay.service` + `.env.example` | VPS/pm2 (`/etc/systemd/system`) |
 
 **Turning it on.**
@@ -1498,7 +1498,7 @@ client: it only differentiates "relay called" from "direct called", and
 the client never holds `JWT_SECRET`.
 
 **[audit N9-01] Relay client tag.** The client address is only visible to the relay, so
-the relay calculates `HMAC(OHTTP_INTERNAL_TOKEN, alamat)` and sends it as
+the relay calculates `HMAC(OHTTP_INTERNAL_TOKEN, address)` and sends it as
 `x-nyx-ohttp-client-tag` with `x-nyx-ohttp-internal`. Gateway **discard**
 claim the two headers from inside the envelope then install the values from the relay, and the API
 (`utils/clientIp.ts`) uses that tag after peppering it again — which goes into Redis
@@ -1567,7 +1567,7 @@ installed `ops/nginx/nyx.conf` (after path transformation) and
 `systemctl --user enable --now nyx-ohttp-relay`. Separate env file:
 `~/nyx-selfhost/ohttp/relay.env` (do not inherit `server/.env`). Reload nginx:
 `systemctl --user reload nyx-nginx`. Don't enable it until `OHTTP_ENABLED`
-diset.
+is set.
 
 **Docker (`docker-compose.yml`).** Service `ohttp-relay` already exists: build from `./server`,
 `command: pnpm run relay`, `OHTTP_GATEWAY_TARGET=http://server:4000/api/ohttp/gateway`,
@@ -1586,7 +1586,7 @@ application log/state. In tier 5-host the relay moves to `edge` and the API rema
 also adds a connection time pattern as a signal for the operator `edge`, so
 do not put relays on hosts that store API access logs.
 
-**Bukti round-trip lokal (2026-11-29).** `pnpm --filter nyx-web run test:e2e:ohttp`
+**Local round-trip proof (2026-11-29).** `pnpm --filter nyx-web run test:e2e:ohttp`
 powering API + real OHTTP gateway/relay with P-256 and X-Wing keys
 fresh, then spec proves: `/api/ohttp/config` available, search request
 actually sent as an envelope (`content-type: message/ohttp-req`) via
@@ -1745,16 +1745,16 @@ left to die.
 ## 10.20 Cross-subdomain session cookies — realtime incident 10-2026-25
 
 **Symptom.** After logging in, the `/chat` dashboard displays a yellow banner
-`ESTABLISHING_UPLINK` continuously; console logs `WebTransport connection rejected` twice, then `wss://api.nyx-app.my.id/socket.io` **101 Switching
+`ESTABLISHING_UPLINK` continuously; console logs `WebTransport connection rejected` twice, then `wss://api.nyx.example/socket.io` **101 Switching
 Protocols** without a single follow-up error. There is no `GET /api/users/me/devices`
 nor `GET /api/conversations` after that — realtime never went up.
 
 **Cause (two layers).**
 
 1. **Host-only session cookie.** `web/src/lib/api.ts` uses relative base (`/api`),
-   so `at`/`rt` is published by `app.nyx-app.my.id`. `setAuthCookies` no
+   so `at`/`rt` is published by `app.nyx.example`. `setAuthCookies` no
    once set `Domain`, so the browser **doesn't** send it to
-   `api.nyx-app.my.id` — host used by socket.io (`resolveApiOrigin()`).
+   `api.nyx.example` — host used by socket.io (`resolveApiOrigin()`).
    The gateway then replies `44{"message":"unauthorized"}` and closes the transport.
    socket.io **doesn't** retry for middleware errors, so that's the symptom
    silently hangs, not fail-restart (verified: `connect_error`
@@ -1763,7 +1763,7 @@ nor `GET /api/conversations` after that — realtime never went up.
    `pm2 start server/dist/index.js --name nyx-api -i max` **without** NODE_ENV,
    while `pm2` didn't guess it. As a result `env.nodeEnv = 'development'`:
    cookie `at` loses `Secure`/`SameSite=None`, and `cookieOptions.domain`
-   (was `isProd ? '.nyx-app.my.id' : undefined`) is never active — proven
+   (was `isProd ? '.nyx.example' : undefined`) is never active — proven
    from `Set-Cookie` CSRF production that does not carry `Domain`.
    **Fixed 2026-10-26** (audit F-02): `deploy.yml` now runs
    `NODE_ENV=production pm2 start …`, so `Secure`/`SameSite`, CSP/HSTS
@@ -1777,7 +1777,7 @@ verify `JWT_SECRET` (≥32 characters, not `dev-secret`) and
 
 - `COOKIE_DOMAIN` (`server/src/config.ts`) — one value for the session cookie
   (`authCookieOptions()` in `utils/sessionUtils.ts`, use set **and** clear)
-  and CSRF cookies. Fill in `.nyx-app.my.id` in the deployment that separates REST and
+  and CSRF cookies. Fill in `.nyx.example` in the deployment that separates REST and
   realtime; blank on self-hosted one domain.
 - WSS lines now also send `handshake.auth.token` (access token in memory),
   so the handshake no longer relies on cross-subdomain cookies. Gateways
@@ -1789,11 +1789,11 @@ verify `JWT_SECRET` (≥32 characters, not `dev-secret`) and
 
 ```bash
 # 1. /root/nyx-app/.env (overwritten deploy from here, so it's safe)
-#    COOKIE_DOMAIN=.nyx-app.my.id
+#    COOKIE_DOMAIN=.nyx.example
 #    NODE_ENV=production # see warning below
 # 2. redeploy, then verify from browser:
-#    - Set-Cookie `at` membawa Domain=.nyx-app.my.id; Secure
-#    - wss://api.nyx-app.my.id/socket.io accepts CONNECT (no 44 unauthorized)
+#    - Set-Cookie `at` membawa Domain=.nyx.example; Secure
+#    - wss://api.nyx.example/socket.io accepts CONNECT (no 44 unauthorized)
 #    - banner disappears after <=2 sec and `GET /api/users/me/devices` appears
 ```
 
@@ -1808,9 +1808,9 @@ verify `JWT_SECRET` (≥32 characters, not `dev-secret`) and
 > `COOKIE_DOMAIN` is set), and there are no morgan access-log lines containing `?…`.
 
 > WebTransport Note: with relative `VITE_API_URL`, `VITE_TRANSPORT_URL`
-> **must** be absolute (`https://rt.nyx-app.my.id:33333`). The client is now through
+> **must** be absolute (`https://rt.nyx.example:33333`). The client is now through
 > WT try when no absolute URL (used to try
-> `https://api.nyx-app.my.id/transport` does not provide sidecars, so
+> `https://api.nyx.example/transport` does not provide sidecars, so
 > every session is rejected) and immediately use WSS.
 
 ## 10.21 Server down detection & fallback page — added 2026-10-25
@@ -1825,7 +1825,7 @@ another layer.
 | Service workers | `web/src/sw.ts` (`NavigationRoute` → `/index.html`) | Users who have already loaded the app (PWA) | Static shell only; `/api`, `/uploads`, `/.well-known` never replied shell |
 | In-app overlays | `web/src/pages/ServerDownPage.tsx`, `systemStore.checkStatus` | The user who is currently opening the app | Distinguished from `MaintenancePage` (planned, Redis flag) |
 
-**Worker.** Routes `app.nyx-app.my.id/*` and `nyx-app.my.id/*` (two special routes,
+**Worker.** Routes `app.nyx.example/*` and `nyx.example/*` (two special routes,
 not wildcards — wildcards catch other subdomains and use up quota).
 Forward all requests; only when `fetch` fails / 502·503·504 / 520–530 does it
 replacing response: HTML navigation → fallback page (503, `no-store`,
@@ -1847,7 +1847,7 @@ calculated by `build.mjs`; HTML that changes without a build makes the browser b
 the script and page don't work. Test checks for a match of these hashes.
 
 **Testing without shutting down production.** Create DNS record A `down-test` →
-`192.0.2.1` (Proxied) and temporary route `down-test.nyx-app.my.id/*` to Worker;
+`192.0.2.1` (Proxied) and temporary route `down-test.nyx.example/*` to Worker;
 Cloudflare returns 522 and the fallback page should appear. Delete both
 after completion. Opening the Worker's `*.workers.dev` address displays "There is
 nothing here yet" — that's normal (no origin behind it).
@@ -1856,18 +1856,18 @@ nothing here yet" — that's normal (no origin behind it).
 every 60 sec; "server unreachable" failure (`isServerUnreachable`: timeout, 502/503/504,
 520–530, `TypeError`) confirmed once again after 2.5 sec before `serverUnreachable=true`.
 401/403/404/429/500 **not** server-down. Overlays retried with backoff 15→120 sec + jitter and
-cleared itself on recovery. Due to cross-origin `VITE_API_URL` (`api.nyx-app.my.id`),
+cleared itself on recovery. Due to cross-origin `VITE_API_URL` (`api.nyx.example`),
 Cloudflare error response without the CORS header it appears in the browser as `TypeError` —
 that's why it's `TypeError` also classified.
 
 **External monitoring.** Prometheus/Alertmanager lives on the same VPS and tags along
 dies with it, so install the monitor outside the VPS:
 
-- `GET https://api.nyx-app.my.id/health/ready` — keyword `ready`. Checking Redis
+- `GET https://api.nyx.example/health/ready` — keyword `ready`. Checking Redis
   (`ping`) and Postgres (`SELECT 1`), 2 sec timeout per check; 503 `{"status":"unready"}`
   if it fails (dependency names only in server logs). `/health` remains pure liveness
   and **does** detect Redis/Postgres down.
-- `GET https://app.nyx-app.my.id/` — HTTP 200 (catching nginx/tunnel/frontend down).
+- `GET https://app.nyx.example/` — HTTP 200 (catching nginx/tunnel/frontend down).
 - Alarm after 2 consecutive failures.
 
 Intentional limit: `/api/system/status` still answers 200 when Redis is down
@@ -1954,7 +1954,7 @@ What **isn't** mixed up here: the ter-pepper identifier (64 hex) counts
 | writing `ok` | 37 in 90 days (≈0.4/day) | Prometheus, `sum by (result) (increase(nyx_kt_writes_total[90d]))` |
 | writing `invalid` | **0 all v2 log history** (series never born) | idem |
 | total devices / without `signingKeyV2` | 4 / **1** (active ≤30 days) | Postgres, `BEGIN READ ONLY` |
-| line `[KT] Entri log dilewati` in journal | 0 (journal has been rotated) | `journalctl --user -u nyx-api` |
+| line `[KT] Log entry skipped` in journal | 0 (journal has been rotated) | `journalctl --user -u nyx-api` |
 
 That number determines the threshold: **very low volume**, so raw count
 doesn't mean anything and one event is not a signal. New `invalid` series available

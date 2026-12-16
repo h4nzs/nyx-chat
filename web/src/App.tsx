@@ -1,54 +1,54 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
-import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
-import { useEffect, useState, useCallback, useRef, Suspense, lazy } from 'react';
-import { Toaster, useToasterStore, toast } from 'react-hot-toast';
-import { FiLogOut, FiSettings } from 'react-icons/fi';
-import { MotionConfig, motion } from 'framer-motion';
+import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom'
+import { useEffect, useState, useCallback, useRef, Suspense, lazy } from 'react'
+import { Toaster, useToasterStore, toast } from 'react-hot-toast'
+import { FiLogOut, FiSettings } from 'react-icons/fi'
+import { MotionConfig, motion } from 'framer-motion'
 
-const Login = lazy(() => import('./pages/Login'));
-const Register = lazy(() => import('./pages/Register'));
-const Restore = lazy(() => import('./pages/Restore'));
-const Chat = lazy(() => import('./pages/Chat'));
-const SettingsPage = lazy(() => import('./pages/SettingsPage'));
-const KeyManagementPage = lazy(() => import('./pages/KeyManagementPage'));
-const SessionManagerPage = lazy(() => import('./pages/SessionManagerPage'));
-const PrivacyStatusPage = lazy(() => import('./pages/PrivacyStatusPage'));
-const ProfilePage = lazy(() => import('./pages/ProfilePage'));
-const AdminDashboard = lazy(() => import('./pages/AdminDashboard'));
-const ConnectPage = lazy(() => import('./pages/ConnectPage'));
-const LinkDevicePage = lazy(() => import('./pages/LinkDevicePage'));
-const PqDeviceBenchPage = lazy(() => import('./pages/PqDeviceBenchPage'));
-const UsernameLinkPage = lazy(() => import('./pages/UsernameLinkPage'));
-const NotFoundPage = lazy(() => import('./pages/NotFoundPage'));
-const BurnerChat = lazy(() => import('./pages/BurnerChat'));
+const Login = lazy(() => import('./pages/Login'))
+const Register = lazy(() => import('./pages/Register'))
+const Restore = lazy(() => import('./pages/Restore'))
+const Chat = lazy(() => import('./pages/Chat'))
+const SettingsPage = lazy(() => import('./pages/SettingsPage'))
+const KeyManagementPage = lazy(() => import('./pages/KeyManagementPage'))
+const SessionManagerPage = lazy(() => import('./pages/SessionManagerPage'))
+const PrivacyStatusPage = lazy(() => import('./pages/PrivacyStatusPage'))
+const ProfilePage = lazy(() => import('./pages/ProfilePage'))
+const AdminDashboard = lazy(() => import('./pages/AdminDashboard'))
+const ConnectPage = lazy(() => import('./pages/ConnectPage'))
+const LinkDevicePage = lazy(() => import('./pages/LinkDevicePage'))
+const PqDeviceBenchPage = lazy(() => import('./pages/PqDeviceBenchPage'))
+const UsernameLinkPage = lazy(() => import('./pages/UsernameLinkPage'))
+const NotFoundPage = lazy(() => import('./pages/NotFoundPage'))
+const BurnerChat = lazy(() => import('./pages/BurnerChat'))
 
-const isDropRoute = (pathname: string) => pathname.replace(/\/+$/, '') === '/drop';
+const isDropRoute = (pathname: string) => pathname.replace(/\/+$/, '') === '/drop'
 
-import ProtectedRoute from './components/ProtectedRoute';
-import ErrorBoundary from './components/ErrorBoundary';
-import PrivacyCloak from './components/PrivacyCloak';
-import { Spinner } from './components/Spinner';
-import { markPushVerified } from '@lib/pushVerifyState';
-import { SystemBanner } from './components/SystemBanner';
-import { MaintenancePage } from './pages/MaintenancePage';
-import { ServerDownPage } from './pages/ServerDownPage';
-import { ClientVersionRequiredPage } from './pages/ClientVersionRequiredPage';
-import { reportKtAvailable, reportKtUnavailable } from './lib/ktAvailability';
-import { api } from './lib/api';
-import { applyDocumentTheme } from '@utils/theme';
+import ProtectedRoute from './components/ProtectedRoute'
+import ErrorBoundary from './components/ErrorBoundary'
+import PrivacyCloak from './components/PrivacyCloak'
+import { Spinner } from './components/Spinner'
+import { markPushVerified } from '@lib/pushVerifyState'
+import { SystemBanner } from './components/SystemBanner'
+import { MaintenancePage } from './pages/MaintenancePage'
+import { ServerDownPage } from './pages/ServerDownPage'
+import { ClientVersionRequiredPage } from './pages/ClientVersionRequiredPage'
+import { reportKtAvailable, reportKtUnavailable } from './lib/ktAvailability'
+import { api } from './lib/api'
+import { applyDocumentTheme } from '@utils/theme'
 
 // ConfirmModal stays in the main bundle: as a lazy chunk its Suspense path failed to mount.
-import ConfirmModal from '@components/ConfirmModal';
+import ConfirmModal from '@components/ConfirmModal'
 
-const UserInfoModal = lazy(() => import('@components/UserInfoModal'));
-const PasswordPromptModal = lazy(() => import('@components/PasswordPromptModal'));
-const ChatInfoModal = lazy(() => import('@components/ChatInfoModal'));
-const DynamicIsland = lazy(() => import('@components/DynamicIsland'));
-const CommandPalette = lazy(() => import('@components/CommandPalette'));
-const ContextMenu = lazy(() => import('@components/ContextMenu'));
-const CallOverlay = lazy(() => import('@components/CallOverlay'));
-const SystemInitModal = lazy(() => import('@components/SystemInitModal'));
+const UserInfoModal = lazy(() => import('@components/UserInfoModal'))
+const PasswordPromptModal = lazy(() => import('@components/PasswordPromptModal'))
+const ChatInfoModal = lazy(() => import('@components/ChatInfoModal'))
+const DynamicIsland = lazy(() => import('@components/DynamicIsland'))
+const CommandPalette = lazy(() => import('@components/CommandPalette'))
+const ContextMenu = lazy(() => import('@components/ContextMenu'))
+const CallOverlay = lazy(() => import('@components/CallOverlay'))
+const SystemInitModal = lazy(() => import('@components/SystemInitModal'))
 
 const MODAL_PRELOADERS = [
   () => import('@components/UserInfoModal'),
@@ -58,124 +58,138 @@ const MODAL_PRELOADERS = [
   () => import('@components/CommandPalette'),
   () => import('@components/ContextMenu'),
   () => import('@components/CallOverlay'),
-  () => import('@components/SystemInitModal'),
-];
+  () => import('@components/SystemInitModal')
+]
 
 const ModalSuspense = ({ children }: { children: React.ReactNode }) => (
   <Suspense fallback={null}>{children}</Suspense>
-);
+)
 
-import { useAuthStore } from './store/auth';
-import { useThemeStore } from './store/theme';
-import { useCommandPaletteStore } from './store/commandPalette';
-import { useModalStore } from './store/modal';
-import { useContextMenuStore } from './store/contextMenu';
-import { preloadOnIdle } from '@utils/modalPreload';
-import i18n from './i18n';
-import { useCallStore } from './store/callStore';
-import { useConversationStore } from './store/conversation';
-import { useVerificationStore } from './store/verification';
-import { onKtVerdictChange } from './lib/peerIdentityTrust';
-import { useSystemStore } from './store/systemStore';
-import { useGlobalShortcut } from './hooks/useGlobalShortcut';
-import { useShallow } from 'zustand/react/shallow';
+import { useAuthStore } from './store/auth'
+import { useThemeStore } from './store/theme'
+import { useCommandPaletteStore } from './store/commandPalette'
+import { useModalStore } from './store/modal'
+import { useContextMenuStore } from './store/contextMenu'
+import { preloadOnIdle } from '@utils/modalPreload'
+import i18n from './i18n'
+import { useCallStore } from './store/callStore'
+import { useConversationStore } from './store/conversation'
+import { useVerificationStore } from './store/verification'
+import { onKtVerdictChange } from './lib/peerIdentityTrust'
+import { useSystemStore } from './store/systemStore'
+import { useGlobalShortcut } from './hooks/useGlobalShortcut'
+import { useShallow } from 'zustand/react/shallow'
 
-import { transportClient, connectSocket, disconnectSocket } from './lib/transportClient';
-import { initSocketListeners } from './lib/socketListeners';
+import { transportClient, connectSocket, disconnectSocket } from './lib/transportClient'
+import { initSocketListeners } from './lib/socketListeners'
 
-initSocketListeners();
+initSocketListeners()
 
 onKtVerdictChange(() => {
-  const conversations = useConversationStore.getState().conversations;
+  const conversations = useConversationStore.getState().conversations
   if (conversations.length > 0) {
-    void useVerificationStore.getState().loadInitialStatus(conversations);
+    void useVerificationStore.getState().loadInitialStatus(conversations)
   }
-});
+})
 
 const LoadingScreen = () => (
   <div className="w-full h-dvh flex items-center justify-center bg-bg-main">
     <Spinner size="lg" />
   </div>
-);
+)
 
 const PushLinkResolver = ({ children }: { children: React.ReactNode }) => {
-  const { hash } = useLocation();
-  const navigate = useNavigate();
+  const { hash } = useLocation()
+  const navigate = useNavigate()
   // The push token stays in the hash and is exchanged by POST, so it never reaches access logs.
-  const pushToken = new URLSearchParams(hash.replace(/^#/, '')).get('push');
-  const [failedToken, setFailedToken] = useState<string | null>(null);
+  const pushToken = new URLSearchParams(hash.replace(/^#/, '')).get('push')
+  const [failedToken, setFailedToken] = useState<string | null>(null)
 
   useEffect(() => {
-    if (!pushToken) return;
-    let cancelled = false;
+    if (!pushToken) return
+    let cancelled = false
     api<{ conversationId: string }>('/api/push/link', {
       method: 'POST',
-      body: JSON.stringify({ token: pushToken }),
+      body: JSON.stringify({ token: pushToken })
     })
       .then(({ conversationId }) => {
-        if (!cancelled && conversationId) navigate(`/chat/${conversationId}`, { replace: true });
+        if (!cancelled && conversationId) navigate(`/chat/${conversationId}`, { replace: true })
       })
       .catch(() => {
-        if (!cancelled) setFailedToken(pushToken);
-      });
-    return () => { cancelled = true; };
-  }, [pushToken, navigate]);
+        if (!cancelled) setFailedToken(pushToken)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [pushToken, navigate])
 
-  if (pushToken && failedToken !== pushToken) return <LoadingScreen />;
-  return <>{children}</>;
-};
+  if (pushToken && failedToken !== pushToken) return <LoadingScreen />
+  return <>{children}</>
+}
 
 const Home = () => {
-  const { conversations, loading } = useConversationStore(useShallow(state => ({
-    conversations: state.conversations,
-    loading: state.loading,
-  })));
+  const { conversations, loading } = useConversationStore(
+    useShallow((state) => ({
+      conversations: state.conversations,
+      loading: state.loading
+    }))
+  )
 
   if (loading) {
-    return <LoadingScreen />;
+    return <LoadingScreen />
   }
 
   if (conversations.length > 0 && conversations[0]) {
-    return <Navigate to={`/chat/${conversations[0].id}`} replace />;
+    return <Navigate to={`/chat/${conversations[0].id}`} replace />
   }
 
-  return <Chat />;
-};
+  return <Chat />
+}
 
-const PageWrapper = ({ children, noScroll = false }: { children: React.ReactNode, noScroll?: boolean }) => (
+const PageWrapper = ({
+  children,
+  noScroll = false
+}: {
+  children: React.ReactNode
+  noScroll?: boolean
+}) => (
   <motion.div
     initial={{ opacity: 0 }}
     animate={{ opacity: 1 }}
     exit={{ opacity: 0 }}
     transition={{ duration: 0.3 }}
-    className={noScroll ? "h-full w-full overflow-hidden" : "h-full w-full overflow-y-auto"}
+    className={noScroll ? 'h-full w-full overflow-hidden' : 'h-full w-full overflow-y-auto'}
   >
     {children}
   </motion.div>
-);
+)
 
 const AppContent = () => {
-  const { theme, accent } = useThemeStore(useShallow(s => ({ theme: s.theme, accent: s.accent })));
-  const { bootstrap, logout, user, isBootstrapping, hasRestoredKeys } = useAuthStore(useShallow(s => ({ 
-    bootstrap: s.bootstrap, 
-    logout: s.logout, 
-    user: s.user, 
-    isBootstrapping: s.isBootstrapping,
-    hasRestoredKeys: s.hasRestoredKeys
-  })));
-  const openCommandPalette = useCommandPaletteStore(s => s.open);
-  const { addCommands, removeCommands } = useCommandPaletteStore(useShallow(s => ({
-    addCommands: s.addCommands,
-    removeCommands: s.removeCommands,
-  })));
-  const navigate = useNavigate();
-  const location = useLocation();
-  const previousPathRef = useRef(location.pathname);
+  const { theme, accent } = useThemeStore(useShallow((s) => ({ theme: s.theme, accent: s.accent })))
+  const { bootstrap, logout, user, isBootstrapping, hasRestoredKeys } = useAuthStore(
+    useShallow((s) => ({
+      bootstrap: s.bootstrap,
+      logout: s.logout,
+      user: s.user,
+      isBootstrapping: s.isBootstrapping,
+      hasRestoredKeys: s.hasRestoredKeys
+    }))
+  )
+  const openCommandPalette = useCommandPaletteStore((s) => s.open)
+  const { addCommands, removeCommands } = useCommandPaletteStore(
+    useShallow((s) => ({
+      addCommands: s.addCommands,
+      removeCommands: s.removeCommands
+    }))
+  )
+  const navigate = useNavigate()
+  const location = useLocation()
+  const previousPathRef = useRef(location.pathname)
 
   useEffect(() => {
     const applyTitle = () => {
-      const path = location.pathname;
-      if (path.startsWith('/login') || path.startsWith('/register')) return;
+      const path = location.pathname
+      if (path.startsWith('/login') || path.startsWith('/register')) return
       const routes: Array<[string, string]> = [
         ['/settings', 'settings'],
         ['/profile', 'profile'],
@@ -184,155 +198,171 @@ const AppContent = () => {
         ['/restore', 'restore'],
         ['/burner', 'burner'],
         ['/privacy', 'privacy'],
-        ['/chat', 'chat'],
-      ];
-      const match = routes.find(([prefix]) => path.startsWith(prefix));
-      document.title = match
-        ? `${i18n.t(`common:page_titles.${match[1]}`)} · NYX`
-        : 'NYX';
-    };
-    applyTitle();
-    i18n.on('languageChanged', applyTitle);
-    return () => i18n.off('languageChanged', applyTitle);
-  }, [location.pathname]);
+        ['/chat', 'chat']
+      ]
+      const match = routes.find(([prefix]) => path.startsWith(prefix))
+      document.title = match ? `${i18n.t(`common:page_titles.${match[1]}`)} · NYX` : 'NYX'
+    }
+    applyTitle()
+    i18n.on('languageChanged', applyTitle)
+    return () => i18n.off('languageChanged', applyTitle)
+  }, [location.pathname])
 
   useEffect(() => {
-    const previousPath = previousPathRef.current;
-    previousPathRef.current = location.pathname;
-    if (previousPath === location.pathname) return;
-    if (location.pathname.startsWith('/login') || location.pathname.startsWith('/register')) return;
+    const previousPath = previousPathRef.current
+    previousPathRef.current = location.pathname
+    if (previousPath === location.pathname) return
+    if (location.pathname.startsWith('/login') || location.pathname.startsWith('/register')) return
 
     const frame = requestAnimationFrame(() => {
       const target =
         document.getElementById('main-content') ??
-        document.querySelector<HTMLElement>('main h1, main [data-page-heading], h1');
-      if (!target) return;
-      target.setAttribute('tabindex', '-1');
-      target.focus({ preventScroll: true });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [location.pathname]);
+        document.querySelector<HTMLElement>('main h1, main [data-page-heading], h1')
+      if (!target) return
+      target.setAttribute('tabindex', '-1')
+      target.focus({ preventScroll: true })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [location.pathname])
 
-  const { isConfirmOpen, isProfileModalOpen, isPasswordPromptOpen, isChatInfoModalOpen } = useModalStore(useShallow(s => ({
-    isConfirmOpen: s.isConfirmOpen,
-    isProfileModalOpen: s.isProfileModalOpen,
-    isPasswordPromptOpen: s.isPasswordPromptOpen,
-    isChatInfoModalOpen: s.isChatInfoModalOpen
-  })));
-  const isContextMenuOpen = useContextMenuStore(s => s.isOpen);
-  const isCallActive = useCallStore(s => s.callState !== 'idle');
+  const { isConfirmOpen, isProfileModalOpen, isPasswordPromptOpen, isChatInfoModalOpen } =
+    useModalStore(
+      useShallow((s) => ({
+        isConfirmOpen: s.isConfirmOpen,
+        isProfileModalOpen: s.isProfileModalOpen,
+        isPasswordPromptOpen: s.isPasswordPromptOpen,
+        isChatInfoModalOpen: s.isChatInfoModalOpen
+      }))
+    )
+  const isContextMenuOpen = useContextMenuStore((s) => s.isOpen)
+  const isCallActive = useCallStore((s) => s.callState !== 'idle')
 
-  const { maintenance, serverUnreachable, checkStatus } = useSystemStore(useShallow(s => ({
-    maintenance: s.maintenance,
-    serverUnreachable: s.serverUnreachable,
-    checkStatus: s.checkStatus
-  })));
+  const { maintenance, serverUnreachable, checkStatus } = useSystemStore(
+    useShallow((s) => ({
+      maintenance: s.maintenance,
+      serverUnreachable: s.serverUnreachable,
+      checkStatus: s.checkStatus
+    }))
+  )
 
   useEffect(() => {
-    checkStatus();
-    const interval = setInterval(checkStatus, 60000);
-    const handleOnline = () => void checkStatus();
-    window.addEventListener('online', handleOnline);
+    checkStatus()
+    const interval = setInterval(checkStatus, 60000)
+    const handleOnline = () => void checkStatus()
+    window.addEventListener('online', handleOnline)
     return () => {
-      clearInterval(interval);
-      window.removeEventListener('online', handleOnline);
-    };
-  }, [checkStatus]);
+      clearInterval(interval)
+      window.removeEventListener('online', handleOnline)
+    }
+  }, [checkStatus])
 
   useEffect(() => {
-    if (!user) return;
-    let mounted = true;
+    if (!user) return
+    let mounted = true
     Promise.all([
       import('@lib/coverTraffic'),
       import('@store/message'),
       import('@store/connection'),
-      import('@store/settings'),
-    ]).then(async ([cover, msgStore, connStore, settingsMod]) => {
-      if (!mounted) return;
-      const scheduler = cover.getCoverScheduler((conversationId) => {
-        msgStore.useMessageStore.getState().sendCoverTraffic(conversationId);
-      });
-      scheduler.updatePreferences({
-        isTransportConnected: () => connStore.useConnectionStore.getState().status === 'connected',
-      });
-      const { coverTrafficMaximumGroups, coverTrafficMasterEnabled } = settingsMod.useSettingsStore.getState();
-      // Cover traffic is client-local: the server must never learn which conversation runs it.
-      scheduler.updatePreferences({ masterEnabled: coverTrafficMasterEnabled, maximumGroups: new Set(coverTrafficMaximumGroups) });
-      const convMod = await import('@store/conversation');
-      const armFromStore = () => {
-        const { coverTrafficMaximumGroups: currentMax } = settingsMod.useSettingsStore.getState();
-        scheduler.updatePreferences({ maximumGroups: new Set(currentMax) });
-        const { conversations } = convMod.useConversationStore.getState();
-        scheduler.sync(cover.collectCoverArmedIds(currentMax, conversations));
-      };
-      armFromStore();
-      convMod.useConversationStore.subscribe(armFromStore);
-    }).catch(e => console.warn('[T4] Cover scheduler init failed:', e));
-    return () => { mounted = false; };
-  }, [user]);
+      import('@store/settings')
+    ])
+      .then(async ([cover, msgStore, connStore, settingsMod]) => {
+        if (!mounted) return
+        const scheduler = cover.getCoverScheduler((conversationId) => {
+          msgStore.useMessageStore.getState().sendCoverTraffic(conversationId)
+        })
+        scheduler.updatePreferences({
+          isTransportConnected: () => connStore.useConnectionStore.getState().status === 'connected'
+        })
+        const { coverTrafficMaximumGroups, coverTrafficMasterEnabled } =
+          settingsMod.useSettingsStore.getState()
+        // Cover traffic is client-local: the server must never learn which conversation runs it.
+        scheduler.updatePreferences({
+          masterEnabled: coverTrafficMasterEnabled,
+          maximumGroups: new Set(coverTrafficMaximumGroups)
+        })
+        const convMod = await import('@store/conversation')
+        const armFromStore = () => {
+          const { coverTrafficMaximumGroups: currentMax } = settingsMod.useSettingsStore.getState()
+          scheduler.updatePreferences({ maximumGroups: new Set(currentMax) })
+          const { conversations } = convMod.useConversationStore.getState()
+          scheduler.sync(cover.collectCoverArmedIds(currentMax, conversations))
+        }
+        armFromStore()
+        convMod.useConversationStore.subscribe(armFromStore)
+      })
+      .catch((e) => console.warn('[T4] Cover scheduler init failed:', e))
+    return () => {
+      mounted = false
+    }
+  }, [user])
 
   useEffect(() => {
     const handleSwMessage = (event: MessageEvent) => {
-      const data = event.data as
-        | { type?: unknown; url?: unknown; endpoint?: unknown; challenge?: unknown }
-        | null;
+      const data = event.data as {
+        type?: unknown
+        url?: unknown
+        endpoint?: unknown
+        challenge?: unknown
+      } | null
       if (data?.type === 'NYX_PUSH_CHALLENGE') {
-        if (typeof data.endpoint !== 'string' || typeof data.challenge !== 'string') return;
+        if (typeof data.endpoint !== 'string' || typeof data.challenge !== 'string') return
         if (transportClient.connected) {
           transportClient.sendEvent('push:verify', {
             endpoint: data.endpoint,
-            challenge: data.challenge,
-          });
-          markPushVerified();
+            challenge: data.challenge
+          })
+          markPushVerified()
         }
-        return;
+        return
       }
-      if (!data || data.type !== 'PWA_ROUTER_NAVIGATE') return;
-      const url = data.url;
-      if (typeof url !== 'string' || !url.startsWith('/') || url.startsWith('//')) return;
-      navigate(url);
-    };
+      if (!data || data.type !== 'PWA_ROUTER_NAVIGATE') return
+      const url = data.url
+      if (typeof url !== 'string' || !url.startsWith('/') || url.startsWith('//')) return
+      navigate(url)
+    }
 
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.addEventListener('message', handleSwMessage);
+      navigator.serviceWorker.addEventListener('message', handleSwMessage)
     }
 
     return () => {
       if ('serviceWorker' in navigator) {
-        navigator.serviceWorker.removeEventListener('message', handleSwMessage);
+        navigator.serviceWorker.removeEventListener('message', handleSwMessage)
       }
-    };
-  }, [navigate]);
+    }
+  }, [navigate])
 
-  const settingsAction = useCallback(() => navigate('/settings'), [navigate]);
-  
+  const settingsAction = useCallback(() => navigate('/settings'), [navigate])
+
   const logoutAction = useCallback(() => {
-    logout();
-    disconnectSocket();
-  }, [logout]);
+    logout()
+    disconnectSocket()
+  }, [logout])
 
-  useGlobalShortcut(['Control', 'k'], openCommandPalette);
-  useGlobalShortcut(['Meta', 'k'], openCommandPalette);
+  useGlobalShortcut(['Control', 'k'], openCommandPalette)
+  useGlobalShortcut(['Meta', 'k'], openCommandPalette)
 
-  const { toasts } = useToasterStore();
-  const MAX_TOASTS = 3;
+  const { toasts } = useToasterStore()
+  const MAX_TOASTS = 3
 
   useEffect(() => {
     toasts
       .filter((t) => t.visible)
       .filter((_, i) => i >= MAX_TOASTS)
-      .forEach((t) => { toast.dismiss(t.id); });
-  }, [toasts]);
+      .forEach((t) => {
+        toast.dismiss(t.id)
+      })
+  }, [toasts])
 
   useEffect(() => {
     const handleStoragePruned = (event: Event) => {
-      const count = (event as CustomEvent<{ count?: number }>).detail?.count ?? 0;
-      if (count <= 0) return;
-      toast(i18n.t('common:storage_pruned', { count }), { icon: '🧹', duration: 6000 });
-    };
-    window.addEventListener('nyx:storage-pruned', handleStoragePruned);
-    return () => window.removeEventListener('nyx:storage-pruned', handleStoragePruned);
-  }, []);
+      const count = (event as CustomEvent<{ count?: number }>).detail?.count ?? 0
+      if (count <= 0) return
+      toast(i18n.t('common:storage_pruned', { count }), { icon: '🧹', duration: 6000 })
+    }
+    window.addEventListener('nyx:storage-pruned', handleStoragePruned)
+    return () => window.removeEventListener('nyx:storage-pruned', handleStoragePruned)
+  }, [])
 
   useEffect(() => {
     const commands = [
@@ -342,7 +372,7 @@ const AppContent = () => {
         action: settingsAction,
         icon: <FiSettings />,
         section: 'Navigation',
-        keywords: 'preferences options configuration',
+        keywords: 'preferences options configuration'
       },
       {
         id: 'logout',
@@ -350,386 +380,527 @@ const AppContent = () => {
         action: logoutAction,
         icon: <FiLogOut />,
         section: 'General',
-        keywords: 'sign out exit leave',
-      },
-    ];
-    addCommands(commands);
-    return () => removeCommands(commands.map(c => c.id));
-  }, [addCommands, removeCommands, settingsAction, logoutAction]);
+        keywords: 'sign out exit leave'
+      }
+    ]
+    addCommands(commands)
+    return () => removeCommands(commands.map((c) => c.id))
+  }, [addCommands, removeCommands, settingsAction, logoutAction])
 
   const isDeviceFlow = useCallback((pathname: string) => {
-      return pathname.startsWith('/link');
-  }, []);
+    return pathname.startsWith('/link')
+  }, [])
 
   useEffect(() => {
     const initAuth = async () => {
       if (isDropRoute(window.location.pathname)) {
-        useAuthStore.setState({ isBootstrapping: false });
-        return;
+        useAuthStore.setState({ isBootstrapping: false })
+        return
       }
       try {
-        await bootstrap();
-        
-        const { user, accessToken, silentRefresh, logout } = useAuthStore.getState();
-        const isGuest = user?.role === 'GUEST' || user?.id?.startsWith('guest_');
+        await bootstrap()
+
+        const { user, accessToken, silentRefresh, logout } = useAuthStore.getState()
+        const isGuest = user?.role === 'GUEST' || user?.id?.startsWith('guest_')
         if (user && !accessToken && !isGuest) {
-          const success = await silentRefresh();
+          const success = await silentRefresh()
           if (!success) {
-              logout();
+            logout()
           }
         }
       } catch (e) {
-        console.log("Bootstrap error (normal for guests):", e);
+        console.log('Bootstrap error (normal for guests):', e)
       }
-    };
-    initAuth();
-  }, [bootstrap]);
+    }
+    initAuth()
+  }, [bootstrap])
 
   useEffect(() => {
-    if (!user) return;
+    if (!user) return
     // Preload modal chunks only after login and after load; the login page must not fetch them.
-    const run = () => preloadOnIdle(MODAL_PRELOADERS);
+    const run = () => preloadOnIdle(MODAL_PRELOADERS)
     if (document.readyState === 'complete') {
-      run();
-      return;
+      run()
+      return
     }
-    window.addEventListener('load', run, { once: true });
-    return () => window.removeEventListener('load', run);
-  }, [user]);
+    window.addEventListener('load', run, { once: true })
+    return () => window.removeEventListener('load', run)
+  }, [user])
 
   useEffect(() => {
     if (isDeviceFlow(location.pathname)) {
-      return;
+      return
     }
     if (user && useAuthStore.getState().hasRestoredKeys) {
-      connectSocket();
+      connectSocket()
       import('./lib/webrtc').then(({ initWebRTCListeners }) => {
-        initWebRTCListeners();
-      });
+        initWebRTCListeners()
+      })
     } else {
       if (!isDropRoute(location.pathname) && !isDeviceFlow(location.pathname)) {
-         disconnectSocket();
+        disconnectSocket()
       }
     }
-  }, [user, location.pathname, isDeviceFlow]);
+  }, [user, location.pathname, isDeviceFlow])
 
   useEffect(() => {
-    let cancelled = false;
-    let stop: (() => void) | undefined;
+    let cancelled = false
+    let stop: (() => void) | undefined
     void (async () => {
       const [{ onDbBroadcast }, { useMessageStore }] = await Promise.all([
         import('@lib/dbBroadcast'),
-        import('./store/message'),
-      ]);
-      if (cancelled) return;
+        import('./store/message')
+      ])
+      if (cancelled) return
       stop = onDbBroadcast((event) => {
-        void useConversationStore.getState().loadConversations();
-        const path = window.location.pathname;
-        if (!path.startsWith('/chat/')) return;
-        const openId = path.slice('/chat/'.length).split('/')[0];
-        if (!openId) return;
-        if (event.conversationId !== null && event.conversationId !== openId) return;
-        void useMessageStore.getState().loadMessagesForConversation(openId);
-      });
-    })();
+        void useConversationStore.getState().loadConversations()
+        const path = window.location.pathname
+        if (!path.startsWith('/chat/')) return
+        const openId = path.slice('/chat/'.length).split('/')[0]
+        if (!openId) return
+        if (event.conversationId !== null && event.conversationId !== openId) return
+        void useMessageStore.getState().loadMessagesForConversation(openId)
+      })
+    })()
     return () => {
-      cancelled = true;
-      stop?.();
-    };
-  }, []);
+      cancelled = true
+      stop?.()
+    }
+  }, [])
 
   useEffect(() => {
-    if (!user || !hasRestoredKeys) return;
+    if (!user || !hasRestoredKeys) return
 
-    let cancelled = false;
-    let stop: (() => void) | undefined;
-    let stopGossipListener: (() => void) | undefined;
+    let cancelled = false
+    let stop: (() => void) | undefined
+    let stopGossipListener: (() => void) | undefined
 
     void (async () => {
       try {
-        const { loadStoredAnchor, onKtSplitView } = await import('@lib/ktGossip');
-        await loadStoredAnchor();
-        if (cancelled) return;
+        const { loadStoredAnchor, onKtSplitView } = await import('@lib/ktGossip')
+        await loadStoredAnchor()
+        if (cancelled) return
         stopGossipListener = onKtSplitView((record) => {
-          console.warn('[KT] Split-view tree head terdeteksi:', record);
-          toast(i18n.t('chat:banners.kt_split_view', {
-            defaultValue:
-              'Key Transparency: two clients saw different tree heads for the same tree size. This should never happen — verify your contacts.',
-          }), { icon: '⚠️', duration: 10000 });
-        });
+          console.warn('[KT] Split-view tree head detected:', record)
+          toast(
+            i18n.t('chat:banners.kt_split_view', {
+              defaultValue:
+                'Key Transparency: two clients saw different tree heads for the same tree size. This should never happen — verify your contacts.'
+            }),
+            { icon: '⚠️', duration: 10000 }
+          )
+        })
       } catch (error) {
-        console.warn('[KT] Jangkar gossip tidak bisa dimuat:', error);
+        console.warn('[KT] Gossip anchor cannot be loaded:', error)
       }
-    })();
+    })()
 
     void (async () => {
       try {
         const [{ startKtMonitorLoop }, { monitorKeyTransparency }] = await Promise.all([
           import('@lib/ktMonitoring'),
-          import('@lib/ktBundleProof'),
-        ]);
-        if (cancelled) return;
+          import('@lib/ktBundleProof')
+        ])
+        if (cancelled) return
         stop = startKtMonitorLoop({
           run: async () => {
             try {
-              const outcome = await monitorKeyTransparency();
-              reportKtAvailable();
-              return outcome;
+              const outcome = await monitorKeyTransparency()
+              reportKtAvailable()
+              return outcome
             } catch (error) {
-              reportKtUnavailable(error);
-              throw error;
+              reportKtUnavailable(error)
+              throw error
             }
           },
           onChanged: (changes) => {
-            toast(i18n.t('chat:banners.kt_key_rotation', {
-              count: changes.length,
-              defaultValue: 'Key Transparency: a contact key rotation was published in the log.',
-            }), { icon: '🔐', duration: 6000 });
+            toast(
+              i18n.t('chat:banners.kt_key_rotation', {
+                count: changes.length,
+                defaultValue: 'Key Transparency: a contact key rotation was published in the log.'
+              }),
+              { icon: '🔐', duration: 6000 }
+            )
           },
           onError: (error) => {
-            console.warn('[KT] Langkah monitor gagal (loop tetap berjalan):', error);
-          },
-        });
+            console.warn('[KT] Monitor step failed (loop keeps running):', error)
+          }
+        })
       } catch (error) {
-        console.warn('[KT] Loop monitor tidak bisa dimulai:', error);
+        console.warn('[KT] Monitor loop cannot start:', error)
       }
-    })();
+    })()
 
     return () => {
-      cancelled = true;
-      stop?.();
-      stopGossipListener?.();
-    };
-  }, [user, hasRestoredKeys]);
+      cancelled = true
+      stop?.()
+      stopGossipListener?.()
+    }
+  }, [user, hasRestoredKeys])
 
   useEffect(() => {
-    if (!user || !hasRestoredKeys) return;
+    if (!user || !hasRestoredKeys) return
 
-    let cancelled = false;
-    let stop: (() => void) | undefined;
+    let cancelled = false
+    let stop: (() => void) | undefined
     void (async () => {
       try {
-        const { startGroupEpochLoop, resumePendingGroupRotations } = await import('@lib/groupEpochRotation');
-        if (cancelled) return;
+        const { startGroupEpochLoop, resumePendingGroupRotations } =
+          await import('@lib/groupEpochRotation')
+        if (cancelled) return
         void resumePendingGroupRotations().catch((error) => {
-          console.warn('[Epoch] Rotasi tertunda tidak bisa diselesaikan:', error);
-        });
-        stop = startGroupEpochLoop();
+          console.warn('[Epoch] Pending rotation cannot be completed:', error)
+        })
+        stop = startGroupEpochLoop()
       } catch (error) {
-        console.warn('[Epoch] Loop rotasi era grup tidak bisa dimulai:', error);
+        console.warn('[Epoch] Group era rotation loop cannot start:', error)
       }
-    })();
+    })()
 
     return () => {
-      cancelled = true;
-      stop?.();
-    };
-  }, [user, hasRestoredKeys]);
+      cancelled = true
+      stop?.()
+    }
+  }, [user, hasRestoredKeys])
 
   useEffect(() => {
-    if (!user || !hasRestoredKeys) return;
+    if (!user || !hasRestoredKeys) return
 
-    let cancelled = false;
-    let stop: (() => void) | undefined;
+    let cancelled = false
+    let stop: (() => void) | undefined
     void (async () => {
       try {
-        const { startGroupMailboxLoop } = await import('@lib/groupMailbox');
-        if (cancelled) return;
-        stop = startGroupMailboxLoop();
+        const { startGroupMailboxLoop } = await import('@lib/groupMailbox')
+        if (cancelled) return
+        stop = startGroupMailboxLoop()
       } catch (error) {
-        console.warn('[Mailbox] Loop mailbox grup tidak bisa dimulai:', error);
+        console.warn('[Mailbox] Group mailbox loop cannot start:', error)
       }
-    })();
+    })()
 
     return () => {
-      cancelled = true;
-      stop?.();
-    };
-  }, [user, hasRestoredKeys]);
+      cancelled = true
+      stop?.()
+    }
+  }, [user, hasRestoredKeys])
 
   useEffect(() => {
-    if (!user || !hasRestoredKeys) return;
-    let cancelled = false;
+    if (!user || !hasRestoredKeys) return
+    let cancelled = false
     void (async () => {
       try {
-        const { autoRetryLinkedHistory } = await import('@lib/linkHistoryRetry');
-        if (cancelled) return;
-        const outcome = await autoRetryLinkedHistory();
-        if (cancelled || !outcome) return;
+        const { autoRetryLinkedHistory } = await import('@lib/linkHistoryRetry')
+        if (cancelled) return
+        const outcome = await autoRetryLinkedHistory()
+        if (cancelled || !outcome) return
         if (outcome.status === 'imported' && outcome.records > 0) {
-          toast.success(i18n.t('common:link_history_restored', { count: outcome.records }));
+          toast.success(i18n.t('common:link_history_restored', { count: outcome.records }))
         }
       } catch (error) {
-        console.warn('[Link] Percobaan otomatis impor riwayat gagal:', error);
+        console.warn('[Link] Automatic history import attempt failed:', error)
       }
-    })();
-    return () => { cancelled = true; };
-  }, [user, hasRestoredKeys]);
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [user, hasRestoredKeys])
 
   useEffect(() => {
-    applyDocumentTheme(theme, accent);
-  }, [theme, accent]);
+    applyDocumentTheme(theme, accent)
+  }, [theme, accent])
 
   useEffect(() => {
     const handleVisibilityChange = async () => {
       if (isDeviceFlow(location.pathname)) {
-        return;
+        return
       }
 
-      const socket = transportClient;
+      const socket = transportClient
 
       if (document.visibilityState === 'visible') {
-        const { user, accessToken, silentRefresh } = useAuthStore.getState();
-        
+        const { user, accessToken, silentRefresh } = useAuthStore.getState()
+
         if (user && !accessToken) {
-          await silentRefresh();
+          await silentRefresh()
         }
 
         if (!socket?.connected) {
           if (user && useAuthStore.getState().hasRestoredKeys) {
-            connectSocket();
+            connectSocket()
           }
         }
 
         if (user) {
-          useConversationStore.getState().resyncState().catch(err => {
-            console.error("❌ Error during resync:", err);
-          });
+          useConversationStore
+            .getState()
+            .resyncState()
+            .catch((err) => {
+              console.error('❌ Error during resync:', err)
+            })
         }
-      }
-      else if (document.visibilityState === 'hidden') {
-        const { privacyCloak } = await import('./store/settings').then(m => m.useSettingsStore.getState());
-        
-        if (privacyCloak && document.visibilityState === 'hidden') {
-           useAuthStore.getState().lockApp();
-        }
-      }
-    };
+      } else if (document.visibilityState === 'hidden') {
+        const { privacyCloak } = await import('./store/settings').then((m) =>
+          m.useSettingsStore.getState()
+        )
 
-    document.addEventListener("visibilitychange", handleVisibilityChange);
-    window.addEventListener("focus", handleVisibilityChange);
+        if (privacyCloak && document.visibilityState === 'hidden') {
+          useAuthStore.getState().lockApp()
+        }
+      }
+    }
+
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    window.addEventListener('focus', handleVisibilityChange)
 
     return () => {
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
-      window.removeEventListener("focus", handleVisibilityChange);
-    };
-  }, [user, location.pathname, isDeviceFlow]);
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+      window.removeEventListener('focus', handleVisibilityChange)
+    }
+  }, [user, location.pathname, isDeviceFlow])
 
   if (maintenance && !serverUnreachable) {
-    return <MaintenancePage onRetry={checkStatus} />;
+    return <MaintenancePage onRetry={checkStatus} />
   }
 
   return (
     <MotionConfig reducedMotion="user">
-    <>
-      <ClientVersionRequiredPage />
-      {serverUnreachable && <ServerDownPage onRetry={checkStatus} />}
-      <Toaster
-        position="top-center"
-        reverseOrder={false}
-        containerStyle={{ zIndex: 99999 }}
-        toastOptions={{
-          duration: 5000,
-          className: 'glass-toast',
-          style: {
-            background: 'var(--bg-surface)',
-            color: 'var(--text-primary)',
-            border: '1px solid var(--border)',
-            boxShadow: 'var(--shadow-neu-flat)',
-          },
-          success: {
-            duration: 3000,
-            iconTheme: {
-              primary: 'var(--color-accent, #3b82f6)',
-              secondary: '#fff',
+      <>
+        <ClientVersionRequiredPage />
+        {serverUnreachable && <ServerDownPage onRetry={checkStatus} />}
+        <Toaster
+          position="top-center"
+          reverseOrder={false}
+          containerStyle={{ zIndex: 99999 }}
+          toastOptions={{
+            duration: 5000,
+            className: 'glass-toast',
+            style: {
+              background: 'var(--bg-surface)',
+              color: 'var(--text-primary)',
+              border: '1px solid var(--border)',
+              boxShadow: 'var(--shadow-neu-flat)'
             },
-          },
-          error: {
-            iconTheme: {
-              primary: '#ef4444',
-              secondary: '#fff',
+            success: {
+              duration: 3000,
+              iconTheme: {
+                primary: 'var(--color-accent, #3b82f6)',
+                secondary: '#fff'
+              }
             },
-          },
-        }}
-      />
+            error: {
+              iconTheme: {
+                primary: '#ef4444',
+                secondary: '#fff'
+              }
+            }
+          }}
+        />
 
-      <PrivacyCloak />
+        <PrivacyCloak />
 
-      <ErrorBoundary>
-        <ModalSuspense>
-          <CommandPalette />
-        </ModalSuspense>
-        {isConfirmOpen && <ConfirmModal />}
-        <ModalSuspense>{isProfileModalOpen && <UserInfoModal />}</ModalSuspense>
-        <ModalSuspense>{isPasswordPromptOpen && <PasswordPromptModal />}</ModalSuspense>
-        <ModalSuspense>{isChatInfoModalOpen && <ChatInfoModal />}</ModalSuspense>
-        <ModalSuspense>
-          <DynamicIsland />
-        </ModalSuspense>
-        <ModalSuspense>{isContextMenuOpen && <ContextMenu />}</ModalSuspense>
-        <ModalSuspense>{isCallActive && <CallOverlay />}</ModalSuspense>
-        <ModalSuspense>
-          <SystemInitModal />
-        </ModalSuspense>
+        <ErrorBoundary>
+          <ModalSuspense>
+            <CommandPalette />
+          </ModalSuspense>
+          {isConfirmOpen && <ConfirmModal />}
+          <ModalSuspense>{isProfileModalOpen && <UserInfoModal />}</ModalSuspense>
+          <ModalSuspense>{isPasswordPromptOpen && <PasswordPromptModal />}</ModalSuspense>
+          <ModalSuspense>{isChatInfoModalOpen && <ChatInfoModal />}</ModalSuspense>
+          <ModalSuspense>
+            <DynamicIsland />
+          </ModalSuspense>
+          <ModalSuspense>{isContextMenuOpen && <ContextMenu />}</ModalSuspense>
+          <ModalSuspense>{isCallActive && <CallOverlay />}</ModalSuspense>
+          <ModalSuspense>
+            <SystemInitModal />
+          </ModalSuspense>
 
-        <Suspense fallback={<LoadingScreen />}>
-        <div className="w-full h-dvh max-w-[1920px] mx-auto relative shadow-2xl overflow-hidden bg-bg-main flex flex-col pt-safe">
-          <SystemBanner />
+          <Suspense fallback={<LoadingScreen />}>
+            <div className="w-full h-dvh max-w-[1920px] mx-auto relative shadow-2xl overflow-hidden bg-bg-main flex flex-col pt-safe">
+              <SystemBanner />
 
-          <div className="flex-1 w-full overflow-hidden relative">
-            <Routes>
-              <Route path="/" element={
-                isBootstrapping ? <LoadingScreen /> : 
-                (user && hasRestoredKeys) ? <Navigate to="/chat" replace /> :
-                <Navigate to="/login" replace />
-                }
-              />
-              <Route path="/login" element={
-                isBootstrapping ? <LoadingScreen /> : 
-                (user && hasRestoredKeys) ? <Navigate to="/chat" replace /> :
-                <PageWrapper><Login /></PageWrapper>
-                }
-              />
-              <Route path="/register" element={
-                isBootstrapping ? <LoadingScreen /> :
-                <PageWrapper><Register /></PageWrapper>
-                }
-              />
-              <Route path="/restore" element={<PageWrapper><Restore /></PageWrapper>} />
-              <Route path="/link" element={<PageWrapper><LinkDevicePage /></PageWrapper>} />
-              <Route path="/bench/pq" element={<PageWrapper><PqDeviceBenchPage /></PageWrapper>} />
-              <Route path="/drop" element={<PageWrapper noScroll={true}><BurnerChat /></PageWrapper>} />
+              <div className="flex-1 w-full overflow-hidden relative">
+                <Routes>
+                  <Route
+                    path="/"
+                    element={
+                      isBootstrapping ? (
+                        <LoadingScreen />
+                      ) : user && hasRestoredKeys ? (
+                        <Navigate to="/chat" replace />
+                      ) : (
+                        <Navigate to="/login" replace />
+                      )
+                    }
+                  />
+                  <Route
+                    path="/login"
+                    element={
+                      isBootstrapping ? (
+                        <LoadingScreen />
+                      ) : user && hasRestoredKeys ? (
+                        <Navigate to="/chat" replace />
+                      ) : (
+                        <PageWrapper>
+                          <Login />
+                        </PageWrapper>
+                      )
+                    }
+                  />
+                  <Route
+                    path="/register"
+                    element={
+                      isBootstrapping ? (
+                        <LoadingScreen />
+                      ) : (
+                        <PageWrapper>
+                          <Register />
+                        </PageWrapper>
+                      )
+                    }
+                  />
+                  <Route
+                    path="/restore"
+                    element={
+                      <PageWrapper>
+                        <Restore />
+                      </PageWrapper>
+                    }
+                  />
+                  <Route
+                    path="/link"
+                    element={
+                      <PageWrapper>
+                        <LinkDevicePage />
+                      </PageWrapper>
+                    }
+                  />
+                  <Route
+                    path="/bench/pq"
+                    element={
+                      <PageWrapper>
+                        <PqDeviceBenchPage />
+                      </PageWrapper>
+                    }
+                  />
+                  <Route
+                    path="/drop"
+                    element={
+                      <PageWrapper noScroll={true}>
+                        <BurnerChat />
+                      </PageWrapper>
+                    }
+                  />
 
-              <Route element={<ProtectedRoute />}>
-                <Route path="/chat" element={<PageWrapper noScroll={true}><PushLinkResolver><Home /></PushLinkResolver></PageWrapper>} />
-                <Route path="/chat/:conversationId" element={<PageWrapper noScroll={true}><Chat /></PageWrapper>} />
+                  <Route element={<ProtectedRoute />}>
+                    <Route
+                      path="/chat"
+                      element={
+                        <PageWrapper noScroll={true}>
+                          <PushLinkResolver>
+                            <Home />
+                          </PushLinkResolver>
+                        </PageWrapper>
+                      }
+                    />
+                    <Route
+                      path="/chat/:conversationId"
+                      element={
+                        <PageWrapper noScroll={true}>
+                          <Chat />
+                        </PageWrapper>
+                      }
+                    />
 
-                <Route path="/settings" element={<PageWrapper><SettingsPage /></PageWrapper>} />
-                <Route path="/settings/keys" element={<PageWrapper><KeyManagementPage /></PageWrapper>} />
-                <Route path="/settings/sessions" element={<PageWrapper><SessionManagerPage /></PageWrapper>} />
-                <Route path="/settings/privacy" element={<PageWrapper><PrivacyStatusPage /></PageWrapper>} />
-                <Route path="/admin-console" element={<PageWrapper><AdminDashboard /></PageWrapper>} />
+                    <Route
+                      path="/settings"
+                      element={
+                        <PageWrapper>
+                          <SettingsPage />
+                        </PageWrapper>
+                      }
+                    />
+                    <Route
+                      path="/settings/keys"
+                      element={
+                        <PageWrapper>
+                          <KeyManagementPage />
+                        </PageWrapper>
+                      }
+                    />
+                    <Route
+                      path="/settings/sessions"
+                      element={
+                        <PageWrapper>
+                          <SessionManagerPage />
+                        </PageWrapper>
+                      }
+                    />
+                    <Route
+                      path="/settings/privacy"
+                      element={
+                        <PageWrapper>
+                          <PrivacyStatusPage />
+                        </PageWrapper>
+                      }
+                    />
+                    <Route
+                      path="/admin-console"
+                      element={
+                        <PageWrapper>
+                          <AdminDashboard />
+                        </PageWrapper>
+                      }
+                    />
 
-                <Route path="/profile/:userId" element={<PageWrapper><ProfilePage /></PageWrapper>} />
-                <Route path="/connect" element={<PageWrapper><ConnectPage /></PageWrapper>} />
-                <Route path="/u/:hashId" element={<PageWrapper><UsernameLinkPage /></PageWrapper>} />
-              </Route>
+                    <Route
+                      path="/profile/:userId"
+                      element={
+                        <PageWrapper>
+                          <ProfilePage />
+                        </PageWrapper>
+                      }
+                    />
+                    <Route
+                      path="/connect"
+                      element={
+                        <PageWrapper>
+                          <ConnectPage />
+                        </PageWrapper>
+                      }
+                    />
+                    <Route
+                      path="/u/:hashId"
+                      element={
+                        <PageWrapper>
+                          <UsernameLinkPage />
+                        </PageWrapper>
+                      }
+                    />
+                  </Route>
 
-              <Route path="*" element={<PageWrapper><NotFoundPage /></PageWrapper>} />
-            </Routes>
-          </div>
-        </div>
-        </Suspense>
-      </ErrorBoundary>
-    </>
+                  <Route
+                    path="*"
+                    element={
+                      <PageWrapper>
+                        <NotFoundPage />
+                      </PageWrapper>
+                    }
+                  />
+                </Routes>
+              </div>
+            </div>
+          </Suspense>
+        </ErrorBoundary>
+      </>
     </MotionConfig>
-  );
-};
+  )
+}
 
 export default function App() {
   return (
     <BrowserRouter>
       <AppContent />
     </BrowserRouter>
-  );
+  )
 }

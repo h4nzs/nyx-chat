@@ -60,7 +60,7 @@ The sidecar hardcodes magic numbers for CHAFF/AUTH (`0x00`), ACK (`0x06`), KICK 
 ## 8.7 Certificate pinning (dev)
 
 - Local runs generate a self-signed cert and print its SHA-256 hash in the startup banner.
-- Copy the printed hash into `web/.env` as `VITE_TRANSPORT_CERT_HASH`; the browser pins it via `serverCertificateHashes`. Pinning is driven by the variable itself, not the build mode: a production build that sets it (the sim stack does) pins the self-signed cert, while real production leaves it unset and relies on CA trust through `rt.nyx-app.my.id`.
+- Copy the printed hash into `web/.env` as `VITE_TRANSPORT_CERT_HASH`; the browser pins it via `serverCertificateHashes`. Pinning is driven by the variable itself, not the build mode: a production build that sets it (the sim stack does) pins the self-signed cert, while real production leaves it unset and relies on CA trust through `rt.nyx.example`.
 - Regenerating the cert requires updating the hash in `web/.env` (and the `e2e-chrome` CI job does this automatically by parsing the banner).
 
 ## 8.8 Deployment
@@ -73,7 +73,7 @@ The sidecar hardcodes magic numbers for CHAFF/AUTH (`0x00`), ACK (`0x06`), KICK 
 ```bash
 cd server/transport-sidecar
 cargo test                                        # protocol + session registry (concurrent test) + 20k iteration campaign
-NYX_FUZZ_SECONDS=3600 cargo run --release --bin fuzz-framing   # gate ≥1 jam
+NYX_FUZZ_SECONDS=3600 cargo run --release --bin fuzz-framing   # gate ≥1 hour
 ```
 
 Targets: frame classification/buffer parsing (incl. `length = u32::MAX`, chaff

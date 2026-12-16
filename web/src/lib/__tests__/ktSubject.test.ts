@@ -1,142 +1,146 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { KT_SUBJECT_MISS_RETRY_MS, clearKtSubjectCache, resolvePeerUsername } from '../ktSubject';
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { KT_SUBJECT_MISS_RETRY_MS, clearKtSubjectCache, resolvePeerUsername } from '../ktSubject'
 
-const PEER = 'peer-1';
+const PEER = 'peer-1'
 
 beforeEach(() => {
-  clearKtSubjectCache();
-  vi.restoreAllMocks();
-});
+  clearKtSubjectCache()
+  vi.restoreAllMocks()
+})
 
 describe('resolvePeerUsername', () => {
-  it('memakai profil RAM lebih dulu (tanpa dekripsi)', async () => {
-    const decryptProfile = vi.fn(async () => ({ username: 'dari-dekripsi' }));
-    const contactProfile = vi.fn(async () => 'ciphertext');
+  it('uses the RAM profile first (no decryption)', async () => {
+    const decryptProfile = vi.fn(async () => ({ username: 'from-decryption' }))
+    const contactProfile = vi.fn(async () => 'ciphertext')
 
     const username = await resolvePeerUsername(PEER, {
       cachedProfiles: () => ({ [PEER]: { username: '  alice  ' } }),
       decryptProfile,
-      contactProfile,
-    });
+      contactProfile
+    })
 
-    expect(username).toBe('alice');
-    expect(decryptProfile).not.toHaveBeenCalled();
-    expect(contactProfile).not.toHaveBeenCalled();
-  });
+    expect(username).toBe('alice')
+    expect(decryptProfile).not.toHaveBeenCalled()
+    expect(contactProfile).not.toHaveBeenCalled()
+  })
 
-  it('jatuh ke alias plain-id + dekripsi profil percakapan', async () => {
-    const decryptProfile = vi.fn(async () => ({ username: 'bob' }));
+  it('falls back to plain-id alias + conversation profile decryption', async () => {
+    const decryptProfile = vi.fn(async () => ({ username: 'bob' }))
 
     const username = await resolvePeerUsername(PEER, {
       cachedProfiles: () => ({ [`${PEER}_${'a'.repeat(32)}`]: { username: 'bob' } }),
       participant: () => ({ encryptedProfile: 'cipher-participant' }),
-      decryptProfile,
-    });
+      decryptProfile
+    })
 
-    expect(username).toBe('bob');
-    expect(decryptProfile).not.toHaveBeenCalled();
-  });
+    expect(username).toBe('bob')
+    expect(decryptProfile).not.toHaveBeenCalled()
+  })
 
-  it('mendekripsi encryptedProfile percakapan bila username belum ada', async () => {
-    const decryptProfile = vi.fn(async () => ({ username: 'carol' }));
+  it('decrypts the conversation encryptedProfile when the username is not yet known', async () => {
+    const decryptProfile = vi.fn(async () => ({ username: 'carol' }))
 
     const username = await resolvePeerUsername(PEER, {
       cachedProfiles: () => ({}),
       participant: () => ({ encryptedProfile: 'cipher-participant' }),
       contactProfile: async () => 'cipher-contact',
-      decryptProfile,
-    });
+      decryptProfile
+    })
 
-    expect(username).toBe('carol');
-    expect(decryptProfile).toHaveBeenCalledTimes(1);
-    expect(decryptProfile).toHaveBeenCalledWith(PEER, 'cipher-participant');
-  });
+    expect(username).toBe('carol')
+    expect(decryptProfile).toHaveBeenCalledTimes(1)
+    expect(decryptProfile).toHaveBeenCalledWith(PEER, 'cipher-participant')
+  })
 
-  it('memakai kontak tersimpan bila percakapan tidak membawa profil', async () => {
+  it('uses the stored contact when the conversation has no profile', async () => {
     const decryptProfile = vi.fn(async (_userId: string, ciphertext: string) =>
       ciphertext === 'cipher-contact' ? { username: 'dave' } : null
-    );
+    )
 
     const username = await resolvePeerUsername(PEER, {
       cachedProfiles: () => ({}),
       participant: () => ({}),
       contactProfile: async () => 'cipher-contact',
-      decryptProfile,
-    });
+      decryptProfile
+    })
 
-    expect(username).toBe('dave');
-  });
+    expect(username).toBe('dave')
+  })
 
-  it('username tak ditemukan / kosong = undefined (fail-open, bukan lempar)', async () => {
+  it('username not found / empty = undefined (fail-open, does not throw)', async () => {
     const username = await resolvePeerUsername(PEER, {
       cachedProfiles: () => ({ [PEER]: { username: '   ' } }),
       participant: () => ({}),
       contactProfile: async () => null,
-      decryptProfile: async () => ({ name: 'Encrypted User' } as { username?: string }),
-    });
+      decryptProfile: async () => ({ name: 'Encrypted User' }) as { username?: string }
+    })
 
-    expect(username).toBeUndefined();
-  });
+    expect(username).toBeUndefined()
+  })
 
-  it('kegagalan dekripsi tidak melempar, ditahan sebentar, lalu berhasil di-cache', async () => {
-    let calls = 0;
+  it('decryption failure does not throw, is held briefly, then succeeds and is cached', async () => {
+    let calls = 0
     const decryptProfile = vi.fn(async () => {
-      calls += 1;
-      if (calls === 1) throw new Error('vault terkunci');
-      return { username: 'erin' };
-    });
+      calls += 1
+      if (calls === 1) throw new Error('vault locked')
+      return { username: 'erin' }
+    })
     const deps = {
       cachedProfiles: () => ({}),
       participant: () => ({ encryptedProfile: 'cipher' }),
       contactProfile: async () => null,
-      decryptProfile,
-    };
+      decryptProfile
+    }
 
-    expect(await resolvePeerUsername(PEER, deps, 1_000)).toBeUndefined();
+    expect(await resolvePeerUsername(PEER, deps, 1_000)).toBeUndefined()
 
-    expect(await resolvePeerUsername(PEER, deps, 2_000)).toBeUndefined();
-    expect(decryptProfile).toHaveBeenCalledTimes(1);
+    expect(await resolvePeerUsername(PEER, deps, 2_000)).toBeUndefined()
+    expect(decryptProfile).toHaveBeenCalledTimes(1)
 
-    expect(await resolvePeerUsername(PEER, deps, 1_000 + KT_SUBJECT_MISS_RETRY_MS + 1)).toBe('erin');
+    expect(await resolvePeerUsername(PEER, deps, 1_000 + KT_SUBJECT_MISS_RETRY_MS + 1)).toBe('erin')
 
-    expect(await resolvePeerUsername(PEER, deps, 10_000_000)).toBe('erin');
-    expect(decryptProfile).toHaveBeenCalledTimes(2);
-  });
+    expect(await resolvePeerUsername(PEER, deps, 10_000_000)).toBe('erin')
+    expect(decryptProfile).toHaveBeenCalledTimes(2)
+  })
 
-  it('clearKtSubjectCache juga melepas jendela tahan kegagalan', async () => {
+  it('clearKtSubjectCache also releases the failure-hold window', async () => {
     const deps = {
       cachedProfiles: () => ({}),
       participant: () => ({}),
       contactProfile: async () => null,
-      decryptProfile: async () => null,
-    };
+      decryptProfile: async () => null
+    }
 
-    expect(await resolvePeerUsername(PEER, deps, 1_000)).toBeUndefined();
-    expect(await resolvePeerUsername(PEER, deps, 1_001)).toBeUndefined();
+    expect(await resolvePeerUsername(PEER, deps, 1_000)).toBeUndefined()
+    expect(await resolvePeerUsername(PEER, deps, 1_001)).toBeUndefined()
 
-    clearKtSubjectCache();
+    clearKtSubjectCache()
 
-    const decryptProfile = vi.fn(async () => ({ username: 'grace' }));
+    const decryptProfile = vi.fn(async () => ({ username: 'grace' }))
     expect(
-      await resolvePeerUsername(PEER, { ...deps, participant: () => ({ encryptedProfile: 'c' }), decryptProfile }, 1_002)
-    ).toBe('grace');
-  });
+      await resolvePeerUsername(
+        PEER,
+        { ...deps, participant: () => ({ encryptedProfile: 'c' }), decryptProfile },
+        1_002
+      )
+    ).toBe('grace')
+  })
 
-  it('cache dibuang oleh clearKtSubjectCache (wipe / vault baru)', async () => {
-    const decryptProfile = vi.fn(async () => ({ username: 'frank' }));
+  it('cache is dropped by clearKtSubjectCache (wipe / new vault)', async () => {
+    const decryptProfile = vi.fn(async () => ({ username: 'frank' }))
     const deps = {
       cachedProfiles: () => ({}),
       participant: () => ({ encryptedProfile: 'cipher' }),
       contactProfile: async () => null,
-      decryptProfile,
-    };
+      decryptProfile
+    }
 
-    expect(await resolvePeerUsername(PEER, deps)).toBe('frank');
-    clearKtSubjectCache();
-    expect(await resolvePeerUsername(PEER, deps)).toBe('frank');
-    expect(decryptProfile).toHaveBeenCalledTimes(2);
-  });
-});
+    expect(await resolvePeerUsername(PEER, deps)).toBe('frank')
+    clearKtSubjectCache()
+    expect(await resolvePeerUsername(PEER, deps)).toBe('frank')
+    expect(decryptProfile).toHaveBeenCalledTimes(2)
+  })
+})

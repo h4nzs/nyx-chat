@@ -1,126 +1,132 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { create } from 'zustand';
-import { Conversation } from './conversation';
-import { useAuthStore } from './auth';
-import { computeSafetyNumberParts, PeerSecurityInfo } from '@utils/safetyNumber';
-import { getParticipantUserId } from '@nyx/shared';
-import { getKvStore } from '@lib/storage/appKv';
-import { decryptValueAtRest, encryptValueAtRest } from '@lib/keychainDb';
+import { create } from 'zustand'
+import { Conversation } from './conversation'
+import { useAuthStore } from './auth'
+import { computeSafetyNumberParts, PeerSecurityInfo } from '@utils/safetyNumber'
+import { getParticipantUserId } from '@nyx/shared'
+import { getKvStore } from '@lib/storage/appKv'
+import { decryptValueAtRest, encryptValueAtRest } from '@lib/keychainDb'
 import {
   acceptPendingPeerIdentity,
   listKtUnavailablePeers,
   listPendingPeerIdentityChanges,
-  type IdentityChangeSource,
-} from '@lib/peerIdentityTrust';
+  type IdentityChangeSource
+} from '@lib/peerIdentityTrust'
 
-const KV_KEY = 'nyx_conversation_verification_v1';
+const KV_KEY = 'nyx_conversation_verification_v1'
 
 export interface IdentityAlert {
-  peerId: string;
-  previousKey: string;
-  pendingKey: string;
-  changedAt: number;
-  source: IdentityChangeSource;
+  peerId: string
+  previousKey: string
+  pendingKey: string
+  changedAt: number
+  source: IdentityChangeSource
 }
 
 type VerificationState = {
-  verifiedStatus: Record<string, boolean>;
-  identityAlerts: Record<string, IdentityAlert>;
-  identityKtUnavailable: Record<string, boolean>;
-  loadInitialStatus: (conversations: Conversation[]) => Promise<void>;
-  setVerified: (conversationId: string, peerPublicKey: string, peerUserId?: string) => void;
-  unsetVerified: (conversationId: string) => void;
-};
+  verifiedStatus: Record<string, boolean>
+  identityAlerts: Record<string, IdentityAlert>
+  identityKtUnavailable: Record<string, boolean>
+  loadInitialStatus: (conversations: Conversation[]) => Promise<void>
+  setVerified: (conversationId: string, peerPublicKey: string, peerUserId?: string) => void
+  unsetVerified: (conversationId: string) => void
+}
 
 export const computeFingerprint = async (peer: PeerSecurityInfo) => {
   try {
-      const { generateSafetyNumber } = await import('@lib/crypto-worker-proxy');
-      const { getPqEncryptionKeyPair, getSigningV2KeyPair } = useAuthStore.getState();
+    const { generateSafetyNumber } = await import('@lib/crypto-worker-proxy')
+    const { getPqEncryptionKeyPair, getSigningV2KeyPair } = useAuthStore.getState()
 
-      const pqKeyPair = await getPqEncryptionKeyPair();
-      if (!pqKeyPair || !pqKeyPair.publicKey) return null;
-      const signingV2 = await getSigningV2KeyPair();
-      if (!signingV2 || !signingV2.publicKey) return null;
+    const pqKeyPair = await getPqEncryptionKeyPair()
+    if (!pqKeyPair || !pqKeyPair.publicKey) return null
+    const signingV2 = await getSigningV2KeyPair()
+    if (!signingV2 || !signingV2.publicKey) return null
 
-      const { myPublicKeyCombined, theirPublicKeyCombined } = await computeSafetyNumberParts(
-        pqKeyPair.publicKey,
-        signingV2.publicKey,
-        peer
-      );
+    const { myPublicKeyCombined, theirPublicKeyCombined } = await computeSafetyNumberParts(
+      pqKeyPair.publicKey,
+      signingV2.publicKey,
+      peer
+    )
 
-      return await generateSafetyNumber(myPublicKeyCombined, theirPublicKeyCombined);
+    return await generateSafetyNumber(myPublicKeyCombined, theirPublicKeyCombined)
   } catch (e) {
-      console.error('Failed to compute safety fingerprint', e);
-      return null;
+    console.error('Failed to compute safety fingerprint', e)
+    return null
   }
-};
+}
 
 async function loadStoredVerifications(): Promise<Record<string, string>> {
   try {
-    const stored = await (await getKvStore()).get<string>(KV_KEY);
+    const stored = await (await getKvStore()).get<string>(KV_KEY)
     if (stored) {
-      const plain = await decryptValueAtRest(stored);
+      const plain = await decryptValueAtRest(stored)
       if (plain) {
-        const parsed = JSON.parse(plain) as unknown;
+        const parsed = JSON.parse(plain) as unknown
         if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-          return parsed as Record<string, string>;
+          return parsed as Record<string, string>
         }
       }
     }
   } catch (e) {
-    console.warn('[Verification] Gagal membaca state terenkripsi:', e);
+    console.warn('[Verification] Failed to read the encrypted state:', e)
   }
 
-  return {};
+  return {}
 }
 
 async function persistStoredVerifications(map: Record<string, string>): Promise<void> {
   try {
-    await (await getKvStore()).put({ key: KV_KEY, value: await encryptValueAtRest(JSON.stringify(map)) });
+    await (
+      await getKvStore()
+    ).put({ key: KV_KEY, value: await encryptValueAtRest(JSON.stringify(map)) })
   } catch (e) {
-    console.error('[Verification] Gagal menyimpan state verifikasi:', e);
+    console.error('[Verification] Failed to save the verification state:', e)
   }
 }
 
-async function collectKtUnavailable(conversations: Conversation[]): Promise<Record<string, boolean>> {
-  const unavailable: Record<string, boolean> = {};
+async function collectKtUnavailable(
+  conversations: Conversation[]
+): Promise<Record<string, boolean>> {
+  const unavailable: Record<string, boolean> = {}
   try {
-    const peers = await listKtUnavailablePeers();
-    if (peers.length === 0) return unavailable;
-    const myId = useAuthStore.getState().user?.id;
-    const byPeer = new Set(peers.map(entry => entry.peerId));
+    const peers = await listKtUnavailablePeers()
+    if (peers.length === 0) return unavailable
+    const myId = useAuthStore.getState().user?.id
+    const byPeer = new Set(peers.map((entry) => entry.peerId))
     for (const convo of conversations) {
-      if (convo.isGroup) continue;
-      const peer = convo.participants.find(p => getParticipantUserId(p) !== myId);
-      if (!peer) continue;
-      if (byPeer.has(String(getParticipantUserId(peer)))) unavailable[convo.id] = true;
+      if (convo.isGroup) continue
+      const peer = convo.participants.find((p) => getParticipantUserId(p) !== myId)
+      if (!peer) continue
+      if (byPeer.has(String(getParticipantUserId(peer)))) unavailable[convo.id] = true
     }
   } catch (e) {
-    console.warn('[Verification] Gagal memuat status log KT:', e);
+    console.warn('[Verification] Failed to load the KT log status:', e)
   }
-  return unavailable;
+  return unavailable
 }
 
-async function collectIdentityAlerts(conversations: Conversation[]): Promise<Record<string, IdentityAlert>> {
-  const alerts: Record<string, IdentityAlert> = {};
+async function collectIdentityAlerts(
+  conversations: Conversation[]
+): Promise<Record<string, IdentityAlert>> {
+  const alerts: Record<string, IdentityAlert> = {}
   try {
-    const pending = await listPendingPeerIdentityChanges();
-    if (pending.length === 0) return alerts;
-    const myId = useAuthStore.getState().user?.id;
-    const byPeer = new Map(pending.map(p => [p.peerId, p]));
+    const pending = await listPendingPeerIdentityChanges()
+    if (pending.length === 0) return alerts
+    const myId = useAuthStore.getState().user?.id
+    const byPeer = new Map(pending.map((p) => [p.peerId, p]))
     for (const convo of conversations) {
-      if (convo.isGroup) continue;
-      const peer = convo.participants.find(p => getParticipantUserId(p) !== myId);
-      if (!peer) continue;
-      const found = byPeer.get(getParticipantUserId(peer));
-      if (found) alerts[convo.id] = found;
+      if (convo.isGroup) continue
+      const peer = convo.participants.find((p) => getParticipantUserId(p) !== myId)
+      if (!peer) continue
+      const found = byPeer.get(getParticipantUserId(peer))
+      if (found) alerts[convo.id] = found
     }
   } catch (e) {
-    console.warn('[Verification] Gagal memuat alert identitas:', e);
+    console.warn('[Verification] Failed to load identity alerts:', e)
   }
-  return alerts;
+  return alerts
 }
 
 export const useVerificationStore = create<VerificationState>((set) => ({
@@ -129,67 +135,67 @@ export const useVerificationStore = create<VerificationState>((set) => ({
   identityKtUnavailable: {},
 
   loadInitialStatus: async (conversations) => {
-    const initialStatus: Record<string, boolean> = {};
-    const stored = await loadStoredVerifications();
+    const initialStatus: Record<string, boolean> = {}
+    const stored = await loadStoredVerifications()
 
     for (const convo of conversations) {
-      const myId = useAuthStore.getState().user?.id;
-      const participant = convo.participants.find(p => getParticipantUserId(p) !== myId);
-      const peer = participant?.user;
+      const myId = useAuthStore.getState().user?.id
+      const participant = convo.participants.find((p) => getParticipantUserId(p) !== myId)
+      const peer = participant?.user
       if (peer && peer.pqPublicKey) {
-        const storedKey = stored[convo.id];
+        const storedKey = stored[convo.id]
         if (storedKey) {
-          const fingerprint = await computeFingerprint(peer);
+          const fingerprint = await computeFingerprint(peer)
           if (storedKey === fingerprint) {
-            initialStatus[convo.id] = true;
+            initialStatus[convo.id] = true
           }
         }
       }
     }
 
-    const identityAlerts = await collectIdentityAlerts(conversations);
-    const identityKtUnavailable = await collectKtUnavailable(conversations);
-    set({ verifiedStatus: initialStatus, identityAlerts, identityKtUnavailable });
+    const identityAlerts = await collectIdentityAlerts(conversations)
+    const identityKtUnavailable = await collectKtUnavailable(conversations)
+    set({ verifiedStatus: initialStatus, identityAlerts, identityKtUnavailable })
   },
 
   setVerified: (conversationId, fingerprint, peerUserId) => {
-    if (!fingerprint) return;
-    set(state => ({
+    if (!fingerprint) return
+    set((state) => ({
       verifiedStatus: { ...state.verifiedStatus, [conversationId]: true },
       identityAlerts: Object.fromEntries(
         Object.entries(state.identityAlerts).filter(([id]) => id !== conversationId)
       ),
       identityKtUnavailable: Object.fromEntries(
         Object.entries(state.identityKtUnavailable).filter(([id]) => id !== conversationId)
-      ),
-    }));
+      )
+    }))
     void (async () => {
-      const stored = await loadStoredVerifications();
-      stored[conversationId] = fingerprint;
-      await persistStoredVerifications(stored);
+      const stored = await loadStoredVerifications()
+      stored[conversationId] = fingerprint
+      await persistStoredVerifications(stored)
       if (peerUserId) {
-        const accepted = await acceptPendingPeerIdentity(peerUserId);
+        const accepted = await acceptPendingPeerIdentity(peerUserId)
         if (accepted) {
-          console.info('[Verification] Kunci identitas baru diterima setelah verifikasi safety number.');
+          console.info('[Verification] New identity key accepted after safety number verification.')
         }
       }
-    })();
+    })()
   },
 
   unsetVerified: (conversationId) => {
-    set(state => {
-      const nextStatus = { ...state.verifiedStatus };
-      delete nextStatus[conversationId];
-      return { verifiedStatus: nextStatus };
-    });
+    set((state) => {
+      const nextStatus = { ...state.verifiedStatus }
+      delete nextStatus[conversationId]
+      return { verifiedStatus: nextStatus }
+    })
     void (async () => {
-      const stored = await loadStoredVerifications();
-      delete stored[conversationId];
-      await persistStoredVerifications(stored);
-    })();
-  },
-}));
+      const stored = await loadStoredVerifications()
+      delete stored[conversationId]
+      await persistStoredVerifications(stored)
+    })()
+  }
+}))
 
 export function hasIdentityAlert(conversationId: string): boolean {
-  return !!useVerificationStore.getState().identityAlerts[conversationId];
+  return !!useVerificationStore.getState().identityAlerts[conversationId]
 }

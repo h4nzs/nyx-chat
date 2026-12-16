@@ -1,225 +1,275 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import type { Message } from '@nyx/shared';
-import { asMessageId, asUserId, asConversationId } from '@nyx/shared';
-import { isReactionPayload, isEditPayload, isSilentPayload, isStoryReplyPayload, type SilentPayload } from '@utils/typeGuards';
-import { saveStoryKey } from '@lib/shadowVaultDb';
-import { compareMessagesByOrder } from '@utils/messageOrder';
+import type { Message } from '@nyx/shared'
+import { asMessageId, asUserId, asConversationId } from '@nyx/shared'
+import {
+  isReactionPayload,
+  isEditPayload,
+  isSilentPayload,
+  isStoryReplyPayload,
+  type SilentPayload
+} from '@utils/typeGuards'
+import { saveStoryKey } from '@lib/shadowVaultDb'
+import { compareMessagesByOrder } from '@utils/messageOrder'
 
-export function parseReaction(content: string | null | undefined): { targetMessageId: string, emoji: string } | null {
-  if (!content) return null;
+export function parseReaction(
+  content: string | null | undefined
+): { targetMessageId: string; emoji: string } | null {
+  if (!content) return null
   try {
-    const trimmed = content.trim();
-    if (!trimmed.startsWith('{') || !trimmed.includes('"type":"reaction"')) return null;
-    
-    const parsed = JSON.parse(trimmed);
+    const trimmed = content.trim()
+    if (!trimmed.startsWith('{') || !trimmed.includes('"type":"reaction"')) return null
+
+    const parsed = JSON.parse(trimmed)
     if (isReactionPayload(parsed)) {
-      return { targetMessageId: parsed.targetMessageId, emoji: parsed.emoji };
+      return { targetMessageId: parsed.targetMessageId, emoji: parsed.emoji }
     }
   } catch (_e) {}
-  return null;
+  return null
 }
 
-export function parseEdit(content: string | null | undefined): { targetMessageId: string, text: string } | null {
-  if (!content) return null;
+export function parseEdit(
+  content: string | null | undefined
+): { targetMessageId: string; text: string } | null {
+  if (!content) return null
   try {
-    const trimmed = content.trim();
-    if (!trimmed.startsWith('{') || !trimmed.includes('"type":"edit"')) return null;
-    const parsed = JSON.parse(trimmed);
+    const trimmed = content.trim()
+    if (!trimmed.startsWith('{') || !trimmed.includes('"type":"edit"')) return null
+    const parsed = JSON.parse(trimmed)
     if (isEditPayload(parsed)) {
-      return { targetMessageId: parsed.targetMessageId, text: parsed.text };
+      return { targetMessageId: parsed.targetMessageId, text: parsed.text }
     }
   } catch (_e) {}
-  return null;
+  return null
 }
 
 export function parseSilent(content: string | null | undefined): SilentPayload | null {
-  if (!content) return null;
+  if (!content) return null
   try {
-    let trimmed = content.trim();
+    let trimmed = content.trim()
     if (trimmed.startsWith('STORY_KEY:')) {
-        trimmed = trimmed.replace('STORY_KEY:', '');
+      trimmed = trimmed.replace('STORY_KEY:', '')
     }
-    if (!trimmed.startsWith('{')) return null;
-    const parsed = JSON.parse(trimmed);
-    
+    if (!trimmed.startsWith('{')) return null
+    const parsed = JSON.parse(trimmed)
+
     if (isStoryReplyPayload(parsed)) {
-      return null;
+      return null
     }
     if (isSilentPayload(parsed)) {
-      return parsed;
+      return parsed
     }
   } catch (_e) {}
-  return null;
+  return null
 }
 
-export function processMessagesAndReactions(decryptedItems: Message[], existingMessages: Message[] = []) {
-  const chatMessages: Message[] = [];
-  
-  interface ReactionPayload { id: string; messageId: string; emoji: string; userId: string; createdAt: string; user?: unknown; isMessage: boolean; }
-  const reactions: ReactionPayload[] = [];
-  
-  interface EditPayload { targetMessageId: string; text: string; timestamp: number; }
-  const edits: EditPayload[] = [];
+export function processMessagesAndReactions(
+  decryptedItems: Message[],
+  existingMessages: Message[] = []
+) {
+  const chatMessages: Message[] = []
 
-  const unsends: { targetMessageId: string; senderId: string; createdAt: string; conversationId: string }[] = [];
-  const reactionRemoves: { targetMessageId: string; emoji: string; senderId: string }[] = [];
+  interface ReactionPayload {
+    id: string
+    messageId: string
+    emoji: string
+    userId: string
+    createdAt: string
+    user?: unknown
+    isMessage: boolean
+  }
+  const reactions: ReactionPayload[] = []
+
+  interface EditPayload {
+    targetMessageId: string
+    text: string
+    timestamp: number
+  }
+  const edits: EditPayload[] = []
+
+  const unsends: {
+    targetMessageId: string
+    senderId: string
+    createdAt: string
+    conversationId: string
+  }[] = []
+  const reactionRemoves: { targetMessageId: string; emoji: string; senderId: string }[] = []
 
   for (const msg of decryptedItems) {
-    const reactionPayload = parseReaction(msg.content);
-    const editPayload = parseEdit(msg.content);
-    const silentPayload = parseSilent(msg.content);
+    const reactionPayload = parseReaction(msg.content)
+    const editPayload = parseEdit(msg.content)
+    const silentPayload = parseSilent(msg.content)
 
-    const preciseSentAt = typeof msg.sentAt === 'number'
-      ? new Date(msg.sentAt).toISOString()
-      : msg.createdAt;
+    const preciseSentAt =
+      typeof msg.sentAt === 'number' ? new Date(msg.sentAt).toISOString() : msg.createdAt
 
     if (reactionPayload) {
-        reactions.push({
-          id: msg.id,
-          messageId: reactionPayload.targetMessageId,
-          emoji: reactionPayload.emoji,
-          userId: msg.senderId,
-          createdAt: preciseSentAt,
-          user: msg.sender,
-          isMessage: true
-        });
+      reactions.push({
+        id: msg.id,
+        messageId: reactionPayload.targetMessageId,
+        emoji: reactionPayload.emoji,
+        userId: msg.senderId,
+        createdAt: preciseSentAt,
+        user: msg.sender,
+        isMessage: true
+      })
     } else if (editPayload) {
-        edits.push({
-           targetMessageId: editPayload.targetMessageId, text: editPayload.text, timestamp: new Date(preciseSentAt).getTime()
-        });
+      edits.push({
+        targetMessageId: editPayload.targetMessageId,
+        text: editPayload.text,
+        timestamp: new Date(preciseSentAt).getTime()
+      })
     } else {
       if (silentPayload) {
-          if (silentPayload.type === 'STORY_KEY' && silentPayload.key && silentPayload.storyId) {
-              saveStoryKey(silentPayload.storyId, silentPayload.key).catch(e => console.error("Failed to save story key from history", e));
-              continue;
-          }
-          
-          if (silentPayload.type === 'reaction_remove' && silentPayload.targetMessageId && silentPayload.emoji) {
-              reactionRemoves.push({
-                  targetMessageId: silentPayload.targetMessageId,
-                  emoji: silentPayload.emoji,
-                  senderId: msg.senderId
-              });
-              continue; 
-          }
+        if (silentPayload.type === 'STORY_KEY' && silentPayload.key && silentPayload.storyId) {
+          saveStoryKey(silentPayload.storyId, silentPayload.key).catch((e) =>
+            console.error('Failed to save story key from history', e)
+          )
+          continue
+        }
 
-          if (silentPayload.type === 'UNSEND' && silentPayload.targetMessageId) {
-             unsends.push({
-                 targetMessageId: silentPayload.targetMessageId,
-                 senderId: msg.senderId,
-                 createdAt: preciseSentAt,
-                 conversationId: msg.conversationId
-             });
-             continue;
-          }
-          
-          msg.content = silentPayload.text;
-          msg.isSilent = true;
-          if (!msg.content) {
-              continue; 
-          }
+        if (
+          silentPayload.type === 'reaction_remove' &&
+          silentPayload.targetMessageId &&
+          silentPayload.emoji
+        ) {
+          reactionRemoves.push({
+            targetMessageId: silentPayload.targetMessageId,
+            emoji: silentPayload.emoji,
+            senderId: msg.senderId
+          })
+          continue
+        }
+
+        if (silentPayload.type === 'UNSEND' && silentPayload.targetMessageId) {
+          unsends.push({
+            targetMessageId: silentPayload.targetMessageId,
+            senderId: msg.senderId,
+            createdAt: preciseSentAt,
+            conversationId: msg.conversationId
+          })
+          continue
+        }
+
+        msg.content = silentPayload.text
+        msg.isSilent = true
+        if (!msg.content) {
+          continue
+        }
       }
-      chatMessages.push(msg);
+      chatMessages.push(msg)
     }
   }
 
-  const messageMap = new Map([...existingMessages, ...chatMessages].map(m => [m.id, m]));
-  
-  const reactionActionMap = new Map<string, { action: 'add' | 'remove', ts: number }>();
+  const messageMap = new Map([...existingMessages, ...chatMessages].map((m) => [m.id, m]))
+
+  const reactionActionMap = new Map<string, { action: 'add' | 'remove'; ts: number }>()
 
   for (const msg of messageMap.values()) {
-    for (const r of (msg.reactions || [])) {
-      const key = `${msg.id}|${r.userId}|${r.emoji}`;
-      const rObj = r as { createdAt?: string | Date };
-      reactionActionMap.set(key, { action: 'add', ts: rObj.createdAt ? new Date(rObj.createdAt).getTime() : Date.now() });
+    for (const r of msg.reactions || []) {
+      const key = `${msg.id}|${r.userId}|${r.emoji}`
+      const rObj = r as { createdAt?: string | Date }
+      reactionActionMap.set(key, {
+        action: 'add',
+        ts: rObj.createdAt ? new Date(rObj.createdAt).getTime() : Date.now()
+      })
     }
   }
 
   for (const reaction of reactions) {
-    const key = `${reaction.messageId}|${reaction.userId}|${reaction.emoji}`;
-    const rObj = reaction as { createdAt?: string | Date };
-    const eventTs = rObj.createdAt ? new Date(rObj.createdAt).getTime() : Date.now();
-    const existing = reactionActionMap.get(key);
+    const key = `${reaction.messageId}|${reaction.userId}|${reaction.emoji}`
+    const rObj = reaction as { createdAt?: string | Date }
+    const eventTs = rObj.createdAt ? new Date(rObj.createdAt).getTime() : Date.now()
+    const existing = reactionActionMap.get(key)
     if (!existing || eventTs >= existing.ts) {
-        reactionActionMap.set(key, { action: 'add', ts: eventTs });
+      reactionActionMap.set(key, { action: 'add', ts: eventTs })
     }
   }
 
   for (const rr of reactionRemoves) {
-    const key = `${rr.targetMessageId}|${rr.senderId}|${rr.emoji}`;
-    const rrObj = rr as { createdAt?: string | Date };
-    const eventTs = rrObj.createdAt ? new Date(rrObj.createdAt).getTime() : Date.now();
-    const existing = reactionActionMap.get(key);
+    const key = `${rr.targetMessageId}|${rr.senderId}|${rr.emoji}`
+    const rrObj = rr as { createdAt?: string | Date }
+    const eventTs = rrObj.createdAt ? new Date(rrObj.createdAt).getTime() : Date.now()
+    const existing = reactionActionMap.get(key)
     if (!existing || eventTs >= existing.ts) {
-        reactionActionMap.set(key, { action: 'remove', ts: eventTs });
+      reactionActionMap.set(key, { action: 'remove', ts: eventTs })
     }
   }
 
   for (const msg of messageMap.values()) {
-    const finalReactions: Message['reactions'] = [];
-    for (const r of (msg.reactions || [])) {
-      const key = `${msg.id}|${r.userId}|${r.emoji}`;
+    const finalReactions: Message['reactions'] = []
+    for (const r of msg.reactions || []) {
+      const key = `${msg.id}|${r.userId}|${r.emoji}`
       if (reactionActionMap.get(key)?.action === 'add') {
-        finalReactions.push(r);
+        finalReactions.push(r)
       }
     }
-    msg.reactions = finalReactions;
+    msg.reactions = finalReactions
   }
 
   for (const reaction of reactions) {
-    const target = messageMap.get(asMessageId(reaction.messageId));
+    const target = messageMap.get(asMessageId(reaction.messageId))
     if (target) {
-      const key = `${reaction.messageId}|${reaction.userId}|${reaction.emoji}`;
-      if (reactionActionMap.get(key)?.action === 'add' && !target.reactions?.some(r => r.id === reaction.id)) {
-        target.reactions = [...(target.reactions || []), { ...reaction, userId: asUserId(reaction.userId) }];
+      const key = `${reaction.messageId}|${reaction.userId}|${reaction.emoji}`
+      if (
+        reactionActionMap.get(key)?.action === 'add' &&
+        !target.reactions?.some((r) => r.id === reaction.id)
+      ) {
+        target.reactions = [
+          ...(target.reactions || []),
+          { ...reaction, userId: asUserId(reaction.userId) }
+        ]
       }
     }
   }
 
-  edits.sort((a, b) => a.timestamp - b.timestamp);
+  edits.sort((a, b) => a.timestamp - b.timestamp)
   for (const edit of edits) {
-     const target = messageMap.get(asMessageId(edit.targetMessageId));
-     if (target) {
-        target.content = edit.text;
-        target.isEdited = true;
-     }
+    const target = messageMap.get(asMessageId(edit.targetMessageId))
+    if (target) {
+      target.content = edit.text
+      target.isEdited = true
+    }
   }
 
   for (const un of unsends) {
-      const targetId = asMessageId(un.targetMessageId);
-      const target = messageMap.get(targetId);
+    const targetId = asMessageId(un.targetMessageId)
+    const target = messageMap.get(targetId)
 
-      if (target && target.senderId === un.senderId) {
-          target.content = null;
-          target.fileUrl = undefined;
-          target.fileKey = undefined;
-          target.fileName = undefined;
-          target.fileType = undefined;
-          target.fileSize = undefined;
-          target.duration = undefined;
-          target.isBlindAttachment = false;
-          target.isDeletedLocal = true;
-          target.reactions = [];
-      } else if (!target) {
-          import('@lib/shadowVaultDb').then(m => m.shadowVault.upsertMessages([{
-              id: targetId,
-              conversationId: asConversationId(un.conversationId),
-              isDeletedLocal: true,
-              content: null,
-              fileUrl: undefined,
-              fileKey: undefined,
-              fileName: undefined,
-              fileType: undefined,
-              fileSize: undefined,
-              duration: undefined,
-              isBlindAttachment: false,
-              createdAt: un.createdAt,
-              senderId: asUserId(un.senderId)
-          } as Message]));
-      }
+    if (target && target.senderId === un.senderId) {
+      target.content = null
+      target.fileUrl = undefined
+      target.fileKey = undefined
+      target.fileName = undefined
+      target.fileType = undefined
+      target.fileSize = undefined
+      target.duration = undefined
+      target.isBlindAttachment = false
+      target.isDeletedLocal = true
+      target.reactions = []
+    } else if (!target) {
+      import('@lib/shadowVaultDb').then((m) =>
+        m.shadowVault.upsertMessages([
+          {
+            id: targetId,
+            conversationId: asConversationId(un.conversationId),
+            isDeletedLocal: true,
+            content: null,
+            fileUrl: undefined,
+            fileKey: undefined,
+            fileName: undefined,
+            fileType: undefined,
+            fileSize: undefined,
+            duration: undefined,
+            isBlindAttachment: false,
+            createdAt: un.createdAt,
+            senderId: asUserId(un.senderId)
+          } as Message
+        ])
+      )
+    }
   }
 
-  return Array.from(messageMap.values()).sort(compareMessagesByOrder);
+  return Array.from(messageMap.values()).sort(compareMessagesByOrder)
 }

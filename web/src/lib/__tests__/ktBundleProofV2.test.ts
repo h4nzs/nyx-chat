@@ -1,14 +1,14 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { existsSync, readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const pinStore = vi.hoisted(() => ({ current: undefined as unknown }));
+const pinStore = vi.hoisted(() => ({ current: undefined as unknown }))
 
 vi.mock('../ktConfigPin', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../ktConfigPin')>();
+  const actual = await importOriginal<typeof import('../ktConfigPin')>()
   return {
     ...actual,
     loadKtConfigPin: async () => pinStore.current,
@@ -17,13 +17,13 @@ vi.mock('../ktConfigPin', async (importOriginal) => {
         ? { status: 'pin' as const, pin: pinStore.current }
         : { status: 'empty' as const },
     saveKtConfigPin: async (pin: unknown) => {
-      pinStore.current = pin;
+      pinStore.current = pin
     },
     clearKtConfigPin: async () => {
-      pinStore.current = undefined;
-    },
-  };
-});
+      pinStore.current = undefined
+    }
+  }
+})
 
 import {
   bytesToBase64Url,
@@ -31,62 +31,64 @@ import {
   resetKtBundleProofCaches,
   type KtBundleDeps,
   type KtProof,
-  type KtRemoteConfig,
-} from '../ktBundleProof';
-import { parseKtConfigPin, type KtConfigPin } from '../ktConfigPin';
+  type KtRemoteConfig
+} from '../ktBundleProof'
+import { parseKtConfigPin, type KtConfigPin } from '../ktConfigPin'
 import {
   instantiateKeyTransparencyVerifier,
-  type KeyTransparencyVerifier,
-} from '../keyTransparencyV2';
-import type { KtStateUpdate } from '../ktMonitoring';
+  type KeyTransparencyVerifier
+} from '../keyTransparencyV2'
+import type { KtStateUpdate } from '../ktMonitoring'
 
-const WASM_PATH = resolve(process.cwd(), '../packages/keytrans-wasm-v2/dist/keytrans-v2.wasm');
-const FIXTURE_DIR = resolve(process.cwd(), '../packages/keytrans-wasm-v2/testdata');
-const FIRST_JSON = resolve(FIXTURE_DIR, 'search-first.bin.json');
-const FIRST_BIN = resolve(FIXTURE_DIR, 'search-first.bin');
+const WASM_PATH = resolve(process.cwd(), '../packages/keytrans-wasm-v2/dist/keytrans-v2.wasm')
+const FIXTURE_DIR = resolve(process.cwd(), '../packages/keytrans-wasm-v2/testdata')
+const FIRST_JSON = resolve(FIXTURE_DIR, 'search-first.bin.json')
+const FIRST_BIN = resolve(FIXTURE_DIR, 'search-first.bin')
 
-const HAS_FIXTURES = existsSync(WASM_PATH) && existsSync(FIRST_JSON) && existsSync(FIRST_BIN);
+const HAS_FIXTURES = existsSync(WASM_PATH) && existsSync(FIRST_JSON) && existsSync(FIRST_BIN)
 
-vi.setConfig({ testTimeout: 30_000 });
+vi.setConfig({ testTimeout: 30_000 })
 
 interface FixtureJson {
-  mode: number;
-  signatureKey: string;
-  auditorKeys: string[];
-  searchKey: string;
-  value: string;
-  treeSize: number;
-  verifyNowMs: number;
+  mode: number
+  signatureKey: string
+  auditorKeys: string[]
+  searchKey: string
+  value: string
+  treeSize: number
+  verifyNowMs: number
 }
 
 interface Fixture {
-  json: FixtureJson;
-  value: Uint8Array;
-  proof: KtProof;
+  json: FixtureJson
+  value: Uint8Array
+  proof: KtProof
 }
 
 const fromHex = (hex: string): Uint8Array => {
-  const out = new Uint8Array(hex.length / 2);
+  const out = new Uint8Array(hex.length / 2)
   for (let index = 0; index < out.length; index++) {
-    out[index] = Number.parseInt(hex.slice(index * 2, index * 2 + 2), 16);
+    out[index] = Number.parseInt(hex.slice(index * 2, index * 2 + 2), 16)
   }
-  return out;
-};
+  return out
+}
 
 function loadFixture(name: string): Fixture {
-  const json = JSON.parse(readFileSync(resolve(FIXTURE_DIR, `${name}.bin.json`), 'utf8')) as FixtureJson;
-  const raw = new Uint8Array(readFileSync(resolve(FIXTURE_DIR, `${name}.bin`)));
-  const view = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
-  const headLength = view.getUint32(0, false);
-  const fullTreeHead = raw.subarray(4, 4 + headLength);
-  const offset = 4 + headLength;
-  const condensedLength = view.getUint32(offset, false);
-  const condensed = raw.subarray(offset + 4, offset + 4 + condensedLength);
+  const json = JSON.parse(
+    readFileSync(resolve(FIXTURE_DIR, `${name}.bin.json`), 'utf8')
+  ) as FixtureJson
+  const raw = new Uint8Array(readFileSync(resolve(FIXTURE_DIR, `${name}.bin`)))
+  const view = new DataView(raw.buffer, raw.byteOffset, raw.byteLength)
+  const headLength = view.getUint32(0, false)
+  const fullTreeHead = raw.subarray(4, 4 + headLength)
+  const offset = 4 + headLength
+  const condensedLength = view.getUint32(offset, false)
+  const condensed = raw.subarray(offset + 4, offset + 4 + condensedLength)
   return {
     json,
     value: fromHex(json.value),
-    proof: { fullTreeHead, condensed },
-  };
+    proof: { fullTreeHead, condensed }
+  }
 }
 
 const configOf = (json: FixtureJson): KtRemoteConfig => ({
@@ -94,199 +96,199 @@ const configOf = (json: FixtureJson): KtRemoteConfig => ({
   mode: json.mode,
   signatureKey: json.signatureKey,
   auditorKeys: json.auditorKeys,
-  valueFormat: 'nyx-kt-value-v2',
-});
+  valueFormat: 'nyx-kt-value-v2'
+})
 
 const LEGACY_PIN = {
   abiVersion: 1,
   mode: 1,
   signatureKey: 'e'.repeat(64),
   vrfKey: 'f'.repeat(64),
-  auditorKeys: [],
-} as unknown as KtConfigPin;
+  auditorKeys: []
+} as unknown as KtConfigPin
 
-const withSkip = HAS_FIXTURES ? describe : describe.skip;
+const withSkip = HAS_FIXTURES ? describe : describe.skip
 
-withSkip('ktBundleProof v2: verifikasi bundle terhadap log ML-DSA', () => {
-  let verifier: KeyTransparencyVerifier;
-  let fixture: Fixture;
+withSkip('ktBundleProof v2: verify the bundle against the ML-DSA log', () => {
+  let verifier: KeyTransparencyVerifier
+  let fixture: Fixture
 
   beforeAll(() => {
-    verifier = instantiateKeyTransparencyVerifier(new Uint8Array(readFileSync(WASM_PATH)));
-    fixture = loadFixture('search-first');
-  });
+    verifier = instantiateKeyTransparencyVerifier(new Uint8Array(readFileSync(WASM_PATH)))
+    fixture = loadFixture('search-first')
+  })
 
   beforeEach(() => {
-    resetKtBundleProofCaches();
-    pinStore.current = undefined;
-  });
+    resetKtBundleProofCaches()
+    pinStore.current = undefined
+  })
 
   function makeDeps(overrides: Partial<KtBundleDeps> = {}) {
-    const saved: KtStateUpdate[] = [];
-    const fetchProof = vi.fn(async () => fixture.proof);
+    const saved: KtStateUpdate[] = []
+    const fetchProof = vi.fn(async () => fixture.proof)
     const deps: KtBundleDeps = {
       verifier,
       hashUsername: async () => bytesToBase64Url(new Uint8Array(32).fill(0xa1)),
       fetchConfig: async () => configOf(fixture.json),
       fetchProof,
       fetchAnchor: async () => {
-        throw new Error('anchor tidak diuji di sini');
+        throw new Error('anchor not tested here')
       },
       fetchHead: async () => ({ root: 'ab'.repeat(32), treeSize: 64 }),
       loadStates: async () => [],
       saveState: async (state) => {
-        saved.push(state);
+        saved.push(state)
       },
       log: () => {},
-      ...overrides,
-    };
-    return { deps, saved, fetchProof };
+      ...overrides
+    }
+    return { deps, saved, fetchProof }
   }
 
-  const logPqIdentityKey = (): string => bytesToBase64Url(fixture.value.slice(2, 2 + 1216));
+  const logPqIdentityKey = (): string => bytesToBase64Url(fixture.value.slice(2, 2 + 1216))
 
-  it('bukti v2 sah → confirmed, state tersimpan, pin ABI 2 ditulis', async () => {
-    const { deps, saved } = makeDeps();
+  it('valid v2 proof → confirmed, state stored, ABI 2 pin written', async () => {
+    const { deps, saved } = makeDeps()
 
     const verdict = await checkBundleAgainstKeyTransparency(
       {
         userId: 'peer-alice',
         username: 'alice',
         pqIdentityKey: logPqIdentityKey(),
-        now: fixture.json.verifyNowMs,
+        now: fixture.json.verifyNowMs
       },
       deps
-    );
+    )
 
-    expect(verdict.status).toBe('confirmed');
-    expect(verdict.keyVersion).toBe(2);
-    expect(saved).toHaveLength(1);
-    expect(saved[0]!.treeSize).toBeGreaterThan(0);
+    expect(verdict.status).toBe('confirmed')
+    expect(verdict.keyVersion).toBe(2)
+    expect(saved).toHaveLength(1)
+    expect(saved[0]!.treeSize).toBeGreaterThan(0)
 
-    const pin = pinStore.current as KtConfigPin;
-    expect(pin.abiVersion).toBe(2);
-    expect(pin.signatureKey).toBe(fixture.json.signatureKey);
-  });
+    const pin = pinStore.current as KtConfigPin
+    expect(pin.abiVersion).toBe(2)
+    expect(pin.signatureKey).toBe(fixture.json.signatureKey)
+  })
 
-  it('kunci bundle berbeda dari log v2 → mismatch', async () => {
-    const { deps } = makeDeps();
+  it('bundle key differs from the v2 log → mismatch', async () => {
+    const { deps } = makeDeps()
 
     const verdict = await checkBundleAgainstKeyTransparency(
       {
         userId: 'peer-alice',
         username: 'alice',
         pqIdentityKey: bytesToBase64Url(new Uint8Array(1216).fill(0x99)),
-        now: fixture.json.verifyNowMs,
+        now: fixture.json.verifyNowMs
       },
       deps
-    );
+    )
 
-    expect(verdict.status).toBe('mismatch');
-    expect(verdict.logPqIdentityKey).toBe('02'.repeat(1216));
-    expect(verdict.keyVersion).toBe(2);
-  });
+    expect(verdict.status).toBe('mismatch')
+    expect(verdict.logPqIdentityKey).toBe('02'.repeat(1216))
+    expect(verdict.keyVersion).toBe(2)
+  })
 
-  it('config ABI 1 (layanan baca v1) ditolak sebagai unavailable, bukan diverifikasi', async () => {
+  it('ABI 1 config (v1 read service) is rejected as unavailable, not verified', async () => {
     const { deps } = makeDeps({
-      fetchConfig: async () => ({ mode: 1, signatureKey: 'e'.repeat(64) }),
-    });
+      fetchConfig: async () => ({ mode: 1, signatureKey: 'e'.repeat(64) })
+    })
 
     const verdict = await checkBundleAgainstKeyTransparency(
       {
         userId: 'peer-alice',
         username: 'alice',
         pqIdentityKey: logPqIdentityKey(),
-        now: fixture.json.verifyNowMs,
+        now: fixture.json.verifyNowMs
       },
       deps
-    );
+    )
 
-    expect(verdict.status).toBe('unavailable');
-    expect(verdict.reason).toContain('sudah dipensiunkan');
-    expect(pinStore.current).toBeUndefined();
-  });
+    expect(verdict.status).toBe('unavailable')
+    expect(verdict.reason).toContain('is retired')
+    expect(pinStore.current).toBeUndefined()
+  })
 
-  it('pin ABI 1 lama TIDAK dinaikkan diam-diam → unverifiable, pin tidak ditulis ulang', async () => {
-    pinStore.current = LEGACY_PIN;
-    const { deps, fetchProof } = makeDeps();
+  it('an old ABI 1 pin is NOT silently upgraded → unverifiable, pin not rewritten', async () => {
+    pinStore.current = LEGACY_PIN
+    const { deps, fetchProof } = makeDeps()
 
     const verdict = await checkBundleAgainstKeyTransparency(
       {
         userId: 'peer-alice',
         username: 'alice',
         pqIdentityKey: logPqIdentityKey(),
-        now: fixture.json.verifyNowMs,
+        now: fixture.json.verifyNowMs
       },
       deps
-    );
+    )
 
-    expect(verdict.status).toBe('unverifiable');
-    expect(verdict.reason).toContain('berubah dari pin');
-    expect(fetchProof).not.toHaveBeenCalled();
-    const pin = pinStore.current as KtConfigPin;
-    expect(pin.abiVersion).toBe(1);
-    expect(pin.signatureKey).toBe('e'.repeat(64));
-  });
+    expect(verdict.status).toBe('unverifiable')
+    expect(verdict.reason).toContain('changed from the pin')
+    expect(fetchProof).not.toHaveBeenCalled()
+    const pin = pinStore.current as KtConfigPin
+    expect(pin.abiVersion).toBe(1)
+    expect(pin.signatureKey).toBe('e'.repeat(64))
+  })
 
-  it('pin ABI 2 dengan kunci berbeda tidak diganti walau verifikasi gagal (fail-closed)', async () => {
+  it('an ABI 2 pin with a different key is not replaced even if verification fails (fail-closed)', async () => {
     const otherPin = parseKtConfigPin({
       abiVersion: 2,
       mode: 1,
       signatureKey: '9'.repeat(3904),
-      auditorKeys: [],
-    })!;
-    pinStore.current = otherPin;
-    const { deps } = makeDeps();
+      auditorKeys: []
+    })!
+    pinStore.current = otherPin
+    const { deps } = makeDeps()
 
     const verdict = await checkBundleAgainstKeyTransparency(
       {
         userId: 'peer-alice',
         username: 'alice',
         pqIdentityKey: logPqIdentityKey(),
-        now: fixture.json.verifyNowMs,
+        now: fixture.json.verifyNowMs
       },
       deps
-    );
+    )
 
-    expect(verdict.status).toBe('unverifiable');
-    expect(pinStore.current).toBe(otherPin);
-    expect((pinStore.current as KtConfigPin).signatureKey).toBe('9'.repeat(3904));
-  });
+    expect(verdict.status).toBe('unverifiable')
+    expect(pinStore.current).toBe(otherPin)
+    expect((pinStore.current as KtConfigPin).signatureKey).toBe('9'.repeat(3904))
+  })
 
-  it('downgrade ABI 2 → ABI 1 ditolak tanpa mengambil bukti', async () => {
-    const first = makeDeps();
+  it('ABI 2 → ABI 1 downgrade is rejected without fetching evidence', async () => {
+    const first = makeDeps()
     await checkBundleAgainstKeyTransparency(
       {
         userId: 'peer-alice',
         username: 'alice',
         pqIdentityKey: logPqIdentityKey(),
-        now: fixture.json.verifyNowMs,
+        now: fixture.json.verifyNowMs
       },
       first.deps
-    );
-    expect((pinStore.current as KtConfigPin).abiVersion).toBe(2);
+    )
+    expect((pinStore.current as KtConfigPin).abiVersion).toBe(2)
 
-    resetKtBundleProofCaches();
+    resetKtBundleProofCaches()
     const { deps, fetchProof } = makeDeps({
       fetchConfig: async () => ({
         mode: 1,
         signatureKey: 'e'.repeat(64),
-        valueFormat: 'nyx-kt-value-v1',
-      }),
-    });
+        valueFormat: 'nyx-kt-value-v1'
+      })
+    })
 
     const verdict = await checkBundleAgainstKeyTransparency(
       {
         userId: 'peer-alice',
         username: 'alice',
         pqIdentityKey: logPqIdentityKey(),
-        now: fixture.json.verifyNowMs,
+        now: fixture.json.verifyNowMs
       },
       deps
-    );
+    )
 
-    expect(verdict.status).toBe('unverifiable');
-    expect(fetchProof).not.toHaveBeenCalled();
-    expect((pinStore.current as KtConfigPin).abiVersion).toBe(2);
-  });
-});
+    expect(verdict.status).toBe('unverifiable')
+    expect(fetchProof).not.toHaveBeenCalled()
+    expect((pinStore.current as KtConfigPin).abiVersion).toBe(2)
+  })
+})

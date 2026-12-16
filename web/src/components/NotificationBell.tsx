@@ -1,38 +1,43 @@
-import * as Popover from '@radix-ui/react-popover';
-import { FiBell } from 'react-icons/fi';
-import useNotificationStore from '@store/notification';
-import { useShallow } from 'zustand/react/shallow';
-import NotificationPopover from './NotificationPopover';
-import { useEffect, useRef } from 'react';
-import { useTranslation } from 'react-i18next';
-import { motion, useAnimationControls } from 'framer-motion';
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import * as Popover from '@radix-ui/react-popover'
+import { FiBell } from 'react-icons/fi'
+import useNotificationStore from '@store/notification'
+import { useShallow } from 'zustand/react/shallow'
+import NotificationPopover from './NotificationPopover'
+import { useEffect, useRef } from 'react'
+import { useTranslation } from 'react-i18next'
+import { motion, useAnimationControls } from 'framer-motion'
 
 const NotificationBell = () => {
-  const { t } = useTranslation(['modals']);
-  const { unreadCount, markAllAsRead } = useNotificationStore(useShallow(state => ({
-    unreadCount: state.unreadCount,
-    markAllAsRead: state.markAllAsRead,
-  })));
-  const controls = useAnimationControls();
-  const prevUnreadCount = useRef(unreadCount);
+  const { t } = useTranslation(['modals'])
+  const { unreadCount, markAllAsRead } = useNotificationStore(
+    useShallow((state) => ({
+      unreadCount: state.unreadCount,
+      markAllAsRead: state.markAllAsRead
+    }))
+  )
+  const controls = useAnimationControls()
+  const prevUnreadCount = useRef(unreadCount)
 
   useEffect(() => {
     if (unreadCount > prevUnreadCount.current) {
       controls.start({
         rotate: [0, -15, 10, -10, 5, -5, 0],
-        transition: { duration: 0.5, ease: 'easeInOut' },
-      });
+        transition: { duration: 0.5, ease: 'easeInOut' }
+      })
     }
-    prevUnreadCount.current = unreadCount;
-  }, [unreadCount, controls]);
+    prevUnreadCount.current = unreadCount
+  }, [unreadCount, controls])
 
   const handleOpenChange = (open: boolean) => {
     if (open && unreadCount > 0) {
       setTimeout(() => {
-        markAllAsRead();
-      }, 1000);
+        markAllAsRead()
+      }, 1000)
     }
-  };
+  }
 
   return (
     <Popover.Root onOpenChange={handleOpenChange}>
@@ -55,7 +60,7 @@ const NotificationBell = () => {
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
-  );
-};
+  )
+}
 
-export default NotificationBell;
+export default NotificationBell

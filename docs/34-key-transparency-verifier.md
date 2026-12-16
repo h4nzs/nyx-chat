@@ -1,7 +1,7 @@
 # 34 — Verifier Key Transparency in the client
 
 > **Status: client only recognizes v2 logs (2026-10-28).** Verified-search against
-> bukti nyata (2026-10-13), bundle + loop monitor + auditor + gossip (2026-10-14),
+> real proof (2026-10-13), bundle + loop monitor + auditor + gossip (2026-10-14),
 > then **retired KT v1** (`docs/38`): verifier module v1
 > (`web/src/lib/keyTransparency.ts` + `keytrans.wasm`) and the test is removed from
 > client, `ktBundleProof` always uses ABI 2 verifier (`keyTransparencyV2.ts` +
@@ -57,7 +57,7 @@ Everything runs **on the client**: the server just relays the bytes.
 | `packages/keytrans-wasm-v2/dist/keytrans-v2.wasm` | committed artifact, the only client-loaded verifier |
 | `web/src/lib/keyTransparencyV2.ts` | TS ABI wrapper 2: frame, configuration, state update, error |
 | `web/src/lib/__tests__/keyTransparencyV2.test.ts` | test ABI 2 (real proof, tamper, fuzz, `monitor_build`) |
-| `packages/keytrans-wasm-v2/testdata/*` | fixture bukti nyata (`search-first`, `search-anchored`, `search-audited`) |
+| `packages/keytrans-wasm-v2/testdata/*` | real proof fixtures (`search-first`, `search-anchored`, `search-audited`) |
 | `packages/keytrans-wasm/` | **frozen, not used by client** (ABI reference 1; see `docs/38`) |
 
 ## 34.3 Real interop (not mock)
@@ -70,7 +70,7 @@ The fixture is created by running the actual Go binary:
 `return_update_response = true`) → server returns `UpdateResponse`
 contains `FullTreeHead` + `vrf_proof` (80 B) + `search` + `opening`.
 3. `UpdateResponse` is saved **as is** as a fixture (53–62 KB; size
-   proof tumbuh seiring pohon).
+   proof grows with the tree).
 
 Test then: `condenseUpdate` (re-tag protobuf in Rust) → `verify_search`
 with log public key derived from kt-server config seed → value
@@ -79,7 +79,7 @@ return must be equal to the value written. Measurable when manufacturing the fix
 
 Two traps when **regenerating** fixture (found 10-17-2026, when
 re-verify the interop against the constructed binary pin `836eac7b4b35`
-lokal):
+locally):
 
 1. `VERIFY_NOW` in `keyTransparency.test.ts` is pegged to the old fixture time.
    The tree head is only “now” old, so verify rejects it if `now` tests
@@ -276,7 +276,7 @@ open; IndexedDB dumps without masterSeed can no longer be used for
 guess the monitored contact. A regular logout also clears the state monitor and pins
 config KT (N7-04).
 
-## 34.6 Sisa pekerjaan
+## 34.6 Remaining work
 
 1. ~~Integration into bundle path~~ — **landed**, see §34.6a.
 2. ~~Loop monitor + scheduling + notification~~ — **landed**, see §34.6b.
@@ -415,7 +415,7 @@ separate `rl:ktproof:`) used to share **one** counter for all users —
 two reasonable clients was enough to drain it, and because of the failure it was mapped
 to `unavailable` + backoff, contact verification stops for everyone
 (attackers don't need an account). Now it's the relay — the only party watching
-client address — sends `HMAC(secret, alamat)` in internal header, gateway
+client address — sends `HMAC(secret, address)` in internal header, gateway
 throwing those header claims out of the envelope and installing relay values, and APIs
 using that tag after being peppered again (`server/src/utils/clientIp.ts`,
 `server/src/ohttp/clientTag.ts`). Tags without a valid internal token **no**
@@ -423,7 +423,7 @@ trusted, so it cannot be fabricated via a direct gateway. That limit
 remaining: tags are identity per address, not per account (multiple accounts on one
 Bucket sharing IP), and operation without `OHTTP_INTERNAL_TOKEN` in both processes
 back to the shared bucket — expressed via the start relay warning, right
-diam-diam.
+silently.
 
 **Another limiter on the same line (N10-02, closed).** N9-01 only closes
 `ktProofLimiter`; the other two 120/minute limiters on the OHTTP line are still in use
@@ -432,7 +432,7 @@ for everyone) and limiter relay (called nginx without XFF → nginx address
 for everyone). Probe pass 10 with real router: 140 requests from two tags
 Legitimately still hit 429 at #121. Both now assume the client identity — the gateway
 `clientRateLimitTag(req)` (tag relay → token subject → IP), relay
-`HMAC(OHTTP_INTERNAL_TOKEN, alamat klien)` so that the key is in the relay memory too
+`HMAC(OHTTP_INTERNAL_TOKEN, client address)` so that the key is in the relay memory too
 not a raw address. The controls remain: the same tag/client is still restricted
 120/min.
 

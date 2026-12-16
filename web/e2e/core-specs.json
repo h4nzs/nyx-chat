@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "note": "Spec yang membentuk suite inti E2E (`pnpm --filter nyx-web run test:e2e:core`). Semua tes di berkas ini harus ada di `mustPass` project chromium (dijaga gate `--core`), jadi menambah berkas berarti menambah tes wajib. Spec yang butuh infra opsional (R2, TURN, relay OHTTP/PIR, WebTransport) TIDAK masuk sini.",
+  "note": "Specs that make up the core E2E suite (`pnpm --filter nyx-web run test:e2e:core`). Every test in these files must be in the `mustPass` list of the chromium project (guarded by the `--core` gate), so adding a file means adding a required test. Specs that need optional infrastructure (R2, TURN, OHTTP/PIR relay, WebTransport) do NOT belong here.",
   "specs": [
     "auth.spec.ts",
     "clientVersion.spec.ts",

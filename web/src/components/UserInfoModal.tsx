@@ -1,168 +1,192 @@
-import DefaultAvatar from '@/components/ui/DefaultAvatar';
-import { useEffect, useState } from 'react';
-import { useModalStore } from '@store/modal';
-import { useNavigate } from 'react-router-dom';
-import { toAbsoluteUrl } from '@utils/url';
-import { authFetch } from '@lib/api';
-import { apiErrorTranslator, formatApiError, formatApiErrorOr } from '@lib/apiErrorText';
-import { Spinner } from './Spinner';
-import toast from 'react-hot-toast';
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
 
-import SafetyNumberModal from './SafetyNumberModal';
-import { useConversationStore } from '@store/conversation';
-import { useVerificationStore } from '@store/verification';
-import { useAuthStore } from '@store/auth';
-import { usePresenceStore } from '@store/presence';
-import { usePresenceChannel } from '@hooks/usePresenceChannel';
-import { useShallow } from 'zustand/react/shallow';
-import { captureAndLog } from '@utils/feedback';
-import ModalBase from './ui/ModalBase';
-import MediaGallery from './MediaGallery';
-import { AnimatedTabs } from './ui/AnimatedTabs';
-import { useUserProfile } from '@hooks/useUserProfile';
-import { asConversationId, ProfileUser } from '@nyx/shared';
-import { useTranslation } from 'react-i18next';
+import DefaultAvatar from '@/components/ui/DefaultAvatar'
+import { useEffect, useState } from 'react'
+import { useModalStore } from '@store/modal'
+import { useNavigate } from 'react-router-dom'
+import { toAbsoluteUrl } from '@utils/url'
+import { authFetch } from '@lib/api'
+import { apiErrorTranslator, formatApiError, formatApiErrorOr } from '@lib/apiErrorText'
+import { Spinner } from './Spinner'
+import toast from 'react-hot-toast'
+
+import SafetyNumberModal from './SafetyNumberModal'
+import { useConversationStore } from '@store/conversation'
+import { useVerificationStore } from '@store/verification'
+import { useAuthStore } from '@store/auth'
+import { usePresenceStore } from '@store/presence'
+import { usePresenceChannel } from '@hooks/usePresenceChannel'
+import { useShallow } from 'zustand/react/shallow'
+import { captureAndLog } from '@utils/feedback'
+import ModalBase from './ui/ModalBase'
+import MediaGallery from './MediaGallery'
+import { AnimatedTabs } from './ui/AnimatedTabs'
+import { useUserProfile } from '@hooks/useUserProfile'
+import { asConversationId, ProfileUser } from '@nyx/shared'
+import { useTranslation } from 'react-i18next'
 
 export default function UserInfoModal() {
-  const { t } = useTranslation(['modals', 'common', 'chat']);
-  const { isProfileModalOpen, profileUserId, closeProfileModal } = useModalStore(useShallow(s => ({
-    isProfileModalOpen: s.isProfileModalOpen, profileUserId: s.profileUserId, closeProfileModal: s.closeProfileModal
-  })));
-  const activeId = useConversationStore(s => s.activeId);
+  const { t } = useTranslation(['modals', 'common', 'chat'])
+  const { isProfileModalOpen, profileUserId, closeProfileModal } = useModalStore(
+    useShallow((s) => ({
+      isProfileModalOpen: s.isProfileModalOpen,
+      profileUserId: s.profileUserId,
+      closeProfileModal: s.closeProfileModal
+    }))
+  )
+  const activeId = useConversationStore((s) => s.activeId)
 
-  const { verifiedStatus, setVerified } = useVerificationStore(useShallow(s => ({ verifiedStatus: s.verifiedStatus, setVerified: s.setVerified })));
-  const onlineUsers = usePresenceStore(s => s.onlineUsers);
-  const navigate = useNavigate();
-  const [user, setUser] = useState<ProfileUser | null>(null);
-  usePresenceChannel(activeId);
-  const profile = useUserProfile(user);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [showSafetyModal, setShowSafetyModal] = useState(false);
-  const [safetyNumber, setSafetyNumber] = useState('');
-  const [activeTab, setActiveTab] = useState('about');
+  const { verifiedStatus, setVerified } = useVerificationStore(
+    useShallow((s) => ({ verifiedStatus: s.verifiedStatus, setVerified: s.setVerified }))
+  )
+  const onlineUsers = usePresenceStore((s) => s.onlineUsers)
+  const navigate = useNavigate()
+  const [user, setUser] = useState<ProfileUser | null>(null)
+  usePresenceChannel(activeId)
+  const profile = useUserProfile(user)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [showSafetyModal, setShowSafetyModal] = useState(false)
+  const [safetyNumber, setSafetyNumber] = useState('')
+  const [activeTab, setActiveTab] = useState('about')
 
-  const blockedUserIds = useAuthStore(state => state.blockedUserIds);
+  const blockedUserIds = useAuthStore((state) => state.blockedUserIds)
 
   const tabs = [
     { id: 'about', label: t('modals:user_info_modal.about', 'About') },
-    { id: 'media', label: t('modals:user_info_modal.media', 'Media') },
-  ];
+    { id: 'media', label: t('modals:user_info_modal.media', 'Media') }
+  ]
 
-  const isAlreadyVerified = activeId ? !!verifiedStatus[activeId] : false;
+  const isAlreadyVerified = activeId ? !!verifiedStatus[activeId] : false
 
   useEffect(() => {
     if (!profileUserId) {
-      setUser(null);
-      return;
+      setUser(null)
+      return
     }
 
     const fetchUser = async () => {
-      setLoading(true);
-      setError(null);
-      setUser(null);
+      setLoading(true)
+      setError(null)
+      setUser(null)
       try {
-        const userData = await authFetch<ProfileUser>(`/api/users/${profileUserId}`);
-        setUser(userData);
+        const userData = await authFetch<ProfileUser>(`/api/users/${profileUserId}`)
+        setUser(userData)
       } catch (e) {
-        setError(formatApiError(e, apiErrorTranslator(t)));
+        setError(formatApiError(e, apiErrorTranslator(t)))
       } finally {
-        setLoading(false);
+        setLoading(false)
       }
-    };
+    }
 
-    fetchUser();
-  }, [profileUserId]);
+    fetchUser()
+  }, [profileUserId])
 
   const handleViewProfile = () => {
-    if (!user) return;
-    closeProfileModal();
-    navigate(`/profile/${user.id}`);
-  };
+    if (!user) return
+    closeProfileModal()
+    navigate(`/profile/${user.id}`)
+  }
 
   const handleVerifySecurity = async () => {
     if (!user?.pqPublicKey) {
-      setError(t('modals:user_info.errors.no_keys'));
-      return;
+      setError(t('modals:user_info.errors.no_keys'))
+      return
     }
 
     try {
-      const { generateSafetyNumber } = await import('@lib/crypto-worker-proxy');
-      const { computeSafetyNumberParts } = await import('@utils/safetyNumber');
-      const { getPqEncryptionKeyPair, getSigningV2KeyPair } = useAuthStore.getState();
+      const { generateSafetyNumber } = await import('@lib/crypto-worker-proxy')
+      const { computeSafetyNumberParts } = await import('@utils/safetyNumber')
+      const { getPqEncryptionKeyPair, getSigningV2KeyPair } = useAuthStore.getState()
 
-      const pqKeyPair = await getPqEncryptionKeyPair();
+      const pqKeyPair = await getPqEncryptionKeyPair()
       if (!pqKeyPair || !pqKeyPair.publicKey) {
-        throw new Error(t('modals:user_info.errors.my_key_missing'));
+        throw new Error(t('modals:user_info.errors.my_key_missing'))
       }
-      const signingV2 = await getSigningV2KeyPair();
+      const signingV2 = await getSigningV2KeyPair()
       if (!signingV2 || !signingV2.publicKey) {
-        throw new Error(t('modals:user_info.errors.my_key_missing'));
+        throw new Error(t('modals:user_info.errors.my_key_missing'))
       }
 
       const { myPublicKeyCombined, theirPublicKeyCombined } = await computeSafetyNumberParts(
         pqKeyPair.publicKey,
         signingV2.publicKey,
         user as ProfileUser
-      );
+      )
 
-      const sn = await generateSafetyNumber(myPublicKeyCombined, theirPublicKeyCombined);
-      setSafetyNumber(sn);
-      setShowSafetyModal(true);
-
+      const sn = await generateSafetyNumber(myPublicKeyCombined, theirPublicKeyCombined)
+      setSafetyNumber(sn)
+      setShowSafetyModal(true)
     } catch (e: unknown) {
-      console.error("Safety Number generation error:", e);
-      setError((e instanceof Error ? e.message : t('common:errors.unknown')) || t('modals:user_info.errors.safety_number_failed'));
+      console.error('Safety Number generation error:', e)
+      setError(
+        (e instanceof Error ? e.message : t('common:errors.unknown')) ||
+          t('modals:user_info.errors.safety_number_failed')
+      )
     }
-  };
+  }
 
   const handleReportUser = async () => {
-    if (!user) return;
-    const reason = prompt(t('modals:user_info_modal.prompt_report', 'Enter reason for reporting this user:'));
-    if (!reason) return;
-    
+    if (!user) return
+    const reason = prompt(
+      t('modals:user_info_modal.prompt_report', 'Enter reason for reporting this user:')
+    )
+    if (!reason) return
+
     try {
       await authFetch('/api/reports/user', {
         method: 'POST',
         body: JSON.stringify({ reportedUserId: user.id, reason })
-      });
-      toast.success(t('modals:report.success'));
+      })
+      toast.success(t('modals:report.success'))
     } catch (e: unknown) {
-      toast.error(formatApiErrorOr(e, apiErrorTranslator(t), t('modals:report.failed')));
+      toast.error(formatApiErrorOr(e, apiErrorTranslator(t), t('modals:report.failed')))
     }
-  };
+  }
 
   const renderContent = () => {
-    if (loading) return <div className="flex justify-center items-center min-h-[200px]"><Spinner /></div>;
-    if (error) return <p className="text-center text-red-500 font-mono text-sm">{error}</p>;
+    if (loading)
+      return (
+        <div className="flex justify-center items-center min-h-[200px]">
+          <Spinner />
+        </div>
+      )
+    if (error) return <p className="text-center text-red-500 font-mono text-sm">{error}</p>
     if (user) {
-      const isOnline = onlineUsers.has(user.id);
+      const isOnline = onlineUsers.has(user.id)
       return (
         <div className="flex flex-col gap-6">
           <div className="flex items-start gap-6">
             <div className="relative w-24 h-24 rounded-full shadow-neu-pressed dark:shadow-neu-pressed-dark flex items-center justify-center p-1 bg-bg-main">
-               {profile.avatarUrl ? (
-                 <img width="96" height="96" loading="lazy" decoding="async"
-                   src={toAbsoluteUrl(profile.avatarUrl)}
-                   alt={profile.name}
-                   className="w-full h-full rounded-full object-cover"
-                 />
-               ) : (
-                 <DefaultAvatar
-                   name={profile.name}
-                   id={user?.id}
-                   className="w-full h-full"
-                 />
-               )}
-               <div className={`absolute bottom-1 right-1 w-4 h-4 border-2 border-bg-main rounded-full shadow-neu-flat dark:shadow-neu-flat-dark ${isOnline ? 'bg-green-500' : 'bg-gray-400'}`} />
+              {profile.avatarUrl ? (
+                <img
+                  width="96"
+                  height="96"
+                  loading="lazy"
+                  decoding="async"
+                  src={toAbsoluteUrl(profile.avatarUrl)}
+                  alt={profile.name}
+                  className="w-full h-full rounded-full object-cover"
+                />
+              ) : (
+                <DefaultAvatar name={profile.name} id={user?.id} className="w-full h-full" />
+              )}
+              <div
+                className={`absolute bottom-1 right-1 w-4 h-4 border-2 border-bg-main rounded-full shadow-neu-flat dark:shadow-neu-flat-dark ${isOnline ? 'bg-green-500' : 'bg-gray-400'}`}
+              />
             </div>
 
             <div className="flex-1 pt-2">
-              <h3 className="text-2xl font-bold tracking-tight text-text-primary">{profile.name}</h3>
+              <h3 className="text-2xl font-bold tracking-tight text-text-primary">
+                {profile.name}
+              </h3>
               <div className="flex flex-col items-start gap-2 mt-2">
                 <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full shadow-neu-flat dark:shadow-neu-flat-dark bg-bg-main">
-                   <span className="text-xs font-mono text-text-secondary uppercase">{t('modals:user_info.id_label')}</span>
-                   <span className="text-sm font-mono text-accent">#{user.id.substring(0, 8)}</span>
+                  <span className="text-xs font-mono text-text-secondary uppercase">
+                    {t('modals:user_info.id_label')}
+                  </span>
+                  <span className="text-sm font-mono text-accent">#{user.id.substring(0, 8)}</span>
                 </div>
                 {user.isVerified && (
                   <span className="text-2xs text-emerald-500 font-bold tracking-widest uppercase px-2">
@@ -174,33 +198,54 @@ export default function UserInfoModal() {
           </div>
 
           <div className="w-full text-left">
-             <p className="text-2xs font-bold uppercase tracking-widest text-text-secondary pl-2 mb-1 block">{t('common:profile.bio_data')}</p>
-             <div className="
+            <p className="text-2xs font-bold uppercase tracking-widest text-text-secondary pl-2 mb-1 block">
+              {t('common:profile.bio_data')}
+            </p>
+            <div
+              className="
                w-full p-4 rounded-xl min-h-[80px]
                bg-bg-main text-text-primary text-sm font-medium
                shadow-neu-pressed dark:shadow-neu-pressed-dark
                border border-text-secondary/10
-             ">
-               {profile.description || <span className="opacity-40 italic">{t('modals:user_info_modal.no_data')}</span>}
-             </div>
+             "
+            >
+              {profile.description || (
+                <span className="opacity-40 italic">{t('modals:user_info_modal.no_data')}</span>
+              )}
+            </div>
           </div>
-          
+
           <div className="w-full">
             <div className="flex items-center justify-between p-4 rounded-xl bg-bg-main shadow-neu-pressed dark:shadow-neu-pressed-dark border border-text-secondary/10">
               <div className="flex flex-col gap-0.5">
-                <span className="font-bold text-sm uppercase tracking-wider text-text-primary">{t('modals:user_info.pq_status')}</span>
-                <span className="text-2xs text-text-secondary">{t('modals:user_info.pq_desc')}</span>
+                <span className="font-bold text-sm uppercase tracking-wider text-text-primary">
+                  {t('modals:user_info.pq_status')}
+                </span>
+                <span className="text-2xs text-text-secondary">
+                  {t('modals:user_info.pq_desc')}
+                </span>
               </div>
               <div className="p-2 rounded-full bg-green-500/20 text-green-500">
-                <svg xmlns="http://www.w3.org/2000/svg" className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  className="w-5 h-5"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="3"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <polyline points="20 6 9 17 4 12"></polyline>
+                </svg>
               </div>
             </div>
           </div>
         </div>
-      );
+      )
     }
-    return null;
-  };
+    return null
+  }
 
   return (
     <>
@@ -248,7 +293,7 @@ export default function UserInfoModal() {
                       {blockedUserIds.includes(user.id) ? (
                         <button
                           onClick={() => {
-                            useAuthStore.getState().unblockUser(user.id).catch(captureAndLog);
+                            useAuthStore.getState().unblockUser(user.id).catch(captureAndLog)
                           }}
                           className="
                             w-full py-3 rounded-xl font-bold uppercase tracking-wider text-xs
@@ -263,7 +308,7 @@ export default function UserInfoModal() {
                       ) : (
                         <button
                           onClick={() => {
-                            useAuthStore.getState().blockUser(user.id).catch(captureAndLog);
+                            useAuthStore.getState().blockUser(user.id).catch(captureAndLog)
                           }}
                           className="
                             w-full py-3 rounded-xl font-bold uppercase tracking-wider text-xs
@@ -276,7 +321,7 @@ export default function UserInfoModal() {
                           {t('modals:user_info_modal.block_signal')}
                         </button>
                       )}
-                      
+
                       <button
                         onClick={handleReportUser}
                         className="
@@ -303,7 +348,7 @@ export default function UserInfoModal() {
           )}
         </div>
       </ModalBase>
-      
+
       {showSafetyModal && user && (
         <SafetyNumberModal
           safetyNumber={safetyNumber}
@@ -311,9 +356,9 @@ export default function UserInfoModal() {
           onClose={() => setShowSafetyModal(false)}
           onVerify={() => {
             if (activeId && user.pqPublicKey) {
-              setVerified(activeId, safetyNumber, String(user.id));
+              setVerified(activeId, safetyNumber, String(user.id))
             }
-            setShowSafetyModal(false);
+            setShowSafetyModal(false)
           }}
           isVerified={isAlreadyVerified}
           hasPeerPQ={!!user.pqPublicKey}
@@ -321,5 +366,5 @@ export default function UserInfoModal() {
         />
       )}
     </>
-  );
+  )
 }

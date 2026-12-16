@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copyright (c) 2026 [han]. All rights reserved.
+# Copyright (c) 2026 Dehan Amada. All rights reserved.
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # ALERT DRILL: one command that proves the rules in `ops/prometheus/alerts.yml` can
@@ -82,10 +82,10 @@ resolve_promtool() {
   fi
   local archive="$CACHE_DIR/prometheus-$PROMTOOL_VERSION.linux-amd64.tar.gz"
   mkdir -p "$CACHE_DIR"
-  echo "⬇️  promtool $PROMTOOL_VERSION belum ada — mengunduh ke $CACHE_DIR" >&2
+  echo "⬇️  promtool $PROMTOOL_VERSION is missing — downloading to $CACHE_DIR" >&2
   curl -fsSL --retry 3 --max-time 120 -o "$archive" \
     "https://github.com/prometheus/prometheus/releases/download/v${PROMTOOL_VERSION}/prometheus-${PROMTOOL_VERSION}.linux-amd64.tar.gz" \
-    || fail "unduh promtool gagal (set PROMTOOL=/path/ke/promtool untuk mode offline)"
+    || fail "promtool download failed (set PROMTOOL=/path/to/promtool for offline mode)"
   tar -xzf "$archive" -C "$CACHE_DIR" "prometheus-${PROMTOOL_VERSION}.linux-amd64/promtool"
   mv "$CACHE_DIR/prometheus-${PROMTOOL_VERSION}.linux-amd64/promtool" "$binary"
   chmod +x "$binary"
@@ -96,19 +96,19 @@ PROMTOOL_BIN="$(resolve_promtool)"
 echo "🔧 promtool: $PROMTOOL_BIN ($("$PROMTOOL_BIN" --version | head -1))"
 
 echo
-echo "── 1/4 konfigurasi scrape + aturan ──"
+echo "── 1/4 scrape configuration + rules ──"
 # `rule_files: alerts.yml` is relative to the config directory, so run from there.
 (cd "$PROM_DIR" && "$PROMTOOL_BIN" check config "$(basename "$CONFIG")")
 (cd "$PROM_DIR" && "$PROMTOOL_BIN" check rules "$(basename "$ALERTS")")
-ok "config & aturan kompilasi bersih"
+ok "config & rules compile clean"
 
 echo
-echo "── 2/4 drill: uji unit aturan (menyala & tidak menyala) ──"
+echo "── 2/4 drill: test rule units (firing & not firing) ──"
 (cd "$PROM_DIR" && "$PROMTOOL_BIN" test rules "$(basename "$TESTS")")
-ok "semua kasus drill lulus"
+ok "all drill cases passed"
 
 echo
-echo "── 3/4 kontrak metrik + cakupan aturan ──"
+echo "── 3/4 metric contract + rule coverage ──"
 # nyx_* metric names used by rules, without the histogram or `_total` suffix.
 # Comment lines are dropped first, because explanatory comments mention metric names
 # too, and a name split at a line break would look undeclared.
@@ -132,9 +132,9 @@ declared="$(printf '%s\n%s\n%s\n%s\n' "$declared_ts" "$declared_go" "$declared_g
 missing="$(comm -23 <(echo "$referenced") <(echo "$declared") || true)"
 if [[ -n "$missing" ]]; then
   echo "$missing" | sed 's/^/   - /' >&2
-  fail "aturan merujuk metrik yang TIDAK dideklarasikan (aturan ini tidak akan pernah menyala)"
+  fail "a rule references an UNDECLARED metric (this rule would never fire)"
 fi
-ok "semua $(echo "$referenced" | wc -l) metrik nyx_* yang dirujuk aturan sudah dideklarasikan (metrics.ts + metrics.go ×2 + metrics.rs)"
+ok "all $(echo "$referenced" | wc -l) nyx_* metrics referenced by rules are declared (metrics.ts + metrics.go ×2 + metrics.rs)"
 
 # The same contract for dashboards: a panel with a misspelled metric does not error,
 # it only shows "No data", and in production "No data" is usually read as "quiet
@@ -149,9 +149,9 @@ dash_referenced="$(
 dash_missing="$(comm -23 <(echo "$dash_referenced") <(echo "$declared") || true)"
 if [[ -n "$dash_missing" ]]; then
   echo "$dash_missing" | sed 's/^/   - /' >&2
-  fail "dashboard merujuk metrik yang TIDAK dideklarasikan (panel itu akan menampilkan 'No data' selamanya)"
+  fail "the dashboard references an UNDECLARED metric (that panel would show 'No data' forever)"
 fi
-ok "semua $(echo "$dash_referenced" | wc -l) metrik nyx_* yang dirujuk panel dashboard sudah dideklarasikan"
+ok "all $(echo "$dash_referenced" | wc -l) nyx_* metrics referenced by dashboard panels are declared"
 
 # Every rule MUST have a drill case: a new rule without one has never been shown to
 # fire.
@@ -160,14 +160,14 @@ drilled="$(grep -oE '^\s+alertname: [A-Za-z0-9_]+' "$TESTS" | awk '{print $2}' |
 undrilled="$(comm -23 <(echo "$rules") <(echo "$drilled") || true)"
 if [[ -n "$undrilled" ]]; then
   echo "$undrilled" | sed 's/^/   - /' >&2
-  fail "aturan belum punya kasus drill di ops/prometheus/tests.yml"
+  fail "rules have no drill cases di ops/prometheus/tests.yml"
 fi
-ok "semua $(echo "$rules" | wc -l) aturan punya kasus drill"
+ok "all $(echo "$rules" | wc -l) rules have drill cases"
 
 echo
-echo "── 4/4 scrape nyata (opsional) ──"
+echo "── 4/4 real scrape (optional) ──"
 if [[ "${SKIP_LIVE:-0}" == "1" ]]; then
-  echo "⏭️  dilewati (SKIP_LIVE=1)"
+  echo "⏭️  skipped (SKIP_LIVE=1)"
 else
   # The four exporters are separate: when nyx-api is up and the auditor is down, this
   # layer still checks the live one. "One did not answer" is no reason to skip the
@@ -183,7 +183,7 @@ else
     url="${entry#*:}"
     body="$(curl -fsS --max-time 5 "$url" 2>/dev/null || true)"
     if [[ -z "$body" ]]; then
-      echo "⏭️  exporter $label tidak menjawab di $url — dilewati (bukan lulus palsu)."
+      echo "⏭️  exporter $label did not respond at $url — skipped (not a fake pass)."
       continue
     fi
     live_names="$(
@@ -193,11 +193,11 @@ else
     undeclared="$(comm -23 <(echo "$live_names") <(echo "$declared") || true)"
     if [[ -n "$undeclared" ]]; then
       echo "$undeclared" | sed 's/^/   - /' >&2
-      fail "exporter $label mengirim metrik yang tidak dideklarasikan (salah tulis nama = aturan diam)"
+      fail "exporter $label sends an undeclared metric (a typo in the name = a silent rule)"
     fi
-    ok "exporter $label hidup: $(echo "$live_names" | wc -l) keluarga metrik ter-scrape, semuanya terdeklarasi"
+    ok "exporter $label alive: $(echo "$live_names" | wc -l) scraped metric families, all declared"
   done
 fi
 
 echo
-echo "🎉 Drill alert lulus: config, $(echo "$rules" | wc -l) aturan, dan semua kasus menyala/tidak-menyala."
+echo "🎉 Alert drill passed: config, $(echo "$rules" | wc -l) rules, and every fire/no-fire case."

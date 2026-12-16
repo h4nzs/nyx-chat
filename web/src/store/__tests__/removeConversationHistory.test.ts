@@ -1,13 +1,18 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-const { clearMessagesForConversation, deleteConversation, forgetConversation, deleteConversationMessages } = vi.hoisted(() => ({
+const {
+  clearMessagesForConversation,
+  deleteConversation,
+  forgetConversation,
+  deleteConversationMessages
+} = vi.hoisted(() => ({
   clearMessagesForConversation: vi.fn(),
   deleteConversation: vi.fn().mockResolvedValue(undefined),
   forgetConversation: vi.fn().mockResolvedValue(undefined),
-  deleteConversationMessages: vi.fn().mockResolvedValue(undefined),
+  deleteConversationMessages: vi.fn().mockResolvedValue(undefined)
 }))
 
 vi.mock('@utils/crypto', () => ({
@@ -18,7 +23,7 @@ vi.mock('@utils/crypto', () => ({
   ensureGroupSession: vi.fn().mockResolvedValue(undefined),
   checkAndRefillOneTimePreKeys: vi.fn(),
   generatePseudonymMap: vi.fn().mockResolvedValue({}),
-  getPseudonymMap: vi.fn().mockReturnValue(undefined),
+  getPseudonymMap: vi.fn().mockReturnValue(undefined)
 }))
 vi.mock('@lib/api', () => ({ api: vi.fn().mockResolvedValue([]), authFetch: vi.fn() }))
 vi.mock('@lib/transportClient', () => ({
@@ -28,25 +33,27 @@ vi.mock('@lib/transportClient', () => ({
   emitMetadataUpdated: vi.fn(),
   fireGhostSync: vi.fn(),
   disconnectSocket: vi.fn(),
-  connectSocket: vi.fn(),
+  connectSocket: vi.fn()
 }))
 vi.mock('@store/message', () => ({
-  useMessageStore: { getState: () => ({ clearMessagesForConversation }) },
+  useMessageStore: { getState: () => ({ clearMessagesForConversation }) }
 }))
 vi.mock('@lib/shadowVaultDb', () => ({
-  shadowVault: { deleteConversation, forgetConversation, deleteConversationMessages },
+  shadowVault: { deleteConversation, forgetConversation, deleteConversationMessages }
 }))
 vi.mock('../verification', () => ({
-  useVerificationStore: { getState: () => ({ loadInitialStatus: vi.fn() }) },
+  useVerificationStore: { getState: () => ({ loadInitialStatus: vi.fn() }) }
 }))
 vi.mock('../auth', () => ({
   useAuthStore: {
     getState: () => ({ user: { id: 'me' }, loginGeneration: 0 }),
     setState: vi.fn(),
-    subscribe: vi.fn(),
-  },
+    subscribe: vi.fn()
+  }
 }))
-vi.mock('react-hot-toast', () => ({ default: { error: vi.fn(), success: vi.fn(), loading: vi.fn() } }))
+vi.mock('react-hot-toast', () => ({
+  default: { error: vi.fn(), success: vi.fn(), loading: vi.fn() }
+}))
 vi.mock('@utils/feedback', () => ({ captureAndLog: vi.fn() }))
 vi.mock('../../i18n', () => ({ default: { t: (k: string) => k } }))
 
@@ -58,7 +65,7 @@ async function flushAsync(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 0))
 }
 
-describe('removeConversation — riwayat bertahan saat dikeluarkan dari grup', () => {
+describe('removeConversation — history survives when removed from a group', () => {
   beforeEach(() => {
     clearMessagesForConversation.mockReset()
     deleteConversation.mockClear()
@@ -66,13 +73,13 @@ describe('removeConversation — riwayat bertahan saat dikeluarkan dari grup', (
     useConversationStore.setState({
       conversations: [
         { id: asConversationId('group-1'), isGroup: true, participants: [] },
-        { id: asConversationId('direct-1'), isGroup: false, participants: [] },
+        { id: asConversationId('direct-1'), isGroup: false, participants: [] }
       ],
-      activeId: null,
+      activeId: null
     } as never)
   })
 
-  it("preserveHistory: hanya record percakapan dilepas, vault + kunci era TETAP", async () => {
+  it('preserveHistory: only the conversation record is detached, vault + era keys STAY', async () => {
     useConversationStore.getState().removeConversation('group-1', { preserveHistory: true })
     await flushAsync()
 
@@ -80,11 +87,11 @@ describe('removeConversation — riwayat bertahan saat dikeluarkan dari grup', (
     expect(forgetConversation).toHaveBeenCalledWith('group-1')
     expect(deleteConversation).not.toHaveBeenCalled()
 
-    const ids = useConversationStore.getState().conversations.map(c => String(c.id))
+    const ids = useConversationStore.getState().conversations.map((c) => String(c.id))
     expect(ids).toEqual(['direct-1'])
   })
 
-  it('tanpa opsi: hapus lokal seperti biasa (pesan + kunci dibuang)', async () => {
+  it('no option: regular local delete (messages + keys dropped)', async () => {
     useConversationStore.getState().removeConversation('direct-1')
     await flushAsync()
 

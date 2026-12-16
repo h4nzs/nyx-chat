@@ -1,17 +1,20 @@
-import { Helmet } from 'react-helmet-async';
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { Helmet } from 'react-helmet-async'
 
 interface SEOProps {
-  title: string;
-  description: string;
-  canonicalUrl: string;
-  schemaMarkup?: string;
+  title: string
+  description: string
+  canonicalUrl: string
+  schemaMarkup?: string
 }
 
 export default function SEO({ title, description, canonicalUrl, schemaMarkup }: SEOProps) {
-  const fullTitle = title === 'NYX' ? 'NYX \u2014 Secure & Private Messaging' : `${title} | NYX`;
-  const domain = 'https://nyx-app.my.id';
-  const fullCanonical = `${domain}${canonicalUrl}`;
-  const defaultImage = `${domain}/normal-desktop-dark.png`;
+  const fullTitle = title === 'NYX' ? 'NYX \u2014 Secure & Private Messaging' : `${title} | NYX`
+  const domain = 'https://nyx.example'
+  const fullCanonical = `${domain}${canonicalUrl}`
+  const defaultImage = `${domain}/normal-desktop-dark.png`
 
   return (
     <Helmet>
@@ -31,11 +34,12 @@ export default function SEO({ title, description, canonicalUrl, schemaMarkup }: 
       <meta property="twitter:description" content={description} />
       <meta property="twitter:image" content={defaultImage} />
 
-      <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+      <meta
+        name="robots"
+        content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1"
+      />
 
-      {schemaMarkup && (
-        <script type="application/ld+json">{schemaMarkup}</script>
-      )}
+      {schemaMarkup && <script type="application/ld+json">{schemaMarkup}</script>}
     </Helmet>
-  );
+  )
 }

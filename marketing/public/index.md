@@ -17,7 +17,7 @@ NYX Chat is a secure, zero-knowledge communication platform. All messages are en
 
 ## Get Started
 
-1. Visit [app.nyx-app.my.id](https://app.nyx-app.my.id) to register
+1. Visit [app.nyx.example](https://app.nyx.example) to register
 2. Generate your encryption keys (stored locally on your device)
 3. Start messaging with end-to-end encryption
 
@@ -31,7 +31,7 @@ NYX Chat is a secure, zero-knowledge communication platform. All messages are en
 
 ## Links
 
-- Website: [nyx-app.my.id](https://nyx-app.my.id)
-- App: [app.nyx-app.my.id](https://app.nyx-app.my.id)
+- Website: [nyx.example](https://nyx.example)
+- App: [app.nyx.example](https://app.nyx.example)
 - GitHub: [github.com/nyx-chat](https://github.com/nyx-chat)
-- Support: admin@nyx-app.my.id
+- Support: admin@nyx.example

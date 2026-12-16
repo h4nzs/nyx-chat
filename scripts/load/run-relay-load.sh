@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copyright (c) 2026 [han]. All rights reserved.
+# Copyright (c) 2026 Dehan Amada. All rights reserved.
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # Run the k6 relay load test in full, but safely:
@@ -29,19 +29,19 @@ BASE_URL="${BASE_URL:-http://127.0.0.1:4000}"
 fail() { echo "❌ $*" >&2; exit 1; }
 ok() { echo "✅ $*"; }
 
-command -v k6 >/dev/null 2>&1 || fail "k6 tidak ada di PATH (butuh k6 v0.5x+ / v2)."
+command -v k6 >/dev/null 2>&1 || fail "k6 is not on PATH (needs k6 v0.5x+ / v2)."
 
-echo "── 1/4 API hidup? ($BASE_URL/health) ──"
+echo "── 1/4 API up? ($BASE_URL/health) ──"
 curl -fsS --max-time 5 "$BASE_URL/health" >/dev/null \
-  || fail "API tidak menjawab di $BASE_URL — nyalakan server + Postgres + Redis dulu."
-ok "API menjawab"
+  || fail "API does not answer at $BASE_URL — start the server + Postgres + Redis first."
+ok "API responds"
 
 echo
-echo "── 2/4 siapkan akun + device + percakapan uji ──"
+echo "── 2/4 prepare test accounts + devices + conversations ──"
 # `--exports` prints `export ...` lines, with no runtime PII other than the username hash.
 eval "$(cd "$ROOT" && pnpm --filter nyx-server exec tsx scripts/load-test-user.ts --exports 2>/dev/null | grep '^export')"
-[[ -n "${NYX_CONVERSATION_ID:-}" && -n "${NYX_CONVERSATION_TOKENS:-}" ]] || fail "penyiapan akun gagal (env tidak lengkap)."
-ok "akun siap (conversation=$NYX_CONVERSATION_ID)"
+[[ -n "${NYX_CONVERSATION_ID:-}" && -n "${NYX_CONVERSATION_TOKENS:-}" ]] || fail "account setup failed (incomplete env)."
+ok "accounts ready (conversation=$NYX_CONVERSATION_ID)"
 
 common_env=(
   --env "BASE_URL=$BASE_URL"
@@ -52,14 +52,14 @@ common_env=(
 )
 
 echo
-echo "── 3/4 SMOKE (5 VU) — buktikan token & proof HMAC terbawa ──"
+echo "── 3/4 SMOKE (5 VU) — prove the token & HMAC proof travel through ──"
 k6 run --quiet "${common_env[@]}" --env NYX_SMOKE=1 --env NYX_ITER_SLEEP_SECONDS=1 \
   "$ROOT/scripts/load/relay.k6.js" \
-  || fail "SMOKE gagal: harness belum sehat (jangan lanjut ke beban penuh)."
+  || fail "SMOKE failed: harness is not healthy yet (do not continue to full load)."
 ok "SMOKE lulus (send 201 + fetch 200, 0 error)"
 
 echo
-echo "── 4/4 BEBAN PENUH (NYX_MAX_VUS=${NYX_MAX_VUS:-500}, jeda ${NYX_ITER_SLEEP_SECONDS:-25}s) ──"
+echo "── 4/4 FULL LOAD (NYX_MAX_VUS=${NYX_MAX_VUS:-500}, pause ${NYX_ITER_SLEEP_SECONDS:-25}s) ──"
 k6 run --quiet "${common_env[@]}" "$ROOT/scripts/load/relay.k6.js" \
-  || fail "gate load test tidak terpenuhi (lihat THRESHOLDS di atas)."
+  || fail "load test gate not met (see THRESHOLDS above)."
 ok "gate WS-G(3) terpenuhi: send/fetch p95 < 200ms, error rate < 1%"

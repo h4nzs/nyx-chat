@@ -1,134 +1,145 @@
-import { createWithEqualityFn } from 'zustand/traditional';
-import type { BurnerDoubleRatchetState, BurnerDoubleRatchetHeader } from '../workers/crypto.worker';
-import { transportClient, connectSocket } from '../lib/transportClient';
-import { api } from '../lib/api';
-import { worker_burner_dr_init_guest, worker_burner_dr_encrypt, worker_burner_dr_decrypt } from '../lib/crypto-worker-proxy';
-import { getSodiumLib } from '../utils/crypto';
-import { useAuthStore } from './auth';
-import { extractBurnerFileData } from '../lib/burnerFileData';
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { createWithEqualityFn } from 'zustand/traditional'
+import type { BurnerDoubleRatchetState, BurnerDoubleRatchetHeader } from '../workers/crypto.worker'
+import { transportClient, connectSocket } from '../lib/transportClient'
+import { api } from '../lib/api'
+import {
+  worker_burner_dr_init_guest,
+  worker_burner_dr_encrypt,
+  worker_burner_dr_decrypt
+} from '../lib/crypto-worker-proxy'
+import { getSodiumLib } from '../utils/crypto'
+import { useAuthStore } from './auth'
+import { extractBurnerFileData } from '../lib/burnerFileData'
 
 export type BurnerMessage = {
-  id: string;
-  senderId: string;
-  content: string;
-  createdAt: string;
+  id: string
+  senderId: string
+  content: string
+  createdAt: string
   // Guest and host send different file field names; normalize both here so the bubble can decrypt.
-  fileUrl?: string;
-  fileName?: string;
-  fileType?: string;
-  fileSize?: number;
-  fileKey?: string;
-};
+  fileUrl?: string
+  fileName?: string
+  fileType?: string
+  fileSize?: number
+  fileKey?: string
+}
 
 interface BurnerState {
-  hostDeviceId: string | null;
-  hostPqPk: string | null;
-  hostUserId: string | null;
-  
-  activeSessions: Record<string, { drState: BurnerDoubleRatchetState | null }>;
-  
-  messages: BurnerMessage[];
-  isInitialized: boolean;
-  error: string | null;
+  hostDeviceId: string | null
+  hostPqPk: string | null
+  hostUserId: string | null
+
+  activeSessions: Record<string, { drState: BurnerDoubleRatchetState | null }>
+
+  messages: BurnerMessage[]
+  isInitialized: boolean
+  error: string | null
 }
 
 export interface BurnerSendResult {
-  ok: boolean;
-  error?: string;
+  ok: boolean
+  error?: string
 }
 
 interface BurnerActions {
-  initializeFromHash: (hash: string) => Promise<void>;
-  sendMessage: (content: string) => Promise<BurnerSendResult>;
-  receiveMessage: (roomId: string, ciphertext: string) => Promise<void>;
-  terminateSession: (reason: string) => void;
-  markRoomDestroyed: (roomId: string) => void;
-  destroyBurnerSession: (roomId: string) => Promise<void>;
-  reset: () => void;
+  initializeFromHash: (hash: string) => Promise<void>
+  sendMessage: (content: string) => Promise<BurnerSendResult>
+  receiveMessage: (roomId: string, ciphertext: string) => Promise<void>
+  terminateSession: (reason: string) => void
+  markRoomDestroyed: (roomId: string) => void
+  destroyBurnerSession: (roomId: string) => Promise<void>
+  reset: () => void
 }
 
-const SEND_ACK_TIMEOUT_MS = 8000;
+const SEND_ACK_TIMEOUT_MS = 8000
 
-export async function ensureBurnerTransport(opts: { forceNewToken?: boolean } = {}): Promise<boolean> {
-  if (transportClient.connected) return true;
+export async function ensureBurnerTransport(
+  opts: { forceNewToken?: boolean } = {}
+): Promise<boolean> {
+  if (transportClient.connected) return true
 
-  const auth = useAuthStore.getState();
-  let token = opts.forceNewToken ? null : auth.accessToken;
+  const auth = useAuthStore.getState()
+  let token = opts.forceNewToken ? null : auth.accessToken
 
   if (!token) {
     try {
       const res = await api<{ accessToken: string; user: import('./auth').User; deviceId: string }>(
         '/api/auth/burner',
-        { method: 'POST' },
-      );
-      useAuthStore.getState().setAccessToken(res.accessToken);
-      useAuthStore.getState().setUser(res.user);
-      try { localStorage.setItem('deviceId', res.deviceId); } catch {  }
-      token = res.accessToken;
+        { method: 'POST' }
+      )
+      useAuthStore.getState().setAccessToken(res.accessToken)
+      useAuthStore.getState().setUser(res.user)
+      try {
+        localStorage.setItem('deviceId', res.deviceId)
+      } catch {}
+      token = res.accessToken
     } catch (e) {
-      console.error('[Burner] Gagal mendapatkan token guest:', e);
-      return false;
+      console.error('[Burner] Failed to get a guest token:', e)
+      return false
     }
   }
 
-  connectSocket();
-  if (await waitForTransportConnected(5000)) return true;
+  connectSocket()
+  if (await waitForTransportConnected(5000)) return true
 
-  if (!opts.forceNewToken) return ensureBurnerTransport({ forceNewToken: true });
-  return false;
+  if (!opts.forceNewToken) return ensureBurnerTransport({ forceNewToken: true })
+  return false
 }
 
 interface BurnerRoomHost {
-  userId: string;
-  deviceId: string;
-  pqPk: string;
+  userId: string
+  deviceId: string
+  pqPk: string
 }
 
 interface BurnerRoomStatus {
-  terminated: boolean;
-  host: BurnerRoomHost | null;
+  terminated: boolean
+  host: BurnerRoomHost | null
 }
 
 async function readRoomStatus(roomId: string): Promise<BurnerRoomStatus | null> {
-  const path = `/api/burner/${encodeURIComponent(roomId)}/status`;
+  const path = `/api/burner/${encodeURIComponent(roomId)}/status`
   try {
-    return await api<{ roomId: string } & BurnerRoomStatus>(path);
+    return await api<{ roomId: string } & BurnerRoomStatus>(path)
   } catch (e) {
     if ((e as { status?: number } | null)?.status === 401) {
-      const ok = await ensureBurnerTransport();
+      const ok = await ensureBurnerTransport()
       if (ok) {
         try {
-          return await api<{ roomId: string } & BurnerRoomStatus>(path);
+          return await api<{ roomId: string } & BurnerRoomStatus>(path)
         } catch (retryError) {
-          console.warn('[Burner] Status room tidak bisa diperiksa (setelah token baru):', retryError);
-          return null;
+          console.warn('[Burner] Room status cannot be checked (after a new token):', retryError)
+          return null
         }
       }
     }
-    return null;
+    return null
   }
 }
 
 export function waitForTransportConnected(timeoutMs: number): Promise<boolean> {
-  if (transportClient.connected) return Promise.resolve(true);
+  if (transportClient.connected) return Promise.resolve(true)
   return new Promise<boolean>((resolve) => {
-    let settled = false;
+    let settled = false
     const finish = (value: boolean) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      transportClient.off('connect', onConnect);
-      resolve(value);
-    };
-    const onConnect = () => finish(true);
-    const timer = setTimeout(() => finish(false), timeoutMs);
-    transportClient.on('connect', onConnect);
-  });
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      transportClient.off('connect', onConnect)
+      resolve(value)
+    }
+    const onConnect = () => finish(true)
+    const timer = setTimeout(() => finish(false), timeoutMs)
+    transportClient.on('connect', onConnect)
+  })
 }
 
-const BURNED_ROOM_PREFIX = 'burned_';
+const BURNED_ROOM_PREFIX = 'burned_'
 
-export const BURNER_TERMINATED_MESSAGE = 'This secure session has been terminated by the host.';
+export const BURNER_TERMINATED_MESSAGE = 'This secure session has been terminated by the host.'
 
 const initialState: BurnerState = {
   hostDeviceId: null,
@@ -137,21 +148,21 @@ const initialState: BurnerState = {
   activeSessions: {},
   messages: [],
   isInitialized: false,
-  error: null,
-};
+  error: null
+}
 
-const roomLocks: Record<string, Promise<void>> = {};
+const roomLocks: Record<string, Promise<void>> = {}
 
 async function withRoomLock<T>(roomId: string, task: () => Promise<T>): Promise<T> {
-  const previous = roomLocks[roomId] || Promise.resolve();
-  const { promise: next, resolve: release } = Promise.withResolvers<void>();
-  roomLocks[roomId] = previous.then(() => next);
-  
+  const previous = roomLocks[roomId] || Promise.resolve()
+  const { promise: next, resolve: release } = Promise.withResolvers<void>()
+  roomLocks[roomId] = previous.then(() => next)
+
   try {
-    await previous;
-    return await task();
+    await previous
+    return await task()
   } finally {
-    release();
+    release()
   }
 }
 
@@ -161,70 +172,76 @@ export const useBurnerStore = createWithEqualityFn<BurnerState & BurnerActions>(
   reset: () => set(initialState),
 
   terminateSession: (reason: string) => {
-    set({ error: reason, isInitialized: true, activeSessions: {} });
+    set({ error: reason, isInitialized: true, activeSessions: {} })
   },
 
   markRoomDestroyed: (roomId: string) => {
     try {
-      localStorage.setItem(BURNED_ROOM_PREFIX + roomId, 'true');
-    } catch {  }
-    set({ error: BURNER_TERMINATED_MESSAGE, isInitialized: true, activeSessions: {}, messages: [] });
+      localStorage.setItem(BURNED_ROOM_PREFIX + roomId, 'true')
+    } catch {}
+    set({ error: BURNER_TERMINATED_MESSAGE, isInitialized: true, activeSessions: {}, messages: [] })
   },
 
   initializeFromHash: async (hash: string) => {
     try {
-      const cleanHash = hash.replace('#', '');
-      const parts = cleanHash.split(':');
+      const cleanHash = hash.replace('#', '')
+      const parts = cleanHash.split(':')
       if (parts.length !== 4) {
-        throw new Error('Invalid burner link format.');
+        throw new Error('Invalid burner link format.')
       }
-      
-      const roomId = parts[0] ?? '';
-      const hostUserId = parts[1] ?? '';
-      const hostDeviceId = parts[2] ?? '';
-      const hostPqPk = parts[3] ?? '';
+
+      const roomId = parts[0] ?? ''
+      const hostUserId = parts[1] ?? ''
+      const hostDeviceId = parts[2] ?? ''
+      const hostPqPk = parts[3] ?? ''
 
       if (localStorage.getItem(BURNED_ROOM_PREFIX + roomId)) {
-        set({ error: BURNER_TERMINATED_MESSAGE, isInitialized: true });
-        return;
+        set({ error: BURNER_TERMINATED_MESSAGE, isInitialized: true })
+        return
       }
-      let status: BurnerRoomStatus | null = null;
+      let status: BurnerRoomStatus | null = null
       try {
-        status = await readRoomStatus(roomId);
+        status = await readRoomStatus(roomId)
         if (status?.terminated) {
-          localStorage.setItem(BURNED_ROOM_PREFIX + roomId, 'true');
-          set({ error: BURNER_TERMINATED_MESSAGE, isInitialized: true });
-          return;
+          localStorage.setItem(BURNED_ROOM_PREFIX + roomId, 'true')
+          set({ error: BURNER_TERMINATED_MESSAGE, isInitialized: true })
+          return
         }
       } catch (e) {
-        console.warn('[Burner] Status room tidak bisa diperiksa:', e);
+        console.warn('[Burner] Room status cannot be checked:', e)
       }
 
       if (status && !status.host) {
-        set({ error: 'This burner link is no longer valid.', isInitialized: true });
-        return;
+        set({ error: 'This burner link is no longer valid.', isInitialized: true })
+        return
       }
       if (status?.host) {
-        const linkPqPk = decodeURIComponent(hostPqPk);
+        const linkPqPk = decodeURIComponent(hostPqPk)
         if (
-          status.host.userId !== hostUserId
-          || status.host.deviceId !== hostDeviceId
-          || status.host.pqPk !== linkPqPk
+          status.host.userId !== hostUserId ||
+          status.host.deviceId !== hostDeviceId ||
+          status.host.pqPk !== linkPqPk
         ) {
-          set({ error: 'This burner link does not match the host session on the server.', isInitialized: true });
-          return;
+          set({
+            error: 'This burner link does not match the host session on the server.',
+            isInitialized: true
+          })
+          return
         }
       }
 
-      const sodium = await getSodiumLib();
-      const safePqPk = decodeURIComponent(hostPqPk);
-      const hostPqPkBytes = sodium.from_base64(safePqPk, sodium.base64_variants.URLSAFE_NO_PADDING);
+      const sodium = await getSodiumLib()
+      const safePqPk = decodeURIComponent(hostPqPk)
+      const hostPqPkBytes = sodium.from_base64(safePqPk, sodium.base64_variants.URLSAFE_NO_PADDING)
 
-      const initResult = await worker_burner_dr_init_guest({ hostPqPk: hostPqPkBytes });
-      const stateFromWorker = initResult.state;
-      const ct = (initResult as Record<string, unknown>).ct || (initResult as Record<string, unknown>).savedCt || "";
+      const initResult = await worker_burner_dr_init_guest({ hostPqPk: hostPqPkBytes })
+      const stateFromWorker = initResult.state
+      const ct =
+        (initResult as Record<string, unknown>).ct ||
+        (initResult as Record<string, unknown>).savedCt ||
+        ''
 
-      set(state => ({
+      set((state) => ({
         hostUserId,
         hostDeviceId,
         hostPqPk,
@@ -234,225 +251,259 @@ export const useBurnerStore = createWithEqualityFn<BurnerState & BurnerActions>(
         },
         isInitialized: true,
         error: null
-      }));
-      
+      }))
     } catch (e) {
-      console.error('Failed to initialize burner session:', e);
-      set({ error: 'Invalid or expired burner link.' });
+      console.error('Failed to initialize burner session:', e)
+      set({ error: 'Invalid or expired burner link.' })
     }
   },
 
   sendMessage: async (content: string): Promise<BurnerSendResult> => {
-    const roomId = Object.keys(get().activeSessions)[0];
-    if (!roomId) return { ok: false, error: 'NO_SESSION' };
+    const roomId = Object.keys(get().activeSessions)[0]
+    if (!roomId) return { ok: false, error: 'NO_SESSION' }
 
     if (!transportClient.connected) {
-      const connected = await ensureBurnerTransport();
-      if (!connected) return { ok: false, error: 'OFFLINE' };
+      const connected = await ensureBurnerTransport()
+      if (!connected) return { ok: false, error: 'OFFLINE' }
     }
 
     return await withRoomLock(roomId, async (): Promise<BurnerSendResult> => {
-      const session = get().activeSessions[roomId];
-      const state = session?.drState;
-      const { hostDeviceId, hostUserId } = get();
-      if (!state || !hostDeviceId || !hostUserId || !session) return { ok: false, error: 'NO_SESSION' };
+      const session = get().activeSessions[roomId]
+      const state = session?.drState
+      const { hostDeviceId, hostUserId } = get()
+      if (!state || !hostDeviceId || !hostUserId || !session)
+        return { ok: false, error: 'NO_SESSION' }
 
       try {
-        const { state: newState, header, ciphertext } = await worker_burner_dr_encrypt({
+        const {
+          state: newState,
+          header,
+          ciphertext
+        } = await worker_burner_dr_encrypt({
           state,
           plaintext: content
-        });
+        })
 
-        set(s => ({
+        set((s) => ({
           activeSessions: {
             ...s.activeSessions,
             [roomId]: { ...session, drState: newState }
           }
-        }));
+        }))
 
-        const sodium = await getSodiumLib();
-        const ciphertextU8 = ciphertext instanceof Uint8Array ? ciphertext : new Uint8Array(ciphertext as ArrayBuffer);
-        const ciphertextB64 = sodium.to_base64(ciphertextU8, sodium.base64_variants.URLSAFE_NO_PADDING);
-        
+        const sodium = await getSodiumLib()
+        const ciphertextU8 =
+          ciphertext instanceof Uint8Array ? ciphertext : new Uint8Array(ciphertext as ArrayBuffer)
+        const ciphertextB64 = sodium.to_base64(
+          ciphertextU8,
+          sodium.base64_variants.URLSAFE_NO_PADDING
+        )
+
         const payload = {
-          header: { ...header, ct: state.savedCt || "" },
+          header: { ...header, ct: state.savedCt || '' },
           ciphertext: ciphertextB64
-        };
+        }
 
-        const currentUser = useAuthStore.getState().user;
-        const storedHostId = get().hostUserId;
-        let isHost = false;
+        const currentUser = useAuthStore.getState().user
+        const storedHostId = get().hostUserId
+        let isHost = false
         if (currentUser) {
           if (storedHostId) {
-            isHost = currentUser.id === storedHostId;
+            isHost = currentUser.id === storedHostId
           } else {
-            isHost = true;
+            isHost = true
           }
         }
 
-        const emitPromise = new Promise<{ok?: boolean; error?: string}>((resolve) => {
-          const timer = setTimeout(() => resolve({ ok: false, error: 'TIMEOUT' }), SEND_ACK_TIMEOUT_MS);
+        const emitPromise = new Promise<{ ok?: boolean; error?: string }>((resolve) => {
+          const timer = setTimeout(
+            () => resolve({ ok: false, error: 'TIMEOUT' }),
+            SEND_ACK_TIMEOUT_MS
+          )
 
           const onAck = (err: unknown, res: { ok?: boolean; error?: string } | undefined) => {
-            clearTimeout(timer);
+            clearTimeout(timer)
             if (err) {
-              resolve({ ok: false, error: err instanceof Error && err.message === 'timeout' ? 'TIMEOUT' : 'NETWORK' });
+              resolve({
+                ok: false,
+                error: err instanceof Error && err.message === 'timeout' ? 'TIMEOUT' : 'NETWORK'
+              })
             } else {
-              resolve(res && typeof res === 'object' ? res : { ok: true });
+              resolve(res && typeof res === 'object' ? res : { ok: true })
             }
-          };
+          }
 
           if (isHost) {
-            transportClient.sendEvent('burner:reply', {
-              roomId,
-              ciphertext: JSON.stringify(payload)
-            }, onAck);
+            transportClient.sendEvent(
+              'burner:reply',
+              {
+                roomId,
+                ciphertext: JSON.stringify(payload)
+              },
+              onAck
+            )
           } else {
-            transportClient.sendEvent('burner:send', { 
-              roomId, 
-              targetDeviceId: hostDeviceId, 
-              hostUserId, 
-              ciphertext: JSON.stringify(payload) 
-            }, onAck);
+            transportClient.sendEvent(
+              'burner:send',
+              {
+                roomId,
+                targetDeviceId: hostDeviceId,
+                hostUserId,
+                ciphertext: JSON.stringify(payload)
+              },
+              onAck
+            )
           }
-        });
-        
-        const res = await emitPromise;
+        })
+
+        const res = await emitPromise
         if (res && res.ok) {
-          let parsedContent = content;
-            let fileData = {};
-            try {
-              if (content.startsWith('{')) {
-                const data = JSON.parse(content);
-                if (data.type === 'file') {
-                  parsedContent = data.text || '';
-                  fileData = extractBurnerFileData(data);
-                }
+          let parsedContent = content
+          let fileData = {}
+          try {
+            if (content.startsWith('{')) {
+              const data = JSON.parse(content)
+              if (data.type === 'file') {
+                parsedContent = data.text || ''
+                fileData = extractBurnerFileData(data)
               }
-            } catch {}
+            }
+          } catch {}
 
-            const msg: BurnerMessage = {
-              id: Date.now().toString(),
-              senderId: isHost ? 'host' : 'guest',
-              content: parsedContent,
-              createdAt: new Date().toISOString(),
-              ...fileData
-            };
-            set(s => ({ messages: [...s.messages, msg] }));
-            return { ok: true };
+          const msg: BurnerMessage = {
+            id: Date.now().toString(),
+            senderId: isHost ? 'host' : 'guest',
+            content: parsedContent,
+            createdAt: new Date().toISOString(),
+            ...fileData
           }
-
-        const reason = res?.error || 'UNKNOWN';
-        console.error("Failed to send burner message:", reason);
-        if (reason === 'ROOM_TERMINATED') {
-          get().markRoomDestroyed(roomId);
-          return { ok: false, error: reason };
+          set((s) => ({ messages: [...s.messages, msg] }))
+          return { ok: true }
         }
-        return { ok: false, error: reason };
+
+        const reason = res?.error || 'UNKNOWN'
+        console.error('Failed to send burner message:', reason)
+        if (reason === 'ROOM_TERMINATED') {
+          get().markRoomDestroyed(roomId)
+          return { ok: false, error: reason }
+        }
+        return { ok: false, error: reason }
       } catch (e) {
-        console.error('Burner encrypt failed:', e);
-        return { ok: false, error: 'ENCRYPT_FAILED' };
+        console.error('Burner encrypt failed:', e)
+        return { ok: false, error: 'ENCRYPT_FAILED' }
       }
-    });
+    })
   },
 
   receiveMessage: async (roomId: string, cipherString: string) => {
-    if (localStorage.getItem('burned_' + roomId)) return;
+    if (localStorage.getItem('burned_' + roomId)) return
 
     await withRoomLock(roomId, async () => {
-      const session = get().activeSessions[roomId] || { drState: null };
-      let state = session.drState;
+      const session = get().activeSessions[roomId] || { drState: null }
+      let state = session.drState
 
       try {
-        const payload = JSON.parse(cipherString);
-        const { header, ciphertext: ciphertextB64 } = payload;
+        const payload = JSON.parse(cipherString)
+        const { header, ciphertext: ciphertextB64 } = payload
 
-        const sodium = await getSodiumLib();
+        const sodium = await getSodiumLib()
 
-        const tryDecrypt = async (currentState: BurnerDoubleRatchetState | null): Promise<{ state: BurnerDoubleRatchetState; plaintext: Uint8Array }> => {
-          if (!currentState) throw new Error("No state");
-          const ciphertext = sodium.from_base64(ciphertextB64, sodium.base64_variants.URLSAFE_NO_PADDING);
+        const tryDecrypt = async (
+          currentState: BurnerDoubleRatchetState | null
+        ): Promise<{ state: BurnerDoubleRatchetState; plaintext: Uint8Array }> => {
+          if (!currentState) throw new Error('No state')
+          const ciphertext = sodium.from_base64(
+            ciphertextB64,
+            sodium.base64_variants.URLSAFE_NO_PADDING
+          )
           const result = await worker_burner_dr_decrypt({
             state: currentState,
             header: header as BurnerDoubleRatchetHeader,
             ciphertext: ciphertext.buffer
-          });
-          return { state: result.state, plaintext: result.plaintext };
-        };
+          })
+          return { state: result.state, plaintext: result.plaintext }
+        }
 
-        let decryptionResult: { state: BurnerDoubleRatchetState; plaintext: Uint8Array } | null = null;
+        let decryptionResult: { state: BurnerDoubleRatchetState; plaintext: Uint8Array } | null =
+          null
 
         if (state) {
           try {
-            decryptionResult = await tryDecrypt(state);
+            decryptionResult = await tryDecrypt(state)
           } catch (e) {
-            console.warn("[Burner] Decryption failed with existing state, attempting recovery...", e);
-            state = null;
+            console.warn(
+              '[Burner] Decryption failed with existing state, attempting recovery...',
+              e
+            )
+            state = null
           }
         }
 
         if (!state) {
           {
-            const myPqKeys = await useAuthStore.getState().getPqEncryptionKeyPair();
-            const ctStr = String((header as Record<string, unknown>).ct);
+            const myPqKeys = await useAuthStore.getState().getPqEncryptionKeyPair()
+            const ctStr = String((header as Record<string, unknown>).ct)
             if (!ctStr) {
-                throw new Error('KEM Ciphertext missing');
+              throw new Error('KEM Ciphertext missing')
             }
-            const savedCtBytes = sodium.from_base64(ctStr, sodium.base64_variants.URLSAFE_NO_PADDING);
-            
-            const { worker_burner_dr_init_host } = await import('../lib/crypto-worker-proxy');
+            const savedCtBytes = sodium.from_base64(
+              ctStr,
+              sodium.base64_variants.URLSAFE_NO_PADDING
+            )
+
+            const { worker_burner_dr_init_host } = await import('../lib/crypto-worker-proxy')
             const initRes = await worker_burner_dr_init_host({
-               hostPqSk: myPqKeys.privateKey,
-               savedCt: savedCtBytes,
-            });
-            
-            state = initRes.state;
-            
-            decryptionResult = await tryDecrypt(state);
+              hostPqSk: myPqKeys.privateKey,
+              savedCt: savedCtBytes
+            })
+
+            state = initRes.state
+
+            decryptionResult = await tryDecrypt(state)
           }
         }
 
-        if (!decryptionResult) return;
+        if (!decryptionResult) return
 
-        const { state: newState, plaintext } = decryptionResult;
+        const { state: newState, plaintext } = decryptionResult
 
-        set(s => ({
+        set((s) => ({
           activeSessions: {
             ...s.activeSessions,
             [roomId]: { ...s.activeSessions[roomId], drState: newState }
           }
-        }));
+        }))
 
-        const content = new TextDecoder().decode(plaintext);
-        let parsedContent = content;
-        let fileData = {};
+        const content = new TextDecoder().decode(plaintext)
+        let parsedContent = content
+        let fileData = {}
 
         {
-          const { isCoverPayload } = await import('@lib/coverTraffic');
-          if (isCoverPayload(content)) return;
+          const { isCoverPayload } = await import('@lib/coverTraffic')
+          if (isCoverPayload(content)) return
         }
 
         if (content.startsWith('{')) {
           try {
-            const data = JSON.parse(content);
+            const data = JSON.parse(content)
             if (data.type === 'file') {
-              parsedContent = data.text || '';
-              fileData = extractBurnerFileData(data);
+              parsedContent = data.text || ''
+              fileData = extractBurnerFileData(data)
             }
           } catch (e) {
-            console.warn('Failed to parse message JSON:', e);
+            console.warn('Failed to parse message JSON:', e)
           }
         }
 
-        const currentUser = useAuthStore.getState().user;
-        const storedHostId = get().hostUserId;
-        
-        let isHost = false;
+        const currentUser = useAuthStore.getState().user
+        const storedHostId = get().hostUserId
+
+        let isHost = false
         if (currentUser) {
           if (storedHostId) {
-            isHost = currentUser.id === storedHostId;
+            isHost = currentUser.id === storedHostId
           } else {
-            isHost = true;
+            isHost = true
           }
         }
 
@@ -462,102 +513,100 @@ export const useBurnerStore = createWithEqualityFn<BurnerState & BurnerActions>(
           content: parsedContent,
           createdAt: new Date().toISOString(),
           ...fileData
-        };
-        
+        }
+
         if (isHost) {
-          const { useMessageStore } = await import('./message');
+          const { useMessageStore } = await import('./message')
           const mainMsg = {
-             id: msg.id,
-             conversationId: roomId,
-             senderId: 'guest_user', 
-             content: msg.content,
-             createdAt: msg.createdAt,
-             updatedAt: msg.createdAt,
-             isSilent: false,
-             isEdited: false,
-             isViewOnce: false,
-             isViewed: false,
-             ...fileData
-          };
-          const { asMessageId, asConversationId, asUserId } = await import('@nyx/shared');
+            id: msg.id,
+            conversationId: roomId,
+            senderId: 'guest_user',
+            content: msg.content,
+            createdAt: msg.createdAt,
+            updatedAt: msg.createdAt,
+            isSilent: false,
+            isEdited: false,
+            isViewOnce: false,
+            isViewed: false,
+            ...fileData
+          }
+          const { asMessageId, asConversationId, asUserId } = await import('@nyx/shared')
           const mainMsgTyped: import('@nyx/shared').Message = {
             ...mainMsg,
             id: asMessageId(mainMsg.id),
             conversationId: asConversationId(mainMsg.conversationId),
-            senderId: asUserId(mainMsg.senderId),
-          };
-          useMessageStore.getState().addOptimisticMessage(roomId, mainMsgTyped);
-          
-          const { useConversationStore } = await import('./conversation');
-          useConversationStore.getState().updateConversationLastMessage(roomId, mainMsgTyped);
+            senderId: asUserId(mainMsg.senderId)
+          }
+          useMessageStore.getState().addOptimisticMessage(roomId, mainMsgTyped)
+
+          const { useConversationStore } = await import('./conversation')
+          useConversationStore.getState().updateConversationLastMessage(roomId, mainMsgTyped)
         }
 
-        set(s => ({ messages: [...s.messages, msg] }));
-
+        set((s) => ({ messages: [...s.messages, msg] }))
       } catch (e) {
-        console.error('Burner decrypt failed:', e);
+        console.error('Burner decrypt failed:', e)
       }
-    });
+    })
   },
 
   destroyBurnerSession: async (roomId: string) => {
-    localStorage.setItem('burned_' + roomId, 'true');
-    
-    set(s => {
-      const newSessions = { ...s.activeSessions };
-      delete newSessions[roomId];
-      return { activeSessions: newSessions };
-    });
+    localStorage.setItem('burned_' + roomId, 'true')
 
-    const { useConversationStore } = await import('./conversation');
-    await useConversationStore.getState().deleteConversation(roomId);
+    set((s) => {
+      const newSessions = { ...s.activeSessions }
+      delete newSessions[roomId]
+      return { activeSessions: newSessions }
+    })
 
-    const { useMessageStore } = await import('./message');
-    useMessageStore.getState().clearMessagesForConversation(roomId);
+    const { useConversationStore } = await import('./conversation')
+    await useConversationStore.getState().deleteConversation(roomId)
+
+    const { useMessageStore } = await import('./message')
+    useMessageStore.getState().clearMessagesForConversation(roomId)
 
     if (!transportClient.connected) {
-      connectSocket();
-      await waitForTransportConnected(3000);
+      connectSocket()
+      await waitForTransportConnected(3000)
     }
     if (transportClient.connected) {
       await new Promise<void>((resolve) => {
-        const timer = setTimeout(resolve, 3000);
-        transportClient.sendEvent(
-          'burner:destroy',
-          { roomId },
-          () => { clearTimeout(timer); resolve(); },
-        );
-      });
+        const timer = setTimeout(resolve, 3000)
+        transportClient.sendEvent('burner:destroy', { roomId }, () => {
+          clearTimeout(timer)
+          resolve()
+        })
+      })
     }
 
-    window.location.hash = '';
+    window.location.hash = ''
     if (window.location.pathname.includes('/drop')) {
-       window.location.href = '/chat';
+      window.location.href = '/chat'
     }
   }
-}));
+}))
 
 export async function generateBurnerLink(): Promise<string> {
-  const sodium = await getSodiumLib();
+  const sodium = await getSodiumLib()
 
-  const authStore = useAuthStore.getState();
-  const myUserId = authStore.user?.id;
+  const authStore = useAuthStore.getState()
+  const myUserId = authStore.user?.id
 
-  if (!myUserId) throw new Error("User not authenticated");
+  if (!myUserId) throw new Error('User not authenticated')
 
-  const { useConnectionStore } = await import('@store/connection');
-  const devices = await useConnectionStore.getState().fetchMyDevices();
-  const currentDevice = devices.find(d => d.isCurrent);
-  if (!currentDevice) throw new Error("Could not determine current device ID");
-  const myDeviceId = currentDevice.id;
+  const { useConnectionStore } = await import('@store/connection')
+  const devices = await useConnectionStore.getState().fetchMyDevices()
+  const currentDevice = devices.find((d) => d.isCurrent)
+  if (!currentDevice) throw new Error('Could not determine current device ID')
+  const myDeviceId = currentDevice.id
 
-  const myPqKeys = await authStore.getPqEncryptionKeyPair();
-  const myPqPkB64 = sodium.to_base64(myPqKeys.publicKey, sodium.base64_variants.URLSAFE_NO_PADDING);
+  const myPqKeys = await authStore.getPqEncryptionKeyPair()
+  const myPqPkB64 = sodium.to_base64(myPqKeys.publicKey, sodium.base64_variants.URLSAFE_NO_PADDING)
 
   const { roomId } = await api<{ roomId: string }>('/api/burner/rooms', {
     method: 'POST',
-    body: JSON.stringify({ deviceId: myDeviceId, pqPk: myPqPkB64 }),
-  });
+    body: JSON.stringify({ deviceId: myDeviceId, pqPk: myPqPkB64 })
+  })
 
-  return `${window.location.origin}/drop/#${roomId}:${myUserId}:${myDeviceId}:${encodeURIComponent(myPqPkB64)}`;
+  return `${window.location.origin}/drop/#${roomId}:${myUserId}:${myDeviceId}:${encodeURIComponent(myPqPkB64)}`
 }

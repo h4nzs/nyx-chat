@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copyright (c) 2026 [han]. All rights reserved.
+# Copyright (c) 2026 Dehan Amada. All rights reserved.
 # SPDX-License-Identifier: AGPL-3.0-only
 # Upstream is vendored (private repo, no `replace` in go.mod), so builds run offline.
 # Usage: build.sh | build.sh test [go test args] | NYX_KT_UPSTREAM=<path> build.sh
@@ -18,8 +18,8 @@ UPSTREAM="${NYX_KT_UPSTREAM:-}"
 if [[ -n "$UPSTREAM" ]]; then
   # Pin chase: add a temporary replace, restore it on exit.
   if [[ ! -f "$UPSTREAM/go.mod" ]]; then
-    echo "❌ checkout upstream tidak ditemukan di $UPSTREAM" >&2
-    echo "   clone lalu checkout commit yang di-pin (docs/32 §32.1)." >&2
+    echo "❌ upstream checkout not found at $UPSTREAM" >&2
+    echo "   clone and check out the pinned commit (docs/32 §32.1)." >&2
     exit 1
   fi
   original_replace="$(grep '^replace github.com/signalapp/keytransparency' go.mod || true)"
@@ -30,11 +30,11 @@ if [[ -n "$UPSTREAM" ]]; then
   trap restore_replace EXIT
   go mod edit -replace "github.com/signalapp/keytransparency=$UPSTREAM"
   export GOFLAGS="${GOFLAGS:--mod=mod}"
-  echo "ℹ️  mode kejar pin: memakai checkout $UPSTREAM (vendor/ diabaikan)"
+  echo "ℹ️  pin-tracking mode: using checkout $UPSTREAM (vendor/ ignored)"
 else
   if [[ ! -d vendor ]]; then
-    echo "❌ vendor/ tidak ada — jalankan 'go mod vendor' terhadap checkout upstream" >&2
-    echo "   pada commit pin (docs/32 §32.1), lalu commit hasilnya." >&2
+    echo "❌ vendor/ is missing — run 'go mod vendor' against the upstream checkout" >&2
+    echo "   at the pinned commit (docs/32 §32.1), then commit the result." >&2
     exit 1
   fi
   export GOFLAGS="${GOFLAGS:--mod=vendor}"
@@ -51,7 +51,7 @@ go build -o "$V2_OUT" ./cmd/nyx-kt-query-v2
 go build -o "$V2_AUDITOR_OUT" ./cmd/nyx-kt-auditor-v2
 go build -o "$V2_INIT_OUT" ./cmd/nyx-kt-v2-init
 go build -o "$V2_CHECK_OUT" ./cmd/nyx-kt-v2-check
-echo "dibangun: $V2_OUT"
-echo "dibangun: $V2_AUDITOR_OUT"
-echo "dibangun: $V2_INIT_OUT"
-echo "dibangun: $V2_CHECK_OUT"
+echo "built: $V2_OUT"
+echo "built: $V2_AUDITOR_OUT"
+echo "built: $V2_INIT_OUT"
+echo "built: $V2_CHECK_OUT"

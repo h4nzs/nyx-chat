@@ -1,14 +1,14 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // View-once state lives in Redis keyed by conversation-scoped tags; losing it degrades, never deletes unopened messages.
 
-import { MAX_MESSAGE_TTL_SECONDS } from '@nyx/shared';
-import { conversationScopedTag } from './atRestSecrets.js';
+import { MAX_MESSAGE_TTL_SECONDS } from '@nyx/shared'
+import { conversationScopedTag } from './atRestSecrets.js'
 import {
   filterConversationParticipants,
-  type ConversationParticipantDb,
-} from './conversationParticipants.js';
+  type ConversationParticipantDb
+} from './conversationParticipants.js'
 
 export const VIEW_ONCE_GRACE_SECONDS = 60 * 60
 
@@ -111,9 +111,10 @@ export async function markViewOnceOpened(
   if (!userId && !readerTag) return { recipients: 0, opened: 0, allOpened: false }
 
   const recipientsTtl = Number(await redis.ttl(recipientsKey))
-  const ttl = recipientsTtl > 0
-    ? Math.min(recipientsTtl, MAX_VIEW_ONCE_TTL_SECONDS)
-    : viewOnceTtlSeconds(expiresAt)
+  const ttl =
+    recipientsTtl > 0
+      ? Math.min(recipientsTtl, MAX_VIEW_ONCE_TTL_SECONDS)
+      : viewOnceTtlSeconds(expiresAt)
   const result = await redis
     .multi()
     .sAdd(openedKey, [tag])
@@ -130,7 +131,12 @@ export async function markViewOnceOpened(
 
 export async function openedViewOnceIds(
   redis: ViewOnceRedisClient,
-  opts: { conversationId: string; userId?: string; readerTag?: string; messageIds: readonly string[] }
+  opts: {
+    conversationId: string
+    userId?: string
+    readerTag?: string
+    messageIds: readonly string[]
+  }
 ): Promise<Set<string>> {
   const { conversationId, userId, readerTag, messageIds } = opts
   const opened = new Set<string>()

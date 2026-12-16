@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { Router } from 'express'
@@ -10,7 +10,7 @@ import {
   generateAuthenticationOptions,
   generateRegistrationOptions,
   verifyAuthenticationResponse,
-  verifyRegistrationResponse,
+  verifyRegistrationResponse
 } from '@simplewebauthn/server'
 import { isoBase64URL } from '@simplewebauthn/server/helpers'
 import { nanoid } from 'nanoid'
@@ -35,27 +35,34 @@ router.get('/webauthn/register/options', requireAuth, async (req, res, next) => 
       where: { userId: req.user.id }
     })
 
-    const user = await prisma.user.findUnique({ where: { id: req.user.id } });
-    const forceNew = req.query.force === 'true';
-    
-    type GenOpts = Parameters<typeof generateRegistrationOptions>[0];
-    type ExcludeCredential = NonNullable<GenOpts['excludeCredentials']>[number];
+    const user = await prisma.user.findUnique({ where: { id: req.user.id } })
+    const forceNew = req.query.force === 'true'
 
-    const excludeCredentials = forceNew ? [] : userAuthenticators.reduce((acc: ExcludeCredential[], auth) => {
-        const id = toBase64UrlCredentialId(auth.credentialID);
-        if (!id) {
-          console.warn('Skipping invalid credential ID:', auth.credentialID);
-          return acc;
-        }
-        acc.push({ id, transports: parseCredentialTransports(auth.transports) as ExcludeCredential['transports'] });
-        return acc;
-      }, []);
+    type GenOpts = Parameters<typeof generateRegistrationOptions>[0]
+    type ExcludeCredential = NonNullable<GenOpts['excludeCredentials']>[number]
+
+    const excludeCredentials = forceNew
+      ? []
+      : userAuthenticators.reduce((acc: ExcludeCredential[], auth) => {
+          const id = toBase64UrlCredentialId(auth.credentialID)
+          if (!id) {
+            console.warn('Skipping invalid credential ID:', auth.credentialID)
+            return acc
+          }
+          acc.push({
+            id,
+            transports: parseCredentialTransports(
+              auth.transports
+            ) as ExcludeCredential['transports']
+          })
+          return acc
+        }, [])
 
     const options = await generateRegistrationOptions({
       rpName,
       rpID,
       userID: new Uint8Array(Buffer.from(req.user.id)),
-      userName: user?.usernameHash || "Anonymous User", 
+      userName: user?.usernameHash || 'Anonymous User',
       attestationType: 'none',
       excludeCredentials,
       authenticatorSelection: {
@@ -71,7 +78,9 @@ router.get('/webauthn/register/options', requireAuth, async (req, res, next) => 
     })
 
     res.json(options)
-  } catch (e) { next(e) }
+  } catch (e) {
+    next(e)
+  }
 })
 
 router.post('/webauthn/register/verify', requireAuth, async (req, res, next) => {
@@ -90,7 +99,8 @@ router.post('/webauthn/register/verify', requireAuth, async (req, res, next) => 
     })
 
     if (verification.verified && verification.registrationInfo) {
-      const { credential, credentialDeviceType, credentialBackedUp, userVerified } = verification.registrationInfo
+      const { credential, credentialDeviceType, credentialBackedUp, userVerified } =
+        verification.registrationInfo
       const { id: credentialID, publicKey: credentialPublicKey, counter } = credential
 
       await prisma.authenticator.create({
@@ -117,7 +127,9 @@ router.post('/webauthn/register/verify', requireAuth, async (req, res, next) => 
     } else {
       res.status(400).json({ verified: false, error: 'Verification failed' })
     }
-  } catch (e) { next(e) }
+  } catch (e) {
+    next(e)
+  }
 })
 
 router.get('/webauthn/credentials', requireAuth, async (req, res, next) => {
@@ -125,7 +137,12 @@ router.get('/webauthn/credentials', requireAuth, async (req, res, next) => {
     if (!req.user) throw new ApiError(401, 'Unauthorized')
     const rows = await prisma.authenticator.findMany({
       where: { userId: req.user.id },
-      select: { credentialID: true, transports: true, credentialDeviceType: true, credentialBackedUp: true }
+      select: {
+        credentialID: true,
+        transports: true,
+        credentialDeviceType: true,
+        credentialBackedUp: true
+      }
     })
     res.json({
       rpID,
@@ -136,7 +153,9 @@ router.get('/webauthn/credentials', requireAuth, async (req, res, next) => {
         backedUp: row.credentialBackedUp
       }))
     })
-  } catch (e) { next(e) }
+  } catch (e) {
+    next(e)
+  }
 })
 
 router.get('/webauthn/login/options', async (req, res, next) => {
@@ -145,9 +164,15 @@ router.get('/webauthn/login/options', async (req, res, next) => {
       rpID,
       userVerification: 'required'
     })
-    res.cookie('webauthn_challenge', options.challenge, { httpOnly: true, maxAge: 60000, secure: env.nodeEnv === 'production' })
+    res.cookie('webauthn_challenge', options.challenge, {
+      httpOnly: true,
+      maxAge: 60000,
+      secure: env.nodeEnv === 'production'
+    })
     res.json(options)
-  } catch (e) { next(e) }
+  } catch (e) {
+    next(e)
+  }
 })
 
 router.post('/webauthn/login/verify', async (req, res, next) => {
@@ -164,7 +189,7 @@ router.post('/webauthn/login/verify', async (req, res, next) => {
 
     if (!userAuthenticator) throw new ApiError(400, 'Unknown device.')
 
-    type VerifyOpts = Parameters<typeof verifyAuthenticationResponse>[0];
+    type VerifyOpts = Parameters<typeof verifyAuthenticationResponse>[0]
 
     const verification = await verifyAuthenticationResponse({
       response: body,
@@ -175,13 +200,17 @@ router.post('/webauthn/login/verify', async (req, res, next) => {
         id: userAuthenticator.credentialID,
         publicKey: isoBase64URL.toBuffer(userAuthenticator.credentialPublicKey),
         counter: Number(userAuthenticator.counter),
-        transports: userAuthenticator.transports ? (userAuthenticator.transports.split(',') as NonNullable<VerifyOpts['credential']>['transports']) : undefined
+        transports: userAuthenticator.transports
+          ? (userAuthenticator.transports.split(',') as NonNullable<
+              VerifyOpts['credential']
+            >['transports'])
+          : undefined
       },
       requireUserVerification: true
     } as VerifyOpts)
 
     if (verification.verified) {
-      res.clearCookie('webauthn_challenge');
+      res.clearCookie('webauthn_challenge')
       const { authenticationInfo } = verification
 
       await prisma.authenticator.update({
@@ -205,63 +234,85 @@ router.post('/webauthn/login/verify', async (req, res, next) => {
       })
 
       if (!safeUser) throw new ApiError(404, 'User not found')
-      if (safeUser.bannedAt) return res.status(403).json({ error: 'ACCESS DENIED: Your account has been suspended.', reason: safeUser.banReason })
+      if (safeUser.bannedAt)
+        return res.status(403).json({
+          error: 'ACCESS DENIED: Your account has been suspended.',
+          reason: safeUser.banReason
+        })
 
-      const fingerprint = indexDeviceFingerprint(req.headers['x-nyx-fingerprint']);
-      const _iid = req.headers['x-nyx-installation-id'];
-      const installationId = typeof _iid === 'string' ? _iid : undefined;
+      const fingerprint = indexDeviceFingerprint(req.headers['x-nyx-fingerprint'])
+      const _iid = req.headers['x-nyx-installation-id']
+      const installationId = typeof _iid === 'string' ? _iid : undefined
 
-      const latestDevice = safeUser.devices[0];
-      let activeDeviceId = latestDevice?.id;
-      let encryptedPrivKeyStr = null;
+      const latestDevice = safeUser.devices[0]
+      let activeDeviceId = latestDevice?.id
+      let encryptedPrivKeyStr = null
 
       if (latestDevice) {
-         if (latestDevice.fingerprint && fingerprint && latestDevice.fingerprint !== fingerprint) {
-             if (latestDevice.installationTag && installationId && latestDevice.installationTag === deviceInstallationTag(installationId)) {
-                 await prisma.device.update({
-                     where: { id: latestDevice.id },
-                     data: { fingerprint, lastActiveAt: deviceActivityBucket() }
-                 });
-             } else {
-                 console.warn(`[Security] Hardware/Anchor mismatch for device ${latestDevice.id} via WebAuthn. Forcing recovery flow.`);
-                 activeDeviceId = '';
-             }
-         } else {
-             await prisma.device.update({
-                 where: { id: latestDevice.id },
-                 data: { 
-                     lastActiveAt: deviceActivityBucket(), 
-                     fingerprint: fingerprint || latestDevice.fingerprint, 
-                     installationTag: installationId ? deviceInstallationTag(installationId) : latestDevice.installationTag 
-                 }
-             });
-         }
+        if (latestDevice.fingerprint && fingerprint && latestDevice.fingerprint !== fingerprint) {
+          if (
+            latestDevice.installationTag &&
+            installationId &&
+            latestDevice.installationTag === deviceInstallationTag(installationId)
+          ) {
+            await prisma.device.update({
+              where: { id: latestDevice.id },
+              data: { fingerprint, lastActiveAt: deviceActivityBucket() }
+            })
+          } else {
+            console.warn(
+              `[Security] Hardware/Anchor mismatch for device ${latestDevice.id} via WebAuthn. Forcing recovery flow.`
+            )
+            activeDeviceId = ''
+          }
+        } else {
+          await prisma.device.update({
+            where: { id: latestDevice.id },
+            data: {
+              lastActiveAt: deviceActivityBucket(),
+              fingerprint: fingerprint || latestDevice.fingerprint,
+              installationTag: installationId
+                ? deviceInstallationTag(installationId)
+                : latestDevice.installationTag
+            }
+          })
+        }
       }
 
       // No active device (mismatch/unknown): withhold the key so the client
       // throws IDENTITY_RECOVERY_REQUIRED instead of silently staying bound.
       if (activeDeviceId) {
-          encryptedPrivKeyStr = latestDevice?.encryptedPrivateKey
-            ? Buffer.from(latestDevice.encryptedPrivateKey).toString('utf8')
-            : null;
+        encryptedPrivKeyStr = latestDevice?.encryptedPrivateKey
+          ? Buffer.from(latestDevice.encryptedPrivateKey).toString('utf8')
+          : null
       }
 
-      let tokens: { access: string; refresh: string } | null = null;
+      let tokens: { access: string; refresh: string } | null = null
       if (activeDeviceId) {
-          tokens = await issueTokens({ id: safeUser.id, role: safeUser.role }, activeDeviceId, req);
-          setAuthCookies(res, tokens);
+        tokens = await issueTokens({ id: safeUser.id, role: safeUser.role }, activeDeviceId, req)
+        setAuthCookies(res, tokens)
       }
       res.clearCookie('webauthn_challenge')
 
       res.json({
         verified: true,
-        user: { id: safeUser.id, usernameHash: safeUser.usernameHash, shareId: await ensureUserShareId(safeUser), encryptedProfile: safeUser.encryptedProfile, isVerified: safeUser.isVerified, role: safeUser.role },
+        user: {
+          id: safeUser.id,
+          usernameHash: safeUser.usernameHash,
+          shareId: await ensureUserShareId(safeUser),
+          encryptedProfile: safeUser.encryptedProfile,
+          isVerified: safeUser.isVerified,
+          role: safeUser.role
+        },
         accessToken: tokens?.access || undefined,
         encryptedPrivateKey: encryptedPrivKeyStr || undefined
-      })    } else {
+      })
+    } else {
       res.status(400).json({ verified: false })
     }
-  } catch (e) { next(e) }
+  } catch (e) {
+    next(e)
+  }
 })
 
 export default router

@@ -10,21 +10,21 @@
 # Rules are generated on the `dst` side only, with `ip saddr` set to the WG address
 # of `src`, so the direction of this table is the firewall contract, not a preference.
 edge		core		tcp	6379,4000		Redis (requirepass) + gateway OHTTP /api/ohttp/gateway
-core		kt		tcp	8088,8089		KT v2 tulis (gRPC) + baca (HTTP)
+core		kt		tcp	8088,8089		KT v2 write (gRPC) + read (HTTP)
 pir-b-ops	kt		tcp	8087,8089		auditor KT: SetAuditorHead (gRPC) + Audit/TreeSize (HTTP)
 core		pir-a		tcp	9470			PIR A /query + /admin/rebuild
-core		pir-b-ops	tcp	9090,9471		remote-write Prometheus pusat + PIR B /query + /admin/rebuild
+core		pir-b-ops	tcp	9090,9471		central Prometheus remote-write + PIR B /query + /admin/rebuild
 edge		pir-b-ops	tcp	9090			agent Prometheus edge
 kt		pir-b-ops	tcp	9090			agent Prometheus kt
 pir-a		pir-b-ops	tcp	9090			agent Prometheus pir-a
 # core-b: second API and relay, PostgreSQL replica, etcd
 core-b	core	tcp	5432,8008		login replika + REST Patroni
-core	core-b	tcp	5432,8008		health check Patroni + replika balik
-core-b	core	tcp	6379			Redis (replika butuh akses primer saat bootstrap)
-core	core-b	tcp	4000,4001,6379	nginx/ingress ke API & relay kedua + Redis replika
-core-b	kt	tcp	8088,8089		KT tulis/baca dari core-b
-core-b	pir-a	tcp	9470			PIR A dari core-b
-core-b	pir-b-ops	tcp	9090,9471		remote-write + PIR B dari core-b
+core	core-b	tcp	5432,8008		Patroni health check + replica back
+core-b	core	tcp	6379			Redis (the replica needs primary access during bootstrap)
+core	core-b	tcp	4000,4001,6379	nginx/ingress to the API & second relay + Redis replica
+core-b	kt	tcp	8088,8089		KT read/write from core-b
+core-b	pir-a	tcp	9470			PIR A from core-b
+core-b	pir-b-ops	tcp	9090,9471		remote-write + PIR B from core-b
 # etcd quorum (core, core-b, kt): client 2379 and peer 2380, both directions.
 core	core-b	tcp	2379,2380		etcd
 core-b	core	tcp	2379,2380		etcd

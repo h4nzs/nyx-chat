@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -9,7 +9,7 @@ import {
   verifyJwt,
   verifyTypedToken,
   newJti,
-  refreshExpiryDate,
+  refreshExpiryDate
 } from '../src/utils/jwt.js'
 import jwt from 'jsonwebtoken'
 import { env } from '../src/config.js'
@@ -42,16 +42,16 @@ test('a token without typ is rejected by the typed gate', () => {
   assert.equal(verifyTypedToken(legacy, ['access']), null)
 })
 
-test('token expired ditolak (verifyJwt → null)', () => {
+test('expired token rejected (verifyJwt → null)', () => {
   const expired = signAccessToken({ id: 'u' }, { expiresIn: '-1s' })
   assert.equal(verifyJwt(expired), null)
 })
 
-test('token asal-asalan ditolak', () => {
+test('a random token is rejected', () => {
   assert.equal(verifyJwt('not-a-real-token'), null)
 })
 
-test('transport ticket short-lived & bisa diverifikasi', () => {
+test('transport ticket is short-lived & verifiable', () => {
   const ticket = signTransportTicket({ id: 'u1', deviceId: 'd1' })
   const payload = verifyJwt(ticket)
   assert.ok(payload && typeof payload === 'object')
@@ -60,11 +60,11 @@ test('transport ticket short-lived & bisa diverifikasi', () => {
   assert.equal(verifyTypedToken(ticket, ['access']), null)
 })
 
-test('newJti unik', () => {
+test('newJti is unique', () => {
   assert.notEqual(newJti(), newJti())
 })
 
-test('refreshExpiryDate ~30 hari ke depan', () => {
+test('refreshExpiryDate ~30 days ahead', () => {
   const now = Date.now()
   const exp = refreshExpiryDate().getTime()
   const days = (exp - now) / (1000 * 60 * 60 * 24)

@@ -1,184 +1,184 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => {
-  const kv = new Map<string, unknown>();
+  const kv = new Map<string, unknown>()
   return {
     kv,
     api: vi.fn(),
     authFetch: vi.fn(),
     deriveConversationToken: vi.fn(async () => 'A'.repeat(43)),
     groupToken: { value: undefined as string | undefined },
-    conversations: [{ id: 'direct-1', isGroup: false }] as Array<{ id: string; isGroup: boolean }>,
-  };
-});
+    conversations: [{ id: 'direct-1', isGroup: false }] as Array<{ id: string; isGroup: boolean }>
+  }
+})
 
 vi.mock('@lib/api', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../api')>();
-  return { ...actual, api: mocks.api, authFetch: mocks.authFetch };
-});
+  const actual = await importOriginal<typeof import('../api')>()
+  return { ...actual, api: mocks.api, authFetch: mocks.authFetch }
+})
 vi.mock('@lib/groupPseudonyms', () => ({
   deriveConversationToken: mocks.deriveConversationToken,
-  getMyDeliveryToken: () => mocks.groupToken.value,
-}));
+  getMyDeliveryToken: () => mocks.groupToken.value
+}))
 vi.mock('@store/conversation', () => ({
   useConversationStore: {
-    getState: () => ({ conversations: mocks.conversations }),
-  },
-}));
+    getState: () => ({ conversations: mocks.conversations })
+  }
+}))
 vi.mock('@lib/storage/appKv', () => ({
   getKvStore: async () => ({
     get: async (key: string) => mocks.kv.get(key) ?? null,
     put: async ({ key, value }: { key: string; value: unknown }) => {
-      mocks.kv.set(key, value);
-    },
-  }),
-}));
+      mocks.kv.set(key, value)
+    }
+  })
+}))
 vi.mock('@lib/keychainDb', () => ({
   encryptValueAtRest: async (plain: string) => `ENC1:${plain}`,
   decryptValueAtRest: async (sealed: string) =>
-    sealed.startsWith('ENC1:') ? sealed.slice(5) : null,
-}));
+    sealed.startsWith('ENC1:') ? sealed.slice(5) : null
+}))
 
-const { ApiError } = await import('../api');
+const { ApiError } = await import('../api')
 const {
   conversationFetch,
   fetchConversationMetadata,
   rememberConversationEpochs,
-  resetConversationAuthForTests,
-} = await import('../conversationAuth');
+  resetConversationAuthForTests
+} = await import('../conversationAuth')
 
 beforeEach(() => {
-  mocks.kv.clear();
-  mocks.api.mockReset();
-  mocks.authFetch.mockReset();
-  mocks.deriveConversationToken.mockClear();
-  mocks.groupToken.value = undefined;
-  mocks.conversations = [{ id: 'direct-1', isGroup: false }];
-  resetConversationAuthForTests();
-});
+  mocks.kv.clear()
+  mocks.api.mockReset()
+  mocks.authFetch.mockReset()
+  mocks.deriveConversationToken.mockClear()
+  mocks.groupToken.value = undefined
+  mocks.conversations = [{ id: 'direct-1', isGroup: false }]
+  resetConversationAuthForTests()
+})
 
 describe('conversation credential', () => {
   it('derives and enrolls a 1:1 token once, then sends token-only requests', async () => {
-    mocks.authFetch.mockResolvedValue({ tokenEpoch: 2 });
-    mocks.api.mockResolvedValue({ items: [] });
+    mocks.authFetch.mockResolvedValue({ tokenEpoch: 2 })
+    mocks.api.mockResolvedValue({ items: [] })
 
-    await conversationFetch('direct-1', '/api/messages/direct-1');
-    await conversationFetch('direct-1', '/api/messages/direct-1');
+    await conversationFetch('direct-1', '/api/messages/direct-1')
+    await conversationFetch('direct-1', '/api/messages/direct-1')
 
-    expect(mocks.deriveConversationToken).toHaveBeenCalledTimes(1);
-    expect(mocks.authFetch).toHaveBeenCalledTimes(1);
-    expect(mocks.authFetch.mock.calls[0]![0]).toBe('/api/conversations/direct-1/membership-token');
-    expect(mocks.authFetch.mock.calls[0]![1]).toMatchObject({ method: 'POST' });
-    expect(mocks.api).toHaveBeenCalledTimes(2);
+    expect(mocks.deriveConversationToken).toHaveBeenCalledTimes(1)
+    expect(mocks.authFetch).toHaveBeenCalledTimes(1)
+    expect(mocks.authFetch.mock.calls[0]![0]).toBe('/api/conversations/direct-1/membership-token')
+    expect(mocks.authFetch.mock.calls[0]![1]).toMatchObject({ method: 'POST' })
+    expect(mocks.api).toHaveBeenCalledTimes(2)
 
     const options = mocks.api.mock.calls[0]![1] as {
-      anonymous?: boolean;
-      headers?: Record<string, string>;
-    };
-    expect(options.anonymous).toBe(true);
-    expect(options.headers?.['X-Nyx-Conversation-Token']).toBe('A'.repeat(43));
-    expect(options.headers?.['X-Nyx-Token-Epoch']).toBe('2');
-    expect(options.headers?.['X-Nyx-Token-Proof']).toMatch(/^[A-Za-z0-9_-]+$/);
-    expect([...mocks.kv.keys()].some((key) => key.includes('direct-1'))).toBe(true);
-  });
+      anonymous?: boolean
+      headers?: Record<string, string>
+    }
+    expect(options.anonymous).toBe(true)
+    expect(options.headers?.['X-Nyx-Conversation-Token']).toBe('A'.repeat(43))
+    expect(options.headers?.['X-Nyx-Token-Epoch']).toBe('2')
+    expect(options.headers?.['X-Nyx-Token-Proof']).toMatch(/^[A-Za-z0-9_-]+$/)
+    expect([...mocks.kv.keys()].some((key) => key.includes('direct-1'))).toBe(true)
+  })
 
   it('re-enrolls once when the row no longer knows a 1:1 token', async () => {
     mocks.authFetch
       .mockResolvedValueOnce({ tokenEpoch: 1 })
-      .mockResolvedValueOnce({ tokenEpoch: 4 });
+      .mockResolvedValueOnce({ tokenEpoch: 4 })
     mocks.api
       .mockRejectedValueOnce(new ApiError(401, 'TOKEN_AUTH_REQUIRED: unknown'))
-      .mockResolvedValueOnce({ ok: true });
+      .mockResolvedValueOnce({ ok: true })
 
-    const result = await conversationFetch('direct-1', '/api/messages/direct-1');
+    const result = await conversationFetch('direct-1', '/api/messages/direct-1')
 
-    expect(result).toEqual({ ok: true });
-    expect(mocks.authFetch).toHaveBeenCalledTimes(2);
-    expect(mocks.authFetch.mock.calls[1]![0]).toBe('/api/conversations/direct-1/membership-token');
-    expect(mocks.authFetch.mock.calls[1]![1]).toMatchObject({ method: 'POST' });
-    const retryHeaders = mocks.api.mock.calls[1]![1] as { headers?: Record<string, string> };
-    expect(retryHeaders.headers?.['X-Nyx-Token-Epoch']).toBe('4');
-  });
+    expect(result).toEqual({ ok: true })
+    expect(mocks.authFetch).toHaveBeenCalledTimes(2)
+    expect(mocks.authFetch.mock.calls[1]![0]).toBe('/api/conversations/direct-1/membership-token')
+    expect(mocks.authFetch.mock.calls[1]![1]).toMatchObject({ method: 'POST' })
+    const retryHeaders = mocks.api.mock.calls[1]![1] as { headers?: Record<string, string> }
+    expect(retryHeaders.headers?.['X-Nyx-Token-Epoch']).toBe('4')
+  })
 
   it('re-enrolls once when a 1:1 membership token expired', async () => {
     mocks.authFetch
       .mockResolvedValueOnce({ tokenEpoch: 1 })
-      .mockResolvedValueOnce({ tokenEpoch: 4 });
+      .mockResolvedValueOnce({ tokenEpoch: 4 })
     mocks.api
       .mockRejectedValueOnce(new ApiError(403, 'TOKEN_EXPIRED: this membership token has expired.'))
-      .mockResolvedValueOnce({ ok: true });
+      .mockResolvedValueOnce({ ok: true })
 
-    const result = await conversationFetch('direct-1', '/api/messages/direct-1');
+    const result = await conversationFetch('direct-1', '/api/messages/direct-1')
 
-    expect(result).toEqual({ ok: true });
-    expect(mocks.api).toHaveBeenCalledTimes(2);
-    expect(mocks.authFetch.mock.calls[1]![0]).toBe('/api/conversations/direct-1/membership-token');
-    expect(mocks.authFetch.mock.calls[1]![1]).toMatchObject({ method: 'POST' });
-    const retryHeaders = mocks.api.mock.calls[1]![1] as { headers?: Record<string, string> };
-    expect(retryHeaders.headers?.['X-Nyx-Token-Epoch']).toBe('4');
-  });
+    expect(result).toEqual({ ok: true })
+    expect(mocks.api).toHaveBeenCalledTimes(2)
+    expect(mocks.authFetch.mock.calls[1]![0]).toBe('/api/conversations/direct-1/membership-token')
+    expect(mocks.authFetch.mock.calls[1]![1]).toMatchObject({ method: 'POST' })
+    const retryHeaders = mocks.api.mock.calls[1]![1] as { headers?: Record<string, string> }
+    expect(retryHeaders.headers?.['X-Nyx-Token-Epoch']).toBe('4')
+  })
 
   it('refreshes a stale epoch and retries exactly once', async () => {
     mocks.authFetch
       .mockResolvedValueOnce({ tokenEpoch: 1 })
-      .mockResolvedValueOnce({ tokenEpoch: 5 });
+      .mockResolvedValueOnce({ tokenEpoch: 5 })
     mocks.api
       .mockRejectedValueOnce(new ApiError(403, 'TOKEN_EPOCH_STALE: rotated'))
-      .mockResolvedValueOnce({ ok: true });
+      .mockResolvedValueOnce({ ok: true })
 
-    const result = await conversationFetch('direct-1', '/api/messages/direct-1');
+    const result = await conversationFetch('direct-1', '/api/messages/direct-1')
 
-    expect(result).toEqual({ ok: true });
-    expect(mocks.api).toHaveBeenCalledTimes(2);
-    const retryHeaders = mocks.api.mock.calls[1]![1] as { headers?: Record<string, string> };
-    expect(retryHeaders.headers?.['X-Nyx-Token-Epoch']).toBe('5');
-    expect(mocks.authFetch.mock.calls[1]![1]).toBeUndefined();
-  });
+    expect(result).toEqual({ ok: true })
+    expect(mocks.api).toHaveBeenCalledTimes(2)
+    const retryHeaders = mocks.api.mock.calls[1]![1] as { headers?: Record<string, string> }
+    expect(retryHeaders.headers?.['X-Nyx-Token-Epoch']).toBe('5')
+    expect(mocks.authFetch.mock.calls[1]![1]).toBeUndefined()
+  })
 
   it('uses the epoch cached by anonymous group sync and proves the token once', async () => {
-    mocks.conversations = [{ id: 'group-1', isGroup: true }];
-    mocks.groupToken.value = 'G'.repeat(43);
-    await rememberConversationEpochs([{ conversationId: 'group-1', epoch: 7 }]);
-    mocks.authFetch.mockResolvedValue({ tokenEpoch: 7 });
-    mocks.api.mockResolvedValue({ ok: true });
+    mocks.conversations = [{ id: 'group-1', isGroup: true }]
+    mocks.groupToken.value = 'G'.repeat(43)
+    await rememberConversationEpochs([{ conversationId: 'group-1', epoch: 7 }])
+    mocks.authFetch.mockResolvedValue({ tokenEpoch: 7 })
+    mocks.api.mockResolvedValue({ ok: true })
 
-    await conversationFetch('group-1', '/api/messages/group-1');
-    await conversationFetch('group-1', '/api/messages/group-1');
+    await conversationFetch('group-1', '/api/messages/group-1')
+    await conversationFetch('group-1', '/api/messages/group-1')
 
-    expect(mocks.authFetch).toHaveBeenCalledTimes(1);
-    expect(mocks.authFetch.mock.calls[0]![0]).toBe('/api/conversations/group-1/membership-token');
+    expect(mocks.authFetch).toHaveBeenCalledTimes(1)
+    expect(mocks.authFetch.mock.calls[0]![0]).toBe('/api/conversations/group-1/membership-token')
     expect(mocks.authFetch.mock.calls[0]![1]).toMatchObject({
       method: 'POST',
-      body: JSON.stringify({ token: 'G'.repeat(43) }),
-    });
-    const options = mocks.api.mock.calls[0]![1] as { headers?: Record<string, string> };
-    expect(options.headers?.['X-Nyx-Conversation-Token']).toBe('G'.repeat(43));
-    expect(options.headers?.['X-Nyx-Token-Epoch']).toBe('7');
-    const sealed = String(mocks.kv.get('nyx_conversation_token_v1:group-1'));
-    expect(sealed).toContain('"epoch":7');
-    expect(sealed).not.toContain('G'.repeat(43));
-  });
+      body: JSON.stringify({ token: 'G'.repeat(43) })
+    })
+    const options = mocks.api.mock.calls[0]![1] as { headers?: Record<string, string> }
+    expect(options.headers?.['X-Nyx-Conversation-Token']).toBe('G'.repeat(43))
+    expect(options.headers?.['X-Nyx-Token-Epoch']).toBe('7')
+    const sealed = String(mocks.kv.get('nyx_conversation_token_v1:group-1'))
+    expect(sealed).toContain('"epoch":7')
+    expect(sealed).not.toContain('G'.repeat(43))
+  })
 
   it('metadata refresh fails closed without a group token and never falls back to JWT', async () => {
-    mocks.conversations = [{ id: 'group-1', isGroup: true }];
+    mocks.conversations = [{ id: 'group-1', isGroup: true }]
 
     await expect(fetchConversationMetadata('group-1')).rejects.toThrow(
-      /CONVERSATION_TOKEN_UNAVAILABLE/,
-    );
-    expect(mocks.authFetch).not.toHaveBeenCalled();
-    expect(mocks.api).not.toHaveBeenCalled();
-  });
+      /CONVERSATION_TOKEN_UNAVAILABLE/
+    )
+    expect(mocks.authFetch).not.toHaveBeenCalled()
+    expect(mocks.api).not.toHaveBeenCalled()
+  })
 
   it('does not retry a proof failure', async () => {
-    mocks.authFetch.mockResolvedValue({ tokenEpoch: 1 });
-    mocks.api.mockRejectedValue(new ApiError(400, 'TOKEN_PROOF_INVALID: no'));
+    mocks.authFetch.mockResolvedValue({ tokenEpoch: 1 })
+    mocks.api.mockRejectedValue(new ApiError(400, 'TOKEN_PROOF_INVALID: no'))
 
     await expect(conversationFetch('direct-1', '/api/messages/direct-1')).rejects.toThrow(
-      /TOKEN_PROOF_INVALID/,
-    );
-    expect(mocks.api).toHaveBeenCalledTimes(1);
-  });
-});
+      /TOKEN_PROOF_INVALID/
+    )
+    expect(mocks.api).toHaveBeenCalledTimes(1)
+  })
+})

@@ -5,7 +5,7 @@
 # clean clone builds without any Signal checkout outside it. Override it to another
 # checkout (e.g. to chase a new pin before re-vendoring):
 #
-#   SPQR_CRATE_PATH=~/signal/SparsePostQuantumRatchet ./build.sh
+#   SPQR_CRATE_PATH=/path/to/SparsePostQuantumRatchet ./build.sh
 #
 # Output: dist/spqr.wasm (raw module, no wasm-bindgen/wasm-pack).
 #
@@ -39,17 +39,17 @@ SPQR_CRATE_PATH="${SPQR_CRATE_PATH:-$REPO_ROOT/vendor/signal/spqr}"
 # package's absolute path, so mangled symbols and link order differ even for identical
 # code. See the long note in `scripts/wasm-repro-build.sh`.
 if [[ "$REPO_ROOT" != "${NYX_WASM_REPRO_ROOT:-/tmp/nyx-wasm-repro}" ]]; then
-  echo "⚠️  Membangun di $REPO_ROOT, bukan root kanonik untuk verifikasi CI." >&2
-  echo "    Artefak ini TIDAK akan cocok dengan packages/wasm-artifacts.json (CI merah)." >&2
-  echo "    Untuk artefak yang diverifikasi: bash scripts/wasm-repro-build.sh --update" >&2
+  echo "⚠️  Building in $REPO_ROOT, not the canonical root for CI verification." >&2
+  echo "    This artifact will NOT match packages/wasm-artifacts.json (CI red)." >&2
+  echo "    For a verified artifact: bash scripts/wasm-repro-build.sh --update" >&2
 fi
 if [[ ! -f "$SPQR_CRATE_PATH/Cargo.toml" ]]; then
-  echo "❌ Crate spqr tidak ditemukan di: $SPQR_CRATE_PATH" >&2
-  echo "   Jalankan scripts/vendor-signal.sh (atau set SPQR_CRATE_PATH ke checkout SparsePostQuantumRatchet, pin docs/30 §30.2)." >&2
+  echo "❌ spqr crate not found at: $SPQR_CRATE_PATH" >&2
+  echo "   Run scripts/vendor-signal.sh (or set SPQR_CRATE_PATH to a SparsePostQuantumRatchet checkout, pin docs/30 §30.2)." >&2
   exit 1
 fi
 
-command -v protoc >/dev/null || { echo "❌ protoc tidak ada di PATH (dibutuhkan prost-build)." >&2; exit 1; }
+command -v protoc >/dev/null || { echo "❌ protoc is not in PATH (needed by prost-build)." >&2; exit 1; }
 
 rustup target add wasm32-unknown-unknown >/dev/null 2>&1 || true
 

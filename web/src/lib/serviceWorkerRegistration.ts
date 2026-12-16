@@ -1,47 +1,49 @@
-import { Workbox } from 'workbox-window';
-import { useConversationStore } from '@store/conversation';
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
 
-export const SW_RELOAD_MARKER = 'nyx:sw-reloaded';
+import { Workbox } from 'workbox-window'
+import { useConversationStore } from '@store/conversation'
+
+export const SW_RELOAD_MARKER = 'nyx:sw-reloaded'
 
 export interface ServiceWorkerUpdateEffects {
-  isUpdate: boolean;
-  alreadyReloaded: boolean;
-  resync: () => void;
-  reload: () => void;
-  markReloaded: () => void;
+  isUpdate: boolean
+  alreadyReloaded: boolean
+  resync: () => void
+  reload: () => void
+  markReloaded: () => void
 }
 
 export function handleServiceWorkerUpdate(effects: ServiceWorkerUpdateEffects): boolean {
-  if (!effects.isUpdate) return false;
+  if (!effects.isUpdate) return false
 
-  effects.resync();
+  effects.resync()
 
-  if (effects.alreadyReloaded) return false;
+  if (effects.alreadyReloaded) return false
 
-  effects.markReloaded();
-  effects.reload();
-  return true;
+  effects.markReloaded()
+  effects.reload()
+  return true
 }
 
 export function readReloadMarker(): boolean {
   try {
-    return sessionStorage.getItem(SW_RELOAD_MARKER) === '1';
+    return sessionStorage.getItem(SW_RELOAD_MARKER) === '1'
   } catch {
-    return true;
+    return true
   }
 }
 
 export function writeReloadMarker(): void {
   try {
-    sessionStorage.setItem(SW_RELOAD_MARKER, '1');
-  } catch {
-  }
+    sessionStorage.setItem(SW_RELOAD_MARKER, '1')
+  } catch {}
 }
 
 export function registerServiceWorker() {
-  if (!import.meta.env.PROD) return;
+  if (!import.meta.env.PROD) return
   if ('serviceWorker' in navigator) {
-    const wb = new Workbox('/sw.js');
+    const wb = new Workbox('/sw.js')
 
     wb.addEventListener('activated', (event) => {
       handleServiceWorkerUpdate({
@@ -49,10 +51,10 @@ export function registerServiceWorker() {
         alreadyReloaded: readReloadMarker(),
         resync: () => useConversationStore.getState().resyncState(),
         reload: () => window.location.reload(),
-        markReloaded: writeReloadMarker,
-      });
-    });
+        markReloaded: writeReloadMarker
+      })
+    })
 
-    wb.register();
+    wb.register()
   }
 }

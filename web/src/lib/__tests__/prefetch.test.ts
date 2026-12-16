@@ -1,36 +1,39 @@
-import { describe, it, expect, afterEach } from 'vitest';
-import { shouldPrefetch } from '../prefetch';
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
 
-type Connection = { saveData?: boolean; effectiveType?: string };
+import { describe, it, expect, afterEach } from 'vitest'
+import { shouldPrefetch } from '../prefetch'
+
+type Connection = { saveData?: boolean; effectiveType?: string }
 
 function setConnection(value: Connection | undefined): void {
-  Object.defineProperty(navigator, 'connection', { value, configurable: true });
+  Object.defineProperty(navigator, 'connection', { value, configurable: true })
 }
 
 describe('shouldPrefetch', () => {
   afterEach(() => {
-    setConnection(undefined);
-  });
+    setConnection(undefined)
+  })
 
-  it('mengizinkan prefetch saat info koneksi tidak tersedia', () => {
-    setConnection(undefined);
-    expect(shouldPrefetch()).toBe(true);
-  });
+  it('allows prefetch when connection info is unavailable', () => {
+    setConnection(undefined)
+    expect(shouldPrefetch()).toBe(true)
+  })
 
-  it('melewati prefetch saat Data Saver aktif', () => {
-    setConnection({ saveData: true, effectiveType: '4g' });
-    expect(shouldPrefetch()).toBe(false);
-  });
+  it('skips prefetch when Data Saver is active', () => {
+    setConnection({ saveData: true, effectiveType: '4g' })
+    expect(shouldPrefetch()).toBe(false)
+  })
 
-  it('melewati prefetch di 2G/slow-2G', () => {
-    setConnection({ effectiveType: '2g' });
-    expect(shouldPrefetch()).toBe(false);
-    setConnection({ effectiveType: 'slow-2g' });
-    expect(shouldPrefetch()).toBe(false);
-  });
+  it('skips prefetch on 2G/slow-2G', () => {
+    setConnection({ effectiveType: '2g' })
+    expect(shouldPrefetch()).toBe(false)
+    setConnection({ effectiveType: 'slow-2g' })
+    expect(shouldPrefetch()).toBe(false)
+  })
 
-  it('tetap prefetch di 3G ke atas', () => {
-    setConnection({ effectiveType: '3g' });
-    expect(shouldPrefetch()).toBe(true);
-  });
-});
+  it('still prefetches on 3G and above', () => {
+    setConnection({ effectiveType: '3g' })
+    expect(shouldPrefetch()).toBe(true)
+  })
+})

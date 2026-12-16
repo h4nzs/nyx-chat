@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { Router } from 'express'
@@ -15,7 +15,7 @@ import {
   isOpaqueToken,
   refreshMemberToken,
   rotateGroupToken,
-  type GroupTokenDb,
+  type GroupTokenDb
 } from '../utils/groupTokens.js'
 import { resolveSyncMemberships, MAX_SYNC_TOKENS, type SyncDb } from '../utils/groupSync.js'
 import { evaluateSyncProofs } from '../utils/syncProofs.js'
@@ -27,14 +27,14 @@ import {
   postMailboxItems,
   pullMailboxItems,
   validateMailboxItems,
-  type MailboxDb,
+  type MailboxDb
 } from '../utils/groupMailbox.js'
 import {
   PP_ISSUE_LIMIT,
   PP_MAX_ISSUE_PER_REQUEST,
   PP_SUITE,
   ppIssueCommitments,
-  ppRedeemToken,
+  ppRedeemToken
 } from '../utils/privacyPass.js'
 
 const router: Router = Router()
@@ -54,49 +54,61 @@ const ppValueSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/, 'invalid privacy p
 const syncBodySchema = z.object({
   tokens: z.array(tokenSchema).max(MAX_SYNC_TOKENS),
   ids: z.array(z.string()).max(200).optional(),
-  proofs: z.array(ppValueSchema).max(20).optional(),
+  proofs: z.array(ppValueSchema).max(20).optional()
 })
 
 const refreshBodySchema = z.object({ token: tokenSchema })
 
 const mailboxPostBodySchema = z.object({
   token: tokenSchema,
-  items: z.array(z.object({
-    kind: z.string().min(1).max(32),
-    tag: z.string().min(1).max(64).optional(),
-    payload: z.string().min(1).max(12000),
-  })).min(1).max(32),
+  items: z
+    .array(
+      z.object({
+        kind: z.string().min(1).max(32),
+        tag: z.string().min(1).max(64).optional(),
+        payload: z.string().min(1).max(12000)
+      })
+    )
+    .min(1)
+    .max(32)
 })
 
 const mailboxPullBodySchema = z.object({
   token: tokenSchema,
   cursor: z.string().min(1).max(96).optional(),
-  limit: z.number().int().min(1).max(MAILBOX_MAX_ITEMS_PER_PULL).optional(),
+  limit: z.number().int().min(1).max(MAILBOX_MAX_ITEMS_PER_PULL).optional()
 })
 
 const ppIssueBodySchema = z.object({
   groupToken: tokenSchema,
   memberToken: tokenSchema,
-  commitments: z.array(ppValueSchema).min(1).max(PP_MAX_ISSUE_PER_REQUEST),
+  commitments: z.array(ppValueSchema).min(1).max(PP_MAX_ISSUE_PER_REQUEST)
 })
 
 const ppRedeemBodySchema = z.object({
   conversationId: z.string().min(1).max(64),
-  tokens: z.array(ppValueSchema).min(1).max(20),
+  tokens: z.array(ppValueSchema).min(1).max(20)
 })
 const membershipBodySchema = z.object({ token: tokenSchema })
 
-function credentialGroupTokenValid (
+function credentialGroupTokenValid(
   groupState: { authSecret?: string | null; groupTokenExpiresAt?: Date | null } | null | undefined,
   presented: string
 ): boolean {
   if (!groupTokenMatches(groupState?.authSecret ?? null, presented)) return false
-  const expiresAt = groupState?.groupTokenExpiresAt ? new Date(groupState.groupTokenExpiresAt).getTime() : null
+  const expiresAt = groupState?.groupTokenExpiresAt
+    ? new Date(groupState.groupTokenExpiresAt).getTime()
+    : null
   if (expiresAt !== null && expiresAt <= Date.now()) return false
   return true
 }
 
-async function tokenBucketAllows (token: string, bucket: string, limit: number, windowSeconds: number): Promise<boolean> {
+async function tokenBucketAllows(
+  token: string,
+  bucket: string,
+  limit: number,
+  windowSeconds: number
+): Promise<boolean> {
   return checkRateLimit(hashGroupToken(token), bucket, limit, windowSeconds)
 }
 
@@ -105,7 +117,9 @@ router.post('/sync', zodValidate({ body: syncBodySchema }), async (req, res, nex
     const { tokens, proofs } = req.body as z.infer<typeof syncBodySchema>
 
     for (const token of tokens) {
-      if (!await tokenBucketAllows(token, 'group_sync', SYNC_RATE.limit, SYNC_RATE.windowSeconds)) {
+      if (
+        !(await tokenBucketAllows(token, 'group_sync', SYNC_RATE.limit, SYNC_RATE.windowSeconds))
+      ) {
         incCounter(GROUP_SYNC, { result: 'rate_limited' })
         return res.status(429).json({ error: 'RATE_LIMITED' })
       }
@@ -121,11 +135,11 @@ router.post('/sync', zodValidate({ body: syncBodySchema }), async (req, res, nex
         proofs: submittedProofs,
         conversationIds: resolution.memberships.map((membership) => membership.conversationId),
         required: requiredProof,
-        redeem: (conversationId, proof) => ppRedeemToken(redisClient, conversationId, proof),
+        redeem: (conversationId, proof) => ppRedeemToken(redisClient, conversationId, proof)
       })
       incCounter(PRIVACY_PASS, {
         route: 'sync',
-        result: decision.accepted > 0 ? 'ok' : decision.ok ? 'skipped' : 'denied',
+        result: decision.accepted > 0 ? 'ok' : decision.ok ? 'skipped' : 'denied'
       })
       if (!decision.ok) return res.status(403).json({ error: 'PP_PROOF_REQUIRED' })
     }
@@ -143,10 +157,10 @@ router.post('/sync', zodValidate({ body: syncBodySchema }), async (req, res, nex
         status: membership.status,
         conversationId: membership.conversationId,
         epoch: membership.epoch,
-        expiresAt: membership.expiresAt.toISOString(),
+        expiresAt: membership.expiresAt.toISOString()
       })),
       unknown: resolution.unknown,
-      truncated: resolution.truncated,
+      truncated: resolution.truncated
     })
   } catch (error) {
     next(error)
@@ -157,20 +171,27 @@ router.post('/token/refresh', zodValidate({ body: refreshBodySchema }), async (r
   try {
     const { token } = req.body as z.infer<typeof refreshBodySchema>
 
-    if (!await tokenBucketAllows(token, 'group_token_refresh', REFRESH_RATE.limit, REFRESH_RATE.windowSeconds)) {
+    if (
+      !(await tokenBucketAllows(
+        token,
+        'group_token_refresh',
+        REFRESH_RATE.limit,
+        REFRESH_RATE.windowSeconds
+      ))
+    ) {
       return res.status(429).json({ error: 'RATE_LIMITED' })
     }
 
     const tokenHash = hashGroupToken(token)
     const row = await groupDb.userHiddenConversation.findUnique({
       where: { tokenHash },
-      select: { id: true, conversationId: true, tokenEpoch: true, expiresAt: true },
+      select: { id: true, conversationId: true, tokenEpoch: true, expiresAt: true }
     })
     if (!row) return res.status(404).json({ error: 'TOKEN_UNKNOWN' })
 
     const conversation = await groupDb.conversation.findUnique({
       where: { id: row.conversationId },
-      select: { id: true, groupState: { select: { groupEpoch: true } } },
+      select: { id: true, groupState: { select: { groupEpoch: true } } }
     })
     if (!conversation) return res.status(404).json({ error: 'TOKEN_UNKNOWN' })
 
@@ -179,7 +200,10 @@ router.post('/token/refresh', zodValidate({ body: refreshBodySchema }), async (r
 
     const { expiresAt } = await refreshMemberToken(groupDb, row.id)
     incCounter(GROUP_SYNC, { result: 'refreshed' })
-    res.json({ expiresAt: expiresAt.toISOString(), epoch: conversation.groupState?.groupEpoch ?? 0 })
+    res.json({
+      expiresAt: expiresAt.toISOString(),
+      epoch: conversation.groupState?.groupEpoch ?? 0
+    })
   } catch (error) {
     next(error)
   }
@@ -189,20 +213,30 @@ router.post('/pp/issue', zodValidate({ body: ppIssueBodySchema }), async (req, r
   try {
     const { groupToken, memberToken, commitments } = req.body as z.infer<typeof ppIssueBodySchema>
 
-    if (!await tokenBucketAllows(memberToken, 'pp_issue', PP_ISSUE_LIMIT.limit, PP_ISSUE_LIMIT.windowSeconds)) {
+    if (
+      !(await tokenBucketAllows(
+        memberToken,
+        'pp_issue',
+        PP_ISSUE_LIMIT.limit,
+        PP_ISSUE_LIMIT.windowSeconds
+      ))
+    ) {
       incCounter(PRIVACY_PASS, { route: 'issue', result: 'rate_limited' })
       return res.status(429).json({ error: 'RATE_LIMITED' })
     }
 
     const row = await groupDb.userHiddenConversation.findUnique({
       where: { tokenHash: hashGroupToken(memberToken) },
-      select: { id: true, conversationId: true, tokenEpoch: true, expiresAt: true },
+      select: { id: true, conversationId: true, tokenEpoch: true, expiresAt: true }
     })
     if (!row) return res.status(404).json({ error: 'TOKEN_UNKNOWN' })
 
     const conversation = await groupDb.conversation.findUnique({
       where: { id: row.conversationId },
-      select: { id: true, groupState: { select: { authSecret: true, groupEpoch: true, groupTokenExpiresAt: true } } },
+      select: {
+        id: true,
+        groupState: { select: { authSecret: true, groupEpoch: true, groupTokenExpiresAt: true } }
+      }
     })
     if (!conversation) return res.status(404).json({ error: 'TOKEN_UNKNOWN' })
     if (evaluateMemberToken(row, conversation.groupState?.groupEpoch ?? 0) === 'stale') {
@@ -241,7 +275,7 @@ router.post('/pp/redeem', zodValidate({ body: ppRedeemBodySchema }), async (req,
 
     incCounter(PRIVACY_PASS, {
       route: 'redeem',
-      result: invalid > 0 ? 'invalid' : spent > 0 ? 'spent' : 'ok',
+      result: invalid > 0 ? 'invalid' : spent > 0 ? 'spent' : 'ok'
     })
     if (accepted === 0) return res.status(403).json({ error: 'PP_TOKEN_REJECTED', spent, invalid })
     res.json({ accepted, spent, invalid })
@@ -250,110 +284,136 @@ router.post('/pp/redeem', zodValidate({ body: ppRedeemBodySchema }), async (req,
   }
 })
 
-router.post('/:id/mailbox', zodValidate({ body: mailboxPostBodySchema }), async (req, res, next) => {
-  try {
-    const conversationId = String(req.params.id)
-    const { token, items } = req.body as z.infer<typeof mailboxPostBodySchema>
+router.post(
+  '/:id/mailbox',
+  zodValidate({ body: mailboxPostBodySchema }),
+  async (req, res, next) => {
+    try {
+      const conversationId = String(req.params.id)
+      const { token, items } = req.body as z.infer<typeof mailboxPostBodySchema>
 
-    if (!await tokenBucketAllows(token, 'group_mailbox_post', 30, 60)) {
-      incCounter(GROUP_SYNC, { result: 'rate_limited' })
-      return res.status(429).json({ error: 'RATE_LIMITED' })
-    }
+      if (!(await tokenBucketAllows(token, 'group_mailbox_post', 30, 60))) {
+        incCounter(GROUP_SYNC, { result: 'rate_limited' })
+        return res.status(429).json({ error: 'RATE_LIMITED' })
+      }
 
-    const conversation = await groupDb.conversation.findUnique({
-      where: { id: conversationId },
-      select: { id: true, groupState: { select: { authSecret: true, groupEpoch: true, groupTokenExpiresAt: true } } },
-    })
-    if (!conversation) return res.status(404).json({ error: 'Not found' })
-    if (!credentialGroupTokenValid(conversation.groupState, token)) {
-      return res.status(403).json({ error: 'GROUP_AUTH_REQUIRED' })
-    }
-
-    const validated = validateMailboxItems(items)
-    if (!validated.ok) return res.status(400).json({ error: 'MAILBOX_REJECTED', reason: validated.reason })
-
-    const written = await postMailboxItems(prisma as unknown as MailboxDb, {
-      conversationId,
-      epoch: conversation.groupState?.groupEpoch ?? 0,
-      items: validated.items,
-    })
-    incCounter(GROUP_SYNC, { result: 'mailbox_post' })
-    res.status(201).json({ written, epoch: conversation.groupState?.groupEpoch ?? 0 })
-  } catch (error) {
-    next(error)
-  }
-})
-
-router.post('/:id/mailbox/pull', zodValidate({ body: mailboxPullBodySchema }), async (req, res, next) => {
-  try {
-    const conversationId = String(req.params.id)
-    const { token, cursor: rawCursor, limit } = req.body as z.infer<typeof mailboxPullBodySchema>
-    const cursor = rawCursor ? parseMailboxCursor(rawCursor) : undefined
-    if (cursor === null) return res.status(400).json({ error: 'INVALID_CURSOR' })
-
-    if (!await tokenBucketAllows(token, 'group_mailbox_pull', 120, 60)) {
-      return res.status(429).json({ error: 'RATE_LIMITED' })
-    }
-
-    const conversation = await groupDb.conversation.findUnique({
-      where: { id: conversationId },
-      select: { id: true, groupState: { select: { authSecret: true, groupEpoch: true, groupTokenExpiresAt: true } } },
-    })
-    if (!conversation) return res.status(404).json({ error: 'Not found' })
-    if (!credentialGroupTokenValid(conversation.groupState, token)) {
-      const member = await groupDb.userHiddenConversation.findUnique({
-        where: { tokenHash: hashGroupToken(token) },
-        select: { conversationId: true, tokenEpoch: true, expiresAt: true },
+      const conversation = await groupDb.conversation.findUnique({
+        where: { id: conversationId },
+        select: {
+          id: true,
+          groupState: { select: { authSecret: true, groupEpoch: true, groupTokenExpiresAt: true } }
+        }
       })
-      if (!member || member.conversationId !== conversationId) {
+      if (!conversation) return res.status(404).json({ error: 'Not found' })
+      if (!credentialGroupTokenValid(conversation.groupState, token)) {
         return res.status(403).json({ error: 'GROUP_AUTH_REQUIRED' })
       }
-      if (evaluateMemberToken(member, conversation.groupState?.groupEpoch ?? 0) === 'stale') {
-        return res.status(403).json({ error: 'GROUP_AUTH_REQUIRED' })
-      }
-    }
 
-    const page = await pullMailboxItems(prisma as unknown as MailboxDb, {
-      conversationId,
-      epoch: conversation.groupState?.groupEpoch ?? 0,
-      cursor,
-      limit,
-    })
-    incCounter(GROUP_SYNC, { result: 'mailbox_pull' })
-    res.json({
-      epoch: conversation.groupState?.groupEpoch ?? 0,
-      items: page.items.map((item) => ({
-        id: item.id,
-        kind: item.kind,
-        tag: item.tag ?? undefined,
-        payload: item.payload,
-        createdAt: new Date(item.createdAt).toISOString(),
-      })),
-      nextCursor: page.nextCursor,
-      truncated: page.truncated,
-    })
-  } catch (error) {
-    next(error)
+      const validated = validateMailboxItems(items)
+      if (!validated.ok)
+        return res.status(400).json({ error: 'MAILBOX_REJECTED', reason: validated.reason })
+
+      const written = await postMailboxItems(prisma as unknown as MailboxDb, {
+        conversationId,
+        epoch: conversation.groupState?.groupEpoch ?? 0,
+        items: validated.items
+      })
+      incCounter(GROUP_SYNC, { result: 'mailbox_post' })
+      res.status(201).json({ written, epoch: conversation.groupState?.groupEpoch ?? 0 })
+    } catch (error) {
+      next(error)
+    }
   }
-})
+)
+
+router.post(
+  '/:id/mailbox/pull',
+  zodValidate({ body: mailboxPullBodySchema }),
+  async (req, res, next) => {
+    try {
+      const conversationId = String(req.params.id)
+      const { token, cursor: rawCursor, limit } = req.body as z.infer<typeof mailboxPullBodySchema>
+      const cursor = rawCursor ? parseMailboxCursor(rawCursor) : undefined
+      if (cursor === null) return res.status(400).json({ error: 'INVALID_CURSOR' })
+
+      if (!(await tokenBucketAllows(token, 'group_mailbox_pull', 120, 60))) {
+        return res.status(429).json({ error: 'RATE_LIMITED' })
+      }
+
+      const conversation = await groupDb.conversation.findUnique({
+        where: { id: conversationId },
+        select: {
+          id: true,
+          groupState: { select: { authSecret: true, groupEpoch: true, groupTokenExpiresAt: true } }
+        }
+      })
+      if (!conversation) return res.status(404).json({ error: 'Not found' })
+      if (!credentialGroupTokenValid(conversation.groupState, token)) {
+        const member = await groupDb.userHiddenConversation.findUnique({
+          where: { tokenHash: hashGroupToken(token) },
+          select: { conversationId: true, tokenEpoch: true, expiresAt: true }
+        })
+        if (!member || member.conversationId !== conversationId) {
+          return res.status(403).json({ error: 'GROUP_AUTH_REQUIRED' })
+        }
+        if (evaluateMemberToken(member, conversation.groupState?.groupEpoch ?? 0) === 'stale') {
+          return res.status(403).json({ error: 'GROUP_AUTH_REQUIRED' })
+        }
+      }
+
+      const page = await pullMailboxItems(prisma as unknown as MailboxDb, {
+        conversationId,
+        epoch: conversation.groupState?.groupEpoch ?? 0,
+        cursor,
+        limit
+      })
+      incCounter(GROUP_SYNC, { result: 'mailbox_pull' })
+      res.json({
+        epoch: conversation.groupState?.groupEpoch ?? 0,
+        items: page.items.map((item) => ({
+          id: item.id,
+          kind: item.kind,
+          tag: item.tag ?? undefined,
+          payload: item.payload,
+          createdAt: new Date(item.createdAt).toISOString()
+        })),
+        nextCursor: page.nextCursor,
+        truncated: page.truncated
+      })
+    } catch (error) {
+      next(error)
+    }
+  }
+)
 
 router.get('/:id/epoch', async (req, res, next) => {
   try {
     const conversationId = String(req.params.id)
-    const gate = await requireAdminCapability(adminDb, conversationId, req.headers as Record<string, unknown>)
+    const gate = await requireAdminCapability(
+      adminDb,
+      conversationId,
+      req.headers as Record<string, unknown>
+    )
     if (!gate.ok) return res.status(gate.status).json({ error: gate.error })
 
     const conversation = await groupDb.conversation.findUnique({
       where: { id: conversationId },
-      select: { id: true, groupState: { select: { groupEpoch: true, epochRotatedAt: true } }, createdAt: true, messageSeq: true },
+      select: {
+        id: true,
+        groupState: { select: { groupEpoch: true, epochRotatedAt: true } },
+        createdAt: true,
+        messageSeq: true
+      }
     })
     if (!conversation) return res.status(404).json({ error: 'Not found' })
 
     res.json({
       epoch: conversation.groupState?.groupEpoch ?? 0,
-      rotatedAt: conversation.groupState?.epochRotatedAt ? conversation.groupState.epochRotatedAt.toISOString() : null,
+      rotatedAt: conversation.groupState?.epochRotatedAt
+        ? conversation.groupState.epochRotatedAt.toISOString()
+        : null,
       createdAt: conversation.createdAt ? conversation.createdAt.toISOString() : null,
-      messageSeq: conversation.messageSeq ?? 0,
+      messageSeq: conversation.messageSeq ?? 0
     })
   } catch (error) {
     next(error)
@@ -363,7 +423,11 @@ router.get('/:id/epoch', async (req, res, next) => {
 router.post('/:id/epoch', async (req, res, next) => {
   try {
     const conversationId = String(req.params.id)
-    const gate = await requireAdminCapability(adminDb, conversationId, req.headers as Record<string, unknown>)
+    const gate = await requireAdminCapability(
+      adminDb,
+      conversationId,
+      req.headers as Record<string, unknown>
+    )
     if (!gate.ok) return res.status(gate.status).json({ error: gate.error })
 
     const rotated = await prisma.$transaction((tx) =>
@@ -373,33 +437,37 @@ router.post('/:id/epoch', async (req, res, next) => {
     res.json({
       token: rotated.token,
       epoch: rotated.epoch,
-      expiresAt: rotated.expiresAt.toISOString(),
+      expiresAt: rotated.expiresAt.toISOString()
     })
   } catch (error) {
     next(error)
   }
 })
 
-router.delete('/:id/membership', zodValidate({ body: membershipBodySchema }), async (req, res, next) => {
-  try {
-    const conversationId = req.params.id
-    const { token } = req.body as z.infer<typeof membershipBodySchema>
-    const tokenHash = hashGroupToken(token)
+router.delete(
+  '/:id/membership',
+  zodValidate({ body: membershipBodySchema }),
+  async (req, res, next) => {
+    try {
+      const conversationId = req.params.id
+      const { token } = req.body as z.infer<typeof membershipBodySchema>
+      const tokenHash = hashGroupToken(token)
 
-    const row = await groupDb.userHiddenConversation.findUnique({
-      where: { tokenHash },
-      select: { id: true, conversationId: true },
-    })
-    if (!row || row.conversationId !== conversationId) {
-      return res.status(404).json({ error: 'TOKEN_UNKNOWN' })
+      const row = await groupDb.userHiddenConversation.findUnique({
+        where: { tokenHash },
+        select: { id: true, conversationId: true }
+      })
+      if (!row || row.conversationId !== conversationId) {
+        return res.status(404).json({ error: 'TOKEN_UNKNOWN' })
+      }
+
+      await groupDb.userHiddenConversation.delete({ where: { id: row.id } })
+      incCounter(GROUP_SYNC, { result: 'membership_revoked' })
+      res.status(204).end()
+    } catch (error) {
+      next(error)
     }
-
-    await groupDb.userHiddenConversation.delete({ where: { id: row.id } })
-    incCounter(GROUP_SYNC, { result: 'membership_revoked' })
-    res.status(204).end()
-  } catch (error) {
-    next(error)
   }
-})
+)
 
 export default router

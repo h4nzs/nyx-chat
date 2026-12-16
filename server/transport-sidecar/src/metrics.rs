@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -309,7 +309,7 @@ pub const METRIC_DEFS: &[MetricDef] = &[
     MetricDef {
         name: "nyx_transport_connections_total",
         kind: "counter",
-        help: "Koneksi WebTransport masuk, per hasil handshake",
+        help: "Incoming WebTransport connections, by handshake result",
         samples: |m| {
             labelled_samples(
                 "result",
@@ -323,7 +323,7 @@ pub const METRIC_DEFS: &[MetricDef] = &[
     MetricDef {
         name: "nyx_transport_auth_total",
         kind: "counter",
-        help: "Sesi yang berhasil terautentikasi, per metode",
+        help: "Sessions that authenticated successfully, by method",
         samples: |m| {
             labelled_samples(
                 "method",
@@ -337,7 +337,7 @@ pub const METRIC_DEFS: &[MetricDef] = &[
     MetricDef {
         name: "nyx_transport_auth_failures_total",
         kind: "counter",
-        help: "Percobaan autentikasi yang gagal, per alasan",
+        help: "Failed authentication attempts, by reason",
         samples: |m| {
             labelled_samples(
                 "reason",
@@ -351,13 +351,13 @@ pub const METRIC_DEFS: &[MetricDef] = &[
     MetricDef {
         name: "nyx_transport_session_kicks_total",
         kind: "counter",
-        help: "Sesi lama yang diputus karena aturan satu-perangkat-aktif",
+        help: "Old sessions dropped by the one-active-device rule",
         samples: |m| vec![(String::new(), m.session_kicks.load(Ordering::Relaxed))],
     },
     MetricDef {
         name: "nyx_transport_rejected_frames_total",
         kind: "counter",
-        help: "Frame masuk yang dibuang sebelum diteruskan, per alasan",
+        help: "Inbound frames dropped before forwarding, by reason",
         samples: |m| {
             labelled_samples(
                 "reason",
@@ -371,7 +371,7 @@ pub const METRIC_DEFS: &[MetricDef] = &[
     MetricDef {
         name: "nyx_transport_relay_published_total",
         kind: "counter",
-        help: "Frame yang BERHASIL diteruskan ke nyx:upstream Redis, per jalur masuk",
+        help: "Frames successfully forwarded to nyx:upstream Redis, by ingress path",
         samples: |m| {
             labelled_samples(
                 "path",
@@ -385,7 +385,7 @@ pub const METRIC_DEFS: &[MetricDef] = &[
     MetricDef {
         name: "nyx_transport_downstream_total",
         kind: "counter",
-        help: "Pesan nyx:downstream dari Redis, per hasil",
+        help: "nyx:downstream messages from Redis, by result",
         samples: |m| {
             labelled_samples(
                 "result",
@@ -399,7 +399,7 @@ pub const METRIC_DEFS: &[MetricDef] = &[
     MetricDef {
         name: "nyx_transport_bytes_total",
         kind: "counter",
-        help: "Byte payload yang lewat sidecar, per arah",
+        help: "Payload bytes through the sidecar, by direction",
         samples: |m| {
             labelled_samples(
                 "direction",
@@ -413,20 +413,20 @@ pub const METRIC_DEFS: &[MetricDef] = &[
     MetricDef {
         name: "nyx_transport_active_sessions",
         kind: "gauge",
-        help: "Sesi WebTransport aktif saat scrape",
+        help: "Active WebTransport sessions at scrape time",
         samples: |m| vec![(String::new(), m.active_sessions.load(Ordering::Relaxed))],
     },
     MetricDef {
         name: "nyx_transport_uptime_seconds",
         kind: "gauge",
-        help: "Umur proses sidecar (detik); restart terlihat dari nilai yang turun",
+        help: "Sidecar process uptime (seconds); a restart shows as a decreasing value",
         samples: |m| vec![(String::new(), m.started.elapsed().as_secs())],
     },
 ];
 
 pub const HISTOGRAM_DEFS: &[HistogramDef] = &[HistogramDef {
     name: "nyx_transport_ingress_seconds",
-    help: "Latensi ingress WebTransport: dari frame klien utuh diterima sidecar sampai diteruskan ke Redis (nyx:upstream)",
+    help: "WebTransport ingress latency: from a complete client frame received by the sidecar until forwarded to Redis (nyx:upstream)",
     buckets: INGRESS_BUCKETS,
     samples: |m| vec![m.ingress.snapshot()],
 }];
@@ -604,10 +604,10 @@ pub fn parse_metrics_addr(raw: &str) -> Result<Option<std::net::SocketAddr>, Str
     }
     let addr: std::net::SocketAddr = trimmed
         .parse()
-        .map_err(|error| format!("TRANSPORT_METRICS_ADDR {trimmed:?} tidak sah: {error}"))?;
+        .map_err(|error| format!("TRANSPORT_METRICS_ADDR {trimmed:?} is not valid: {error}"))?;
     if !addr.ip().is_loopback() {
         return Err(format!(
-            "TRANSPORT_METRICS_ADDR harus loopback (127.0.0.1:9465), bukan {addr} — exporter tidak boleh terbuka ke jaringan"
+            "TRANSPORT_METRICS_ADDR must be loopback (127.0.0.1:9465), not {addr} — the exporter must not be exposed to the network"
         ));
     }
     Ok(Some(addr))
@@ -658,7 +658,7 @@ mod tests {
         for (name, label_name, values) in expectations {
             for value in values {
                 let expected = format!("{name}{{{label_name}=\"{value}\"}} 0");
-                assert!(text.contains(&expected), "hilang: {expected}\n{text}");
+                assert!(text.contains(&expected), "missing: {expected}\n{text}");
             }
         }
     }
@@ -671,12 +671,12 @@ mod tests {
         for def in METRIC_DEFS {
             assert!(
                 text.contains(&format!("# TYPE {} {}\n", def.name, def.kind)),
-                "metrik {} tidak terekspos",
+                "metric {} is not exposed",
                 def.name
             );
             assert!(
                 text.contains(&format!("# HELP {} ", def.name)),
-                "metrik {} tidak punya HELP",
+                "metric {} has no HELP",
                 def.name
             );
             assert!(def.name.starts_with("nyx_transport_"), "{}", def.name);
@@ -684,29 +684,29 @@ mod tests {
                 def.name
                     .chars()
                     .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_'),
-                "nama metrik harus snake_case ASCII: {}",
+                "metric name must be snake_case ASCII: {}",
                 def.name
             );
-            assert!(!def.help.is_empty(), "{} tanpa help", def.name);
+            assert!(!def.help.is_empty(), "{} has no help", def.name);
         }
 
         for def in HISTOGRAM_DEFS {
             assert!(
                 text.contains(&format!("# TYPE {} histogram\n", def.name)),
-                "histogram {} tidak terekspos",
+                "histogram {} is not exposed",
                 def.name
             );
             assert!(
                 text.contains(&format!("# HELP {} ", def.name)),
-                "histogram {} tidak punya HELP",
+                "histogram {} has no HELP",
                 def.name
             );
             assert!(def.name.starts_with("nyx_transport_"), "{}", def.name);
-            assert!(!def.help.is_empty(), "{} tanpa help", def.name);
-            assert!(!def.buckets.is_empty(), "{} tanpa bucket", def.name);
+            assert!(!def.help.is_empty(), "{} has no help", def.name);
+            assert!(!def.buckets.is_empty(), "{} has no bucket", def.name);
             assert!(
                 def.buckets.windows(2).all(|pair| pair[0] < pair[1]),
-                "bucket {} tidak naik monoton",
+                "bucket {} is not monotonically increasing",
                 def.name
             );
         }
@@ -725,7 +725,7 @@ mod tests {
             for bound in def.buckets {
                 assert!(
                     text.contains(&format!("{}_bucket{{le=\"{}\"}} 0", def.name, bound)),
-                    "bucket {} le={} hilang",
+                    "bucket {} le={} is missing",
                     def.name,
                     bound
                 );
@@ -758,7 +758,7 @@ mod tests {
             };
             assert!(
                 text.contains(&format!("{name}_bucket{{le=\"{bound}\"}} {expected}")),
-                "bucket {bound} seharusnya {expected}\n{text}"
+                "bucket {bound} should be {expected}\n{text}"
             );
         }
         assert!(text.contains(&format!("{name}_bucket{{le=\"+Inf\"}} 2")));
@@ -795,7 +795,7 @@ mod tests {
             "nyx_transport_session_kicks_total 1",
             "nyx_transport_active_sessions 3",
         ] {
-            assert!(text.contains(expected), "hilang: {expected}\n{text}");
+            assert!(text.contains(expected), "missing: {expected}\n{text}");
         }
         assert!(text.contains("nyx_transport_uptime_seconds "));
         assert!(metrics.uptime_seconds() < 60);
@@ -810,7 +810,7 @@ mod tests {
         assert!(parse_metrics_addr("[::1]:9465").unwrap().is_some());
         assert!(parse_metrics_addr("0.0.0.0:9465").is_err());
         assert!(parse_metrics_addr("192.168.1.10:9465").is_err());
-        assert!(parse_metrics_addr("bukan-alamat").is_err());
+        assert!(parse_metrics_addr("not-an-address").is_err());
         assert!(is_loopback_host("127.0.0.1"));
         assert!(is_loopback_host("127.8.8.8"));
         assert!(is_loopback_host("localhost"));

@@ -1,60 +1,69 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { FiCloudOff, FiWifiOff, FiRefreshCw } from 'react-icons/fi';
-import { useTranslation } from 'react-i18next';
-import FullScreenDialog from '@components/ui/FullScreenDialog';
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
 
-const INITIAL_DELAY_S = 15;
-const MAX_DELAY_S = 120;
-const jitter = (s: number) => Math.max(5, Math.round(s * (0.7 + Math.random() * 0.6)));
+import React, { useCallback, useEffect, useRef, useState } from 'react'
+import { FiCloudOff, FiWifiOff, FiRefreshCw } from 'react-icons/fi'
+import { useTranslation } from 'react-i18next'
+import FullScreenDialog from '@components/ui/FullScreenDialog'
+
+const INITIAL_DELAY_S = 15
+const MAX_DELAY_S = 120
+const jitter = (s: number) => Math.max(5, Math.round(s * (0.7 + Math.random() * 0.6)))
 
 export const ServerDownPage: React.FC<{ onRetry: () => Promise<void> | void }> = ({ onRetry }) => {
-  const { t } = useTranslation('common');
-  const [online, setOnline] = useState(() => navigator.onLine);
-  const [seconds, setSeconds] = useState(INITIAL_DELAY_S);
-  const [checking, setChecking] = useState(false);
-  const delayRef = useRef(INITIAL_DELAY_S);
-  const checkingRef = useRef(false);
+  const { t } = useTranslation('common')
+  const [online, setOnline] = useState(() => navigator.onLine)
+  const [seconds, setSeconds] = useState(INITIAL_DELAY_S)
+  const [checking, setChecking] = useState(false)
+  const delayRef = useRef(INITIAL_DELAY_S)
+  const checkingRef = useRef(false)
 
-  const runCheck = useCallback(async (manual: boolean) => {
-    if (checkingRef.current) return;
-    checkingRef.current = true;
-    setChecking(true);
-    if (manual) delayRef.current = INITIAL_DELAY_S;
-    try {
-      await onRetry();
-    } finally {
-      checkingRef.current = false;
-      setChecking(false);
-      delayRef.current = Math.min(MAX_DELAY_S, Math.round(delayRef.current * 1.5));
-      setSeconds(jitter(delayRef.current));
-    }
-  }, [onRetry]);
+  const runCheck = useCallback(
+    async (manual: boolean) => {
+      if (checkingRef.current) return
+      checkingRef.current = true
+      setChecking(true)
+      if (manual) delayRef.current = INITIAL_DELAY_S
+      try {
+        await onRetry()
+      } finally {
+        checkingRef.current = false
+        setChecking(false)
+        delayRef.current = Math.min(MAX_DELAY_S, Math.round(delayRef.current * 1.5))
+        setSeconds(jitter(delayRef.current))
+      }
+    },
+    [onRetry]
+  )
 
   useEffect(() => {
     const id = setInterval(() => {
-      if (document.hidden || checkingRef.current) return;
-      setSeconds((s) => s - 1);
-    }, 1000);
-    return () => clearInterval(id);
-  }, []);
+      if (document.hidden || checkingRef.current) return
+      setSeconds((s) => s - 1)
+    }, 1000)
+    return () => clearInterval(id)
+  }, [])
 
   useEffect(() => {
-    if (seconds <= 0) void runCheck(false);
-  }, [seconds, runCheck]);
+    if (seconds <= 0) void runCheck(false)
+  }, [seconds, runCheck])
 
   useEffect(() => {
-    const goOnline = () => { setOnline(true); void runCheck(true); };
-    const goOffline = () => setOnline(false);
-    window.addEventListener('online', goOnline);
-    window.addEventListener('offline', goOffline);
+    const goOnline = () => {
+      setOnline(true)
+      void runCheck(true)
+    }
+    const goOffline = () => setOnline(false)
+    window.addEventListener('online', goOnline)
+    window.addEventListener('offline', goOffline)
     return () => {
-      window.removeEventListener('online', goOnline);
-      window.removeEventListener('offline', goOffline);
-    };
-  }, [runCheck]);
+      window.removeEventListener('online', goOnline)
+      window.removeEventListener('offline', goOffline)
+    }
+  }, [runCheck])
 
-  const Icon = online ? FiCloudOff : FiWifiOff;
-  const title = online ? t('serverDown.title') : t('serverDown.offlineTitle');
+  const Icon = online ? FiCloudOff : FiWifiOff
+  const title = online ? t('serverDown.title') : t('serverDown.offlineTitle')
 
   return (
     <FullScreenDialog
@@ -74,9 +83,7 @@ export const ServerDownPage: React.FC<{ onRetry: () => Promise<void> | void }> =
           <Icon className="w-8 h-8 text-accent animate-pulse motion-reduce:animate-none" />
         </div>
 
-        <h1 className="font-display text-2xl font-bold mb-2 text-text-primary">
-          {title}
-        </h1>
+        <h1 className="font-display text-2xl font-bold mb-2 text-text-primary">{title}</h1>
 
         <p className="text-sm text-text-secondary mb-8 leading-relaxed" aria-live="polite">
           {online ? t('serverDown.description') : t('serverDown.offlineDescription')}
@@ -101,5 +108,5 @@ export const ServerDownPage: React.FC<{ onRetry: () => Promise<void> | void }> =
         </p>
       </div>
     </FullScreenDialog>
-  );
-};
+  )
+}

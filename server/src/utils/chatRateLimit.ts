@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { RedisClientType } from 'redis'
@@ -34,10 +34,12 @@ export async function checkRestChatRateLimit(
   const bucket = Math.floor(Date.now() / (windowSeconds * 1000))
   const key = `rl:chat-rest:${scope}:${identityTag(userId)}:${bucket}`
   try {
-    const count = Number(await redis.eval(RATE_LIMIT_LUA, {
-      keys: [key],
-      arguments: [String(windowSeconds)],
-    }))
+    const count = Number(
+      await redis.eval(RATE_LIMIT_LUA, {
+        keys: [key],
+        arguments: [String(windowSeconds)]
+      })
+    )
     return count <= limit ? 'allowed' : 'limited'
   } catch {
     return 'unavailable'

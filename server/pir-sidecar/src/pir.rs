@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Bit order is LSB-first within each byte (bit j = share[j/8] >> (j%8)); bits
@@ -19,15 +19,15 @@ pub fn share_bit(share: &[u8], bit: usize) -> bool {
 
 pub fn answer(slots: &[u8], record_bytes: usize, share: &[u8]) -> Result<Vec<u8>> {
     if record_bytes == 0 {
-        bail!("PIR: record_bytes harus > 0");
+        bail!("PIR: record_bytes must be > 0");
     }
     if slots.len() % record_bytes != 0 {
-        bail!("PIR: ukuran slot array bukan kelipatan record_bytes");
+        bail!("PIR: slot array size is not a multiple of record_bytes");
     }
     let slot_count = slots.len() / record_bytes;
     if share.len() != share_len(slot_count) {
         bail!(
-            "PIR: share harus {} byte untuk {} slot",
+            "PIR: share must be {} bytes for {} slots",
             share_len(slot_count),
             slot_count
         );
@@ -99,7 +99,7 @@ mod tests {
     fn rejects_wrong_share_length() {
         let records = slots(16, 256);
         let error = answer(&records, 256, &[0u8; 1]).unwrap_err().to_string();
-        assert!(error.contains("share harus"));
+        assert!(error.contains("share must be"));
         assert!(answer(&records, 0, &[0u8; 2]).is_err());
         assert!(answer(&records[..250], 256, &[0u8; 2]).is_err());
     }

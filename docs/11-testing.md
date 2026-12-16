@@ -38,7 +38,7 @@ there: `server/.env` always loads that variable and `src/config.ts` loads dotenv
 so the old gate makes `pnpm test` write a test entry to the current log
 configured. It happened 2026-10-17 (two orphan entries entered the self-host log
 `127.0.0.1:8081`; KT logs are append-only, so they cannot be deleted). The guard is in
-`ktIdentityLog.test.ts` (`guard: penulisan live hanya dengan opt-in eksplisit`).
+`ktIdentityLog.test.ts` (`guard: live writes only with explicit opt-in`).
 Since log v1 was retired (`docs/38`) the only writer is log v2 — use port
 write v2 (default `8088`; the example above uses `18088` to avoid touching the log
 currently running).
@@ -74,7 +74,7 @@ closing gate `docs/30` §30.11 item (4) "fuzz road ≥1 hour without crash":
 ```bash
 # Web (TS): parseTransportHello, readBackupHeader, parseBackupArchive,
 # readBackupChunk, unpadBackupPayload — fast default, extend via env.
-pnpm --filter nyx-web run fuzz:parsers             # 50k iterasi/target
+pnpm --filter nyx-web run fuzz:parsers             # 50k iterations/target
 NYX_FUZZ_SECONDS=3600 pnpm --filter nyx-web run fuzz:parsers:hour
 
 # Sidecar (Rust): frames `[opcode][len:u32 BE][payload]` + HELLO, including
@@ -406,7 +406,7 @@ import { supportsWebTransport } from './helpers/registration';
 
 test.skip(
   !(await supportsWebTransport(page, { navigateToAppOrigin: true })),
-  'WebTransport tidak tersedia di environment ini'
+  'WebTransport is not available in this environment'
 );
 ```
 

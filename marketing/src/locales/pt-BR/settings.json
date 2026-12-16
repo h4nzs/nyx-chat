@@ -14,7 +14,7 @@
   "identity": {
     "anonymous_id": "ID ANÔNIMO",
     "verified": "Verificado",
-    "sandboxed": "Sandbox (Fazer Upgrade)",
+    "sandboxed": "Sandbox",
     "display_name": "Nome de Exibição",
     "bio": "Biografia",
     "save_btn": "Salvar Identidade",
@@ -32,7 +32,7 @@
   },
   "privacy": {
     "read_receipts": "Recibos de Leitura",
-    "biometric_active": "Cofre Ativo (VIP)",
+    "biometric_active": "Cofre Ativo (Verificado)",
     "biometric_enable": "Ativar Biometria",
     "panic_password": "Senha de Pânico",
     "panic_desc": "Se você for forçado a desbloquear em uma emergência, digitar esta senha apagará silenciosamente todos os seus dados locais.",
@@ -72,13 +72,13 @@
     "delete_desc": "Apaga PERMANENTEMENTE todos os seus dados do servidor. Esta ação não pode ser desfeita."
   },
   "modals": {
-    "upgrade_title": "Fazer Upgrade para VIP",
+    "upgrade_title": "Verificar conta",
     "delete_confirm_title": "Confirmar Exclusão",
     "final_warning": "ÚLTIMO AVISO",
     "confirm_password": "Confirmar Senha",
     "abort": "Abortar",
     "execute_delete": "Executar Exclusão",
-    "sandbox_mode": "Você está atualmente no <1>Modo Sandbox</1>. Faça o upgrade para remover o limite de mensagens e poder criar grupos.",
+    "sandbox_mode": "Você está atualmente no <1>Modo Sandbox</1>. Verifique sua conta de graça para remover o limite diário de conversas, uploads e backups.",
     "instant_biometric": "Biometria Instantânea",
     "biometric_desc": "Use Impressão Digital ou FaceID. Leva 1 segundo.",
     "pow_mining": "Mineração Proof of Work",
@@ -131,7 +131,7 @@
     "mining_connecting": "Conectando à mineração...",
     "mining_processing": "Minerando quebra-cabeça criptográfico... (Uso intenso de CPU)",
     "mining_verifying": "Verificando prova...",
-    "mining_success": "Prova Aceita! Conta atualizada para VIP.",
+    "mining_success": "Prova aceita! Conta verificada.",
     "mining_failed": "Falha na mineração de hash: {{error}}",
     "export_success": "Cofre exportado com sucesso! Guarde este arquivo com segurança.",
     "export_failed": "Falha ao exportar o cofre.",

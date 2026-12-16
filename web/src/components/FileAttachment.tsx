@@ -1,237 +1,260 @@
-import { useState, useEffect, useRef } from 'react';
-import type { Message } from "@store/conversation";
-import { toAbsoluteUrl } from "@utils/url";
-import { Document, Page, pdfjs } from 'react-pdf';
-import 'react-pdf/dist/Page/AnnotationLayer.css';
-import 'react-pdf/dist/Page/TextLayer.css';
-import { Spinner } from "./Spinner";
-import { decryptFile, decryptMessage } from '@utils/crypto';
-import { useKeychainStore } from '@store/keychain';
-import { useConversationStore } from '@store/conversation';
-import { FiAlertTriangle, FiFile, FiDownload, FiMusic, FiVideo, FiImage, FiRefreshCw } from 'react-icons/fi';
-import { transportClient, emitSessionKeyRequest } from '@lib/transportClient';
-import { readImageDimensions, type ImageDimensions } from '@lib/imageDimensions';
-import { useTranslation } from 'react-i18next';
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
 
-pdfjs.GlobalWorkerOptions.workerSrc = `${import.meta.env.BASE_URL}pdf.worker.min.mjs`;
+import { useState, useEffect, useRef } from 'react'
+import type { Message } from '@store/conversation'
+import { toAbsoluteUrl } from '@utils/url'
+import { Document, Page, pdfjs } from 'react-pdf'
+import 'react-pdf/dist/Page/AnnotationLayer.css'
+import 'react-pdf/dist/Page/TextLayer.css'
+import { Spinner } from './Spinner'
+import { decryptFile, decryptMessage } from '@utils/crypto'
+import { useKeychainStore } from '@store/keychain'
+import { useConversationStore } from '@store/conversation'
+import {
+  FiAlertTriangle,
+  FiFile,
+  FiDownload,
+  FiMusic,
+  FiVideo,
+  FiImage,
+  FiRefreshCw
+} from 'react-icons/fi'
+import { transportClient, emitSessionKeyRequest } from '@lib/transportClient'
+import { readImageDimensions, type ImageDimensions } from '@lib/imageDimensions'
+import { useTranslation } from 'react-i18next'
+
+pdfjs.GlobalWorkerOptions.workerSrc = `${import.meta.env.BASE_URL}pdf.worker.min.mjs`
 
 function formatBytes(bytes: number, decimals = 2) {
-  if (!bytes || bytes === 0) return '0 Bytes';
-  const k = 1024;
-  const dm = decimals < 0 ? 0 : decimals;
-  const sizes = ['Bytes', 'KB', 'MB', 'GB', 'TB'];
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
-  return parseFloat((bytes / Math.pow(k, i)).toFixed(dm)) + ' ' + sizes[i];
+  if (!bytes || bytes === 0) return '0 Bytes'
+  const k = 1024
+  const dm = decimals < 0 ? 0 : decimals
+  const sizes = ['Bytes', 'KB', 'MB', 'GB', 'TB']
+  const i = Math.floor(Math.log(bytes) / Math.log(k))
+  return parseFloat((bytes / Math.pow(k, i)).toFixed(dm)) + ' ' + sizes[i]
 }
 
 interface FileAttachmentProps {
-  message: Message;
-  isOwn?: boolean;
+  message: Message
+  isOwn?: boolean
 }
 
 export default function FileAttachment({ message, isOwn }: FileAttachmentProps) {
-  const { t } = useTranslation(['chat', 'common']);
-  const [decryptedUrl, setDecryptedUrl] = useState<string | null>(null);
-  const [imageDims, setImageDims] = useState<ImageDimensions | null>(null);
-  const [status, setStatus] = useState<'idle' | 'decrypting' | 'waiting' | 'error' | 'success'>('idle');
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [retryCount, setRetryCount] = useState(0);
-  const [numPages, setNumPages] = useState<number | null>(null);
+  const { t } = useTranslation(['chat', 'common'])
+  const [decryptedUrl, setDecryptedUrl] = useState<string | null>(null)
+  const [imageDims, setImageDims] = useState<ImageDimensions | null>(null)
+  const [status, setStatus] = useState<'idle' | 'decrypting' | 'waiting' | 'error' | 'success'>(
+    'idle'
+  )
+  const [errorMsg, setErrorMsg] = useState<string | null>(null)
+  const [retryCount, setRetryCount] = useState(0)
+  const [numPages, setNumPages] = useState<number | null>(null)
 
-  const hasDecryptedSuccessfully = useRef(false);
-  const lastKeychainUpdate = useKeychainStore(s => s.lastUpdated);
-  
-  const isGroup = useConversationStore(s => 
-    s.conversations.find(c => c.id === message.conversationId)?.isGroup || false
-  );
+  const hasDecryptedSuccessfully = useRef(false)
+  const lastKeychainUpdate = useKeychainStore((s) => s.lastUpdated)
+
+  const isGroup = useConversationStore(
+    (s) => s.conversations.find((c) => c.id === message.conversationId)?.isGroup || false
+  )
 
   const getFileType = () => {
     if (message.fileType && !message.fileType.includes('application/octet-stream')) {
-      return message.fileType;
+      return message.fileType
     }
     if (message.fileName) {
-      const ext = message.fileName.split('.').pop()?.toLowerCase();
-      if (ext === 'pdf') return 'application/pdf';
-      if (ext === 'svg') return 'image/svg+xml';
-      if (['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(ext!)) return 'image/' + ext!;
-      if (['mp4', 'webm', 'ogg', 'mov'].includes(ext!)) return 'video/' + ext!;
-      if (['mp3', 'wav', 'ogg', 'm4a'].includes(ext!)) return 'audio/' + ext!;
+      const ext = message.fileName.split('.').pop()?.toLowerCase()
+      if (ext === 'pdf') return 'application/pdf'
+      if (ext === 'svg') return 'image/svg+xml'
+      if (['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(ext!)) return 'image/' + ext!
+      if (['mp4', 'webm', 'ogg', 'mov'].includes(ext!)) return 'video/' + ext!
+      if (['mp3', 'wav', 'ogg', 'm4a'].includes(ext!)) return 'audio/' + ext!
     }
-    return 'application/octet-stream';
-  };
+    return 'application/octet-stream'
+  }
 
   useEffect(() => {
-    if (hasDecryptedSuccessfully.current) return;
+    if (hasDecryptedSuccessfully.current) return
 
-    let objectUrl: string | null = null;
-    let isMounted = true;
+    let objectUrl: string | null = null
+    let isMounted = true
 
-    const wantsDimensions = (message.fileType || '').startsWith('image/');
+    const wantsDimensions = (message.fileType || '').startsWith('image/')
     const attachUrl = async (url: string | null) => {
-      if (!isMounted) return;
-      const dims = wantsDimensions && url ? await readImageDimensions(url) : null;
-      if (!isMounted) return;
-      setImageDims(dims);
-      setDecryptedUrl(url);
-    };
+      if (!isMounted) return
+      const dims = wantsDimensions && url ? await readImageDimensions(url) : null
+      if (!isMounted) return
+      setImageDims(dims)
+      setDecryptedUrl(url)
+    }
 
     const handleDecryption = async () => {
       if (!message.fileUrl) {
-        if (isMounted) setStatus('error');
-        return;
+        if (isMounted) setStatus('error')
+        return
       }
 
       if (message.optimistic && message.fileUrl.startsWith('blob:')) {
-          if (isMounted) {
-              await attachUrl(message.fileUrl);
-              setStatus('success');
-              hasDecryptedSuccessfully.current = true;
-          }
-          return;
+        if (isMounted) {
+          await attachUrl(message.fileUrl)
+          setStatus('success')
+          hasDecryptedSuccessfully.current = true
+        }
+        return
       }
 
-      const isEncrypted = !!message.fileKey || message.fileType?.includes('encrypted=true') || message.isBlindAttachment || !message.fileUrl;
-      
+      const isEncrypted =
+        !!message.fileKey ||
+        message.fileType?.includes('encrypted=true') ||
+        message.isBlindAttachment ||
+        !message.fileUrl
+
       if (!isEncrypted) {
-        const absoluteUrl = toAbsoluteUrl(message.fileUrl);
+        const absoluteUrl = toAbsoluteUrl(message.fileUrl)
         if (isMounted) {
-          await attachUrl(absoluteUrl || null);
-          setStatus('success');
-          hasDecryptedSuccessfully.current = true; 
+          await attachUrl(absoluteUrl || null)
+          setStatus('success')
+          hasDecryptedSuccessfully.current = true
         }
-        return;
+        return
       }
 
       if (isMounted) {
-        setStatus('decrypting');
-        setErrorMsg(null);
+        setStatus('decrypting')
+        setErrorMsg(null)
       }
 
       try {
-        let rawFileKey: string | undefined = message.fileKey || undefined;
+        let rawFileKey: string | undefined = message.fileKey || undefined
 
         if (rawFileKey) {
-            const { getCachedBlobUrl } = await import('@utils/blobCache');
-            const cachedUrl = getCachedBlobUrl(rawFileKey);
-            if (cachedUrl) {
-                if (isMounted) {
-                    await attachUrl(cachedUrl);
-                    setStatus('success');
-                    hasDecryptedSuccessfully.current = true;
-                }
-                return;
+          const { getCachedBlobUrl } = await import('@utils/blobCache')
+          const cachedUrl = getCachedBlobUrl(rawFileKey)
+          if (cachedUrl) {
+            if (isMounted) {
+              await attachUrl(cachedUrl)
+              setStatus('success')
+              hasDecryptedSuccessfully.current = true
             }
+            return
+          }
         }
 
         if (!rawFileKey && message.isBlindAttachment) {
-            const finalSessionId = message.sessionId || (isGroup ? '' : message.conversationId);
-            const targetSessionId = isGroup ? message.senderId : finalSessionId;
-            const keyResult = await decryptMessage('', message.conversationId, isGroup, targetSessionId);
+          const finalSessionId = message.sessionId || (isGroup ? '' : message.conversationId)
+          const targetSessionId = isGroup ? message.senderId : finalSessionId
+          const keyResult = await decryptMessage(
+            '',
+            message.conversationId,
+            isGroup,
+            targetSessionId
+          )
 
-            if (keyResult.status === 'pending') {
-                if (isMounted) {
-                    setStatus('waiting');
-                    const socket = transportClient;
-                    const requestTargetId = message.senderId;
-                    if (socket?.connected && targetSessionId && requestTargetId) {
-                        emitSessionKeyRequest(message.conversationId, targetSessionId, requestTargetId);
-                    }
-                    setTimeout(() => {
-                        if (isMounted) setRetryCount(c => c + 1);
-                    }, 3000);
-                }
-                return;
+          if (keyResult.status === 'pending') {
+            if (isMounted) {
+              setStatus('waiting')
+              const socket = transportClient
+              const requestTargetId = message.senderId
+              if (socket?.connected && targetSessionId && requestTargetId) {
+                emitSessionKeyRequest(message.conversationId, targetSessionId, requestTargetId)
+              }
+              setTimeout(() => {
+                if (isMounted) setRetryCount((c) => c + 1)
+              }, 3000)
             }
+            return
+          }
 
-            if (keyResult.status === 'error') throw keyResult.error;
-            rawFileKey = keyResult.value;
+          if (keyResult.status === 'error') throw keyResult.error
+          rawFileKey = keyResult.value
         }
 
         if (!rawFileKey) {
-             if(isMounted) setStatus('waiting');
-             return;
+          if (isMounted) setStatus('waiting')
+          return
         }
 
-        const { getEncryptedFromOPFS, saveEncryptedToOPFS } = await import('@lib/opfsStorage');
-        let encryptedBlob = await getEncryptedFromOPFS(rawFileKey);
+        const { getEncryptedFromOPFS, saveEncryptedToOPFS } = await import('@lib/opfsStorage')
+        let encryptedBlob = await getEncryptedFromOPFS(rawFileKey)
 
         if (!encryptedBlob) {
-            const absoluteUrl = toAbsoluteUrl(message.fileUrl);
-            if (!absoluteUrl) throw new Error("Invalid file URL");
-            
-            const response = await fetch(absoluteUrl);
-            if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
-            encryptedBlob = await response.blob();
-            
-            saveEncryptedToOPFS(rawFileKey, encryptedBlob).catch(console.warn);
+          const absoluteUrl = toAbsoluteUrl(message.fileUrl)
+          if (!absoluteUrl) throw new Error('Invalid file URL')
+
+          const response = await fetch(absoluteUrl)
+          if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`)
+          encryptedBlob = await response.blob()
+
+          saveEncryptedToOPFS(rawFileKey, encryptedBlob).catch(console.warn)
         }
 
-        const originalType = getFileType();
-        let decryptedBlob = await decryptFile(encryptedBlob, rawFileKey, originalType);
+        const originalType = getFileType()
+        let decryptedBlob = await decryptFile(encryptedBlob, rawFileKey, originalType)
 
         if (originalType === 'image/svg+xml') {
-            const svgText = await decryptedBlob.text();
-            const DOMPurify = (await import('dompurify')).default;
-            const sanitizedSvg = DOMPurify.sanitize(svgText, { USE_PROFILES: { svg: true } });
-            decryptedBlob = new Blob([sanitizedSvg], { type: 'image/svg+xml' });
+          const svgText = await decryptedBlob.text()
+          const DOMPurify = (await import('dompurify')).default
+          const sanitizedSvg = DOMPurify.sanitize(svgText, { USE_PROFILES: { svg: true } })
+          decryptedBlob = new Blob([sanitizedSvg], { type: 'image/svg+xml' })
         }
 
         if (isMounted) {
-          objectUrl = URL.createObjectURL(decryptedBlob);
+          objectUrl = URL.createObjectURL(decryptedBlob)
 
-          await attachUrl(objectUrl);
-          if (!isMounted) return;
+          await attachUrl(objectUrl)
+          if (!isMounted) return
 
           if (rawFileKey) {
-            const { setCachedBlobUrl } = await import('@utils/blobCache');
-            if (!isMounted) return;
-            setCachedBlobUrl(rawFileKey, objectUrl);
+            const { setCachedBlobUrl } = await import('@utils/blobCache')
+            if (!isMounted) return
+            setCachedBlobUrl(rawFileKey, objectUrl)
           }
 
-          setStatus('success');
-          hasDecryptedSuccessfully.current = true;
+          setStatus('success')
+          hasDecryptedSuccessfully.current = true
         }
       } catch (e: unknown) {
-        console.error("Decrypt failed:", e);
+        console.error('Decrypt failed:', e)
         if (isMounted) {
-            const errorMessage = e instanceof Error ? e.message : t('chat:media.default_error', 'Failed to decrypt file');
-            setErrorMsg(errorMessage);
-            setStatus('error');
+          const errorMessage =
+            e instanceof Error ? e.message : t('chat:media.default_error', 'Failed to decrypt file')
+          setErrorMsg(errorMessage)
+          setStatus('error')
         }
       }
-    };
+    }
 
-    handleDecryption();
+    handleDecryption()
 
     return () => {
-      isMounted = false;
+      isMounted = false
       if (objectUrl && !hasDecryptedSuccessfully.current) {
-         try { URL.revokeObjectURL(objectUrl); } catch {}
+        try {
+          URL.revokeObjectURL(objectUrl)
+        } catch {}
       }
-    };
-  }, [message, lastKeychainUpdate, retryCount, isGroup, t]);
+    }
+  }, [message, lastKeychainUpdate, retryCount, isGroup, t])
 
-
-
-  const fileType = getFileType();
-  const isPdf = fileType === 'application/pdf';
-  const isImage = fileType.startsWith('image/');
-  const isVideo = fileType.startsWith('video/');
-  const isAudio = fileType.startsWith('audio/');
+  const fileType = getFileType()
+  const isPdf = fileType === 'application/pdf'
+  const isImage = fileType.startsWith('image/')
+  const isVideo = fileType.startsWith('video/')
+  const isAudio = fileType.startsWith('audio/')
 
   const containerClass = `flex flex-col gap-2 p-3 rounded-lg my-2 max-w-sm transition-colors ${
     isOwn ? 'bg-primary-dark/20' : 'bg-gray-100 dark:bg-gray-800'
-  }`;
+  }`
 
   const renderHeader = (icon: React.ReactNode, colorClass: string, label: string) => (
     <div className="flex items-center gap-2 mb-1">
-      <div className={`${colorClass} p-1.5 rounded-lg bg-current/10`}>
-        {icon}
-      </div>
+      <div className={`${colorClass} p-1.5 rounded-lg bg-current/10`}>{icon}</div>
       <div className="flex-1 min-w-0">
         <p className="font-medium text-sm truncate">{message.fileName || label}</p>
         <p className="text-2xs opacity-60 uppercase font-bold tracking-tight">
-            {message.fileSize ? formatBytes(message.fileSize) : t('common:defaults.unknown', 'Unknown')}
+          {message.fileSize
+            ? formatBytes(message.fileSize)
+            : t('common:defaults.unknown', 'Unknown')}
         </p>
       </div>
       {decryptedUrl && (
@@ -245,19 +268,24 @@ export default function FileAttachment({ message, isOwn }: FileAttachmentProps) 
         </a>
       )}
     </div>
-  );
+  )
 
   if (status === 'decrypting') {
-    return <div className={containerClass}><Spinner size="sm" /><span className="text-sm">{t('chat:media.decrypting')}</span></div>;
+    return (
+      <div className={containerClass}>
+        <Spinner size="sm" />
+        <span className="text-sm">{t('chat:media.decrypting')}</span>
+      </div>
+    )
   }
 
   if (status === 'waiting') {
     return (
-        <div className={`${containerClass} border border-yellow-500/30 text-yellow-600`}>
-            <FiRefreshCw className="animate-spin" />
-            <span className="text-sm">{t('chat:media.waiting_key')}</span>
-        </div>
-    );
+      <div className={`${containerClass} border border-yellow-500/30 text-yellow-600`}>
+        <FiRefreshCw className="animate-spin" />
+        <span className="text-sm">{t('chat:media.waiting_key')}</span>
+      </div>
+    )
   }
 
   if (status === 'error') {
@@ -266,30 +294,45 @@ export default function FileAttachment({ message, isOwn }: FileAttachmentProps) 
         type="button"
         className={`${containerClass} w-full border border-red-500/30 text-red-500 cursor-pointer hover:bg-red-500/10`}
         onClick={() => {
-            hasDecryptedSuccessfully.current = false;
-            setRetryCount(c => c + 1);
+          hasDecryptedSuccessfully.current = false
+          setRetryCount((c) => c + 1)
         }}
       >
         <FiAlertTriangle />
-        <span className="text-sm">{t('chat:media.decrypt_failed', { error: errorMsg })}. {t('chat:media.retry')}</span>
+        <span className="text-sm">
+          {t('chat:media.decrypt_failed', { error: errorMsg })}. {t('chat:media.retry')}
+        </span>
       </button>
-    );
+    )
   }
 
-  if (!decryptedUrl) return null;
+  if (!decryptedUrl) return null
 
   if (isPdf) {
     return (
       <div className={containerClass}>
-        {renderHeader(<FiFile size={18} />, "text-red-500", t('chat:media.document_placeholder', 'Document.pdf'))}
+        {renderHeader(
+          <FiFile size={18} />,
+          'text-red-500',
+          t('chat:media.document_placeholder', 'Document.pdf')
+        )}
         <div className="mt-1 border rounded overflow-hidden">
           <Document
             file={decryptedUrl}
             onLoadSuccess={({ numPages }) => setNumPages(numPages)}
-            loading={<div className="p-4 text-center"><Spinner size="sm" /></div>}
+            loading={
+              <div className="p-4 text-center">
+                <Spinner size="sm" />
+              </div>
+            }
             error={<div className="p-4 text-center text-red-500">{t('chat:media.pdf_failed')}</div>}
           >
-            <Page pageNumber={1} width={300} renderTextLayer={false} renderAnnotationLayer={false} />
+            <Page
+              pageNumber={1}
+              width={300}
+              renderTextLayer={false}
+              renderAnnotationLayer={false}
+            />
           </Document>
           {numPages && numPages > 1 && (
             <div className="p-2 text-center text-2xs text-text-secondary uppercase font-bold tracking-widest bg-black/5 dark:bg-white/5">
@@ -298,95 +341,113 @@ export default function FileAttachment({ message, isOwn }: FileAttachmentProps) 
           )}
         </div>
       </div>
-    );
+    )
   }
 
   if (isImage) {
     return (
       <div className={containerClass}>
-        {renderHeader(<FiImage size={18} />, "text-blue-500", t('chat:media.image_placeholder', 'Image'))}
+        {renderHeader(
+          <FiImage size={18} />,
+          'text-blue-500',
+          t('chat:media.image_placeholder', 'Image')
+        )}
         <div className="mt-1 border rounded overflow-hidden max-h-64">
-          <img loading="lazy" decoding="async"
-            src={decryptedUrl} 
+          <img
+            loading="lazy"
+            decoding="async"
+            src={decryptedUrl}
             width={imageDims?.width}
             height={imageDims?.height}
-            alt={message.fileName || t('chat:media.image_alt', 'Image attachment')} 
+            alt={message.fileName || t('chat:media.image_alt', 'Image attachment')}
             className="w-full h-auto object-contain max-h-64"
             onError={(e) => {
-              const target = e.target as HTMLImageElement;
-              target.onerror = null;
-              target.src = '/fallback-image.svg';
+              const target = e.target as HTMLImageElement
+              target.onerror = null
+              target.src = '/fallback-image.svg'
             }}
           />
         </div>
       </div>
-    );
+    )
   }
 
   if (isVideo) {
     return (
       <div className={containerClass}>
-        {renderHeader(<FiVideo size={18} />, "text-purple-500", t('chat:media.video_placeholder', 'Video'))}
+        {renderHeader(
+          <FiVideo size={18} />,
+          'text-purple-500',
+          t('chat:media.video_placeholder', 'Video')
+        )}
         <div className="mt-1 border rounded overflow-hidden">
-          <video 
-            src={decryptedUrl} 
-            controls 
+          <video
+            src={decryptedUrl}
+            controls
             preload="metadata"
             className="w-full max-h-64"
             onError={(e) => {
-              const target = e.target as HTMLVideoElement;
-              target.onerror = null;
-              console.error("Video failed to load:", e);
+              const target = e.target as HTMLVideoElement
+              target.onerror = null
+              console.error('Video failed to load:', e)
             }}
           >
             {t('chat:media.browser_unsupported', { type: 'video' })}
           </video>
         </div>
       </div>
-    );
+    )
   }
 
   if (isAudio) {
     return (
       <div className={containerClass}>
-        {renderHeader(<FiMusic size={18} />, "text-green-500", t('chat:media.audio_placeholder', 'Audio'))}
+        {renderHeader(
+          <FiMusic size={18} />,
+          'text-green-500',
+          t('chat:media.audio_placeholder', 'Audio')
+        )}
         <div className="mt-1">
-          <audio 
-            src={decryptedUrl} 
-            controls 
+          <audio
+            src={decryptedUrl}
+            controls
             preload="metadata"
             className="w-full"
             onError={(e) => {
-              const target = e.target as HTMLAudioElement;
-              target.onerror = null;
-              console.error("Audio failed to load:", e);
+              const target = e.target as HTMLAudioElement
+              target.onerror = null
+              console.error('Audio failed to load:', e)
             }}
           >
             {t('chat:media.browser_unsupported', { type: 'audio' })}
           </audio>
         </div>
       </div>
-    );
+    )
   }
 
   return (
-    <a 
-      href={decryptedUrl} 
-      download={message.fileName || 'download'} 
+    <a
+      href={decryptedUrl}
+      download={message.fileName || 'download'}
       className={`${containerClass} flex items-center gap-3 cursor-pointer hover:bg-black/5 dark:hover:bg-black/5 dark:hover:bg-black/5 dark:bg-white/5 active:scale-[0.98] transition-all`}
     >
       <div className="p-3 bg-gray-200 dark:bg-gray-700 rounded-full text-gray-500 dark:text-gray-300">
         <FiFile size={20} />
       </div>
       <div className="flex-1 min-w-0">
-        <p className="font-medium text-sm truncate">{message.fileName || t('chat:media.file_placeholder', 'File')}</p>
+        <p className="font-medium text-sm truncate">
+          {message.fileName || t('chat:media.file_placeholder', 'File')}
+        </p>
         <p className="text-2xs opacity-60 uppercase font-bold tracking-tight">
-          {message.fileSize ? formatBytes(message.fileSize) : t('common:defaults.unknown', 'Unknown')}
+          {message.fileSize
+            ? formatBytes(message.fileSize)
+            : t('common:defaults.unknown', 'Unknown')}
         </p>
       </div>
       <div className="p-2 rounded-full bg-accent/10 text-accent">
         <FiDownload size={18} />
       </div>
     </a>
-  );
+  )
 }

@@ -1,6 +1,9 @@
-import type { SqlDriver } from './types';
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
 
-export const STORAGE_SCHEMA_VERSION = 1;
+import type { SqlDriver } from './types'
+
+export const STORAGE_SCHEMA_VERSION = 1
 
 export const STORAGE_SCHEMA_SQL = `
 PRAGMA journal_mode = WAL;
@@ -24,8 +27,8 @@ CREATE INDEX IF NOT EXISTS idx_messages_conversation_bucket
   ON messages (conversationId, orderBucketMs);
 
 PRAGMA user_version = ${STORAGE_SCHEMA_VERSION};
-`;
+`
 
 export async function initializeStorageSchema(driver: SqlDriver): Promise<void> {
-  await driver.exec(STORAGE_SCHEMA_SQL);
+  await driver.exec(STORAGE_SCHEMA_SQL)
 }

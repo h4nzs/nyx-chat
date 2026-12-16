@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // The GroupState row is the group flag: a 1:1 conversation has none.
@@ -16,10 +16,10 @@ export interface GroupStateHolder {
   groupState?: GroupStateRow | null
 }
 
-export function groupStateOf (row: GroupStateHolder | null | undefined): GroupStateRow | null {
+export function groupStateOf(row: GroupStateHolder | null | undefined): GroupStateRow | null {
   return row?.groupState ?? null
 }
 
-export function isGroupRow (row: GroupStateHolder | null | undefined): boolean {
+export function isGroupRow(row: GroupStateHolder | null | undefined): boolean {
   return row?.groupState != null
 }

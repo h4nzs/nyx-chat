@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 use crate::protocol::{
@@ -135,13 +135,13 @@ pub fn fuzz_iteration(seed: u64, iteration: u64) -> Result<(), String> {
     let parsed = parse_inbound_frame(&input, max_payload);
     if let Some((op_code, payload)) = parsed.forward_payload() {
         if op_code == CHAFF_OPCODE || op_code == HELLO_OPCODE {
-            return Err(repro("opcode transport-local diteruskan ke upstream"));
+            return Err(repro("transport-local opcode forwarded upstream"));
         }
         if payload.len() > max_payload {
-            return Err(repro("payload melebihi batas keras"));
+            return Err(repro("payload exceeds the hard limit"));
         }
         if input.len() < FRAME_HEADER_BYTES + payload.len() {
-            return Err(repro("Forward dari buffer yang tidak lengkap"));
+            return Err(repro("Forward from an incomplete buffer"));
         }
     }
 
@@ -161,17 +161,17 @@ pub fn fuzz_iteration(seed: u64, iteration: u64) -> Result<(), String> {
     } {
         if let Some(hello) = parse_transport_hello(payload) {
             if hello.v < 1 || hello.v > crate::protocol::HELLO_MAX_VERSION {
-                return Err(repro("hello.v di luar batas"));
+                return Err(repro("hello.v out of range"));
             }
             if hello.caps.len() > crate::protocol::HELLO_MAX_CAPS {
-                return Err(repro("hello.caps melebihi batas"));
+                return Err(repro("hello.caps exceeds the limit"));
             }
             if hello
                 .caps
                 .iter()
                 .any(|c| c.is_empty() || c.len() > crate::protocol::HELLO_MAX_CAP_LENGTH)
             {
-                return Err(repro("hello.caps berisi entri tak sah"));
+                return Err(repro("hello.caps contains an invalid entry"));
             }
         }
     }
@@ -215,7 +215,7 @@ pub fn run_campaign(
         i += 1;
         if progress_every > 0 && i.is_multiple_of(progress_every) {
             println!(
-                "[fuzz-framing] {i} iterasi, {:.1}s",
+                "[fuzz-framing] {i} iterations, {:.1}s",
                 started.elapsed().as_secs_f64()
             );
         }
@@ -233,11 +233,11 @@ mod tests {
 
     #[test]
     fn campaign_short_run_reports_stats_and_no_findings() {
-        let stats = run_campaign(0x5eed, Some(20_000), None, 0).expect("tidak boleh ada temuan");
+        let stats = run_campaign(0x5eed, Some(20_000), None, 0).expect("there must be no findings");
         assert_eq!(stats.iterations, 20_000);
         assert!(
             stats.ms < 60_000,
-            "20k iterasi harus selesai jauh di bawah 1 menit"
+            "20k iterations must finish well under 1 minute"
         );
     }
 
@@ -249,7 +249,7 @@ mod tests {
             assert_eq!(
                 first.is_ok(),
                 second.is_ok(),
-                "seed {seed} harus deterministik"
+                "seed {seed} must be deterministic"
             );
         }
     }
@@ -274,7 +274,7 @@ mod tests {
         assert_eq!(
             parsed.forward_payload(),
             None,
-            "melebihi batas → tidak diteruskan"
+            "over the limit → not forwarded"
         );
     }
 }

@@ -1,22 +1,27 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { ML_DSA_65_SIGNATURE_BYTES, mlDsaVerify } from '@nyx/shared';
+import { ML_DSA_65_SIGNATURE_BYTES, mlDsaVerify } from '@nyx/shared'
 
 export interface MlDsaVerifyParams {
-  signature: Uint8Array;
-  message: Uint8Array;
-  publicKey: Uint8Array;
-  domain: string;
+  signature: Uint8Array
+  message: Uint8Array
+  publicKey: Uint8Array
+  domain: string
 }
 
-export function verifyMlDsaSignature({ signature, message, publicKey, domain }: MlDsaVerifyParams): boolean {
+export function verifyMlDsaSignature({
+  signature,
+  message,
+  publicKey,
+  domain
+}: MlDsaVerifyParams): boolean {
   if (signature.length !== ML_DSA_65_SIGNATURE_BYTES) {
-    return false;
+    return false
   }
   try {
-    return mlDsaVerify(signature, message, publicKey, domain);
+    return mlDsaVerify(signature, message, publicKey, domain)
   } catch {
-    return false;
+    return false
   }
 }

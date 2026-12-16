@@ -30,7 +30,7 @@ format — so the NYX symmetric chain (XChaCha20-Poly1305) does not need to chan
 |---|---|
 | `packages/spqr-wasm/src/lib.rs` | Rust wrapper: Primitive ABI, host injected entropy |
 | `packages/spqr-wasm/build.sh` | build to `wasm32-unknown-unknown` (without `wasm-pack`), copying `Cargo.toml.in` → `Cargo.toml` |
-| `vendor/signal/spqr/` | crate `spqr` **ter-vendor** (pin §30.2), sumber default `build.sh` |
+| `vendor/signal/spqr/` | crate `spqr` **vendored** (pin §30.2), default source `build.sh` |
 | `packages/spqr-wasm/dist/spqr.wasm` | **committed artifact** (±507 KiB) from that vendored source — hash pinned in `packages/wasm-artifacts.json`, rebuilt every push by CI (job `wasm`) |
 | `web/src/lib/spqrRatchet.ts` | TS wrapper: framing, result code, `SpqrError`, entropy injection |
 | `web/src/lib/spqrBench.ts` | harness benchmark (gate §30.8 point 5) |
@@ -122,7 +122,7 @@ Numbers are what they are; the regression guard threshold is at `SPQR_BENCH_BUDG
 
 Plan: run internal test crate `spqr` on crate pin
 (now available in repos: `vendor/signal/spqr`; `scripts/vendor-signal.sh`
-copied it from checkout `~/signal/SparsePostQuantumRatchet`) as proof
+copied it from checkout `SparsePostQuantumRatchet`) as proof
 second. Before this step
 recorded as "not yet executed" due to time budget; now run and
 the results are recorded as is:
@@ -283,7 +283,7 @@ it's not just a storage wrapper:
 | The rest of the path | pad 8 KB + nonce 24 B + XChaCha20-Poly1305 | **same** (identical ciphertext form) |
 | Declaration | `ackKem` | `ackV: 2` (unlockable version) |
 
-- `web/src/lib/spqrWire.ts` — bentuk header v2 + parse fail-closed (batas frame,
+- `web/src/lib/spqrWire.ts` — v2 header shape + parse fail-closed (frame limits,
 long, base64url) + `ackV` (write/read from sealed payload).
 - `web/src/lib/spqrSession.ts` — step orchestration: **one user message = one wire message** even if the crate goes through a keyless state (frames are collected),
   and `SpqrSessionError` if the key never exists (fail-closed, not writing
@@ -413,7 +413,7 @@ frame era 1, state era 1 of the archive produces the same message key as
 sender, and decryption of the archive does not change the active row. Fixed limits
 there is: session rotation removes the old era key from the DR state, so the contents of the old era message
 which **just** received after the archive was wasted (more than three rotations) still cannot be opened; archives extend the window, not replace delivery
-ulang.
+again.
 
 **[AUDIT PASS 9 — N9-03] Rotation without progress does not shift files.** Session
 New X3DH can be born repeatedly without a single v2 message in between (retry

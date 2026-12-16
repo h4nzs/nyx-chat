@@ -35,7 +35,7 @@ OHTTP envelopes **do not carry cookies**: the relay discards the client header, 
 PIR indexes are built from snapshots, not read live from the DB. New accounts/changed profiles mark `pir:snapshot:gen` and the job interval (`*/3 * * * *`) rebuilds, so normally looks ≤ 3 minutes. If longer:
 
 - check `redis-cli get pir:snapshot:gen` vs `redis-cli get pir:snapshot:built` — same means the tick has gone (or the marker never went up because Redis died during registration);
-- check log `[PIR] snapshot diperbarui (perubahan baru)`; `[PIR] status penanda tidak terbaca` means Redis is not connected and the tick was intentionally skipped (cron 04:15 remains net);
+- check log `[PIR] shard updated (new changes)`; `[PIR] marker status is unreadable` means Redis is not connected and the tick was intentionally skipped (cron 04:15 remains net);
 - manual rebuild: `pnpm --filter nyx-server run pir:snapshot` (build shard then hot-swap to `/admin/rebuild` **second** role — no need to restart unit) then equalize `pir:snapshot:built` if necessary.
 
 The client deliberately **does** have a silent fallback to `/api/users/search` (`web/src/lib/userSearch.ts`).
@@ -70,7 +70,7 @@ During login, `hasRestoredKeys` is `false` (baseline) until key decryption finis
 ### `401 transport-ticket` spam after logout
 The reconnect timer must skip when there's no access token (`connection.ts:scheduleReconnect`). If it returns, that guard regressed.
 
-### `🔒 Pesan gagal didekripsi (Kunci kedaluwarsa)` on own messages
+### `🔒 Failed to decrypt message (Key expired)` on own messages
 Own-message decrypt failures are converted to `waiting_for_key` (retryable) in `messagePipeline.ts` — never rendered as an error bubble. If an *incoming* message from others fails, it's a genuine session desync: check the session-key relay and `session:request_key` repair flow.
 
 ### `TextDecoder.decode: Decoding failed` during self-decrypt
@@ -87,7 +87,7 @@ whether the era distribution actually reached the device (`GROUP_KEY` SYSTEM
 rows in the message list / `storeReceivedSessionKey` logs) and whether the
 prekey-bundle fetch quota (30/pair/day, fail-closed 429) was burned.
 
-### Group metadata fails with `metadataKey era belum tersedia`
+### Group metadata fails with `metadataKey is not available yet`
 The metadata blob's `chainId` matched no receiver state (live or archived).
 Usual causes: the era distribution never reached the device (see above), or a
 stale persisted `METADATA_UPDATED` row regressed the store blob (fixed

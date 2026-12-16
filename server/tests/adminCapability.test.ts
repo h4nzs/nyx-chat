@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -8,11 +8,11 @@ import {
   hashAdminToken,
   isAdminTokenValid,
   requireAdminCapability,
-  type AdminCapabilityDb,
+  type AdminCapabilityDb
 } from '../src/utils/adminCapability.js'
 import { safeEqualStrings } from '../src/utils/validate.js'
 
-test('hashAdminToken → SHA-256 hex lowercase 64-char (kontrak kolom adminSecretHash)', () => {
+test('hashAdminToken → SHA-256 lowercase hex 64-char (adminSecretHash column contract)', () => {
   const token = 'AbC123_-token/base64url+dib64url'
   const h = hashAdminToken(token)
   assert.match(h, /^[a-f0-9]{64}$/)
@@ -20,13 +20,13 @@ test('hashAdminToken → SHA-256 hex lowercase 64-char (kontrak kolom adminSecre
   assert.equal(h, expected)
 })
 
-test('hashAdminToken deterministik & sensitif input', () => {
-  assert.equal(hashAdminToken('sama'), hashAdminToken('sama'))
+test('hashAdminToken is deterministic & input-sensitive', () => {
+  assert.equal(hashAdminToken('same'), hashAdminToken('same'))
   assert.notEqual(hashAdminToken('token-a'), hashAdminToken('token-b'))
   assert.notEqual(hashAdminToken('Token'), hashAdminToken('token'))
 })
 
-test('hashAdminToken dua token berbeda TIDAK pernah tabrakan praktis (sanity 256-bit)', () => {
+test('hashAdminToken two different tokens never collide in practice (256-bit sanity)', () => {
   const seen = new Set<string>()
   for (let i = 0; i < 1000; i++) {
     const h = hashAdminToken(`tok-${i}`)
@@ -35,46 +35,46 @@ test('hashAdminToken dua token berbeda TIDAK pernah tabrakan praktis (sanity 256
   }
 })
 
-test('extractHeader: string diteruskan apa adanya', () => {
+test('extractHeader: a string is passed through unchanged', () => {
   assert.equal(extractHeader('tok'), 'tok')
   assert.equal(extractHeader(''), '')
 })
 
-test('extractHeader: array header diambil elemen pertama (req.headers kembalikan array untuk header duplikat)', () => {
+test('extractHeader: array header takes the first element (req.headers returns an array for duplicate headers)', () => {
   assert.equal(extractHeader(['tok-a', 'tok-b']), 'tok-a')
   assert.equal(extractHeader([]), '')
 })
 
-test('extractHeader: non-string/undefined → string kosong', () => {
+test('extractHeader: non-string/undefined → empty string', () => {
   assert.equal(extractHeader(undefined), '')
   assert.equal(extractHeader(null), '')
   assert.equal(extractHeader(123), '')
   assert.equal(extractHeader({ evil: true }), '')
 })
 
-test('token valid → true (hash cocok)', () => {
+test('valid token → true (hash matches)', () => {
   const token = 'valid-admin-capability-token'
   assert.equal(isAdminTokenValid(hashAdminToken(token), token), true)
 })
 
-test('token salah → false', () => {
+test('wrong token → false', () => {
   const token = 'valid-admin-capability-token'
   assert.equal(isAdminTokenValid(hashAdminToken(token), 'wrong-token'), false)
 })
 
-test('token kosong/missing → false saat hash terpasang (fail closed)', () => {
+test('empty/missing token → false when a hash is set (fail closed)', () => {
   const hash = hashAdminToken('some-token')
   assert.equal(isAdminTokenValid(hash, ''), false)
   assert.equal(isAdminTokenValid(hash, undefined as unknown as string), false)
 })
 
-test('hash NULL/undefined → fail-closed (tidak ada bypass grup tanpa capability)', () => {
+test('NULL/undefined hash → fail-closed (no group bypass without a capability)', () => {
   assert.equal(isAdminTokenValid(null, ''), false)
   assert.equal(isAdminTokenValid(null, 'whatever'), false)
   assert.equal(isAdminTokenValid(undefined, ''), false)
 })
 
-test('perbandingan timing-safe dilakukan pada HASH — panjang token tidak bocor', () => {
+test('timing-safe comparison is done on the HASH — token length does not leak', () => {
   const token = 'short'
   const hash = hashAdminToken(token)
   assert.equal(isAdminTokenValid(hash, 'x'.repeat(4096)), false)
@@ -82,7 +82,7 @@ test('perbandingan timing-safe dilakukan pada HASH — panjang token tidak bocor
   assert.equal(safeEqualStrings(hash, hash), true)
 })
 
-test('hash dipresentasikan sebagai token (salah arah) → false', () => {
+test('hash presented as a token (wrong direction) → false', () => {
   const token = 'real-token'
   assert.equal(isAdminTokenValid(hashAdminToken(token), hashAdminToken(token)), false)
 })
@@ -90,43 +90,39 @@ test('hash dipresentasikan sebagai token (salah arah) → false', () => {
 function fakeDb(hash: string | null): AdminCapabilityDb {
   return {
     conversation: {
-      findUnique: async () => ({ groupState: { adminSecretHash: hash } }),
-    },
-  };
+      findUnique: async () => ({ groupState: { adminSecretHash: hash } })
+    }
+  }
 }
 
-test('requireAdminCapability: conversation hilang → 404', async () => {
+test('requireAdminCapability: conversation missing → 404', async () => {
   const missing: AdminCapabilityDb = {
-    conversation: { findUnique: async () => null },
-  };
+    conversation: { findUnique: async () => null }
+  }
   assert.deepEqual(await requireAdminCapability(missing, 'missing', {}), {
     ok: false,
     status: 404,
-    error: 'Not found',
-  });
-});
+    error: 'Not found'
+  })
+})
 
-test('requireAdminCapability: token salah/hilang → 403', async () => {
-  const db = fakeDb(hashAdminToken('admin-token'));
+test('requireAdminCapability: wrong/missing token → 403', async () => {
+  const db = fakeDb(hashAdminToken('admin-token'))
   assert.deepEqual(await requireAdminCapability(db, 'conv', {}), {
     ok: false,
     status: 403,
-    error: 'ADMIN_AUTH_REQUIRED: Invalid or missing X-Admin-Token',
-  });
-  assert.deepEqual(
-    await requireAdminCapability(db, 'conv', { 'x-admin-token': 'wrong' }),
-    {
-      ok: false,
-      status: 403,
-      error: 'ADMIN_AUTH_REQUIRED: Invalid or missing X-Admin-Token',
-    }
-  );
-});
+    error: 'ADMIN_AUTH_REQUIRED: Invalid or missing X-Admin-Token'
+  })
+  assert.deepEqual(await requireAdminCapability(db, 'conv', { 'x-admin-token': 'wrong' }), {
+    ok: false,
+    status: 403,
+    error: 'ADMIN_AUTH_REQUIRED: Invalid or missing X-Admin-Token'
+  })
+})
 
-test('requireAdminCapability: token valid → ok', async () => {
-  const db = fakeDb(hashAdminToken('admin-token'));
-  assert.deepEqual(
-    await requireAdminCapability(db, 'conv', { 'x-admin-token': 'admin-token' }),
-    { ok: true }
-  );
-});
+test('requireAdminCapability: valid token → ok', async () => {
+  const db = fakeDb(hashAdminToken('admin-token'))
+  assert.deepEqual(await requireAdminCapability(db, 'conv', { 'x-admin-token': 'admin-token' }), {
+    ok: true
+  })
+})

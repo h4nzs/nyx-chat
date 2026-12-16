@@ -1,32 +1,31 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { ML_DSA_65_PUBLIC_KEY_BYTES, XWING_PUBLIC_KEY_BYTES } from './cryptoSuite.js';
+import { ML_DSA_65_PUBLIC_KEY_BYTES, XWING_PUBLIC_KEY_BYTES } from './cryptoSuite.js'
 
 /**
  * One log value format only: `nyx-kt-value-v2` (ML-DSA-65 + SHA-256 index). It
  * carries PQ identities only, because the separate classical identity was
  * removed from the schema, the log and the transcript.
  */
-export const KT_VALUE_VERSION_V2 = 2;
+export const KT_VALUE_VERSION_V2 = 2
 
 /**
  * `version(1) | keyVersion(1) | pqIdentityKey(1216) | signingKeyV2(1952) | day(4)`.
  */
-export const KT_VALUE_V2_BYTES =
-  1 + 1 + XWING_PUBLIC_KEY_BYTES + ML_DSA_65_PUBLIC_KEY_BYTES + 4;
+export const KT_VALUE_V2_BYTES = 1 + 1 + XWING_PUBLIC_KEY_BYTES + ML_DSA_65_PUBLIC_KEY_BYTES + 4
 
 export interface ParsedKtValue {
-  version: typeof KT_VALUE_VERSION_V2;
-  keyVersion: number;
-  pqIdentityKey: Uint8Array;
-  signingKeyV2: Uint8Array;
-  updatedAtDay: number;
+  version: typeof KT_VALUE_VERSION_V2
+  keyVersion: number
+  pqIdentityKey: Uint8Array
+  signingKeyV2: Uint8Array
+  updatedAtDay: number
 }
 
-const OFFSET_PQ = 2;
-const OFFSET_SIGN = OFFSET_PQ + XWING_PUBLIC_KEY_BYTES;
-const OFFSET_DAY = OFFSET_SIGN + ML_DSA_65_PUBLIC_KEY_BYTES;
+const OFFSET_PQ = 2
+const OFFSET_SIGN = OFFSET_PQ + XWING_PUBLIC_KEY_BYTES
+const OFFSET_DAY = OFFSET_SIGN + ML_DSA_65_PUBLIC_KEY_BYTES
 
 /**
  * Exact length (not a minimum): the only legal shape is 3,174 B. With `>=`, a
@@ -36,42 +35,44 @@ const OFFSET_DAY = OFFSET_SIGN + ML_DSA_65_PUBLIC_KEY_BYTES;
 export function parseKtValueBytes(value: Uint8Array): ParsedKtValue {
   if (value.length !== KT_VALUE_V2_BYTES) {
     throw new Error(
-      `kt: panjang nilai log v2 tidak sah (${value.length}, harus ${KT_VALUE_V2_BYTES})`
-    );
+      `kt: invalid v2 log value length (${value.length}, must be ${KT_VALUE_V2_BYTES})`
+    )
   }
-  const version = value[0]!;
+  const version = value[0]!
   if (version !== KT_VALUE_VERSION_V2) {
-    throw new Error(`kt: versi nilai log tidak dikenal (${version}) — hanya v2`);
+    throw new Error(`kt: unknown log value version (${version}) — v2 only`)
   }
-  const keyVersion = value[1]!;
-  const view = new DataView(value.buffer, value.byteOffset, value.byteLength);
+  const keyVersion = value[1]!
+  const view = new DataView(value.buffer, value.byteOffset, value.byteLength)
 
   return {
     version: KT_VALUE_VERSION_V2,
     keyVersion,
     pqIdentityKey: value.subarray(OFFSET_PQ, OFFSET_SIGN).slice(),
     signingKeyV2: value.subarray(OFFSET_SIGN, OFFSET_DAY).slice(),
-    updatedAtDay: view.getUint32(OFFSET_DAY, false),
-  };
+    updatedAtDay: view.getUint32(OFFSET_DAY, false)
+  }
 }
 
 export function encodeKtValueV2(entry: {
-  pqIdentityKey: Uint8Array;
-  signingKeyV2: Uint8Array;
-  keyVersion: number;
-  updatedAtDay: number;
+  pqIdentityKey: Uint8Array
+  signingKeyV2: Uint8Array
+  keyVersion: number
+  updatedAtDay: number
 }): Uint8Array {
-  if (entry.pqIdentityKey.length !== XWING_PUBLIC_KEY_BYTES) throw new Error('kt: pqIdentityKey tidak sah');
-  if (entry.signingKeyV2.length !== ML_DSA_65_PUBLIC_KEY_BYTES) throw new Error('kt: signingKeyV2 tidak sah');
+  if (entry.pqIdentityKey.length !== XWING_PUBLIC_KEY_BYTES)
+    throw new Error('kt: invalid pqIdentityKey')
+  if (entry.signingKeyV2.length !== ML_DSA_65_PUBLIC_KEY_BYTES)
+    throw new Error('kt: invalid signingKeyV2')
 
-  const value = new Uint8Array(KT_VALUE_V2_BYTES);
-  let offset = 0;
-  value[offset++] = KT_VALUE_VERSION_V2;
-  value[offset++] = entry.keyVersion & 0xff;
-  value.set(entry.pqIdentityKey, offset);
-  offset += XWING_PUBLIC_KEY_BYTES;
-  value.set(entry.signingKeyV2, offset);
-  offset += ML_DSA_65_PUBLIC_KEY_BYTES;
-  new DataView(value.buffer).setUint32(offset, entry.updatedAtDay >>> 0, false);
-  return value;
+  const value = new Uint8Array(KT_VALUE_V2_BYTES)
+  let offset = 0
+  value[offset++] = KT_VALUE_VERSION_V2
+  value[offset++] = entry.keyVersion & 0xff
+  value.set(entry.pqIdentityKey, offset)
+  offset += XWING_PUBLIC_KEY_BYTES
+  value.set(entry.signingKeyV2, offset)
+  offset += ML_DSA_65_PUBLIC_KEY_BYTES
+  new DataView(value.buffer).setUint32(offset, entry.updatedAtDay >>> 0, false)
+  return value
 }

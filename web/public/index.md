@@ -8,7 +8,7 @@ This is the web application for NYX Chat — a zero-knowledge, end-to-end encryp
 
 ## Agent Access
 
-- [API Documentation](https://nyx-app.my.id/api-docs)
+- [API Documentation](https://nyx.example/api-docs)
 - [API Catalog](/.well-known/api-catalog)
 - [Authentication Guide](/auth.md)
 - [MCP Server Card](/.well-known/mcp/server-card.json)
@@ -16,6 +16,6 @@ This is the web application for NYX Chat — a zero-knowledge, end-to-end encryp
 
 ## Resources
 
-- Website: [nyx-app.my.id](https://nyx-app.my.id)
-- App: [app.nyx-app.my.id](https://app.nyx-app.my.id)
-- Support: admin@nyx-app.my.id
+- Website: [nyx.example](https://nyx.example)
+- App: [app.nyx.example](https://app.nyx.example)
+- Support: admin@nyx.example

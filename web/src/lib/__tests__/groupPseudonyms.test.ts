@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
@@ -8,23 +8,23 @@ vi.mock('@store/conversation', () => ({
   useConversationStore: {
     getState: () => ({ conversations }),
     setState: vi.fn(),
-    subscribe: vi.fn(),
-  },
+    subscribe: vi.fn()
+  }
 }))
 vi.mock('@store/auth', () => ({
   useAuthStore: {
     getState: () => ({ user: { id: 'me-user' } }),
     setState: vi.fn(),
-    subscribe: vi.fn(),
-  },
+    subscribe: vi.fn()
+  }
 }))
 let ephemeralGroups: string[] = []
 vi.mock('@store/settings', () => ({
   useSettingsStore: {
     getState: () => ({ ephemeralReceiptsGroups: ephemeralGroups }),
     setState: vi.fn(),
-    subscribe: vi.fn(),
-  },
+    subscribe: vi.fn()
+  }
 }))
 vi.mock('../sodiumInitializer', () => ({
   getSodium: vi.fn(async () => ({
@@ -39,14 +39,14 @@ vi.mock('../sodiumInitializer', () => ({
     },
     from_base64: (s: string) => new Uint8Array(s.length),
     memzero: vi.fn(),
-    base64_variants: { URLSAFE_NO_PADDING: 0, ORIGINAL: 1, URLSAFE: 2 },
-  })),
+    base64_variants: { URLSAFE_NO_PADDING: 0, ORIGINAL: 1, URLSAFE: 2 }
+  }))
 }))
 
 let counter = 0
 
 vi.mock('@utils/crypto', () => ({
-  decryptGroupMetadata: vi.fn(async () => null),
+  decryptGroupMetadata: vi.fn(async () => null)
 }))
 
 import {
@@ -60,7 +60,7 @@ import {
   resolvePseudonymToUserId,
   isEphemeralReceipts,
   scheduleEphemeralReceipt,
-  RECEIPT_JITTER_MAX_MS,
+  RECEIPT_JITTER_MAX_MS
 } from '../groupPseudonyms'
 import { decryptGroupMetadata } from '@utils/crypto'
 import { readFileSync } from 'node:fs'
@@ -82,13 +82,13 @@ describe('T1 pseudonym helpers (lib/groupPseudonyms)', () => {
     await setConversations([])
   })
 
-  it('generateGroupPseudonym menghasilkan string non-kosong dari 16 byte random', async () => {
+  it('generateGroupPseudonym produces a non-empty string from 16 random bytes', async () => {
     const p = await generateGroupPseudonym()
     expect(typeof p).toBe('string')
     expect(p.length).toBe(16)
   })
 
-  it('generatePseudonymMap membuat entri unik per anggota tanpa tabrakan', async () => {
+  it('generatePseudonymMap creates a unique entry per member with no collisions', async () => {
     const map = await generatePseudonymMap(['u1', 'u2', 'u3'])
     const pseudos = Object.keys(map)
     expect(pseudos).toHaveLength(3)
@@ -96,97 +96,137 @@ describe('T1 pseudonym helpers (lib/groupPseudonyms)', () => {
     expect(Object.values(map).sort()).toEqual(['u1', 'u2', 'u3'])
   })
 
-  it('getPseudonymMap: v2 → peta; v1/tidak ada → undefined', async () => {
+  it('getPseudonymMap: v2 → map; v1/none → undefined', async () => {
     await setConversations([
-      { id: 'conv-v2', isGroup: true, decryptedMetadata: { v: 2, generation: 1, pseudonymMap: { AAAA: 'u1' } } },
-      { id: 'conv-v1', isGroup: true, decryptedMetadata: { title: 'legacy' } },
+      {
+        id: 'conv-v2',
+        isGroup: true,
+        decryptedMetadata: { v: 2, generation: 1, pseudonymMap: { AAAA: 'u1' } }
+      },
+      { id: 'conv-v1', isGroup: true, decryptedMetadata: { title: 'legacy' } }
     ])
     expect(getPseudonymMap('conv-v2')).toEqual({ AAAA: 'u1' })
     expect(getPseudonymMap('conv-v1')).toBeUndefined()
-    expect(getPseudonymMap('conv-tidak-ada')).toBeUndefined()
+    expect(getPseudonymMap('conv-missing')).toBeUndefined()
   })
 
-  it('getMyPseudonym menemukan pseudonym milik user sendiri', async () => {
+  it('getMyPseudonym finds the pseudonym owned by the user', async () => {
     await setConversations([
-      { id: 'conv1', isGroup: true, decryptedMetadata: { v: 2, generation: 1, pseudonymMap: { PSEUDO1: 'peer-1', PSEUDO2: 'me-user' } } },
+      {
+        id: 'conv1',
+        isGroup: true,
+        decryptedMetadata: {
+          v: 2,
+          generation: 1,
+          pseudonymMap: { PSEUDO1: 'peer-1', PSEUDO2: 'me-user' }
+        }
+      }
     ])
     expect(await getMyPseudonym('conv1')).toBe('PSEUDO2')
-    expect(await getMyPseudonym('conv-tidak-ada')).toBeUndefined()
+    expect(await getMyPseudonym('conv-missing')).toBeUndefined()
   })
 
-  it('ensureMyPseudonym: peta di store dipakai langsung (tanpa decrypt)', async () => {
+  it('ensureMyPseudonym: the store map is used directly (no decrypt)', async () => {
     await setConversations([
-      { id: 'conv1', isGroup: true, decryptedMetadata: { v: 3, pseudonymMap: { AAAA: 'peer-1', BBBB: 'me-user' } } },
+      {
+        id: 'conv1',
+        isGroup: true,
+        decryptedMetadata: { v: 3, pseudonymMap: { AAAA: 'peer-1', BBBB: 'me-user' } }
+      }
     ])
     expect(await ensureMyPseudonym('conv1')).toBe('BBBB')
     expect(decryptGroupMetadataMock).not.toHaveBeenCalled()
   })
 
-  it('ensureMyPseudonym: hydrate dari metadata v2 yang belum ter-decrypt', async () => {
-    decryptGroupMetadataMock.mockResolvedValueOnce(
-      { v: 2, pseudonymMap: { CCCC: 'me-user' } } as never
-    )
+  it('ensureMyPseudonym: hydrates from v2 metadata that has not been decrypted', async () => {
+    decryptGroupMetadataMock.mockResolvedValueOnce({
+      v: 2,
+      pseudonymMap: { CCCC: 'me-user' }
+    } as never)
     await setConversations([
       {
         id: 'conv2',
         isGroup: true,
-        encryptedMetadata: JSON.stringify({ v: 2, kind: 'group_metadata', chainId: 'c', ct: 'x', signature: 's' }),
-      },
+        encryptedMetadata: JSON.stringify({
+          v: 2,
+          kind: 'group_metadata',
+          chainId: 'c',
+          ct: 'x',
+          signature: 's'
+        })
+      }
     ])
     expect(await ensureMyPseudonym('conv2')).toBe('CCCC')
     expect(decryptGroupMetadataMock).toHaveBeenCalledTimes(1)
   })
 
-  it('ensureMyPseudonym: blob non-v2 / tanpa metadata → undefined (tidak menyentuh rantai)', async () => {
+  it('ensureMyPseudonym: non-v2 blob / no metadata → undefined (does not touch the chain)', async () => {
     await setConversations([
-      { id: 'conv-v1', isGroup: true, encryptedMetadata: JSON.stringify({ header: { n: 0 }, ciphertext: 'ct' }) },
-      { id: 'conv-none', isGroup: true },
+      {
+        id: 'conv-v1',
+        isGroup: true,
+        encryptedMetadata: JSON.stringify({ header: { n: 0 }, ciphertext: 'ct' })
+      },
+      { id: 'conv-none', isGroup: true }
     ])
     expect(await ensureMyPseudonym('conv-v1')).toBeUndefined()
     expect(await ensureMyPseudonym('conv-none')).toBeUndefined()
     expect(decryptGroupMetadataMock).not.toHaveBeenCalled()
   })
 
-  it('resolveSenderIdentityForGroup: selalu pseudonym; tanpa peta (termasuk v1) → undefined (tanpa fallback userId)', async () => {
+  it('resolveSenderIdentityForGroup: always pseudonym; without a map (including v1) → undefined (no userId fallback)', async () => {
     await setConversations([
-      { id: 'v2-ok', isGroup: true, decryptedMetadata: { v: 2, pseudonymMap: { PPPP: 'me-user' } } },
+      {
+        id: 'v2-ok',
+        isGroup: true,
+        decryptedMetadata: { v: 2, pseudonymMap: { PPPP: 'me-user' } }
+      },
       { id: 'v1-legacy', isGroup: true, decryptedMetadata: { title: 'legacy' } },
-      { id: 'v2-no-map', isGroup: true, decryptedMetadata: { v: 2, generation: 3 } },
+      { id: 'v2-no-map', isGroup: true, decryptedMetadata: { v: 2, generation: 3 } }
     ])
     expect(await resolveSenderIdentityForGroup('v2-ok')).toBe('PPPP')
     expect(await resolveSenderIdentityForGroup('v2-no-map')).toBeUndefined()
     expect(await resolveSenderIdentityForGroup('v1-legacy')).toBeUndefined()
   })
 
-  it('requireGroupSenderIdentity: pseudonym tersedia → dikembalikan apa adanya', () => {
+  it('requireGroupSenderIdentity: pseudonym available → returned as-is', () => {
     expect(requireGroupSenderIdentity('PSEUDO-OK', 'conv1')).toBe('PSEUDO-OK')
   })
 
-  it('requireGroupSenderIdentity: tanpa pseudonym → throw jelas, BUKAN userId/undefined', () => {
+  it('requireGroupSenderIdentity: no pseudonym → throws clearly, NOT userId/undefined', () => {
     expect(() => requireGroupSenderIdentity(undefined, 'conv-x')).toThrowError(
-      /Pseudonym pengirim grup tidak tersedia untuk conv-x/
+      /Group sender pseudonym is not available for conv-x/
     )
-    expect(() => requireGroupSenderIdentity('', 'conv-y')).toThrowError(/tidak tersedia/)
+    expect(() => requireGroupSenderIdentity('', 'conv-y')).toThrowError(/not available/)
   })
 
-  it('guard sumber: doEncryptMessage memakai requireGroupSenderIdentity (tanpa fallback userId)', () => {
+  it('source guard: doEncryptMessage uses requireGroupSenderIdentity (no userId fallback)', () => {
     const here = path.dirname(fileURLToPath(import.meta.url))
     const src = readFileSync(path.join(here, '../../utils/crypto.ts'), 'utf8')
-    expect(src).toMatch(/requireGroupSenderIdentity\(\s*await resolveSenderIdentityForGroup\(conversationId\)/)
+    expect(src).toMatch(
+      /requireGroupSenderIdentity\(\s*await resolveSenderIdentityForGroup\(conversationId\)/
+    )
     expect(src).not.toMatch(/senderIdForServer\s*\?\?/)
   })
 
-  it('guard: wrapper metadata v2 tidak lagi menulis senderId (userId penulis)', () => {
+  it("guard: the v2 metadata wrapper no longer writes senderId (the author's userId)", () => {
     const here = path.dirname(fileURLToPath(import.meta.url))
     const src = readFileSync(path.join(here, '../../utils/crypto.ts'), 'utf8')
-    const wrapper = src.slice(src.indexOf("kind: 'group_metadata'"), src.indexOf("kind: 'group_metadata'") + 400)
+    const wrapper = src.slice(
+      src.indexOf("kind: 'group_metadata'"),
+      src.indexOf("kind: 'group_metadata'") + 400
+    )
     expect(wrapper).not.toMatch(/senderId:/)
     expect(wrapper).toMatch(/senderDeviceKey/)
   })
 
-  it('resolvePseudonymToUserId: resolve benar; unknown/v1 → undefined', async () => {
+  it('resolvePseudonymToUserId: resolves correctly; unknown/v1 → undefined', async () => {
     await setConversations([
-      { id: 'conv1', isGroup: true, decryptedMetadata: { v: 2, generation: 1, pseudonymMap: { PSEUDO1: 'peer-1' } } },
+      {
+        id: 'conv1',
+        isGroup: true,
+        decryptedMetadata: { v: 2, generation: 1, pseudonymMap: { PSEUDO1: 'peer-1' } }
+      }
     ])
     expect(resolvePseudonymToUserId('conv1', 'PSEUDO1')).toBe('peer-1')
     expect(resolvePseudonymToUserId('conv1', 'UNKNOWN')).toBeUndefined()
@@ -194,9 +234,13 @@ describe('T1 pseudonym helpers (lib/groupPseudonyms)', () => {
     expect(resolvePseudonymToUserId('conv-v1', 'PSEUDO1')).toBeUndefined()
   })
 
-  it('kontrak rotasi 26.7.1: peta baru ≠ peta lama (full rewrite, unlinkable)', async () => {
+  it('rotation contract 26.7.1: new map ≠ old map (full rewrite, unlinkable)', async () => {
     await setConversations([
-      { id: 'conv1', isGroup: true, decryptedMetadata: { v: 2, generation: 3, pseudonymMap: { OLDPSEUDO: 'u1' } } },
+      {
+        id: 'conv1',
+        isGroup: true,
+        decryptedMetadata: { v: 2, generation: 3, pseudonymMap: { OLDPSEUDO: 'u1' } }
+      }
     ])
     const oldMap = getPseudonymMap('conv1')
     const newMap = await generatePseudonymMap(['u1'])
@@ -211,20 +255,22 @@ describe('[26.10.5] ephemeral + jittered receipts (lib/groupPseudonyms)', () => 
     await setConversations([])
   })
 
-  it('isEphemeralReceipts: burner selalu ephemeral (26.10.7), grup reguler default false', () => {
+  it('isEphemeralReceipts: burners are always ephemeral (26.10.7), regular groups default to false', () => {
     expect(isEphemeralReceipts('burner_abc')).toBe(true)
     expect(isEphemeralReceipts('conv-reguler')).toBe(false)
   })
 
-  it('isEphemeralReceipts: grup yang opt-in via settings store → true', () => {
+  it('isEphemeralReceipts: a group opted in via settings store → true', () => {
     ephemeralGroups = ['conv-max']
     expect(isEphemeralReceipts('conv-max')).toBe(true)
     expect(isEphemeralReceipts('conv-lain')).toBe(false)
   })
 
-  it('scheduleEphemeralReceipt: delay 0 (maxDelayMs=0) → kirim langsung sinkron', () => {
+  it('scheduleEphemeralReceipt: delay 0 (maxDelayMs=0) → sends synchronously right away', () => {
     let sent = false
-    scheduleEphemeralReceipt('burner_x', 0, () => { sent = true })
+    scheduleEphemeralReceipt('burner_x', 0, () => {
+      sent = true
+    })
     expect(sent).toBe(true)
   })
 
@@ -232,7 +278,9 @@ describe('[26.10.5] ephemeral + jittered receipts (lib/groupPseudonyms)', () => 
     vi.useFakeTimers()
     try {
       let sent = false
-      scheduleEphemeralReceipt('burner_x', 45_000, () => { sent = true })
+      scheduleEphemeralReceipt('burner_x', 45_000, () => {
+        sent = true
+      })
       expect(sent).toBe(false)
       vi.advanceTimersByTime(RECEIPT_JITTER_MAX_MS + 1)
       expect(sent).toBe(true)
@@ -241,7 +289,7 @@ describe('[26.10.5] ephemeral + jittered receipts (lib/groupPseudonyms)', () => 
     }
   })
 
-  it('RECEIPT_JITTER_MAX_MS: kecil, jangan merusak UX read (≤60s)', () => {
+  it('RECEIPT_JITTER_MAX_MS: small, must not break read UX (≤60s)', () => {
     expect(RECEIPT_JITTER_MAX_MS).toBeGreaterThan(0)
     expect(RECEIPT_JITTER_MAX_MS).toBeLessThanOrEqual(60_000)
   })

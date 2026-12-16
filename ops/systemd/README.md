@@ -31,9 +31,9 @@ Unit map to tier 5-host (`docs/43` §43.6.4):
 | `edge` | pm2 or systemd `nyx-sidecar`, `nyx-ohttp-relay`, coturn; agent Prometheus |
 | `kt` | `nyx-kt-query-v2`; agent Prometheus |
 | `pir-a` | `nyx-pir@a`; agent Prometheus |
-| `pir-b-ops` | `nyx-pir@b`, `nyx-kt-auditor-v2`, Prometheus pusat + Alertmanager + Grafana; agent Prometheus |
+| `pir-b-ops` | `nyx-pir@b`, `nyx-kt-auditor-v2`, central Prometheus + Alertmanager + Grafana; Prometheus agent |
 
-### Host ops (`pir-b-ops`): Prometheus pusat, Alertmanager, Grafana
+### Ops host (`pir-b-ops`): central Prometheus, Alertmanager, Grafana
 
 The four system units in this directory cover the host ops observability stack.
 The agent per host (above) still does the scraping; the unit below only accepts
@@ -87,7 +87,7 @@ install -m 644 ops/systemd/nyx-prometheus-central.service \
                ops/systemd/nyx-alertmanager.service \
                ops/systemd/nyx-ntfy-relay.service \
                ops/systemd/nyx-grafana.service /etc/systemd/system/
-systemctl disable --now grafana-server 2>/dev/null || true   # unit paket, bentrok port
+systemctl disable --now grafana-server 2>/dev/null || true   # package unit, port clash
 systemctl daemon-reload
 systemctl enable --now nyx-prometheus-central nyx-alertmanager nyx-ntfy-relay nyx-grafana
 ```
@@ -176,7 +176,7 @@ warning and ignore it. The client only receives config `abiVersion: 2`, so
 ```bash
 # Proof that the server side has used KT (not fallen into TOFU):
 curl -s 127.0.0.1:9464/metrics | grep '^nyx_kt_queries_total'
-curl -s https://api.nyx-app.my.id/health   # liveness probe remains green
+curl -s https://api.nyx.example/health   # liveness probe remains green
 
 # KT's own process log evidence exposes metrics (job scrape `nyx-kt-query-v2`):
 curl -s 127.0.0.1:9468/metrics | grep -E '^nyx_kt_query_(tree_size|distinguished_timestamp)'
@@ -199,7 +199,7 @@ client verification failed with `auditor tree head not provided even though audi
 systemctl status nyx-kt-auditor-v2 --no-pager
 journalctl -u nyx-kt-auditor-v2 -n 50 --no-pager   # search for "tree head SENT treeSize=..."
 /root/nyx-app/server/kt-query/nyx-kt-auditor-v2 \
-  -name <nama> -key-file /etc/nyx/kt-v2/auditor.key -check
+  -name <name> -key-file /etc/nyx/kt-v2/auditor.key -check
 ```
 
 Operational notes:
@@ -209,7 +209,7 @@ Operational notes:
   day** (`timeAuditorMaxBehind` upstream), so don't put a signature beat
   longer than 24 hours (`NYX_KT_V2_AUDITOR_SIGNATURE_INTERVAL`).
 - When the auditor finds inconsistencies, he stops signing (log
-`TIDAK KONSISTEN — tree head tidak dikirim`) and **doesn't** save state;
+`INCONSISTENT — tree head not sent`) and **doesn't** save state;
   restarting doesn't make it skip past the failed update.
 - State auditor is in `NYX_KT_V2_AUDITOR_STATE_FILE` (default
 `/var/lib/nyx/kt-auditor-v2/state.json`, mode 0600, signed). Delete it = auditor
@@ -218,7 +218,7 @@ signed.
 - Auditors on the same host prove **historical consistency**, not independence
   organisasi (`docs/38` §38.3).
 
-## Pembaruan & rollback
+## Upgrade & rollback
 
 - **Binary:** automatically every push to `main` (§10.3). If the unit is already `enabled`,
   deploy restarts and verifies `systemctl is-active`; if it fails, deploy
@@ -237,7 +237,7 @@ signed.
 | Symptom | Most common cause |
 |---|---|
 | `resource temporarily unavailable` in journal | There is another process holding LevelDB — checks `pgrep -af nyx-kt-query` and `ss -tlnp \| grep 8089`; v1 units that are still on must be turned off |
-| Service failed with `baca config /etc/nyx/kt-v2/config.yaml` | Bootstrap is not working, or permissions/files are incorrect (`ls -l /etc/nyx/kt-v2`) |
+| Service failed with `read config /etc/nyx/kt-v2/config.yaml` | Bootstrap is not working, or permissions/files are incorrect (`ls -l /etc/nyx/kt-v2`) |
 | `read-only file system` | `db.file`/`-snapshot-dir` outside `ReadWritePaths` unit (`ProtectSystem=strict`) |
 | Clients fall into TOFU | `KT_QUERY_URL` is empty/still pointing to v1, or the service is dead — check `nyx_kt_queries_total{result="disabled"}` |
 | Snapshot alert lights up | `KT_SNAPSHOT_DIR` (server) ≠ `NYX_KT_V2_SNAPSHOT_DIR` (unit), archive has never been created, or R2 credentials |

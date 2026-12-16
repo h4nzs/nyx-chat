@@ -1,187 +1,220 @@
-import { useState, useEffect } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { useTranslation } from 'react-i18next';
-import { useAuthStore } from "../store/auth";
-import { useShallow } from 'zustand/react/shallow';
-import AuthForm from "../components/AuthForm";
-import RecoveryPhraseModal from "@components/RecoveryPhraseModal";
-import { Turnstile } from '@marsidev/react-turnstile';
-import toast from "react-hot-toast";
-import { api } from "@lib/api";
-import { attestationErrorKey } from "@lib/registerAttestation";
-import { captureAndLog } from '@utils/feedback';
-import { apiErrorTranslator, formatApiOrLocalError } from '@lib/apiErrorText';
-import { FiShield, FiSkipForward, FiCpu, FiZap } from "react-icons/fi";
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
 
-import SEO from '../components/SEO';
-import LanguageSwitcher from '../components/LanguageSwitcher';
-import { Spinner } from "@components/Spinner";
-import { getFullDeviceIdentity } from "../utils/fingerprint";
+import { useState, useEffect } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import { useTranslation } from 'react-i18next'
+import { useAuthStore } from '../store/auth'
+import { useShallow } from 'zustand/react/shallow'
+import AuthForm from '../components/AuthForm'
+import RecoveryPhraseModal from '@components/RecoveryPhraseModal'
+import { Turnstile } from '@marsidev/react-turnstile'
+import toast from 'react-hot-toast'
+import { api } from '@lib/api'
+import { attestationErrorKey } from '@lib/registerAttestation'
+import { captureAndLog } from '@utils/feedback'
+import { apiErrorTranslator, formatApiOrLocalError } from '@lib/apiErrorText'
+import { FiShield, FiSkipForward, FiCpu, FiZap } from 'react-icons/fi'
+
+import SEO from '../components/SEO'
+import LanguageSwitcher from '../components/LanguageSwitcher'
+import { Spinner } from '@components/Spinner'
+import { getFullDeviceIdentity } from '../utils/fingerprint'
 
 export default function Register() {
-  const { t } = useTranslation(['auth', 'common']);
-  const [error, setError] = useState("");
-  const [step, setStep] = useState<'form' | 'biometric' | 'recovery'>('form');
-  const [recoveryPhrase, setRecoveryPhrase] = useState('');
-  const [turnstileToken, setTurnstileToken] = useState<string>('');
-  const [isBiometricsSupported, setIsBiometricsSupported] = useState(false);
-  const [isVerifyingBio, setIsVerifyingBio] = useState(false);
-  const [miningStatus, setMiningStatus] = useState<'idle' | 'mining' | 'verifying'>('idle');
+  const { t } = useTranslation(['auth', 'common'])
+  const [error, setError] = useState('')
+  const [step, setStep] = useState<'form' | 'biometric' | 'recovery'>('form')
+  const [recoveryPhrase, setRecoveryPhrase] = useState('')
+  const [turnstileToken, setTurnstileToken] = useState<string>('')
+  const [isBiometricsSupported, setIsBiometricsSupported] = useState(false)
+  const [isVerifyingBio, setIsVerifyingBio] = useState(false)
+  const [miningStatus, setMiningStatus] = useState<'idle' | 'mining' | 'verifying'>('idle')
 
-  const navigate = useNavigate();
-  const { registerAndGeneratePhrase, user } = useAuthStore(useShallow(s => ({ 
-    registerAndGeneratePhrase: s.registerAndGeneratePhrase, 
-    user: s.user 
-  })));
+  const navigate = useNavigate()
+  const { registerAndGeneratePhrase, user } = useAuthStore(
+    useShallow((s) => ({
+      registerAndGeneratePhrase: s.registerAndGeneratePhrase,
+      user: s.user
+    }))
+  )
 
   useEffect(() => {
     import('@simplewebauthn/browser')
       .then(({ platformAuthenticatorIsAvailable }) => {
-        platformAuthenticatorIsAvailable().then(setIsBiometricsSupported);
+        platformAuthenticatorIsAvailable().then(setIsBiometricsSupported)
       })
-      .catch(captureAndLog);
-  }, []);
+      .catch(captureAndLog)
+  }, [])
 
   useEffect(() => {
     if (user && sessionStorage.getItem('nyx_registration_in_progress') !== 'true') {
-      navigate('/chat', { replace: true });
+      navigate('/chat', { replace: true })
     }
     if (!user) {
-      sessionStorage.removeItem('nyx_registration_in_progress');
+      sessionStorage.removeItem('nyx_registration_in_progress')
     }
-  }, [user, navigate]);
+  }, [user, navigate])
 
-  const TURNSTILE_SITE_KEY = import.meta.env.VITE_TURNSTILE_SITE_KEY || 
-    (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1' 
-      ? '1x00000000000000000000AA' 
-      : '');
+  const TURNSTILE_SITE_KEY =
+    import.meta.env.VITE_TURNSTILE_SITE_KEY ||
+    (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
+      ? '1x00000000000000000000AA'
+      : '')
 
   async function handleProofOfWork() {
-    setMiningStatus('mining');
-    const toastId = toast.loading(t('auth:messages.mining_connecting', 'Establishing trust sequence...'));
-    
-    try {
-      const { fingerprint, installationId } = await getFullDeviceIdentity();
+    setMiningStatus('mining')
+    const toastId = toast.loading(
+      t('auth:messages.mining_connecting', 'Establishing trust sequence...')
+    )
 
-      const { salt, difficulty } = await api<{ salt: string, difficulty: number }>('/api/auth/pow/challenge', {
-        headers: {
+    try {
+      const { fingerprint, installationId } = await getFullDeviceIdentity()
+
+      const { salt, difficulty } = await api<{ salt: string; difficulty: number }>(
+        '/api/auth/pow/challenge',
+        {
+          headers: {
             'X-Nyx-Fingerprint': fingerprint,
             'X-Nyx-Installation-Id': installationId
+          }
         }
-      });
-      
-      toast.loading(t('auth:messages.mining_processing', 'Mining proof of trust...'), { id: toastId });
-      
-      const { minePoW } = await import("@lib/crypto-worker-proxy");
-      const { nonce } = await minePoW(salt, difficulty);
-      
-      setMiningStatus('verifying');
-      toast.loading(t('auth:messages.mining_verifying', 'Verifying proof...'), { id: toastId });
-      
+      )
+
+      toast.loading(t('auth:messages.mining_processing', 'Mining proof of trust...'), {
+        id: toastId
+      })
+
+      const { minePoW } = await import('@lib/crypto-worker-proxy')
+      const { nonce } = await minePoW(salt, difficulty)
+
+      setMiningStatus('verifying')
+      toast.loading(t('auth:messages.mining_verifying', 'Verifying proof...'), { id: toastId })
+
       const result = await api<{ success: boolean }>('/api/auth/pow/verify', {
         method: 'POST',
         body: JSON.stringify({ nonce })
-      });
-      
+      })
+
       if (result.success) {
-        toast.success(t('auth:messages.mining_success', 'Trust verified!'), { id: toastId });
-        setStep('recovery');
+        toast.success(t('auth:messages.mining_success', 'Trust verified!'), { id: toastId })
+        setStep('recovery')
       } else {
-        throw new Error(t('auth:errors.verification_failed', 'Verification failed'));
+        throw new Error(t('auth:errors.verification_failed', 'Verification failed'))
       }
     } catch (error: unknown) {
-      console.error(error);
-      const errorMsg = error instanceof Error ? error.message : t('common:errors.unknown');
-      toast.error(t('auth:messages.mining_failed', { error: errorMsg, defaultValue: 'Verification failed' }), { id: toastId });
+      console.error(error)
+      const errorMsg = error instanceof Error ? error.message : t('common:errors.unknown')
+      toast.error(
+        t('auth:messages.mining_failed', { error: errorMsg, defaultValue: 'Verification failed' }),
+        { id: toastId }
+      )
     } finally {
-      setMiningStatus('idle');
+      setMiningStatus('idle')
     }
   }
 
-  async function handleRegister(data: { name?: string, d?: string, b?: string }) {
+  async function handleRegister(data: { name?: string; d?: string; b?: string }) {
     if (!TURNSTILE_SITE_KEY) {
-      toast.error(t('errors:turnstile_missing'));
-      return;
+      toast.error(t('errors:turnstile_missing'))
+      return
     }
 
     if (!turnstileToken) {
-      toast.error(t('auth:errors.wait_turnstile', 'Please wait for the security check to complete.'));
-      return;
+      toast.error(
+        t('auth:errors.wait_turnstile', 'Please wait for the security check to complete.')
+      )
+      return
     }
-    const { name, d: username, b: password } = data;
-    setError("");
+    const { name, d: username, b: password } = data
+    setError('')
 
-    if (!name) { throw new Error(t('auth:validation.name_required')); }
-    if (name.length > 80) { throw new Error(t('auth:validation.name_length')); }
-    if (!username || username.length < 3) { throw new Error(t('auth:validation.username_required')); }
-    const usernameRegex = /^[a-zA-Z0-9_]+$/;
-    if (!usernameRegex.test(username)) { throw new Error(t('auth:validation.username_format')); }
-    if (!password) { throw new Error(t('auth:validation.password_required')); }
-    if (password.length < 8) { throw new Error(t('auth:validation.password_length')); }
+    if (!name) {
+      throw new Error(t('auth:validation.name_required'))
+    }
+    if (name.length > 80) {
+      throw new Error(t('auth:validation.name_length'))
+    }
+    if (!username || username.length < 3) {
+      throw new Error(t('auth:validation.username_required'))
+    }
+    const usernameRegex = /^[a-zA-Z0-9_]+$/
+    if (!usernameRegex.test(username)) {
+      throw new Error(t('auth:validation.username_format'))
+    }
+    if (!password) {
+      throw new Error(t('auth:validation.password_required'))
+    }
+    if (password.length < 8) {
+      throw new Error(t('auth:validation.password_length'))
+    }
 
     try {
-      sessionStorage.setItem('nyx_registration_in_progress', 'true');
-      
-      const { hashUsername, generateProfileKey, encryptProfile } = await import("@lib/crypto-worker-proxy");
-      const { saveProfileKey } = await import("@lib/keychainDb");
+      sessionStorage.setItem('nyx_registration_in_progress', 'true')
 
-      const usernameHash = await hashUsername(username);
-      const profileKeyB64 = await generateProfileKey();
-      const profileJson = JSON.stringify({ name, description: "", avatarUrl: "" });
-      const encryptedProfile = await encryptProfile(profileJson, profileKeyB64);
+      const { hashUsername, generateProfileKey, encryptProfile } =
+        await import('@lib/crypto-worker-proxy')
+      const { saveProfileKey } = await import('@lib/keychainDb')
 
-      const result = await registerAndGeneratePhrase({ 
-        usernameHash, 
-        password, 
-        encryptedProfile, 
-        turnstileToken 
-      });
+      const usernameHash = await hashUsername(username)
+      const profileKeyB64 = await generateProfileKey()
+      const profileJson = JSON.stringify({ name, description: '', avatarUrl: '' })
+      const encryptedProfile = await encryptProfile(profileJson, profileKeyB64)
 
-      await saveProfileKey(result.userId, profileKeyB64);
-      setRecoveryPhrase(result.phrase);
+      const result = await registerAndGeneratePhrase({
+        usernameHash,
+        password,
+        encryptedProfile,
+        turnstileToken
+      })
 
-      sessionStorage.setItem('nyx_just_registered', 'true');
+      await saveProfileKey(result.userId, profileKeyB64)
+      setRecoveryPhrase(result.phrase)
 
-      setStep('biometric');
-      toast.success(t('auth:status.identity_initialized'));
-      
+      sessionStorage.setItem('nyx_just_registered', 'true')
+
+      setStep('biometric')
+      toast.success(t('auth:status.identity_initialized'))
     } catch (err: unknown) {
-      sessionStorage.removeItem('nyx_registration_in_progress');
-      const rawMessage = err instanceof Error ? err.message : '';
+      sessionStorage.removeItem('nyx_registration_in_progress')
+      const rawMessage = err instanceof Error ? err.message : ''
       const isAttestationFailure =
         rawMessage.startsWith('ATTESTATION_') ||
-        (err as { name?: unknown } | null)?.name === 'NotAllowedError';
+        (err as { name?: unknown } | null)?.name === 'NotAllowedError'
       setError(
         isAttestationFailure
           ? t(`errors:${attestationErrorKey(err)}`)
-          : (rawMessage || t('auth:errors.registration_failed', 'Registration failed'))
-      );
+          : rawMessage || t('auth:errors.registration_failed', 'Registration failed')
+      )
     }
   }
 
   const handleBiometricRegister = async () => {
-    setIsVerifyingBio(true);
+    setIsVerifyingBio(true)
     try {
-      const { startRegistration } = await import('@simplewebauthn/browser');
+      const { startRegistration } = await import('@simplewebauthn/browser')
 
-      const options = await api<unknown>("/api/auth/webauthn/register/options");
-      
-      const attResp = await startRegistration(options as Parameters<typeof startRegistration>[0]);
-      
-      const verificationResp = await api<{ verified: boolean }>("/api/auth/webauthn/register/verify", {
-        method: "POST",
-        body: JSON.stringify(attResp),
-      });
+      const options = await api<unknown>('/api/auth/webauthn/register/options')
+
+      const attResp = await startRegistration(options as Parameters<typeof startRegistration>[0])
+
+      const verificationResp = await api<{ verified: boolean }>(
+        '/api/auth/webauthn/register/verify',
+        {
+          method: 'POST',
+          body: JSON.stringify(attResp)
+        }
+      )
 
       if (verificationResp.verified) {
-        toast.success(t('auth:status.biometric_verified'));
-        setStep('recovery');
+        toast.success(t('auth:status.biometric_verified'))
+        setStep('recovery')
       } else {
-        throw new Error(t('auth:errors.verification_failed', 'Verification failed'));
+        throw new Error(t('auth:errors.verification_failed', 'Verification failed'))
       }
     } catch (error: unknown) {
       if ((error as Error).name === 'NotAllowedError') {
-        toast.error(t('auth:messages.biometric_cancelled'));
+        toast.error(t('auth:messages.biometric_cancelled'))
       } else {
         toast.error(
           `${t('common:errors.error_prefix', 'Error:')} ${formatApiOrLocalError(
@@ -189,35 +222,42 @@ export default function Register() {
             apiErrorTranslator(t),
             t('common:errors.unknown', 'Unknown error')
           )}`
-        );
+        )
       }
     } finally {
-      setIsVerifyingBio(false);
+      setIsVerifyingBio(false)
     }
-  };
+  }
 
   const handleSkipBiometric = () => {
-    toast(t('auth:messages.verify_later'));
-    sessionStorage.removeItem('nyx_just_registered');
-    setStep('recovery');
-  };
+    toast(t('auth:messages.verify_later'))
+    sessionStorage.removeItem('nyx_just_registered')
+    setStep('recovery')
+  }
 
   useEffect(() => {
-    let timerId: NodeJS.Timeout;
+    let timerId: NodeJS.Timeout
     if (step === 'recovery' && !recoveryPhrase) {
-      toast.success(t('auth:messages.welcome'));
-      timerId = setTimeout(() => navigate('/chat'), 100);
+      toast.success(t('auth:messages.welcome'))
+      timerId = setTimeout(() => navigate('/chat'), 100)
     }
-    return () => { if (timerId) clearTimeout(timerId); };
-  }, [step, recoveryPhrase, navigate, t]);
+    return () => {
+      if (timerId) clearTimeout(timerId)
+    }
+  }, [step, recoveryPhrase, navigate, t])
 
   if (step === 'recovery') {
-    if (!recoveryPhrase) return null;
-    return <RecoveryPhraseModal phrase={recoveryPhrase} onClose={() => {
-      sessionStorage.removeItem('nyx_just_registered');
-      sessionStorage.removeItem('nyx_registration_in_progress');
-      navigate('/chat');
-    }} />
+    if (!recoveryPhrase) return null
+    return (
+      <RecoveryPhraseModal
+        phrase={recoveryPhrase}
+        onClose={() => {
+          sessionStorage.removeItem('nyx_just_registered')
+          sessionStorage.removeItem('nyx_registration_in_progress')
+          navigate('/chat')
+        }}
+      />
+    )
   }
 
   if (step === 'biometric') {
@@ -228,11 +268,11 @@ export default function Register() {
           <div className="w-16 h-16 bg-accent/10 rounded-full flex items-center justify-center mx-auto mb-6 text-accent shadow-neu-pressed dark:shadow-neu-pressed-dark">
             <FiShield size={32} />
           </div>
-          
-          <h2 className="text-2xl font-black text-text-primary mb-2 tracking-tight">{t('auth:titles.trust_verification')}</h2>
-          <p className="text-text-secondary text-sm mb-8">
-            {t('auth:subtitles.verify_desc')}
-          </p>
+
+          <h2 className="text-2xl font-black text-text-primary mb-2 tracking-tight">
+            {t('auth:titles.trust_verification')}
+          </h2>
+          <p className="text-text-secondary text-sm mb-8">{t('auth:subtitles.verify_desc')}</p>
 
           <div className="space-y-4">
             {isBiometricsSupported && (
@@ -245,8 +285,15 @@ export default function Register() {
                   {isVerifyingBio ? <Spinner size="sm" /> : <FiZap size={24} />}
                 </div>
                 <div>
-                  <h3 className="font-bold text-text-primary text-sm">{t('auth:buttons.biometric_verify', 'Instant Biometric')}</h3>
-                  <p className="text-2xs text-text-secondary mt-1">{t('auth:subtitles.biometric_short', 'Verify using your device fingerprint or face.')}</p>
+                  <h3 className="font-bold text-text-primary text-sm">
+                    {t('auth:buttons.biometric_verify', 'Instant Biometric')}
+                  </h3>
+                  <p className="text-2xs text-text-secondary mt-1">
+                    {t(
+                      'auth:subtitles.biometric_short',
+                      'Verify using your device fingerprint or face.'
+                    )}
+                  </p>
                 </div>
               </button>
             )}
@@ -260,14 +307,19 @@ export default function Register() {
                 {miningStatus === 'idle' ? <FiCpu size={24} /> : <Spinner size="sm" />}
               </div>
               <div>
-                <h3 className="font-bold text-text-primary text-sm">{t('auth:buttons.pow_verify', 'Proof of Trust')}</h3>
+                <h3 className="font-bold text-text-primary text-sm">
+                  {t('auth:buttons.pow_verify', 'Proof of Trust')}
+                </h3>
                 <p className="text-2xs text-text-secondary mt-1">
-                  {miningStatus === 'idle' ? t('auth:subtitles.pow_desc', 'Verify by solving a cryptographic challenge.') :
-                   miningStatus === 'mining' ? t('auth:status.mining', 'Mining...') : t('auth:status.verifying', 'Verifying...')}
+                  {miningStatus === 'idle'
+                    ? t('auth:subtitles.pow_desc', 'Verify by solving a cryptographic challenge.')
+                    : miningStatus === 'mining'
+                      ? t('auth:status.mining', 'Mining...')
+                      : t('auth:status.verifying', 'Verifying...')}
                 </p>
               </div>
             </button>
-            
+
             <button
               onClick={handleSkipBiometric}
               disabled={miningStatus !== 'idle' || isVerifyingBio}
@@ -278,24 +330,32 @@ export default function Register() {
           </div>
         </div>
       </div>
-    );
+    )
   }
 
   return (
     <div className="min-h-dvh flex flex-col md:flex-row bg-bg-main relative">
       <LanguageSwitcher />
-      <SEO title={t('auth:seo.register_title')} description={t('auth:seo.register_desc')} canonicalUrl="/register" />
+      <SEO
+        title={t('auth:seo.register_title')}
+        description={t('auth:seo.register_desc')}
+        canonicalUrl="/register"
+      />
       <div className="w-full md:w-2/5 bg-bg-surface p-8 flex flex-col justify-center shadow-2xl z-10">
         <div className="max-w-md w-full mx-auto">
           <div className="flex items-center justify-center mb-8">
             <div className="w-12 h-12 rounded-lg bg-accent flex items-center justify-center mr-3 shadow-neu-flat dark:shadow-neu-flat-dark">
               <div className="w-8 h-8 rounded bg-bg-main opacity-50"></div>
             </div>
-            <h1 className="text-3xl font-black text-text-primary tracking-tighter">{t('auth:titles.secure_vault')}</h1>
+            <h1 className="text-3xl font-black text-text-primary tracking-tighter">
+              {t('auth:titles.secure_vault')}
+            </h1>
           </div>
 
           <div className="mb-8">
-            <h2 className="text-2xl font-bold text-text-primary mb-2">{t('auth:titles.anonymous_reg')}</h2>
+            <h2 className="text-2xl font-bold text-text-primary mb-2">
+              {t('auth:titles.anonymous_reg')}
+            </h2>
             <p className="text-text-secondary">{t('auth:subtitles.register_desc')}</p>
           </div>
 
@@ -303,7 +363,13 @@ export default function Register() {
 
           <AuthForm
             onSubmit={handleRegister}
-            button={!TURNSTILE_SITE_KEY ? 'Configuration Error' : (!turnstileToken ? t('auth:status.verifying_security', 'Checking Security...') : t('auth:buttons.register'))}
+            button={
+              !TURNSTILE_SITE_KEY
+                ? 'Configuration Error'
+                : !turnstileToken
+                  ? t('auth:status.verifying_security', 'Checking Security...')
+                  : t('auth:buttons.register')
+            }
             isRegister={true}
             disabled={!TURNSTILE_SITE_KEY || !turnstileToken}
           />
@@ -313,31 +379,44 @@ export default function Register() {
               <Turnstile
                 siteKey={TURNSTILE_SITE_KEY}
                 onSuccess={setTurnstileToken}
-                onError={() => toast.error(t('auth:errors.security_check_failed', 'Security check failed.'))}
+                onError={() =>
+                  toast.error(t('auth:errors.security_check_failed', 'Security check failed.'))
+                }
                 onExpire={() => setTurnstileToken('')}
                 options={{ theme: 'auto' }}
               />
             ) : (
               <div className="text-red-500 text-sm p-4 border border-red-500 rounded bg-red-500/10">
-                {t('errors:turnstile_missing', 'System configuration error: Turnstile site key is missing.')}
+                {t(
+                  'errors:turnstile_missing',
+                  'System configuration error: Turnstile site key is missing.'
+                )}
               </div>
             )}
           </div>
 
           <div className="text-center mt-6">
             <p className="text-text-secondary text-sm">
-              {t('auth:links.has_account')} <Link to="/login" className="font-semibold text-teal-800 hover:underline dark:text-teal-400">{t('auth:buttons.login')}</Link>
+              {t('auth:links.has_account')}{' '}
+              <Link
+                to="/login"
+                className="font-semibold text-teal-800 hover:underline dark:text-teal-400"
+              >
+                {t('auth:buttons.login')}
+              </Link>
             </p>
           </div>
         </div>
       </div>
 
       <div className="w-full md:w-3/5 bg-gradient-to-br from-stone-900 to-black relative overflow-hidden flex items-center justify-center p-8">
-         <div className="relative z-10 text-center max-w-lg">
-            <h2 className="text-3xl font-black text-white mb-4 tracking-tighter">{t('auth:marketing.pure_anonymity')}</h2>
-            <p className="text-stone-400 mb-6">{t('auth:marketing.anonymity_desc')}</p>
-         </div>
+        <div className="relative z-10 text-center max-w-lg">
+          <h2 className="text-3xl font-black text-white mb-4 tracking-tighter">
+            {t('auth:marketing.pure_anonymity')}
+          </h2>
+          <p className="text-stone-400 mb-6">{t('auth:marketing.anonymity_desc')}</p>
+        </div>
       </div>
     </div>
-  );
+  )
 }

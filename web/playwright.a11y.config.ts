@@ -1,4 +1,7 @@
-import { defineConfig, devices } from '@playwright/test';
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { defineConfig, devices } from '@playwright/test'
 
 export default defineConfig({
   testDir: './e2e',
@@ -7,11 +10,11 @@ export default defineConfig({
   reporter: [['list']],
   use: {
     baseURL: 'http://localhost:5173',
-    trace: 'retain-on-failure',
+    trace: 'retain-on-failure'
   },
   projects: [
     { name: 'chrome', use: { ...devices['Desktop Chrome'], channel: 'chrome' } },
-    { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
+    { name: 'chromium', use: { ...devices['Desktop Chrome'] } }
   ],
   webServer: [
     {
@@ -19,14 +22,14 @@ export default defineConfig({
       url: 'http://localhost:4000/health',
       reuseExistingServer: true,
       timeout: 120 * 1000,
-      env: { PIR_ENABLED: '0', SKIP_RATE_LIMIT: '1' },
+      env: { PIR_ENABLED: '0', SKIP_RATE_LIMIT: '1' }
     },
     {
       command: 'pnpm --filter nyx-web dev',
       url: 'http://localhost:5173',
       reuseExistingServer: true,
       timeout: 120 * 1000,
-      env: { VITE_API_URL: '/api', VITE_PIR_ENABLED: '0', VITE_OHTTP_ENABLED: '0' },
-    },
-  ],
-});
+      env: { VITE_API_URL: '/api', VITE_PIR_ENABLED: '0', VITE_OHTTP_ENABLED: '0' }
+    }
+  ]
+})

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 package main
@@ -42,7 +42,7 @@ func testConfig(t *testing.T) *transparency.PrivateConfig {
 	t.Helper()
 	key, err := mldsa.NewPrivateKey(mldsa.MLDSA65(), bytes.Repeat([]byte{0x01}, mldsa.PrivateKeySize))
 	if err != nil {
-		t.Fatalf("buat kunci ML-DSA: %v", err)
+		t.Fatalf("create ML-DSA key: %v", err)
 	}
 	return &transparency.PrivateConfig{
 		Mode:         transparency.ContactMonitoring,
@@ -68,7 +68,7 @@ func newV2TestServer(t *testing.T) (*httptest.Server, *transparency.PrivateConfi
 	store := db.NewMemoryTransparencyStore()
 	tree, err := transparency.NewTree(config, store)
 	if err != nil {
-		t.Fatalf("bangun pohon: %v", err)
+		t.Fatalf("build tree: %v", err)
 	}
 
 	hash := bytes.Repeat([]byte{0x5a}, 32)
@@ -80,7 +80,7 @@ func newV2TestServer(t *testing.T) (*httptest.Server, *transparency.PrivateConfi
 			Consistency:          &tpb.Consistency{},
 			ReturnUpdateResponse: true,
 		}); err != nil {
-			t.Fatalf("tulis entri v%d: %v", version, err)
+			t.Fatalf("write v%d entry: %v", version, err)
 		}
 	}
 	if _, err := tree.UpdateSimple(&tpb.UpdateRequest{
@@ -89,7 +89,7 @@ func newV2TestServer(t *testing.T) (*httptest.Server, *transparency.PrivateConfi
 		Consistency:          &tpb.Consistency{},
 		ReturnUpdateResponse: true,
 	}); err != nil {
-		t.Fatalf("tulis entri distinguished: %v", err)
+		t.Fatalf("write distinguished entry: %v", err)
 	}
 
 	server := httptest.NewServer((&queryServer{source: &memTreeSource{config: config, tree: tree}}).routes())
@@ -134,12 +134,12 @@ func splitFramed(t *testing.T, body []byte) [][]byte {
 	offset := 0
 	for offset < len(body) {
 		if offset+4 > len(body) {
-			t.Fatalf("frame terpotong di offset %d", offset)
+			t.Fatalf("frame truncated at offset %d", offset)
 		}
 		length := int(binary.BigEndian.Uint32(body[offset : offset+4]))
 		offset += 4
 		if offset+length > len(body) {
-			t.Fatalf("payload terpotong di offset %d (len=%d)", offset, length)
+			t.Fatalf("payload truncated at offset %d (len=%d)", offset, length)
 		}
 		out = append(out, body[offset:offset+length])
 		offset += length
@@ -151,7 +151,7 @@ func readAll(t *testing.T, body io.Reader) []byte {
 	t.Helper()
 	raw, err := io.ReadAll(body)
 	if err != nil {
-		t.Fatalf("baca body: %v", err)
+		t.Fatalf("read body: %v", err)
 	}
 	return raw
 }
@@ -173,7 +173,7 @@ func TestConfigV2MengeksposKunciMLDSA(t *testing.T) {
 		t.Fatalf("urai config: %v", err)
 	}
 	if _, ok := payload["vrfKey"]; ok {
-		t.Error("v2 tidak boleh mengekspos vrfKey")
+		t.Error("v2 must not expose vrfKey")
 	}
 	if payload["valueFormat"] != "nyx-kt-value-v2" {
 		t.Errorf("valueFormat = %v", payload["valueFormat"])
@@ -183,13 +183,13 @@ func TestConfigV2MengeksposKunciMLDSA(t *testing.T) {
 	}
 	sigRaw, err := hex.DecodeString(payload["signatureKey"].(string))
 	if err != nil {
-		t.Fatalf("signatureKey bukan hex: %v", err)
+		t.Fatalf("signatureKey is not hex: %v", err)
 	}
 	if len(sigRaw) != mldsa.MLDSA65PublicKeySize {
-		t.Errorf("panjang signatureKey = %d, ingin %d", len(sigRaw), mldsa.MLDSA65PublicKeySize)
+		t.Errorf("signatureKey length = %d, want %d", len(sigRaw), mldsa.MLDSA65PublicKeySize)
 	}
 	if !bytes.Equal(sigRaw, config.Public().SigKey.Bytes()) {
-		t.Error("signatureKey bukan kunci publik log")
+		t.Error("signatureKey is not the log public key")
 	}
 }
 
@@ -207,7 +207,7 @@ func TestSearchDanMonitorV2BisaDiverifikasi(t *testing.T) {
 	frames := splitFramed(t, readAll(t, response.Body))
 	response.Body.Close()
 	if len(frames) != 2 {
-		t.Fatalf("jumlah frame = %d, ingin 2", len(frames))
+		t.Fatalf("frame count = %d, want 2", len(frames))
 	}
 
 	fullTreeHead := &tpb.FullTreeHead{}
@@ -219,7 +219,7 @@ func TestSearchDanMonitorV2BisaDiverifikasi(t *testing.T) {
 		t.Fatalf("urai condensed: %v", err)
 	}
 	if condensed.Search == nil || condensed.Value == nil {
-		t.Fatal("search proof atau nilai hilang")
+		t.Fatal("search proof or value missing")
 	}
 
 	searchKey := append([]byte{PrefixSearchKeyUsernameHash}, hash...)
@@ -232,10 +232,10 @@ func TestSearchDanMonitorV2BisaDiverifikasi(t *testing.T) {
 		Value:    condensed.Value,
 	}
 	if err := transparency.VerifySearch(storage, searchRequest, searchResponse); err != nil {
-		t.Fatalf("verifikasi search v2 gagal: %v", err)
+		t.Fatalf("v2 search verification failed: %v", err)
 	}
 	if !bytes.Equal(condensed.Value.Value, nyxValueV2(2, 0x11)) {
-		t.Error("nilai yang dikembalikan bukan nilai terbaru")
+		t.Error("returned value is not the latest")
 	}
 
 	commitmentIndex := transparency.Index(searchKey)
@@ -268,10 +268,10 @@ func TestSearchDanMonitorV2BisaDiverifikasi(t *testing.T) {
 		t.Fatalf("urai monitor response: %v", err)
 	}
 	if len(monitorResponse.Proofs) != 1 {
-		t.Fatalf("jumlah proof = %d, ingin 1", len(monitorResponse.Proofs))
+		t.Fatalf("proof count = %d, want 1", len(monitorResponse.Proofs))
 	}
 	if err := transparency.VerifyMonitor(storage, monitorRequest, monitorResponse); err != nil {
-		t.Fatalf("verifikasi monitor v2 gagal: %v", err)
+		t.Fatalf("v2 monitor verification failed: %v", err)
 	}
 }
 
@@ -305,7 +305,7 @@ func TestDistinguishedAnchorV2BisaDiverifikasi(t *testing.T) {
 			Value:    condensed.Value,
 		},
 	); err != nil {
-		t.Fatalf("verifikasi distinguished v2 gagal: %v", err)
+		t.Fatalf("v2 distinguished verification failed: %v", err)
 	}
 }
 
@@ -326,14 +326,14 @@ func TestUpdateServiceV2MenulisLewatPohonYangSama(t *testing.T) {
 
 	tree, err := transparency.NewTree(config, store)
 	if err != nil {
-		t.Fatalf("bangun pohon: %v", err)
+		t.Fatalf("build tree: %v", err)
 	}
 	response, err := tree.Search(&tpb.TreeSearchRequest{SearchKey: searchKey, Consistency: &tpb.Consistency{}})
 	if err != nil {
-		t.Fatalf("search setelah update: %v", err)
+		t.Fatalf("search after update: %v", err)
 	}
 	if !bytes.Equal(response.Value.Value, nyxValueV2(1, 0x22)) {
-		t.Error("nilai yang ditulis lewat gRPC tidak terbaca")
+		t.Error("value written via gRPC cannot be read")
 	}
 }
 
@@ -342,7 +342,7 @@ func TestLoadConfigV2MenolakKunciYangSalah(t *testing.T) {
 	write := func(name, content string) string {
 		path := filepath.Join(dir, name)
 		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-			t.Fatalf("tulis config: %v", err)
+			t.Fatalf("write config: %v", err)
 		}
 		return path
 	}
@@ -359,29 +359,29 @@ func TestLoadConfigV2MenolakKunciYangSalah(t *testing.T) {
 	path := write("valid.yaml", valid(""))
 	config, parsed, err := loadConfig(path)
 	if err != nil {
-		t.Fatalf("config valid ditolak: %v", err)
+		t.Fatalf("valid config rejected: %v", err)
 	}
 	if config.Mode != transparency.ContactMonitoring {
-		t.Errorf("mode = %d, ingin ContactMonitoring", config.Mode)
+		t.Errorf("mode = %d, want ContactMonitoring", config.Mode)
 	}
 	if len(parsed.API.SigningKey) == 0 {
-		t.Error("config tidak terurai")
+		t.Error("config could not be parsed")
 	}
 
 	short := write("short.yaml", valid("  auditors:\n    aud: "+strings.Repeat("44", 32)+"\n"))
 	if _, _, err := loadConfig(short); err == nil {
-		t.Error("kunci auditor 32 byte seharusnya ditolak (v2 butuh 1952 byte)")
+		t.Error("32-byte auditor key should be rejected (v2 needs 1952 bytes)")
 	}
 
 	long := write("long.yaml", valid("  auditors:\n    aud: "+strings.Repeat("44", mldsa.MLDSA65PublicKeySize)+"\n"))
 	config, _, err = loadConfig(long)
 	if err != nil {
-		t.Fatalf("config auditor v2 ditolak: %v", err)
+		t.Fatalf("v2 auditor config rejected: %v", err)
 	}
 	if config.Mode != transparency.ThirdPartyAuditing {
-		t.Errorf("mode = %d, ingin ThirdPartyAuditing", config.Mode)
+		t.Errorf("mode = %d, want ThirdPartyAuditing", config.Mode)
 	}
 	if len(config.AuditorKeys) != 1 {
-		t.Errorf("jumlah auditor = %d, ingin 1", len(config.AuditorKeys))
+		t.Errorf("auditor count = %d, want 1", len(config.AuditorKeys))
 	}
 }

@@ -1,105 +1,147 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { test } from 'node:test';
-import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import path from 'node:path';
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import path from 'node:path'
 
 import {
   createConversationBodySchema,
-  missingDeliveryTokens,
-} from '../src/utils/conversationSchemas.js';
+  missingDeliveryTokens
+} from '../src/utils/conversationSchemas.js'
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const read = (p: string) => readFileSync(path.join(here, p), 'utf8');
+const here = path.dirname(fileURLToPath(import.meta.url))
+const read = (p: string) => readFileSync(path.join(here, p), 'utf8')
 
-const PEER = '11111111-1111-1111-1111-111111111111';
-const DELIVERY_TOKEN = 'A'.repeat(43);
-const ADMIN_HASH = 'a'.repeat(64);
+const PEER = '11111111-1111-1111-1111-111111111111'
+const DELIVERY_TOKEN = 'A'.repeat(43)
+const ADMIN_HASH = 'a'.repeat(64)
 
 const clientBody = {
   userIds: [PEER],
   isGroup: true,
   encryptedMetadata: null,
   deliveryTokens: { [PEER]: DELIVERY_TOKEN },
-  adminSecretHash: ADMIN_HASH,
-};
+  adminSecretHash: ADMIN_HASH
+}
 
-test('POST /conversations: adminSecretHash SELAMAT dari parse (regresi strip zod)', () => {
-  const parsed = createConversationBodySchema.parse(clientBody) as Record<string, unknown>;
-  assert.equal(parsed.adminSecretHash, ADMIN_HASH,
-    'adminSecretHash harus sampai ke handler — zod membuang key yang tidak terdaftar di skema');
-});
+test('POST /conversations: adminSecretHash SURVIVES parse (zod strip regression)', () => {
+  const parsed = createConversationBodySchema.parse(clientBody) as Record<string, unknown>
+  assert.equal(
+    parsed.adminSecretHash,
+    ADMIN_HASH,
+    'adminSecretHash must reach the handler — zod drops keys not in the schema'
+  )
+})
 
-test('POST /conversations: semua key yang dibaca handler terdaftar di skema', () => {
-  const parsed = createConversationBodySchema.parse(clientBody) as Record<string, unknown>;
-  for (const key of ['userIds', 'isGroup', 'encryptedMetadata', 'deliveryTokens', 'adminSecretHash']) {
-    assert.ok(key in parsed, `${key} hilang setelah parse (handler membacanya dari req.body)`);
+test('POST /conversations: every key read by the handler is in the schema', () => {
+  const parsed = createConversationBodySchema.parse(clientBody) as Record<string, unknown>
+  for (const key of [
+    'userIds',
+    'isGroup',
+    'encryptedMetadata',
+    'deliveryTokens',
+    'adminSecretHash'
+  ]) {
+    assert.ok(key in parsed, `${key} missing after parse (the handler reads it from req.body)`)
   }
-  assert.equal(parsed.encryptedMetadata, null, 'null (grup tanpa metadata awal) dipertahankan');
-});
+  assert.equal(parsed.encryptedMetadata, null, 'null (a group with no initial metadata) is kept')
+})
 
-test('POST /conversations: permintaan tanpa adminSecretHash tetap lolos skema', () => {
+test('POST /conversations: a request without adminSecretHash still passes the schema', () => {
   const parsed = createConversationBodySchema.parse({
     userIds: [PEER],
     isGroup: true,
-    encryptedMetadata: null,
-  }) as Record<string, unknown>;
-  assert.equal(parsed.adminSecretHash, undefined);
-  assert.equal(parsed.isGroup, true);
+    encryptedMetadata: null
+  }) as Record<string, unknown>
+  assert.equal(parsed.adminSecretHash, undefined)
+  assert.equal(parsed.isGroup, true)
 
-  const direct = createConversationBodySchema.parse({ userIds: [PEER] }) as Record<string, unknown>;
-  assert.deepEqual(direct.userIds, [PEER]);
-});
+  const direct = createConversationBodySchema.parse({ userIds: [PEER] }) as Record<string, unknown>
+  assert.deepEqual(direct.userIds, [PEER])
+})
 
-test('POST /conversations: key asing & payload tidak sah tetap ditolak/dibuang', () => {
+test('POST /conversations: foreign keys & invalid payloads are still rejected/dropped', () => {
   const parsed = createConversationBodySchema.parse({
     ...clientBody,
-    adminSecret: ADMIN_HASH,
-  }) as Record<string, unknown>;
-  assert.ok(!('adminSecret' in parsed), 'key tak dikenal dibuang (skema bukan passthrough)');
+    adminSecret: ADMIN_HASH
+  }) as Record<string, unknown>
+  assert.ok(
+    !('adminSecret' in parsed),
+    'unknown keys are dropped (the schema is not a passthrough)'
+  )
 
-  assert.throws(() => createConversationBodySchema.parse({ ...clientBody, userIds: [] }),
-    'userIds kosong ditolak');
-  assert.throws(() => createConversationBodySchema.parse({
-    ...clientBody,
-    deliveryTokens: { [PEER]: 'short' },
-  }), 'token undangan bukan 43-char base64url ditolak');
-  assert.throws(() => createConversationBodySchema.parse({
-    ...clientBody,
-    deliveryTokens: { [PEER]: 123 },
-  }), 'nilai token non-string ditolak');
+  assert.throws(
+    () => createConversationBodySchema.parse({ ...clientBody, userIds: [] }),
+    'empty userIds rejected'
+  )
+  assert.throws(
+    () =>
+      createConversationBodySchema.parse({
+        ...clientBody,
+        deliveryTokens: { [PEER]: 'short' }
+      }),
+    'an invite token that is not 43-char base64url is rejected'
+  )
+  assert.throws(
+    () =>
+      createConversationBodySchema.parse({
+        ...clientBody,
+        deliveryTokens: { [PEER]: 123 }
+      }),
+    'non-string token values rejected'
+  )
 
   // A 1 MB body must not become thousands of upserts or events.
-  assert.throws(() => createConversationBodySchema.parse({
-    ...clientBody,
-    userIds: Array.from({ length: 501 }, (_, i) => `user${i}`),
-  }), 'daftar userId melebihi 500 ditolak');
-  assert.throws(() => createConversationBodySchema.parse({
-    ...clientBody,
-    userIds: ['../../etc/passwd'],
-  }), 'bentuk userId divalidasi');
-});
+  assert.throws(
+    () =>
+      createConversationBodySchema.parse({
+        ...clientBody,
+        userIds: Array.from({ length: 501 }, (_, i) => `user${i}`)
+      }),
+    'userId list over 500 rejected'
+  )
+  assert.throws(
+    () =>
+      createConversationBodySchema.parse({
+        ...clientBody,
+        userIds: ['../../etc/passwd']
+      }),
+    'the userId shape is validated'
+  )
+})
 
-test('POST /conversations: user tanpa delivery token ditolak sebelum tulis/event', () => {
-  const all = ['creator', PEER];
-  assert.deepEqual(missingDeliveryTokens(all, { [PEER]: DELIVERY_TOKEN }), ['creator']);
-  assert.deepEqual(missingDeliveryTokens(all, { creator: DELIVERY_TOKEN, [PEER]: DELIVERY_TOKEN }), []);
+test('POST /conversations: a user without a delivery token is rejected before writes/events', () => {
+  const all = ['creator', PEER]
+  assert.deepEqual(missingDeliveryTokens(all, { [PEER]: DELIVERY_TOKEN }), ['creator'])
+  assert.deepEqual(
+    missingDeliveryTokens(all, { creator: DELIVERY_TOKEN, [PEER]: DELIVERY_TOKEN }),
+    []
+  )
   assert.deepEqual(
     missingDeliveryTokens([PEER, PEER], undefined),
     [PEER],
-    'daftar userId didedupe supaya satu user tidak ditulis dua kali',
-  );
-});
+    'userId list is deduped so one user is not written twice'
+  )
+})
 
-test('POST /conversations: route memakai skema bersama (wiring teruji)', () => {
-  const src = read('../src/routes/conversations.ts');
-  assert.match(src, /zodValidate\(\{\s*body:\s*createConversationBodySchema\s*\}\)/,
-    'route memakai createConversationBodySchema, bukan definisi inline');
-  assert.match(src, /req\.body\.adminSecretHash/,
-    'handler masih membaca adminSecretHash dari req.body (pasangan skema↔handler)');
-  assert.doesNotMatch(src, /const ConversationSchema = z\.object/,
-    'skema lokal non-passthrough tidak boleh kembali ke route');
-});
+test('POST /conversations: the route uses the shared schema (wiring tested)', () => {
+  const src = read('../src/routes/conversations.ts')
+  assert.match(
+    src,
+    /zodValidate\(\{\s*body:\s*createConversationBodySchema\s*\}\)/,
+    'the route uses createConversationBodySchema, not an inline definition'
+  )
+  assert.match(
+    src,
+    /req\.body\.adminSecretHash/,
+    'the handler still reads adminSecretHash from req.body (schema↔handler pair)'
+  )
+  assert.doesNotMatch(
+    src,
+    /const ConversationSchema = z\.object/,
+    'local non-passthrough schemas must not return to the route'
+  )
+})

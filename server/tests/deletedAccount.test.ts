@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { test } from 'node:test'
@@ -9,7 +9,7 @@ import {
   isUsernameTombstoned,
   lockUsername,
   usernameLockKey,
-  type DeletedAccountLookup,
+  type DeletedAccountLookup
 } from '../src/utils/deletedAccount.js'
 
 function fakeDb(row: { expiresAt: Date } | null): DeletedAccountLookup {
@@ -17,8 +17,8 @@ function fakeDb(row: { expiresAt: Date } | null): DeletedAccountLookup {
     deletedAccount: {
       async findUnique() {
         return row
-      },
-    },
+      }
+    }
   }
 }
 
@@ -39,10 +39,7 @@ test('no tombstone means the username is free', async () => {
 })
 
 test('the default 30-day retention is counted from a single instant', () => {
-  assert.equal(
-    deletedAccountExpiry(30, NOW).toISOString(),
-    '2027-01-08T00:00:00.000Z',
-  )
+  assert.equal(deletedAccountExpiry(30, NOW).toISOString(), '2027-01-08T00:00:00.000Z')
 })
 
 test('the lock key is namespaced by the username blind index', () => {
@@ -52,10 +49,10 @@ test('the lock key is namespaced by the username blind index', () => {
 test('taking the lock blocks until the transaction ends', async () => {
   const calls: Array<{ sql: string; values: unknown[] }> = []
   const db = {
-    async $queryRaw (strings: TemplateStringsArray, ...values: unknown[]) {
-      calls.push({ sql: strings.join("?"), values })
+    async $queryRaw(strings: TemplateStringsArray, ...values: unknown[]) {
+      calls.push({ sql: strings.join('?'), values })
       return []
-    },
+    }
   }
 
   await lockUsername(db, 'hash')

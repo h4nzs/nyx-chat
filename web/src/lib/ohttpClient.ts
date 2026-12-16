@@ -1,200 +1,203 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import {
   OHTTP_KEM_XWING,
   OHTTP_XWING_ACCEPT,
   decodeOhttpKeyConfigCollection,
-  isOhttpTargetAllowed,
-} from '@nyx/shared';
-import { authFetch, getClientInstallationId, getCsrfToken } from '@lib/api';
-import { clientVersionHeaders } from './clientVersion';
-import { evaluateOhttpConfigPin, OHTTP_CONFIG_PIN_KEY, OHTTP_HYBRID_PIN_KEY } from './ohttpPin';
+  isOhttpTargetAllowed
+} from '@nyx/shared'
+import { authFetch, getClientInstallationId, getCsrfToken } from '@lib/api'
+import { clientVersionHeaders } from './clientVersion'
+import { evaluateOhttpConfigPin, OHTTP_CONFIG_PIN_KEY, OHTTP_HYBRID_PIN_KEY } from './ohttpPin'
 
 export interface OhttpHttpResult {
-  status: number;
-  headers: [string, string][];
-  body: Uint8Array;
+  status: number
+  headers: [string, string][]
+  body: Uint8Array
 }
 
 export interface OhttpKeyMaterial {
-  configB64: string;
-  keyId: number;
+  configB64: string
+  keyId: number
 }
 
 interface WorkerSuccess {
-  id: number;
-  ok: true;
-  status: number;
-  headers: [string, string][];
-  bodyB64: string;
+  id: number
+  ok: true
+  status: number
+  headers: [string, string][]
+  bodyB64: string
 }
 
 interface WorkerFailure {
-  id: number;
-  ok: false;
-  error: string;
+  id: number
+  ok: false
+  error: string
 }
 
 interface OhttpTokenResponse {
-  token: string;
-  expiresInSeconds: number;
+  token: string
+  expiresInSeconds: number
 }
 
-const TOKEN_REFRESH_SKEW_MS = 20_000;
+const TOKEN_REFRESH_SKEW_MS = 20_000
 
 export function ohttpEnabled(): boolean {
-  return import.meta.env.VITE_OHTTP_ENABLED !== '0';
+  return import.meta.env.VITE_OHTTP_ENABLED !== '0'
 }
 
 function relayUrl(): string {
-  const configured = import.meta.env.VITE_OHTTP_RELAY_URL;
-  if (typeof configured === 'string' && configured.length > 0) return configured;
-  return `${window.location.origin}/api/ohttp/relay`;
+  const configured = import.meta.env.VITE_OHTTP_RELAY_URL
+  if (typeof configured === 'string' && configured.length > 0) return configured
+  return `${window.location.origin}/api/ohttp/relay`
 }
 
 function bytesToBase64(bytes: Uint8Array): string {
-  let binary = '';
-  const chunk = 0x8000;
+  let binary = ''
+  const chunk = 0x8000
   for (let i = 0; i < bytes.length; i += chunk) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk))
   }
-  return btoa(binary);
+  return btoa(binary)
 }
 
 function base64ToBytes(value: string): Uint8Array {
-  const binary = atob(value);
-  const out = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) out[i] = binary.charCodeAt(i);
-  return out;
+  const binary = atob(value)
+  const out = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i += 1) out[i] = binary.charCodeAt(i)
+  return out
 }
 
-let cachedConfig: OhttpKeyMaterial | null = null;
+let cachedConfig: OhttpKeyMaterial | null = null
 
 export async function loadOhttpConfig(): Promise<OhttpKeyMaterial> {
-  if (cachedConfig) return cachedConfig;
+  if (cachedConfig) return cachedConfig
   const response = await fetch('/api/ohttp/config', {
     credentials: 'include',
     headers: {
       ...clientVersionHeaders(),
-      accept: OHTTP_XWING_ACCEPT,
-    },
-  });
-  if (!response.ok) throw new Error(`OHTTP config: HTTP ${response.status}`);
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  const configs = decodeOhttpKeyConfigCollection(bytes);
-  const hybrid = configs.some((config) => config.kemId === OHTTP_KEM_XWING);
+      accept: OHTTP_XWING_ACCEPT
+    }
+  })
+  if (!response.ok) throw new Error(`OHTTP config: HTTP ${response.status}`)
+  const bytes = new Uint8Array(await response.arrayBuffer())
+  const configs = decodeOhttpKeyConfigCollection(bytes)
+  const hybrid = configs.some((config) => config.kemId === OHTTP_KEM_XWING)
   if (!hybrid && localStorage.getItem(OHTTP_HYBRID_PIN_KEY)) {
-    throw new Error('OHTTP_HYBRID_REMOVED');
+    throw new Error('OHTTP_HYBRID_REMOVED')
   }
-  const pinKey = hybrid ? OHTTP_HYBRID_PIN_KEY : OHTTP_CONFIG_PIN_KEY;
-  const decision = await evaluateOhttpConfigPin(configs, localStorage.getItem(pinKey));
-  if (decision.changed) localStorage.setItem(pinKey, decision.pinJson);
-  cachedConfig = { configB64: bytesToBase64(bytes), keyId: decision.keyId };
-  return cachedConfig;
+  const pinKey = hybrid ? OHTTP_HYBRID_PIN_KEY : OHTTP_CONFIG_PIN_KEY
+  const decision = await evaluateOhttpConfigPin(configs, localStorage.getItem(pinKey))
+  if (decision.changed) localStorage.setItem(pinKey, decision.pinJson)
+  cachedConfig = { configB64: bytesToBase64(bytes), keyId: decision.keyId }
+  return cachedConfig
 }
 
 export async function ohttpServerAvailable(): Promise<boolean> {
-  if (!ohttpEnabled()) return false;
-  await loadOhttpConfig();
-  return true;
+  if (!ohttpEnabled()) return false
+  await loadOhttpConfig()
+  return true
 }
 
-let cachedToken: { token: string; expiresAt: number } | null = null;
+let cachedToken: { token: string; expiresAt: number } | null = null
 
 export async function getOhttpToken(): Promise<string> {
   if (cachedToken && cachedToken.expiresAt - TOKEN_REFRESH_SKEW_MS > Date.now()) {
-    return cachedToken.token;
+    return cachedToken.token
   }
-  const issued = await authFetch<OhttpTokenResponse>('/api/auth/ohttp-token', { method: 'POST' });
+  const issued = await authFetch<OhttpTokenResponse>('/api/auth/ohttp-token', { method: 'POST' })
   if (!issued?.token || typeof issued.expiresInSeconds !== 'number') {
-    throw new Error('OHTTP_TOKEN_INVALID');
+    throw new Error('OHTTP_TOKEN_INVALID')
   }
   cachedToken = {
     token: issued.token,
-    expiresAt: Date.now() + issued.expiresInSeconds * 1000,
-  };
-  return cachedToken.token;
+    expiresAt: Date.now() + issued.expiresInSeconds * 1000
+  }
+  return cachedToken.token
 }
 
-let worker: Worker | null = null;
-let nextId = 1;
-const pending = new Map<number, { resolve: (value: OhttpHttpResult) => void; reject: (error: Error) => void }>();
+let worker: Worker | null = null
+let nextId = 1
+const pending = new Map<
+  number,
+  { resolve: (value: OhttpHttpResult) => void; reject: (error: Error) => void }
+>()
 
 function noteOhttpRoundTrip(): void {
   void import('./privacyEvidence')
     .then(({ recordPrivacyRoundTrip }) => recordPrivacyRoundTrip('ohttp'))
-    .catch(() => {});
+    .catch(() => {})
 }
 
 function ensureWorker(): Worker {
-  if (worker) return worker;
-  worker = new Worker(new URL('../workers/ohttp.worker.ts', import.meta.url), { type: 'module' });
+  if (worker) return worker
+  worker = new Worker(new URL('../workers/ohttp.worker.ts', import.meta.url), { type: 'module' })
   worker.onmessage = (event: MessageEvent<WorkerSuccess | WorkerFailure>) => {
-    const message = event.data;
-    const slot = pending.get(message.id);
-    if (!slot) return;
-    pending.delete(message.id);
+    const message = event.data
+    const slot = pending.get(message.id)
+    if (!slot) return
+    pending.delete(message.id)
     if (message.ok) {
-      noteOhttpRoundTrip();
+      noteOhttpRoundTrip()
       slot.resolve({
         status: message.status,
         headers: message.headers,
-        body: base64ToBytes(message.bodyB64),
-      });
+        body: base64ToBytes(message.bodyB64)
+      })
     } else {
-      slot.reject(new Error(message.error));
+      slot.reject(new Error(message.error))
     }
-  };
+  }
   worker.onerror = (event) => {
-    const error = new Error(event.message || 'OHTTP worker error');
-    for (const slot of pending.values()) slot.reject(error);
-    pending.clear();
-    worker = null;
-  };
-  return worker;
+    const error = new Error(event.message || 'OHTTP worker error')
+    for (const slot of pending.values()) slot.reject(error)
+    pending.clear()
+    worker = null
+  }
+  return worker
 }
 
 function ohttpTokenMode(): 'on' | 'off' {
-  return import.meta.env.VITE_OHTTP_TOKEN_MODE === 'off' ? 'off' : 'on';
+  return import.meta.env.VITE_OHTTP_TOKEN_MODE === 'off' ? 'off' : 'on'
 }
 
 export async function ohttpFetch(
   input: string,
   init: {
-    method?: string;
-    headers?: [string, string][];
-    body?: Uint8Array;
-    withToken?: boolean;
-    relayUrl?: string;
-  } = {},
+    method?: string
+    headers?: [string, string][]
+    body?: Uint8Array
+    withToken?: boolean
+    relayUrl?: string
+  } = {}
 ): Promise<OhttpHttpResult> {
-  if (!ohttpEnabled()) throw new Error('OHTTP_DISABLED');
-  const url = new URL(input, window.location.origin);
-  const method = (init.method ?? 'GET').toUpperCase();
-  if (url.origin !== window.location.origin) throw new Error('OHTTP_CROSS_ORIGIN');
-  if (!isOhttpTargetAllowed(method, url.pathname)) throw new Error('OHTTP_TARGET_NOT_ALLOWED');
+  if (!ohttpEnabled()) throw new Error('OHTTP_DISABLED')
+  const url = new URL(input, window.location.origin)
+  const method = (init.method ?? 'GET').toUpperCase()
+  if (url.origin !== window.location.origin) throw new Error('OHTTP_CROSS_ORIGIN')
+  if (!isOhttpTargetAllowed(method, url.pathname)) throw new Error('OHTTP_TARGET_NOT_ALLOWED')
 
-  const tokenMode = ohttpTokenMode();
-  const headers: [string, string][] = [...(init.headers ?? [])];
-  let csrfToken: string | undefined;
-  let installationId: string | undefined;
+  const tokenMode = ohttpTokenMode()
+  const headers: [string, string][] = [...(init.headers ?? [])]
+  let csrfToken: string | undefined
+  let installationId: string | undefined
 
   if (tokenMode === 'off') {
     for (let i = headers.length - 1; i >= 0; i -= 1) {
-      const header = headers[i];
-      if (header && header[0].toLowerCase() === 'authorization') headers.splice(i, 1);
+      const header = headers[i]
+      if (header && header[0].toLowerCase() === 'authorization') headers.splice(i, 1)
     }
-    [csrfToken, installationId] = await Promise.all([getCsrfToken(), getClientInstallationId()]);
+    ;[csrfToken, installationId] = await Promise.all([getCsrfToken(), getClientInstallationId()])
   } else if (
     init.withToken !== false &&
     !headers.some(([name]) => name.toLowerCase() === 'authorization')
   ) {
-    headers.push(['authorization', `Bearer ${await getOhttpToken()}`]);
+    headers.push(['authorization', `Bearer ${await getOhttpToken()}`])
   }
 
-  const config = await loadOhttpConfig();
-  const id = nextId++;
+  const config = await loadOhttpConfig()
+  const id = nextId++
   const request = {
     id,
     configB64: config.configB64,
@@ -205,28 +208,28 @@ export async function ohttpFetch(
     headers,
     bodyB64: init.body ? bytesToBase64(init.body) : undefined,
     csrfToken,
-    installationId,
-  };
+    installationId
+  }
 
   return new Promise<OhttpHttpResult>((resolve, reject) => {
-    pending.set(id, { resolve, reject });
-    ensureWorker().postMessage(request);
-  });
+    pending.set(id, { resolve, reject })
+    ensureWorker().postMessage(request)
+  })
 }
 
 export async function ohttpJson<T>(input: string): Promise<T> {
-  const result = await ohttpFetch(input);
+  const result = await ohttpFetch(input)
   if (result.status < 200 || result.status >= 300) {
-    throw new Error(`OHTTP_HTTP_${result.status}`);
+    throw new Error(`OHTTP_HTTP_${result.status}`)
   }
-  return JSON.parse(new TextDecoder().decode(result.body)) as T;
+  return JSON.parse(new TextDecoder().decode(result.body)) as T
 }
 
 export function _resetOhttpClientForTests(): void {
-  cachedConfig = null;
-  cachedToken = null;
-  worker?.terminate();
-  worker = null;
-  pending.clear();
-  nextId = 1;
+  cachedConfig = null
+  cachedToken = null
+  worker?.terminate()
+  worker = null
+  pending.clear()
+  nextId = 1
 }

@@ -17,7 +17,7 @@
 # exists in alerts.yml for that case).
 
 [Unit]
-Description=NYX Prometheus pusat (remote-write receiver dari agent tiap host)
+Description=NYX central Prometheus (remote-write receiver from each host agent)
 Documentation=file:///etc/prometheus/central.yml
 Documentation=file:///root/nyx-app/docs/10-deployment-ops.md
 After=network-online.target
@@ -33,7 +33,7 @@ ExecStart=/usr/bin/prometheus \
   --web.listen-address=127.0.0.1:9090 \
   --storage.tsdb.retention.time=15d \
   --storage.tsdb.retention.size=2GB
-# SIGHUP = reload config + rules tanpa memutus seri (systemctl reload).
+# SIGHUP = reload config + rules without dropping the series (systemctl reload).
 ExecReload=/bin/kill -HUP $MAINPID
 Restart=always
 RestartSec=10

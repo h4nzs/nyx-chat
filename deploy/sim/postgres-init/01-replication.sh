@@ -4,7 +4,7 @@
 # production uses Patroni + WireGuard replication, not this sim role.
 set -eu
 
-: "${DB_REPLICATION_PASSWORD:?DB_REPLICATION_PASSWORD wajib}"
+: "${DB_REPLICATION_PASSWORD:?DB_REPLICATION_PASSWORD required}"
 
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<SQL
 DO \$\$

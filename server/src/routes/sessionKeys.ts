@@ -1,9 +1,15 @@
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { Router } from 'express'
 import { prisma } from '../lib/prisma.js'
 import { requireAuth } from '../middleware/auth.js'
 import { ApiError } from '../utils/errors.js'
 import { relaySessionKeys } from '../utils/sessionKeys.js'
-import { authorizeSessionKeyRelay, type SessionKeyRelayGuardDb } from '../utils/sessionKeyRelayGuard.js'
+import {
+  authorizeSessionKeyRelay,
+  type SessionKeyRelayGuardDb
+} from '../utils/sessionKeyRelayGuard.js'
 
 const router: Router = Router()
 router.use(requireAuth)
@@ -27,10 +33,12 @@ router.get('/:conversationId/devices/:deviceId', async (req, res, next) => {
       orderBy: { createdAt: 'asc' }
     })
 
-    const formattedKeys = sessionKeys.map(sk => ({
+    const formattedKeys = sessionKeys.map((sk) => ({
       sessionId: sk.sessionId,
       encryptedKey: Buffer.from(sk.encryptedKey).toString('base64url'),
-      initiatorCiphertexts: sk.initiatorCiphertexts ? Buffer.from(sk.initiatorCiphertexts).toString('base64url') : null
+      initiatorCiphertexts: sk.initiatorCiphertexts
+        ? Buffer.from(sk.initiatorCiphertexts).toString('base64url')
+        : null
     }))
 
     res.json(formattedKeys)
@@ -43,7 +51,7 @@ router.post('/:conversationId/ratchet', async (req, res, next) => {
   try {
     if (!req.user) throw new ApiError(401, 'Authentication required.')
     const { conversationId } = req.params
-    const { sessionId, keys } = req.body as { sessionId: unknown, keys: unknown }
+    const { sessionId, keys } = req.body as { sessionId: unknown; keys: unknown }
 
     const conversation = await prisma.conversation.findUnique({
       where: { id: conversationId },
@@ -54,10 +62,12 @@ router.post('/:conversationId/ratchet', async (req, res, next) => {
       throw new ApiError(404, 'Conversation not found')
     }
 
-    const decision = await authorizeSessionKeyRelay(
-      prisma as unknown as SessionKeyRelayGuardDb,
-      { conversationId, callerId: req.user.id, sessionId, keys },
-    )
+    const decision = await authorizeSessionKeyRelay(prisma as unknown as SessionKeyRelayGuardDb, {
+      conversationId,
+      callerId: req.user.id,
+      sessionId,
+      keys
+    })
     if (!decision.ok) {
       throw new ApiError(decision.status, decision.error)
     }

@@ -7,7 +7,7 @@
 #
 # Loopback ONLY: no metric port may be exposed.
 [Unit]
-Description=NYX node_exporter (metrik host loopback :9100)
+Description=NYX node_exporter (host metrics, loopback :9100)
 Documentation=file://@NYX_REPO@/deploy/selfhost/README.md
 StartLimitIntervalSec=0
 

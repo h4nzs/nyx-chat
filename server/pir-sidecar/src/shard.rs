@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // The sidecar cannot verify the manifest signature (the client does), but it must
@@ -53,7 +53,7 @@ impl Shard {
         let expected = db_root(&slots, file.manifest.record_bytes as usize);
         if expected != file.manifest.db_root {
             bail!(
-                "PIR: dbRoot manifest {} tidak cocok dengan isi slot {}",
+                "PIR: manifest dbRoot {} does not match slot content {}",
                 file.manifest.db_root,
                 expected
             );
@@ -67,11 +67,11 @@ impl Shard {
 
     pub fn from_files(bin_path: &Path, manifest_path: &Path) -> Result<Self> {
         let slots = std::fs::read(bin_path)
-            .with_context(|| format!("gagal membaca slot {}", bin_path.display()))?;
+            .with_context(|| format!("failed to read slot {}", bin_path.display()))?;
         let raw = std::fs::read(manifest_path)
-            .with_context(|| format!("gagal membaca manifest {}", manifest_path.display()))?;
+            .with_context(|| format!("failed to read manifest {}", manifest_path.display()))?;
         let file: ShardFile = serde_json::from_slice(&raw)
-            .with_context(|| format!("manifest {} bukan JSON valid", manifest_path.display()))?;
+            .with_context(|| format!("manifest {} is not valid JSON", manifest_path.display()))?;
         Self::from_parts(file, slots)
     }
 
@@ -95,52 +95,52 @@ impl Shard {
 fn validate_manifest(manifest: &Manifest, slot_bytes: usize) -> Result<()> {
     if manifest.suite != crate::pir::SUITE {
         bail!(
-            "PIR: suite {} tidak didukung (harus {})",
+            "PIR: suite {} is not supported (must be {})",
             manifest.suite,
             crate::pir::SUITE
         );
     }
     if manifest.shard_count == 0 || manifest.shard >= manifest.shard_count {
         bail!(
-            "PIR: shard {} di luar shardCount {}",
+            "PIR: shard {} outside shardCount {}",
             manifest.shard,
             manifest.shard_count
         );
     }
     let slot_count = manifest.slot_count as usize;
     if slot_count < 4 || !slot_count.is_power_of_two() {
-        bail!("PIR: slotCount harus pangkat dua >= 4 (didapat {slot_count})");
+        bail!("PIR: slotCount must be a power of two >= 4 (got {slot_count})");
     }
     let record_bytes = manifest.record_bytes as usize;
     if !(MIN_RECORD_BYTES..=MAX_RECORD_BYTES).contains(&record_bytes) {
         bail!(
-            "PIR: recordBytes harus {MIN_RECORD_BYTES}..{MAX_RECORD_BYTES} (didapat {record_bytes})"
+            "PIR: recordBytes must be {MIN_RECORD_BYTES}..{MAX_RECORD_BYTES} (got {record_bytes})"
         );
     }
     if slot_bytes != slot_count * record_bytes {
         bail!(
-            "PIR: ukuran slot {slot_bytes} byte bukan slotCount*recordBytes ({} byte)",
+            "PIR: slot size {slot_bytes} bytes is not slotCount*recordBytes ({} bytes)",
             slot_count * record_bytes
         );
     }
     if manifest.entry_count as usize > slot_count / 2 {
         bail!(
-            "PIR: entryCount {} melebihi kapasitas 50% ({})",
+            "PIR: entryCount {} exceeds 50% capacity ({})",
             manifest.entry_count,
             slot_count / 2
         );
     }
     if manifest.epoch == 0 {
-        bail!("PIR: epoch harus > 0");
+        bail!("PIR: epoch must be > 0");
     }
     if !is_hex64(&manifest.db_root) {
-        bail!("PIR: dbRoot harus 32 byte hex huruf kecil");
+        bail!("PIR: dbRoot must be 32 bytes of lowercase hex");
     }
     if !is_hex64(&manifest.key_id) {
-        bail!("PIR: keyId harus 32 byte hex huruf kecil");
+        bail!("PIR: keyId must be 32 bytes of lowercase hex");
     }
     if manifest.operator.is_empty() || manifest.operator.len() > 64 {
-        bail!("PIR: operator harus 1..64 karakter");
+        bail!("PIR: operator must be 1..64 characters");
     }
     Ok(())
 }
@@ -265,7 +265,7 @@ impl ShardSet {
     pub fn answer(&self, shard: u32, share: &[u8]) -> Result<Vec<u8>> {
         let shard = self
             .get(shard)
-            .with_context(|| format!("PIR_SHARD_UNKNOWN: shard {shard} belum dimuat"))?;
+            .with_context(|| format!("PIR_SHARD_UNKNOWN: shard {shard} is not loaded"))?;
         shard.answer(share)
     }
 }
@@ -368,7 +368,7 @@ mod tests {
                     slots_fixture(64, 256)
                 )
                 .is_err(),
-                "manifest cacat seharusnya ditolak"
+                "a defective manifest must be rejected"
             );
         }
     }
@@ -403,11 +403,11 @@ mod tests {
     #[test]
     fn install_is_monotonic_per_shard_and_shard_count_is_global() {
         let set = ShardSet::new();
-        set.install(shard_fixture()).expect("install pertama");
+        set.install(shard_fixture()).expect("first install");
         assert_eq!(set.installed(), 1);
         assert_eq!(set.epoch(), 1);
 
-        set.install(shard_fixture()).expect("install ulang");
+        set.install(shard_fixture()).expect("reinstall");
 
         let same_slots = slots_fixture(64, 256);
         let base = manifest_for(64, 256, &same_slots);

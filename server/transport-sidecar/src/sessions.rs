@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 use dashmap::DashMap;
@@ -127,7 +127,7 @@ mod tests {
 
         assert_eq!(kicked, vec![("u1:a:1".to_string(), "conn-a")]);
         assert_eq!(table.len(), 1);
-        assert!(table.remove("u1:a:1").is_none(), "sesi lama sudah diputus");
+        assert!(table.remove("u1:a:1").is_none(), "old session already dropped");
         assert_eq!(table.remove("u1:b:2"), Some("conn-b"));
         assert!(table.is_empty());
     }
@@ -165,7 +165,7 @@ mod tests {
                 .matching_users(&["u1".to_string(), "u10".to_string()], None)
                 .len(),
             2,
-            "satu iterasi tetap menemukan kedua user"
+            "a single iteration still finds both users"
         );
     }
 
@@ -198,12 +198,12 @@ mod tests {
             assert_eq!(
                 table.len(),
                 1,
-                "putaran {round}: harus tepat satu sesi tersisa"
+                "round {round}: exactly one session must remain"
             );
             assert_eq!(
                 kicked,
                 THREADS - 1,
-                "putaran {round}: setiap AUTH setelah yang pertama harus memutus tepat satu sesi"
+                "round {round}: every AUTH after the first must drop exactly one session"
             );
         }
     }

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import { createHmac } from 'node:crypto'
 
@@ -16,8 +16,8 @@ export const BACKUP_MIN_URL_TTL = 30
 export const BACKUP_MAX_URL_TTL = 900
 
 export function deriveBackupObjectKey(secret: string, userId: string): string {
-  if (!secret) throw new Error('Rahasia kunci backup kosong (BACKUP_KEY_SECRET/JWT_SECRET)')
-  if (!userId) throw new Error('userId kosong')
+  if (!secret) throw new Error('Backup key secret is empty (BACKUP_KEY_SECRET/JWT_SECRET)')
+  if (!userId) throw new Error('userId is empty')
   const digest = createHmac('sha256', secret).update(`${BACKUP_KEY_LABEL}${userId}`).digest('hex')
   return `${BACKUP_OBJECT_PREFIX}${digest}.${BACKUP_FILE_EXTENSION}`
 }
@@ -36,10 +36,7 @@ export type BackupPresignDecision =
   | { ok: true; size: number; urlTtl: number }
   | { ok: false; status: number; error: string }
 
-export function validateBackupUpload(
-  rawSize: unknown,
-  rawTtl: unknown
-): BackupPresignDecision {
+export function validateBackupUpload(rawSize: unknown, rawTtl: unknown): BackupPresignDecision {
   const size = typeof rawSize === 'number' ? rawSize : Number.parseInt(String(rawSize ?? ''), 10)
   if (!Number.isFinite(size) || size <= 0) {
     return { ok: false, status: 400, error: 'Missing or invalid backup size' }

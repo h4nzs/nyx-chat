@@ -1,53 +1,53 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 type Row = {
-  id: string;
-  conversationId: string;
-  content: string | null;
-  createdAt?: string | null;
-  createdAtSealed?: string | null;
-  orderBucketMs?: number | null;
-  isDeletedLocal?: boolean | string;
-  isViewOnce?: boolean | string;
-  senderId?: string;
-};
+  id: string
+  conversationId: string
+  content: string | null
+  createdAt?: string | null
+  createdAtSealed?: string | null
+  orderBucketMs?: number | null
+  isDeletedLocal?: boolean | string
+  isViewOnce?: boolean | string
+  senderId?: string
+}
 
-const rows = new Map<string, Row>();
-const decryptCalls: string[] = [];
+const rows = new Map<string, Row>()
+const decryptCalls: string[] = []
 
 vi.mock('@lib/shadowVaultDb', () => ({
   shadowVault: {
     messages: {
       where: () => ({
         equals: (conversationId: string) => ({
-          toArray: async () => [...rows.values()].filter((r) => r.conversationId === conversationId),
-        }),
+          toArray: async () => [...rows.values()].filter((r) => r.conversationId === conversationId)
+        })
       }),
-      bulkGet: async (ids: string[]) => ids.map((id) => rows.get(id)),
-    },
+      bulkGet: async (ids: string[]) => ids.map((id) => rows.get(id))
+    }
   },
   decryptVaultText: vi.fn(async (encrypted: string) => {
-    decryptCalls.push(encrypted);
-    return encrypted.startsWith('PLAIN:') ? encrypted.slice(6) : null;
-  }),
-}));
+    decryptCalls.push(encrypted)
+    return encrypted.startsWith('PLAIN:') ? encrypted.slice(6) : null
+  })
+}))
 
 vi.mock('@lib/storage/sqliteMessages', async () => {
-  const { memoryMessageModule } = await import('../../lib/__tests__/helpers/memoryMessageModule');
-  return memoryMessageModule(rows as never);
-});
+  const { memoryMessageModule } = await import('../../lib/__tests__/helpers/memoryMessageModule')
+  return memoryMessageModule(rows as never)
+})
 
 vi.mock('@lib/sodiumInitializer', () => ({
   getSodium: vi.fn(async () => ({
     to_hex: () => 'token',
-    randombytes_buf: () => new Uint8Array(16),
-  })),
-}));
+    randombytes_buf: () => new Uint8Array(16)
+  }))
+}))
 
-const { useMessageSearchStore, resetSearchIndexForTests } = await import('../messageSearch');
+const { useMessageSearchStore, resetSearchIndexForTests } = await import('../messageSearch')
 
 const message = (id: string, text: string | null, extra: Partial<Row> = {}): Row => ({
   id,
@@ -55,94 +55,94 @@ const message = (id: string, text: string | null, extra: Partial<Row> = {}): Row
   content: text === null ? null : `PLAIN:${text}`,
   createdAt: '2026-09-01T10:00:00.000Z',
   orderBucketMs: 1791000000000,
-  ...extra,
-});
+  ...extra
+})
 
-const search = (query: string) => useMessageSearchStore.getState().searchMessages(query, 'c1');
+const search = (query: string) => useMessageSearchStore.getState().searchMessages(query, 'c1')
 
 beforeEach(() => {
-  rows.clear();
-  decryptCalls.length = 0;
-  resetSearchIndexForTests();
-  useMessageSearchStore.setState({ searchResults: [], searchQuery: '', currentSearchToken: null });
-});
+  rows.clear()
+  decryptCalls.length = 0
+  resetSearchIndexForTests()
+  useMessageSearchStore.setState({ searchResults: [], searchQuery: '', currentSearchToken: null })
+})
 
 describe('messageSearch + indeks in-memory', () => {
-  it('mengembalikan hasil yang sama seperti pencarian substring lama', async () => {
-    rows.set('m1', message('m1', 'Hello world from Alice'));
-    rows.set('m2', message('m2', 'unrelated'));
-    rows.set('m3', message('m3', 'WORLD traveler'));
+  it('returns the same results as the old substring search', async () => {
+    rows.set('m1', message('m1', 'Hello world from Alice'))
+    rows.set('m2', message('m2', 'unrelated'))
+    rows.set('m3', message('m3', 'WORLD traveler'))
 
-    await search('wor');
-    expect(useMessageSearchStore.getState().searchResults.map((m) => m.id)).toEqual(['m1', 'm3']);
+    await search('wor')
+    expect(useMessageSearchStore.getState().searchResults.map((m) => m.id)).toEqual(['m1', 'm3'])
 
-    await search('o wor');
-    expect(useMessageSearchStore.getState().searchResults.map((m) => m.id)).toEqual(['m1']);
+    await search('o wor')
+    expect(useMessageSearchStore.getState().searchResults.map((m) => m.id)).toEqual(['m1'])
 
-    await search('world');
-    expect(useMessageSearchStore.getState().searchResults.map((m) => m.id)).toEqual(['m1', 'm3']);
-  });
+    await search('world')
+    expect(useMessageSearchStore.getState().searchResults.map((m) => m.id)).toEqual(['m1', 'm3'])
+  })
 
-  it('tidak mendekripsi ulang baris yang tidak berubah pada pencarian berikutnya', async () => {
-    rows.set('m1', message('m1', 'rahasia proyek alpha'));
-    rows.set('m2', message('m2', 'rahasia proyek beta'));
+  it('does not re-decrypt unchanged rows on the next search', async () => {
+    rows.set('m1', message('m1', 'secret project alpha'))
+    rows.set('m2', message('m2', 'secret project beta'))
 
-    await search('alpha');
-    const afterFirst = decryptCalls.length;
-    expect(afterFirst).toBe(2);
+    await search('alpha')
+    const afterFirst = decryptCalls.length
+    expect(afterFirst).toBe(2)
 
-    await search('beta');
-    expect(decryptCalls.length - afterFirst).toBe(0);
+    await search('beta')
+    expect(decryptCalls.length - afterFirst).toBe(0)
 
-    await search('alpha');
-    expect(decryptCalls.length - afterFirst).toBe(0);
-  });
+    await search('alpha')
+    expect(decryptCalls.length - afterFirst).toBe(0)
+  })
 
-  it('mendekripsi HANYA baris baru setelah pesan ditambahkan', async () => {
-    rows.set('m1', message('m1', 'rahasia proyek alpha'));
-    await search('alpha');
-    const baseline = decryptCalls.length;
+  it('decrypts ONLY new rows after a message is added', async () => {
+    rows.set('m1', message('m1', 'secret project alpha'))
+    await search('alpha')
+    const baseline = decryptCalls.length
 
-    rows.set('m2', message('m2', 'rahasia proyek gamma'));
-    await search('gamma');
-    expect(decryptCalls.length - baseline).toBe(1);
-    expect(useMessageSearchStore.getState().searchResults.map((m) => m.id)).toEqual(['m2']);
-  });
+    rows.set('m2', message('m2', 'secret project gamma'))
+    await search('gamma')
+    expect(decryptCalls.length - baseline).toBe(1)
+    expect(useMessageSearchStore.getState().searchResults.map((m) => m.id)).toEqual(['m2'])
+  })
 
-  it('tombstone/unsend keluar dari hasil, termasuk yang diubah setelah terindeks', async () => {
-    rows.set('m1', message('m1', 'pesan terhapus'));
-    await search('terhapus');
-    expect(useMessageSearchStore.getState().searchResults.map((m) => m.id)).toEqual(['m1']);
+  it('tombstone/unsend leaves the results, including changes made after indexing', async () => {
+    rows.set('m1', message('m1', 'deleted message'))
+    await search('deleted')
+    expect(useMessageSearchStore.getState().searchResults.map((m) => m.id)).toEqual(['m1'])
 
-    rows.set('m1', message('m1', null, { isDeletedLocal: true }));
-    await search('terhapus');
-    expect(useMessageSearchStore.getState().searchResults).toEqual([]);
-  });
+    rows.set('m1', message('m1', null, { isDeletedLocal: true }))
+    await search('deleted')
+    expect(useMessageSearchStore.getState().searchResults).toEqual([])
+  })
 
-  it('pesan view-once tidak diindeks (sesuai perilaku lama)', async () => {
-    rows.set('m1', message('m1', 'sekali lihat', { isViewOnce: true }));
-    rows.set('m2', message('m2', 'sekali lihat juga'));
-    await search('sekali');
-    expect(useMessageSearchStore.getState().searchResults.map((m) => m.id)).toEqual(['m2']);
-  });
+  it('view-once messages are not indexed (as before)', async () => {
+    rows.set('m1', message('m1', 'view once', { isViewOnce: true }))
+    rows.set('m2', message('m2', 'view once too'))
+    await search('view')
+    expect(useMessageSearchStore.getState().searchResults.map((m) => m.id)).toEqual(['m2'])
+  })
 
-  it('query tanpa token (mis. tanda baca) jatuh ke pemindaian penuh seperti dulu', async () => {
-    rows.set('m1', message('m1', 'penting!!!'));
-    rows.set('m2', message('m2', 'biasa'));
-    await search('!!!');
-    expect(useMessageSearchStore.getState().searchResults.map((m) => m.id)).toEqual(['m1']);
-  });
+  it('a query with no tokens (e.g. punctuation) falls back to a full scan as before', async () => {
+    rows.set('m1', message('m1', 'important!!!'))
+    rows.set('m2', message('m2', 'plain'))
+    await search('!!!')
+    expect(useMessageSearchStore.getState().searchResults.map((m) => m.id)).toEqual(['m1'])
+  })
 
-  it('baris yang dihapus dari vault hilang dari indeks', async () => {
-    rows.set('m1', message('m1', 'akan dihapus'));
-    rows.set('m2', message('m2', 'tetap ada'));
-    await search('dihapus');
-    expect(useMessageSearchStore.getState().searchResults.map((m) => m.id)).toEqual(['m1']);
+  it('rows deleted from the vault disappear from the index', async () => {
+    rows.set('m1', message('m1', 'will be deleted'))
+    rows.set('m2', message('m2', 'still here'))
+    await search('deleted')
+    expect(useMessageSearchStore.getState().searchResults.map((m) => m.id)).toEqual(['m1'])
 
-    rows.delete('m1');
-    await search('dihapus');
-    expect(useMessageSearchStore.getState().searchResults).toEqual([]);
-    await search('tetap');
-    expect(useMessageSearchStore.getState().searchResults.map((m) => m.id)).toEqual(['m2']);
-  });
-});
+    rows.delete('m1')
+    await search('deleted')
+    expect(useMessageSearchStore.getState().searchResults).toEqual([])
+    await search('still')
+    expect(useMessageSearchStore.getState().searchResults.map((m) => m.id)).toEqual(['m2'])
+  })
+})

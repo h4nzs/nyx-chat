@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { describe, it, expect, vi } from 'vitest'
 import { unlockFromRecoveryPhrase } from '../biometricUnlockKeys'
 import type { RetrievedKeys } from '../crypto-worker-proxy'
@@ -13,12 +16,12 @@ function makeDeps(overrides: Record<string, unknown> = {}) {
     retrievePrivateKeys,
     setDecryptedKeys,
     randomPassword: () => 'test-session-pass',
-    ...overrides,
+    ...overrides
   }
 }
 
 describe('unlockFromRecoveryPhrase (biometric → RAM only)', () => {
-  it('mendekripsi bundle dari phrase lalu set kunci di RAM — TANPA menulis ke IndexedDB', async () => {
+  it('decrypts the bundle from the phrase then sets keys in RAM — WITHOUT writing to IndexedDB', async () => {
     const deps = makeDeps()
     const ok = await unlockFromRecoveryPhrase('phrase-words', deps)
 
@@ -32,7 +35,7 @@ describe('unlockFromRecoveryPhrase (biometric → RAM only)', () => {
     expect(depsKeys).not.toContain('saveDeviceAutoUnlockKey')
   })
 
-  it('dekripsi gagal → false, tanpa set kunci', async () => {
+  it('decryption fails → false, no keys set', async () => {
     const deps = makeDeps({ retrievePrivateKeys: vi.fn().mockResolvedValue({ success: false }) })
     const ok = await unlockFromRecoveryPhrase('phrase-words', deps)
     expect(ok).toBe(false)

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 package main
@@ -27,18 +27,18 @@ func TestVerifyCheckExpectations(t *testing.T) {
 		wantErr  bool
 	}{
 		{name: "cocok, root case-insensitive", size: 5, rootHex: root, wantSize: 5, wantRoot: strings.ToUpper(root)},
-		{name: "tanpa harapan = no-op", size: 5, rootHex: root},
-		{name: "ukuran berbeda", size: 6, rootHex: root, wantSize: 5, wantErr: true},
-		{name: "root berbeda", size: 5, rootHex: root, wantRoot: strings.Repeat("0", 64), wantErr: true},
+		{name: "no expectations = no-op", size: 5, rootHex: root},
+		{name: "different size", size: 6, rootHex: root, wantSize: 5, wantErr: true},
+		{name: "different root", size: 5, rootHex: root, wantRoot: strings.Repeat("0", 64), wantErr: true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			err := verifyCheckExpectations(tc.size, tc.rootHex, tc.wantSize, tc.wantRoot)
 			if tc.wantErr && err == nil {
-				t.Fatal("harus gagal, tetapi lolos")
+				t.Fatal("must fail, but passed")
 			}
 			if !tc.wantErr && err != nil {
-				t.Fatalf("tidak boleh gagal: %v", err)
+				t.Fatalf("must not fail: %v", err)
 			}
 		})
 	}
@@ -47,11 +47,11 @@ func TestVerifyCheckExpectations(t *testing.T) {
 func TestNewestAuditorHeadMasukKeManifes(t *testing.T) {
 	sigKey, err := mldsa.NewPrivateKey(mldsa.MLDSA65(), bytes.Repeat([]byte{0x01}, mldsa.PrivateKeySize))
 	if err != nil {
-		t.Fatalf("kunci log: %v", err)
+		t.Fatalf("log key: %v", err)
 	}
 	auditorKey, err := mldsa.NewPrivateKey(mldsa.MLDSA65(), bytes.Repeat([]byte{0x31}, mldsa.PrivateKeySize))
 	if err != nil {
-		t.Fatalf("kunci auditor: %v", err)
+		t.Fatalf("auditor key: %v", err)
 	}
 	cfg := &transparency.PrivateConfig{
 		Mode:         transparency.ThirdPartyAuditing,
@@ -62,11 +62,11 @@ func TestNewestAuditorHeadMasukKeManifes(t *testing.T) {
 	}
 	tree, err := transparency.NewTree(cfg, db.NewMemoryTransparencyStore())
 	if err != nil {
-		t.Fatalf("bangun pohon: %v", err)
+		t.Fatalf("build tree: %v", err)
 	}
 
 	if name, head := newestAuditorHead(tree); name != "" || head != nil {
-		t.Fatalf("head auditor sudah ada padahal belum ditandatangani: %q %v", name, head)
+		t.Fatalf("auditor head already present even though it is unsigned: %q %v", name, head)
 	}
 
 	if _, err := tree.UpdateSimple(&tpb.UpdateRequest{
@@ -75,12 +75,12 @@ func TestNewestAuditorHeadMasukKeManifes(t *testing.T) {
 		Consistency:          &tpb.Consistency{},
 		ReturnUpdateResponse: true,
 	}); err != nil {
-		t.Fatalf("tulis entri: %v", err)
+		t.Fatalf("write entry: %v", err)
 	}
 	logHead := tree.GetTransparencyTreeHead()
 	root, err := tree.GetLogTree().GetRoot(logHead.TreeSize)
 	if err != nil {
-		t.Fatalf("ambil root: %v", err)
+		t.Fatalf("get root: %v", err)
 	}
 	auditorHead, _, err := transparency.SignNewAuditorHead(auditorKey, cfg.Public(), logHead.TreeSize, root, "aud-drill")
 	if err != nil {
@@ -91,15 +91,15 @@ func TestNewestAuditorHeadMasukKeManifes(t *testing.T) {
 		Timestamp: auditorHead.Timestamp,
 		Signature: auditorHead.Signature,
 	}, "aud-drill"); err != nil {
-		t.Fatalf("pasang head auditor: %v", err)
+		t.Fatalf("install auditor head: %v", err)
 	}
 
 	name, head := newestAuditorHead(tree)
 	if name != "aud-drill" {
-		t.Errorf("nama auditor = %q, ingin aud-drill", name)
+		t.Errorf("auditor name = %q, want aud-drill", name)
 	}
 	if head == nil || head.TreeSize != logHead.TreeSize || head.Timestamp != auditorHead.Timestamp {
-		t.Fatalf("head auditor tidak sesuai: %+v (ingin treeSize=%d timestamp=%d)",
+		t.Fatalf("auditor head mismatch: %+v (want treeSize=%d timestamp=%d)",
 			head, logHead.TreeSize, auditorHead.Timestamp)
 	}
 }

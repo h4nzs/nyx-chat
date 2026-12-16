@@ -1,8 +1,8 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import test from 'node:test';
-import assert from 'node:assert/strict';
+import test from 'node:test'
+import assert from 'node:assert/strict'
 
 import {
   decodeHtmlEntities,
@@ -10,16 +10,16 @@ import {
   isPublicAddress,
   parseHtmlPreview,
   proxiedImageContentType,
-  resolveDns,
-} from '../src/utils/secureLinkPreview.js';
+  resolveDns
+} from '../src/utils/secureLinkPreview.js'
 
-test('isPublicAddress: alamat publik lolos', () => {
+test('isPublicAddress: public addresses pass', () => {
   for (const address of ['8.8.8.8', '1.1.1.1', '2606:4700:4700::1111', '::ffff:8.8.8.8']) {
-    assert.equal(isPublicAddress(address), true, address);
+    assert.equal(isPublicAddress(address), true, address)
   }
-});
+})
 
-test('isPublicAddress: alamat internal dan khusus ditolak', () => {
+test('isPublicAddress: internal and special addresses rejected', () => {
   const blocked = [
     '127.0.0.1',
     '10.0.0.1',
@@ -34,22 +34,22 @@ test('isPublicAddress: alamat internal dan khusus ditolak', () => {
     'fe80::1',
     '::ffff:127.0.0.1',
     '::ffff:10.0.0.1',
-    '2001:db8::1',
-  ];
+    '2001:db8::1'
+  ]
   for (const address of blocked) {
-    assert.equal(isPublicAddress(address), false, address);
+    assert.equal(isPublicAddress(address), false, address)
   }
-});
+})
 
-test('resolveDns: literal IPv4/IPv6 internal ditolak tanpa query DNS', async () => {
-  await assert.rejects(() => resolveDns('http://127.0.0.1/'));
-  await assert.rejects(() => resolveDns('http://[::1]/'));
-  await assert.rejects(() => resolveDns('http://[::ffff:127.0.0.1]/'));
-});
+test('resolveDns: internal IPv4/IPv6 literals rejected without a DNS query', async () => {
+  await assert.rejects(() => resolveDns('http://127.0.0.1/'))
+  await assert.rejects(() => resolveDns('http://[::1]/'))
+  await assert.rejects(() => resolveDns('http://[::ffff:127.0.0.1]/'))
+})
 
-test('resolveDns: literal IPv6 publik diterima (bracket URL dilepas)', async () => {
-  assert.equal(await resolveDns('http://[2606:4700:4700::1111]/'), '2606:4700:4700::1111');
-});
+test('resolveDns: public IPv6 literals accepted (URL brackets stripped)', async () => {
+  assert.equal(await resolveDns('http://[2606:4700:4700::1111]/'), '2606:4700:4700::1111')
+})
 
 test('parseHtmlPreview: og tags win, entities decoded, relative image resolved', () => {
   const html = `
@@ -60,48 +60,46 @@ test('parseHtmlPreview: og tags win, entities decoded, relative image resolved',
       <meta property="og:description" content="OG description">
       <meta property="og:site_name" content="Example">
       <meta property="og:image" content="/img/cover.png">
-    </head></html>`;
+    </head></html>`
 
-  const preview = parseHtmlPreview(html, 'https://example.com/post/1');
+  const preview = parseHtmlPreview(html, 'https://example.com/post/1')
 
-  assert.equal(preview.title, 'Hello "world"');
-  assert.equal(preview.description, 'OG description');
-  assert.equal(preview.siteName, 'Example');
-  assert.equal(preview.image, 'https://example.com/img/cover.png');
-  assert.equal(preview.url, 'https://example.com/post/1');
-});
+  assert.equal(preview.title, 'Hello "world"')
+  assert.equal(preview.description, 'OG description')
+  assert.equal(preview.siteName, 'Example')
+  assert.equal(preview.image, 'https://example.com/img/cover.png')
+  assert.equal(preview.url, 'https://example.com/post/1')
+})
 
 test('parseHtmlPreview: falls back to <title> and rejects non-http images', () => {
-  const html = '<html><head><title>  Plain\n title </title>' +
-    '<meta property="og:image" content="javascript:alert(1)"></head></html>';
+  const html =
+    '<html><head><title>  Plain\n title </title>' +
+    '<meta property="og:image" content="javascript:alert(1)"></head></html>'
 
-  const preview = parseHtmlPreview(html, 'https://example.com/');
+  const preview = parseHtmlPreview(html, 'https://example.com/')
 
-  assert.equal(preview.title, 'Plain title');
-  assert.equal(preview.image, null);
-  assert.equal(preview.description, '');
-  assert.equal(preview.siteName, '');
-});
+  assert.equal(preview.title, 'Plain title')
+  assert.equal(preview.image, null)
+  assert.equal(preview.description, '')
+  assert.equal(preview.siteName, '')
+})
 
 test('parseHtmlPreview: a page without a title yields an empty title for the caller to reject', () => {
-  const preview = parseHtmlPreview('<html><body>no metadata</body></html>', 'https://example.com/');
+  const preview = parseHtmlPreview('<html><body>no metadata</body></html>', 'https://example.com/')
 
-  assert.equal(preview.title, '');
-  assert.equal(preview.image, null);
-});
+  assert.equal(preview.title, '')
+  assert.equal(preview.image, null)
+})
 
 test('decodeHtmlEntities: named and numeric entities', () => {
-  assert.equal(
-    decodeHtmlEntities('a &amp; b &#39;c&#x27; &unknown;'),
-    "a & b 'c' &unknown;",
-  );
-});
+  assert.equal(decodeHtmlEntities('a &amp; b &#39;c&#x27; &unknown;'), "a & b 'c' &unknown;")
+})
 
 test('image proxy accepts raster types only and normalizes the header', () => {
-  assert.equal(proxiedImageContentType('image/png'), 'image/png');
-  assert.equal(proxiedImageContentType('IMAGE/JPEG; charset=binary'), 'image/jpeg');
-  assert.equal(proxiedImageContentType(' image/webp '), 'image/webp');
-  assert.equal(proxiedImageContentType('image/avif'), 'image/avif');
+  assert.equal(proxiedImageContentType('image/png'), 'image/png')
+  assert.equal(proxiedImageContentType('IMAGE/JPEG; charset=binary'), 'image/jpeg')
+  assert.equal(proxiedImageContentType(' image/webp '), 'image/webp')
+  assert.equal(proxiedImageContentType('image/avif'), 'image/avif')
 
   // Script-capable and non-image types must never be echoed back to the client.
   for (const rejected of [
@@ -113,15 +111,16 @@ test('image proxy accepts raster types only and normalizes the header', () => {
     'image/pngx',
     '',
     null,
-    undefined,
+    undefined
   ]) {
-    assert.equal(proxiedImageContentType(rejected as string | null | undefined), null, String(rejected));
+    assert.equal(
+      proxiedImageContentType(rejected as string | null | undefined),
+      null,
+      String(rejected)
+    )
   }
-});
+})
 
-test('fetchImagePinned: URL internal ditolak sebelum koneksi dibuka', async () => {
-  await assert.rejects(
-    () => fetchImagePinned('http://127.0.0.1:1/secret.png'),
-    /SSRF/
-  );
-});
+test('fetchImagePinned: internal URLs rejected before the connection opens', async () => {
+  await assert.rejects(() => fetchImagePinned('http://127.0.0.1:1/secret.png'), /SSRF/)
+})

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // The client mints the token; the server stores only HMAC(pepper, conversationId || commitment).
@@ -15,11 +15,11 @@ export const PP_COMMITMENT_BYTES = 32
 
 const B64URL_RE = /^[A-Za-z0-9_-]+$/
 
-function b64url (bytes: Uint8Array): string {
+function b64url(bytes: Uint8Array): string {
   return Buffer.from(bytes).toString('base64url')
 }
 
-function fromB64url (value: unknown, expectedBytes: number): Uint8Array | null {
+function fromB64url(value: unknown, expectedBytes: number): Uint8Array | null {
   if (typeof value !== 'string' || !B64URL_RE.test(value)) return null
   try {
     const bytes = new Uint8Array(Buffer.from(value, 'base64url'))
@@ -29,26 +29,26 @@ function fromB64url (value: unknown, expectedBytes: number): Uint8Array | null {
   }
 }
 
-export function ppCommitmentForToken (token: unknown): Uint8Array | null {
+export function ppCommitmentForToken(token: unknown): Uint8Array | null {
   const bytes = fromB64url(token, PP_TOKEN_BYTES)
   if (!bytes) return null
   return new Uint8Array(createHash('sha256').update(bytes).digest())
 }
 
-export function decodePpCommitment (commitment: unknown): Uint8Array | null {
+export function decodePpCommitment(commitment: unknown): Uint8Array | null {
   return fromB64url(commitment, PP_COMMITMENT_BYTES)
 }
 
-function ppTag (conversationId: string, commitment: Uint8Array): string {
+function ppTag(conversationId: string, commitment: Uint8Array): string {
   // The key binds the token to the conversation; no raw token ever persists.
   return pepperedIdentifier(`pp-token:${conversationId}:${b64url(commitment)}`)
 }
 
 export interface PpIssueRedis {
-  set (key: string, value: string, options: { EX: number; NX: true }): Promise<string | null>
+  set(key: string, value: string, options: { EX: number; NX: true }): Promise<string | null>
 }
 
-export async function ppIssueCommitments (
+export async function ppIssueCommitments(
   redis: PpIssueRedis,
   conversationId: string,
   commitments: readonly string[]
@@ -75,10 +75,10 @@ export async function ppIssueCommitments (
 export type PpRedeemResult = 'ok' | 'spent' | 'invalid'
 
 export interface PpRedeemRedis extends PpIssueRedis {
-  get (key: string): Promise<string | null>
+  get(key: string): Promise<string | null>
 }
 
-export async function ppRedeemToken (
+export async function ppRedeemToken(
   redis: PpRedeemRedis,
   conversationId: string,
   token: string
@@ -87,7 +87,7 @@ export async function ppRedeemToken (
   if (!commitment) return 'invalid'
 
   const tag = ppTag(conversationId, commitment)
-  if (!await redis.get(`pp:issued:${tag}`)) return 'invalid'
+  if (!(await redis.get(`pp:issued:${tag}`))) return 'invalid'
 
   const stored = await redis.set(`pp:spent:${tag}`, '1', { EX: PP_TOKEN_TTL_SEC, NX: true })
   return stored === 'OK' ? 'ok' : 'spent'

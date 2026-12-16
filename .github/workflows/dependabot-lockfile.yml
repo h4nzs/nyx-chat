@@ -5,50 +5,40 @@
 # `pnpm install --frozen-lockfile` with `ERR_PNPM_OUTDATED_LOCKFILE` (8 red jobs
 # from one file that is never written, not from a broken dependency).
 #
-# This workflow closes that gap in the repo instead of loosening CI: the lockfile is
-# regenerated (`--lockfile-only`: resolution only, no build script, node_modules
-# untouched) and committed to the Dependabot PR branch. The push uses a GitHub App
-# (`vars.APP_ID` + `secrets.APP_PRIVATE_KEY`) because a push with `GITHUB_TOKEN`
-# does NOT trigger the next workflow — CI must really re-run on the new lockfile.
+# Workflows triggered by Dependabot get a read-only GITHUB_TOKEN and no secrets, and
+# `pull_request_target` is blocked by default on public repositories (Dec 2026), so
+# this runs on a schedule instead: from the default branch it merges main into each
+# open Dependabot branch, regenerates the lockfile (`--lockfile-only`: no build
+# script, node_modules untouched), pushes the branch, and dispatches CI on it (a push
+# with GITHUB_TOKEN does not trigger `pull_request` workflows).
 # Idempotent: when the lockfile is already in sync there is no commit and no push.
 name: Dependabot lockfile
 
 on:
-  pull_request:
-    types: [opened, synchronize, reopened]
-    branches: [main]
+  schedule:
+    - cron: '15 */6 * * *'
+  workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
+  actions: write
+  pull-requests: read
 
 concurrency:
-  group: dependabot-lockfile-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  group: dependabot-lockfile
+  cancel-in-progress: false
 
 jobs:
   sync-lockfile:
-    # Only Dependabot PRs from this repo (not forks), and only when the GitHub App is
-    # available. Without the App this job must not pretend it fixed anything: the PR
-    # stays red with an honest lockfile message.
-    if: |
-      github.event.pull_request.user.login == 'dependabot[bot]' &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      vars.APP_ID != ''
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
-      - name: Mint token App (agar push memicu ulang CI)
-        id: app
-        uses: 'actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510' # ratchet:actions/create-github-app-token@v2
-        with:
-          app-id: '${{ vars.APP_ID }}'
-          private-key: '${{ secrets.APP_PRIVATE_KEY }}'
-          permission-contents: 'write'
-
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.pull_request.head.ref }}
-          token: ${{ steps.app.outputs.token }}
+          ref: main
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+          persist-credentials: true
 
       # The pnpm version follows `packageManager` in package.json (pnpm 11), so the
       # generated lockfile is identical to the one CI and the deploy use.
@@ -58,18 +48,29 @@ jobs:
           node-version: '24'
           cache: 'pnpm'
 
-      - name: Regenerasi lockfile workspace
-        run: pnpm install --lockfile-only --no-frozen-lockfile
-
-      - name: Commit & push bila lockfile berubah
+      - name: Sync lockfile on open Dependabot branches
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if git diff --quiet -- pnpm-lock.yaml; then
-            echo "pnpm-lock.yaml sudah sinkron dengan manifest — tidak ada yang perlu di-push."
-            exit 0
-          fi
           git config user.name 'nyx-lockfile-bot'
           git config user.email 'nyx-lockfile-bot@users.noreply.github.com'
-          git add pnpm-lock.yaml
-          git commit -m "chore(deps): sinkronkan pnpm-lock.yaml dengan manifest Dependabot"
-          git push
-          echo "Lockfile diperbarui; CI dijalankan ulang oleh push dari App."
+          for branch in $(gh pr list --state open --author 'app/dependabot' --limit 100 --json headRefName --jq '.[].headRefName'); do
+            echo "== $branch"
+            git fetch origin "$branch"
+            git checkout -B "$branch" "origin/$branch"
+            if ! git merge --no-edit origin/main; then
+              echo "merge failed for $branch; skipping"
+              git merge --abort 2>/dev/null || true
+              continue
+            fi
+            pnpm install --lockfile-only --no-frozen-lockfile
+            if git diff --quiet -- pnpm-lock.yaml; then
+              echo "$branch: pnpm-lock.yaml already in sync"
+              continue
+            fi
+            git add pnpm-lock.yaml
+            git commit -m "chore(deps): sync pnpm-lock.yaml with Dependabot manifests"
+            git push origin "HEAD:$branch"
+            gh workflow run ci.yml --ref "$branch"
+            echo "$branch: lockfile updated; CI dispatched"
+          done

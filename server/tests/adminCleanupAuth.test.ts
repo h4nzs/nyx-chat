@@ -1,118 +1,137 @@
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
 
-import test from 'node:test';
-import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import path from 'node:path';
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import path from 'node:path'
 
 import {
   authorizeAdminCleanup,
   parseAdminCleanupAllowlist,
   resolveAdminCleanupSecret,
-  adminCleanupConfigWarnings,
-} from '../src/utils/adminCleanupAuth.js';
+  adminCleanupConfigWarnings
+} from '../src/utils/adminCleanupAuth.js'
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const read = (p: string) => readFileSync(path.join(here, p), 'utf8');
+const here = path.dirname(fileURLToPath(import.meta.url))
+const read = (p: string) => readFileSync(path.join(here, p), 'utf8')
 
-test('parseAdminCleanupAllowlist: CSV di-trim, di-dedup, case-fold, entri kosong dibuang', () => {
-  assert.deepEqual(parseAdminCleanupAllowlist('10.0.0.1, 127.0.0.1 ,10.0.0.1,'), ['10.0.0.1', '127.0.0.1']);
-  assert.deepEqual(parseAdminCleanupAllowlist('2001:DB8::1'), ['2001:db8::1']);
-  assert.deepEqual(parseAdminCleanupAllowlist('   '), []);
-  assert.deepEqual(parseAdminCleanupAllowlist(undefined), []);
-  assert.deepEqual(parseAdminCleanupAllowlist(null), []);
-});
+test('parseAdminCleanupAllowlist: CSV trimmed, de-duplicated, case-folded, empty entries dropped', () => {
+  assert.deepEqual(parseAdminCleanupAllowlist('10.0.0.1, 127.0.0.1 ,10.0.0.1,'), [
+    '10.0.0.1',
+    '127.0.0.1'
+  ])
+  assert.deepEqual(parseAdminCleanupAllowlist('2001:DB8::1'), ['2001:db8::1'])
+  assert.deepEqual(parseAdminCleanupAllowlist('   '), [])
+  assert.deepEqual(parseAdminCleanupAllowlist(undefined), [])
+  assert.deepEqual(parseAdminCleanupAllowlist(null), [])
+})
 
-test('resolveAdminCleanupSecret: rahasia khusus menang, fallback dipakai bila kosong', () => {
+test('resolveAdminCleanupSecret: the dedicated secret wins, fallback is used when empty', () => {
   assert.deepEqual(
-    resolveAdminCleanupSecret({ cleanupSecret: 'khusus', chatSecret: 'umum' }),
-    { secret: 'khusus', dedicated: true }
-  );
-  assert.deepEqual(
-    resolveAdminCleanupSecret({ cleanupSecret: '   ', chatSecret: 'umum' }),
-    { secret: 'umum', dedicated: false }
-  );
-  assert.deepEqual(resolveAdminCleanupSecret({}), { secret: null, dedicated: false });
-});
+    resolveAdminCleanupSecret({ cleanupSecret: 'dedicated', chatSecret: 'shared' }),
+    { secret: 'dedicated', dedicated: true }
+  )
+  assert.deepEqual(resolveAdminCleanupSecret({ cleanupSecret: '   ', chatSecret: 'shared' }), {
+    secret: 'shared',
+    dedicated: false
+  })
+  assert.deepEqual(resolveAdminCleanupSecret({}), { secret: null, dedicated: false })
+})
 
-test('authorizeAdminCleanup: kunci benar (rahasia khusus) diterima', () => {
+test('authorizeAdminCleanup: correct key (dedicated secret) accepted', () => {
   const decision = authorizeAdminCleanup(
-    { providedKey: 'rahasia-panjang', clientIp: '127.0.0.1' },
-    { cleanupSecret: 'rahasia-panjang', chatSecret: 'lain' }
-  );
-  assert.equal(decision.ok, true);
-  assert.equal(decision.reason, 'ok');
-  assert.equal(decision.dedicatedSecret, true);
-});
+    { providedKey: 'long-secret', clientIp: '127.0.0.1' },
+    { cleanupSecret: 'long-secret', chatSecret: 'other' }
+  )
+  assert.equal(decision.ok, true)
+  assert.equal(decision.reason, 'ok')
+  assert.equal(decision.dedicatedSecret, true)
+})
 
-test('authorizeAdminCleanup: kunci benar (fallback CHAT_SECRET) tetap diterima', () => {
+test('authorizeAdminCleanup: correct key (CHAT_SECRET fallback) still accepted', () => {
   const decision = authorizeAdminCleanup(
     { providedKey: 'chat-secret' },
     { chatSecret: 'chat-secret' }
-  );
-  assert.equal(decision.ok, true);
-  assert.equal(decision.dedicatedSecret, false);
-});
+  )
+  assert.equal(decision.ok, true)
+  assert.equal(decision.dedicatedSecret, false)
+})
 
-test('authorizeAdminCleanup: TANPA rahasia apa pun → selalu tolak (fail-closed)', () => {
-  for (const providedKey of ['', 'apa-saja', undefined]) {
-    const decision = authorizeAdminCleanup({ providedKey }, {});
-    assert.equal(decision.ok, false);
-    assert.equal(decision.reason, 'secret-not-configured');
+test('authorizeAdminCleanup: WITHOUT any secret → always reject (fail-closed)', () => {
+  for (const providedKey of ['', 'any-value', undefined]) {
+    const decision = authorizeAdminCleanup({ providedKey }, {})
+    assert.equal(decision.ok, false)
+    assert.equal(decision.reason, 'secret-not-configured')
   }
-});
+})
 
-test('authorizeAdminCleanup: kunci salah / bukan string ditolak', () => {
+test('authorizeAdminCleanup: wrong key / non-string rejected', () => {
   assert.equal(
-    authorizeAdminCleanup({ providedKey: 'salah' }, { cleanupSecret: 'benar' }).reason,
+    authorizeAdminCleanup({ providedKey: 'wrong' }, { cleanupSecret: 'right' }).reason,
     'bad-key'
-  );
+  )
   assert.equal(
-    authorizeAdminCleanup({ providedKey: ['benar'] }, { cleanupSecret: 'benar' }).reason,
+    authorizeAdminCleanup({ providedKey: ['right'] }, { cleanupSecret: 'right' }).reason,
     'bad-key'
-  );
+  )
   assert.equal(
-    authorizeAdminCleanup({ providedKey: 'benar' }, { cleanupSecret: 'benar-panjang' }).reason,
+    authorizeAdminCleanup({ providedKey: 'right' }, { cleanupSecret: 'right-long' }).reason,
     'bad-key'
-  );
-});
+  )
+})
 
-test('authorizeAdminCleanup: allow-list IP ditolak walau kuncinya benar', () => {
-  const env = { cleanupSecret: 'k', ipAllowlist: '10.0.0.1, 192.168.1.5' };
-  assert.equal(authorizeAdminCleanup({ providedKey: 'k', clientIp: '10.0.0.1' }, env).ok, true);
+test('authorizeAdminCleanup: IP allow-list rejected even with the right key', () => {
+  const env = { cleanupSecret: 'k', ipAllowlist: '10.0.0.1, 192.168.1.5' }
+  assert.equal(authorizeAdminCleanup({ providedKey: 'k', clientIp: '10.0.0.1' }, env).ok, true)
   assert.equal(
     authorizeAdminCleanup({ providedKey: 'k', clientIp: '203.0.113.9' }, env).reason,
     'ip-not-allowed'
-  );
-  assert.equal(authorizeAdminCleanup({ providedKey: 'k' }, env).reason, 'ip-not-allowed');
+  )
+  assert.equal(authorizeAdminCleanup({ providedKey: 'k' }, env).reason, 'ip-not-allowed')
   assert.equal(
-    authorizeAdminCleanup({ providedKey: 'k', clientIp: '203.0.113.9' }, { cleanupSecret: 'k', ipAllowlist: '' }).ok,
+    authorizeAdminCleanup(
+      { providedKey: 'k', clientIp: '203.0.113.9' },
+      { cleanupSecret: 'k', ipAllowlist: '' }
+    ).ok,
     true
-  );
-});
+  )
+})
 
-test('adminCleanupConfigWarnings: menyebut risiko yang nyata, diam saat konfigurasi lengkap', () => {
+test('adminCleanupConfigWarnings: names real risks, silent when configuration is complete', () => {
   const complete = adminCleanupConfigWarnings({
-    cleanupSecret: 'khusus',
-    chatSecret: 'umum',
+    cleanupSecret: 'dedicated',
+    chatSecret: 'shared',
     ipAllowlist: '10.0.0.1',
-    nodeEnv: 'production',
-  });
-  assert.deepEqual(complete, []);
+    nodeEnv: 'production'
+  })
 
-  const fallback = adminCleanupConfigWarnings({ chatSecret: 'umum', nodeEnv: 'production' });
-  assert.equal(fallback.some((w) => w.includes('ADMIN_CLEANUP_SECRET tidak diset')), true);
-  assert.equal(fallback.some((w) => w.includes('ADMIN_CLEANUP_IP_ALLOWLIST kosong')), true);
+  assert.deepEqual(complete, [])
 
-  const noSecret = adminCleanupConfigWarnings({ nodeEnv: 'production' });
-  assert.equal(noSecret.length, 1);
-  assert.match(noSecret[0], /SELALU menolak/);
-});
+  const fallback = adminCleanupConfigWarnings({ chatSecret: 'shared', nodeEnv: 'production' })
+  assert.equal(
+    fallback.some((w) => w.includes('ADMIN_CLEANUP_SECRET is not set')),
+    true
+  )
+  assert.equal(
+    fallback.some((w) => w.includes('ADMIN_CLEANUP_IP_ALLOWLIST is empty')),
+    true
+  )
 
-test('R6: template env (root + server) mendokumentasikan kedua variabel pengaman', () => {
+  const noSecret = adminCleanupConfigWarnings({ nodeEnv: 'production' })
+  assert.equal(noSecret.length, 1)
+  assert.match(noSecret[0], /ALWAYS reject/)
+})
+
+test('R6: template env (root + server) document both safety variables', () => {
   for (const p of ['../.env.example', '../../.env.example']) {
-    const content = read(p);
-    assert.match(content, /^ADMIN_CLEANUP_SECRET=/m, `${p} harus memuat ADMIN_CLEANUP_SECRET`);
-    assert.match(content, /^ADMIN_CLEANUP_IP_ALLOWLIST=/m, `${p} harus memuat ADMIN_CLEANUP_IP_ALLOWLIST`);
+    const content = read(p)
+    assert.match(content, /^ADMIN_CLEANUP_SECRET=/m, `${p} must include ADMIN_CLEANUP_SECRET`)
+    assert.match(
+      content,
+      /^ADMIN_CLEANUP_IP_ALLOWLIST=/m,
+      `${p} must include ADMIN_CLEANUP_IP_ALLOWLIST`
+    )
   }
-});
+})

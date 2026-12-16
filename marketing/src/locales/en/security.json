@@ -111,9 +111,9 @@
   "tier": {
     "badge": "11 / TRUST TIER",
     "title": "Anti-spam without phone numbers.",
-    "p1": "New accounts start in <strong>Sandbox Mode</strong> with strict rate limits. To become <strong>VIP</strong>, prove you are human — with <strong>WebAuthn</strong> biometrics or a client-side <strong>BLAKE2b Proof-of-Work</strong> puzzle.",
+    "p1": "New accounts start in <strong>Sandbox Mode</strong> with strict rate limits. To become <strong>Verified</strong>, prove you are human — with <strong>WebAuthn</strong> biometrics or a client-side <strong>BLAKE2b Proof-of-Work</strong> puzzle.",
     "visual_sandbox": "Sandbox",
-    "visual_vip": "VIP",
+    "visual_vip": "Verified",
     "visual_webauthn": "WebAuthn · Biometric",
     "visual_pow": "BLAKE2b · Proof-of-Work"
   },

@@ -27,19 +27,19 @@ ok()   { printf '  \033[32mOK\033[0m   %s\n' "$1"; }
 bad()  { printf '  \033[31mGAGAL\033[0m %s\n' "$1"; FAILED=1; }
 hdr()  { printf '\n== %s ==\n' "$1"; }
 
-hdr "1. Manajer user hidup tanpa sesi login (linger)"
+hdr "1. User manager runs without a login session (linger)"
 if [ "$(loginctl show-user "$TARGET_USER" -p Linger --value 2>/dev/null)" = "yes" ]; then
-  ok "linger aktif untuk $TARGET_USER — unit user ikut menyala saat boot tanpa perlu login"
+  ok "linger enabled for $TARGET_USER — user units start at boot without a login"
 else
-  bad "linger TIDAK aktif → perbaiki: loginctl enable-linger $TARGET_USER"
+  bad "linger NOT active → fix: loginctl enable-linger $TARGET_USER"
 fi
 
 hdr "2. Unit system (prasyarat)"
 for u in $SYSTEM_UNITS; do
   if systemctl is-enabled "$u" >/dev/null 2>&1; then
-    systemctl is-active "$u" >/dev/null 2>&1 && ok "$u enabled + running" || bad "$u enabled tapi TIDAK running"
+    systemctl is-active "$u" >/dev/null 2>&1 && ok "$u enabled + running" || bad "$u enabled but NOT running"
   else
-    bad "$u tidak enabled"
+    bad "$u is not enabled"
   fi
 done
 
@@ -63,24 +63,24 @@ if [[ -f "$HOME/.config/nyx-backup/age.pub" ]]; then
   fi
 fi
 
-hdr "4. Port loopback hidup"
+hdr "4. Loopback ports are up"
 for p in $TCP_PORTS; do
   if ss -ltn 2>/dev/null | grep -q ":$p "; then
-    ok "tcp/$p mendengarkan"
+    ok "tcp/$p is listening"
   else
-    bad "tcp/$p TIDAK mendengarkan"
+    bad "tcp/$p NOT listening"
   fi
 done
 if ss -lun 2>/dev/null | grep -q ':33333 '; then
-  ok "udp/33333 (WebTransport sidecar) mendengarkan"
+  ok "udp/33333 (WebTransport sidecar) is listening"
 else
-  bad "udp/33333 TIDAK mendengarkan"
+  bad "udp/33333 NOT listening"
 fi
 
 hdr "5. Health endpoint"
-check_http() { # $1=nama $2=url
+check_http() { # $1=name $2=url
   code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "$2" 2>/dev/null)
-  [ "$code" = "200" ] && ok "$1 → 200" || bad "$1 → ${code:-tanpa respons} ($2)"
+  [ "$code" = "200" ] && ok "$1 → 200" || bad "$1 → ${code:-no response} ($2)"
 }
 check_http "nyx-api /health"        "http://127.0.0.1:4000/health"
 check_http "nginx :3000 (frontend)" "http://127.0.0.1:3000/"
@@ -90,14 +90,14 @@ check_http "pir-sidecar b /health"  "http://127.0.0.1:9471/health"
 check_http "prometheus /-/ready"    "http://127.0.0.1:9090/-/ready"
 check_http "grafana /api/health"    "http://127.0.0.1:3001/api/health"
 
-hdr "6. Eksporter metrik (NYX + host/Postgres/Valkey)"
+hdr "6. Metrics exporters (NYX + host/Postgres/Valkey)"
 for m in "9464 nyx-api" "9465 nyx-sidecar" "9468 nyx-kt-query-v2" "9469 nyx-kt-auditor-v2" "9100 node" "9187 postgres" "9121 redis"; do
   port=${m%% *}; name=${m##* }
   n=$(curl -s --max-time 5 "http://127.0.0.1:$port/metrics" 2>/dev/null | grep -c '^# TYPE')
-  [ "${n:-0}" -gt 0 ] && ok "$name: $n keluarga metrik" || bad "$name: exporter tidak menjawab"
+  [ "${n:-0}" -gt 0 ] && ok "$name: $n metric families" || bad "$name: exporter does not respond"
 done
 
-hdr "7. Prometheus men-scrape semua target"
+hdr "7. Prometheus scrapes all targets"
 down=$(curl -s --max-time 5 http://127.0.0.1:9090/api/v1/targets 2>/dev/null \
   | grep -o '"health":"[a-z]*"' | grep -c 'down' || true)
 up=$(curl -s --max-time 5 http://127.0.0.1:9090/api/v1/targets 2>/dev/null \
@@ -108,11 +108,11 @@ else
   bad "target Prometheus: $up up, $down down (curl http://127.0.0.1:9090/api/v1/targets)"
 fi
 
-hdr "8. Log KT v2 jalan lagi (auditor memberi putaran baru)"
+hdr "8. KT v2 log running again (auditor produces a new round)"
 rounds=$(curl -s --max-time 5 http://127.0.0.1:9469/metrics 2>/dev/null | awk -F' ' '/^nyx_kt_auditor_rounds_total/{sum+=$2} END{print sum+0}')
-tree=$(ss -ltn 2>/dev/null | grep -q ':8089 ' && echo ya || echo tidak)
-[ "$rounds" -gt 0 ] && ok "auditor v2: $rounds putaran sejak nyala" || bad "auditor v2 belum menyelesaikan putaran"
-[ "$tree" = "ya" ] && ok "log KT v2 (baca :8089) siap" || bad "log KT v2 (:8089) tidak mendengarkan"
+tree=$(ss -ltn 2>/dev/null | grep -q ':8089 ' && echo yes || echo no)
+[ "$rounds" -gt 0 ] && ok "auditor v2: $rounds rounds since start" || bad "auditor v2 has not completed a round yet"
+[ "$tree" = "ya" ] && ok "KT v2 log (read :8089) ready" || bad "KT v2 log (:8089) is not listening"
 
 hdr "9. Trust proxy relay OHTTP (audit N10-03)"
 # Selfhost: nginx and the relay share this host and nginx connects to
@@ -124,15 +124,15 @@ hdr "9. Trust proxy relay OHTTP (audit N10-03)"
 SELFHOST_STATE_DIR="${SELFHOST_DIR:-$HOME/nyx-selfhost}"
 RELAY_ENV="$SELFHOST_STATE_DIR/ohttp/relay.env"
 if [ ! -f "$RELAY_ENV" ]; then
-  ok "relay env belum ada ($RELAY_ENV) — OHTTP belum diaktifkan di mesin ini"
+  ok "relay env not present yet ($RELAY_ENV) — OHTTP is not enabled on this machine"
 else
   trust_raw=$(grep -E '^[[:space:]]*OHTTP_TRUSTED_PROXIES=' "$RELAY_ENV" 2>/dev/null \
     | tail -1 | sed 's/^[^=]*=//; s/[[:space:]"'"'"']//g' || true)
   if [ -z "$trust_raw" ]; then
-    ok "OHTTP_TRUSTED_PROXIES kosong (benar untuk selfhost: hop relay = loopback)"
+    ok "OHTTP_TRUSTED_PROXIES empty (correct for selfhost: relay hop = loopback)"
   elif printf '%s' "$trust_raw" | tr ',' '\n' \
       | grep -vqE '^(127\.0\.0\.1|::1|127\.0\.0\.0/8)$'; then
-    bad "OHTTP_TRUSTED_PROXIES=$trust_raw — selfhost tidak punya jaringan container; kosongkan (lihat deploy/selfhost/README.md)"
+    bad "OHTTP_TRUSTED_PROXIES=$trust_raw — selfhost has no container network; leave it empty (see deploy/selfhost/README.md)"
   else
     ok "OHTTP_TRUSTED_PROXIES=$trust_raw (loopback-only)"
   fi
@@ -140,28 +140,28 @@ fi
 
 SITE_CONF="$SELFHOST_STATE_DIR/nginx/nyx.conf"
 if [ ! -f "$SITE_CONF" ]; then
-  bad "site config tidak ada: $SITE_CONF (jalankan scripts/sync-selfhost.sh --apply)"
+  bad "site config is missing: $SITE_CONF (run scripts/sync-selfhost.sh --apply)"
 else
   # This line is what stops a client from picking its own tag/bucket through a header.
   cf_lines=$(grep -c 'proxy_set_header CF-Connecting-IP \$remote_addr;' "$SITE_CONF" 2>/dev/null || true)
   if [ "${cf_lines:-0}" -ge 4 ]; then
-    ok "nginx menimpa CF-Connecting-IP dengan \$remote_addr ($cf_lines blok)"
+    ok "nginx overwrites CF-Connecting-IP with \$remote_addr ($cf_lines blocks)"
   else
-    bad "nginx belum menimpa CF-Connecting-IP ($cf_lines/4 blok) — sync ulang config, tag klien bisa dikarang"
+    bad "nginx does not overwrite CF-Connecting-IP yet ($cf_lines/4 blocks) — re-sync the config, the client tag can be forged"
   fi
   if grep -qE '^[[:space:]]*set_real_ip_from 127\.0\.0\.1;' "$SITE_CONF"; then
-    ok "real_ip mempercayai cloudflared loopback (\$remote_addr = klien asli)"
+    ok "real_ip trusts cloudflared loopback (\$remote_addr = real client)"
   else
-    bad "set_real_ip_from 127.0.0.1 hilang — di belakang cloudflared \$remote_addr tetap loopback"
+    bad "set_real_ip_from 127.0.0.1 is missing — behind cloudflared \$remote_addr stays loopback"
   fi
 fi
 
 printf '\n%s\n' "------------------------------------------------------------------"
 if [ "$FAILED" -eq 0 ]; then
-  printf '\033[32mSEMUA LULUS\033[0m — seluruh layanan NYX menyala kembali setelah boot.\n'
+  printf '\033[32mALL PASSED\033[0m — all NYX services are back up after boot.\n'
 else
-  printf '\033[31mADA YANG GAGAL\033[0m — lihat baris bertanda GAGAL di atas, lalu:\n'
-  printf '  systemctl --user status <unit>   # atau: journalctl --user -u <unit> -n 50\n'
+  printf '\033[31mSOME CHECKS FAILED\033[0m — see the lines marked FAILED above, then:\n'
+  printf '  systemctl --user status <unit>   # or: journalctl --user -u <unit> -n 50\n'
 fi
 printf '%s\n' "------------------------------------------------------------------"
 exit "$FAILED"

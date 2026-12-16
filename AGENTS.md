@@ -14,6 +14,7 @@ NYX: zero-knowledge post-quantum messenger. pnpm monorepo: `web` (React 19 + Vit
 - Build `pnpm -r run build`; tests `pnpm -r --if-present run test` (server: `node:test` via `tsx`, files listed in `server/package.json` — jest is dead; web: vitest).
 - Typecheck `npx tsc --noEmit` per package. After installs run `npx prisma generate` in `server/` first, or server tsc misses `PrismaClient`.
 - **Lint = oxlint, the only linter** (`pnpm run lint`). ESLint is removed — do not re-add (`typescript-eslint` rejects TS 7). `error` rules are bug/security class and must stay 0; `no-unused-vars` is `error` too. A run must end with 0 warnings and 0 errors — never lower a rule level.
+- **Format = oxfmt** (`pnpm run format`; CI gate `pnpm run format:check`, config `.oxfmtrc.json`). Pinned to 0.79.x because 0.80+ requires AVX2 and SIGILLs on non-AVX2 hosts.
 - Suppression directives: `// oxlint-disable-next-line <rule>` on the exact line above the code. Find dead ones with `npx oxlint src --report-unused-disable-directives`.
 - **`STATUS.md` is the only status table** (version, `SERVER_CAPABILITIES`, privacy routes/switches), checked by `pnpm run check:status`. Change a capability/route and update it in the same commit; narrative docs point to it.
 - Coverage floors: `pnpm --filter nyx-web run test:coverage`, `pnpm --filter nyx-server run test:coverage`. Changed lines: `node scripts/check-changed-lines.mjs` (web only).

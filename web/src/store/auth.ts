@@ -1,93 +1,121 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
-import { createWithEqualityFn } from "zustand/traditional";
-import { buildBundleV2Message, MinimalUserSchema, mlDsaGetPublicKey, PQ_V2_DOMAINS } from '@nyx/shared';
-import { authFetch, api, ApiError } from "@lib/api";
+import { createWithEqualityFn } from 'zustand/traditional'
+import {
+  buildBundleV2Message,
+  MinimalUserSchema,
+  mlDsaGetPublicKey,
+  PQ_V2_DOMAINS
+} from '@nyx/shared'
+import { authFetch, api, ApiError } from '@lib/api'
 import {
   attestationErrorKey,
   createRegistrationAttestation,
   isAttestationRequiredError,
   isDeviceUnattestableError,
   type RegistrationAttestation
-} from "@lib/registerAttestation";
-import { disconnectSocket, connectSocket } from '@lib/transportClient';
-import { clearAuthCookies } from "@lib/tokenStorage";
-import { useModalStore } from "./modal";
-import { useConversationStore } from "./conversation";
-import { useMessageStore } from "./message";
-import toast from "react-hot-toast";
-import { getEncryptedKeys, saveEncryptedKeys, clearKeys, hasStoredKeys, getDeviceAutoUnlockKey, saveDeviceAutoUnlockKey, setDeviceAutoUnlockReady, setAutoUnlockIdentity, saveKtIdentifier, getKtIdentifier, clearKtIdentifier } from "@lib/keyStorage";
-import type { RetrievedKeys } from "@lib/crypto-worker-proxy";
-import { workerMlDsaSign } from "@lib/crypto-worker-proxy";
-import { getBrowserFingerprint } from "@utils/fingerprint";
-import { checkAndRefillOneTimePreKeys, resetOneTimePreKeys } from "@utils/crypto";
-import type {User} from '@nyx/shared';
-import { executeLocalWipe } from "@lib/nukeProtocol";
-import i18n from '../i18n';
-import { apiErrorTranslator, formatApiOrLocalError } from '@lib/apiErrorText';
+} from '@lib/registerAttestation'
+import { disconnectSocket, connectSocket } from '@lib/transportClient'
+import { clearAuthCookies } from '@lib/tokenStorage'
+import { useModalStore } from './modal'
+import { useConversationStore } from './conversation'
+import { useMessageStore } from './message'
+import toast from 'react-hot-toast'
+import {
+  getEncryptedKeys,
+  saveEncryptedKeys,
+  clearKeys,
+  hasStoredKeys,
+  getDeviceAutoUnlockKey,
+  saveDeviceAutoUnlockKey,
+  setDeviceAutoUnlockReady,
+  setAutoUnlockIdentity,
+  saveKtIdentifier,
+  getKtIdentifier,
+  clearKtIdentifier
+} from '@lib/keyStorage'
+import type { RetrievedKeys } from '@lib/crypto-worker-proxy'
+import { workerMlDsaSign } from '@lib/crypto-worker-proxy'
+import { getBrowserFingerprint } from '@utils/fingerprint'
+import { checkAndRefillOneTimePreKeys, resetOneTimePreKeys } from '@utils/crypto'
+import type { User } from '@nyx/shared'
+import { executeLocalWipe } from '@lib/nukeProtocol'
+import i18n from '../i18n'
+import { apiErrorTranslator, formatApiOrLocalError } from '@lib/apiErrorText'
 
 const apiErrorText = (error: unknown): string =>
   formatApiOrLocalError(
     error,
     apiErrorTranslator((key, opts) => i18n.t(key, opts as Record<string, unknown> | undefined)),
     i18n.t('errors:api_unknown')
-  );
-import { prefetchAppChunks } from '@lib/prefetch';
-import { isPushSupported } from '@lib/pushSupport';
+  )
+import { prefetchAppChunks } from '@lib/prefetch'
+import { isPushSupported } from '@lib/pushSupport'
 
 export const getDeviceName = () => {
-    const ua = navigator.userAgent;
-    let browser = "Web Browser";
-    let os = "Unknown OS";
-    
-    if (ua.includes("Firefox")) browser = "Firefox";
-    else if (ua.includes("Edg")) browser = "Edge";
-    else if (ua.includes("Chrome")) browser = "Chrome";
-    else if (ua.includes("Safari") && !ua.includes("Chrome")) browser = "Safari";
+  const ua = navigator.userAgent
+  let browser = 'Web Browser'
+  let os = 'Unknown OS'
 
-    if (ua.includes("Win")) os = "Windows";
-    else if (ua.includes("Mac")) os = "MacOS";
-    else if (ua.includes("Linux")) os = "Linux";
-    else if (ua.includes("Android")) os = "Android";
-    else if (ua.includes("like Mac")) os = "iOS";
+  if (ua.includes('Firefox')) browser = 'Firefox'
+  else if (ua.includes('Edg')) browser = 'Edge'
+  else if (ua.includes('Chrome')) browser = 'Chrome'
+  else if (ua.includes('Safari') && !ua.includes('Chrome')) browser = 'Safari'
 
-    return `${browser} on ${os}`;
-};
+  if (ua.includes('Win')) os = 'Windows'
+  else if (ua.includes('Mac')) os = 'MacOS'
+  else if (ua.includes('Linux')) os = 'Linux'
+  else if (ua.includes('Android')) os = 'Android'
+  else if (ua.includes('like Mac')) os = 'iOS'
 
-let isSettingUpKeys = false;
-let lastPrekeySetup = 0;
+  return `${browser} on ${os}`
+}
+
+let isSettingUpKeys = false
+let lastPrekeySetup = 0
 
 export async function setupAndUploadPreKeyBundle() {
-  if (isSettingUpKeys) return;
-  const now = Date.now();
-  if (now - lastPrekeySetup < 60000) return;
+  if (isSettingUpKeys) return
+  const now = Date.now()
+  if (now - lastPrekeySetup < 60000) return
 
-  isSettingUpKeys = true;
+  isSettingUpKeys = true
 
   try {
-    const { getSodiumLib } = await import('@utils/crypto');
-    
-    const { getPqEncryptionKeyPair, getPqSignedPreKeyPair, getSigningV2KeyPair } = useAuthStore.getState();
+    const { getSodiumLib } = await import('@utils/crypto')
 
-    const sodium = await getSodiumLib();
-    const { publicKey: pqIdentityKey } = await getPqEncryptionKeyPair();
-    const { publicKey: pqSignedPreKey } = await getPqSignedPreKeyPair();
+    const { getPqEncryptionKeyPair, getPqSignedPreKeyPair, getSigningV2KeyPair } =
+      useAuthStore.getState()
 
-    const pqIdentityKeyB64 = sodium.to_base64(pqIdentityKey, sodium.base64_variants.URLSAFE_NO_PADDING);
+    const sodium = await getSodiumLib()
+    const { publicKey: pqIdentityKey } = await getPqEncryptionKeyPair()
+    const { publicKey: pqSignedPreKey } = await getPqSignedPreKeyPair()
 
-    const signingV2Keys = await getSigningV2KeyPair();
-    if (!signingV2Keys) throw new Error('Kunci verifikasi ML-DSA perangkat tidak tersedia.');
-    const signingKeyV2B64 = sodium.to_base64(signingV2Keys.publicKey, sodium.base64_variants.URLSAFE_NO_PADDING);
+    const pqIdentityKeyB64 = sodium.to_base64(
+      pqIdentityKey,
+      sodium.base64_variants.URLSAFE_NO_PADDING
+    )
+
+    const signingV2Keys = await getSigningV2KeyPair()
+    if (!signingV2Keys) throw new Error('Device ML-DSA verification key is unavailable.')
+    const signingKeyV2B64 = sodium.to_base64(
+      signingV2Keys.publicKey,
+      sodium.base64_variants.URLSAFE_NO_PADDING
+    )
     const message = buildBundleV2Message({
       pqIdentityKey,
       pqSignedPreKey,
-      signingKeyV2: signingV2Keys.publicKey,
-    });
-    const signatureV2 = await workerMlDsaSign(message, signingV2Keys.secretKey, PQ_V2_DOMAINS.BUNDLE);
+      signingKeyV2: signingV2Keys.publicKey
+    })
+    const signatureV2 = await workerMlDsaSign(
+      message,
+      signingV2Keys.secretKey,
+      PQ_V2_DOMAINS.BUNDLE
+    )
 
-    const encryptedPrivateKeys = await getEncryptedKeys();
+    const encryptedPrivateKeys = await getEncryptedKeys()
 
-    const ktIdentifier = await getKtIdentifier();
+    const ktIdentifier = await getKtIdentifier()
 
     const bundle = {
       pqIdentityKey: pqIdentityKeyB64,
@@ -96,261 +124,269 @@ export async function setupAndUploadPreKeyBundle() {
       ...(ktIdentifier ? { usernameHash: ktIdentifier } : {}),
       ...(encryptedPrivateKeys ? { encryptedPrivateKeys } : {}),
       signedPreKey: {
-        pqKey: sodium.to_base64(pqSignedPreKey, sodium.base64_variants.URLSAFE_NO_PADDING),
-      },
-    };
-    await authFetch("/api/keys/prekey-bundle", {
-      method: "POST",
-      body: JSON.stringify(bundle),
-    });
+        pqKey: sodium.to_base64(pqSignedPreKey, sodium.base64_variants.URLSAFE_NO_PADDING)
+      }
+    }
+    await authFetch('/api/keys/prekey-bundle', {
+      method: 'POST',
+      body: JSON.stringify(bundle)
+    })
 
-    lastPrekeySetup = Date.now();
-    await checkAndRefillOneTimePreKeys();
-
+    lastPrekeySetup = Date.now()
+    await checkAndRefillOneTimePreKeys()
   } catch (e) {
-    console.error("Failed to set up and upload pre-key bundle:", e);
-    throw e;
+    console.error('Failed to set up and upload pre-key bundle:', e)
+    throw e
   } finally {
-    isSettingUpKeys = false;
+    isSettingUpKeys = false
   }
 }
 
-export type { User };
+export type { User }
 
 type State = {
-  user: User | null;
-  accessToken: string | null;
-  isLoading: boolean;
-  isBootstrapping: boolean;
-  isInitializingCrypto: boolean;
-  sendReadReceipts: boolean;
-  hasRestoredKeys: boolean;
-  isUnlocking: boolean;
-  blockedUserIds: string[];
+  user: User | null
+  accessToken: string | null
+  isLoading: boolean
+  isBootstrapping: boolean
+  isInitializingCrypto: boolean
+  sendReadReceipts: boolean
+  hasRestoredKeys: boolean
+  isUnlocking: boolean
+  blockedUserIds: string[]
   // Bumped on every login so a stale force_logout from an earlier session is ignored.
-  loginGeneration: number;
-};
-
-type RegisterResponse = {
-  phrase: string;
-  userId: string;
-};
-
-type Actions = {
-  bootstrap: (force?: boolean) => Promise<void>;
-  tryAutoUnlock: () => Promise<boolean>;
-  lockApp: () => void;
-  login: (usernameHash: string, password: string, restoredNotSynced?: boolean) => Promise<void>;
-  registerAndGeneratePhrase: (data: { 
-    encryptedProfile: string; 
-    usernameHash: string;
-    password: string; 
-    turnstileToken?: string; 
-  }) => Promise<RegisterResponse>;
-  
-  logout: () => Promise<void>;
-  emergencyLogout: () => Promise<void>;
-  getPqEncryptionKeyPair: () => Promise<{ publicKey: Uint8Array, privateKey: Uint8Array }>;
-  getPqSignedPreKeyPair: () => Promise<{ publicKey: Uint8Array, privateKey: Uint8Array }>;
-  getSigningV2KeyPair: () => Promise<{ publicKey: Uint8Array, secretKey: Uint8Array } | undefined>;
-  getMasterSeed: () => Promise<Uint8Array | undefined>;
-  getMasterSeedIfUnlocked: () => Promise<Uint8Array | undefined>;
-  setUser: (user: User) => void;
-  setAccessToken: (token: string | null) => void;
-  updateProfile: (data: { encryptedProfile: string }) => Promise<void>;
-  updateAvatar: (avatar: File) => Promise<{ url: string; key: string; type: string }>;
-  setReadReceipts: (value: boolean) => void;
-  setHasRestoredKeys: (hasKeys: boolean) => void;
-  blockUser: (userId: string) => Promise<void>;
-  unblockUser: (userId: string) => Promise<void>;
-  loadBlockedUsers: () => Promise<void>;
-  setDecryptedKeys: (keys: RetrievedKeys) => void;
-  silentRefresh: () => Promise<boolean>;
-};
-
-async function getReadyServiceWorker(timeoutMs = 1500): Promise<ServiceWorkerRegistration | null> {
-  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return null;
-  return Promise.race([
-    navigator.serviceWorker.ready,
-    new Promise<null>((resolve) => setTimeout(() => resolve(null), timeoutMs)),
-  ]);
+  loginGeneration: number
 }
 
-async function settleWithin<T>(promise: Promise<T>, label: string, ms = 5000): Promise<T | undefined> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
+type RegisterResponse = {
+  phrase: string
+  userId: string
+}
+
+type Actions = {
+  bootstrap: (force?: boolean) => Promise<void>
+  tryAutoUnlock: () => Promise<boolean>
+  lockApp: () => void
+  login: (usernameHash: string, password: string, restoredNotSynced?: boolean) => Promise<void>
+  registerAndGeneratePhrase: (data: {
+    encryptedProfile: string
+    usernameHash: string
+    password: string
+    turnstileToken?: string
+  }) => Promise<RegisterResponse>
+
+  logout: () => Promise<void>
+  emergencyLogout: () => Promise<void>
+  getPqEncryptionKeyPair: () => Promise<{ publicKey: Uint8Array; privateKey: Uint8Array }>
+  getPqSignedPreKeyPair: () => Promise<{ publicKey: Uint8Array; privateKey: Uint8Array }>
+  getSigningV2KeyPair: () => Promise<{ publicKey: Uint8Array; secretKey: Uint8Array } | undefined>
+  getMasterSeed: () => Promise<Uint8Array | undefined>
+  getMasterSeedIfUnlocked: () => Promise<Uint8Array | undefined>
+  setUser: (user: User) => void
+  setAccessToken: (token: string | null) => void
+  updateProfile: (data: { encryptedProfile: string }) => Promise<void>
+  updateAvatar: (avatar: File) => Promise<{ url: string; key: string; type: string }>
+  setReadReceipts: (value: boolean) => void
+  setHasRestoredKeys: (hasKeys: boolean) => void
+  blockUser: (userId: string) => Promise<void>
+  unblockUser: (userId: string) => Promise<void>
+  loadBlockedUsers: () => Promise<void>
+  setDecryptedKeys: (keys: RetrievedKeys) => void
+  silentRefresh: () => Promise<boolean>
+}
+
+async function getReadyServiceWorker(timeoutMs = 1500): Promise<ServiceWorkerRegistration | null> {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return null
+  return Promise.race([
+    navigator.serviceWorker.ready,
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), timeoutMs))
+  ])
+}
+
+async function settleWithin<T>(
+  promise: Promise<T>,
+  label: string,
+  ms = 5000
+): Promise<T | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined
   try {
     return await Promise.race([
       promise,
       new Promise<undefined>((resolve) => {
         timer = setTimeout(() => {
-          console.warn(`[logout] ${label} melewati ${ms} ms; dilanjutkan`);
-          resolve(undefined);
-        }, ms);
-      }),
-    ]);
+          console.warn(`[logout] ${label} exceeded ${ms} ms; continuing`)
+          resolve(undefined)
+        }, ms)
+      })
+    ])
   } catch (e) {
-    console.warn(`[logout] ${label} gagal:`, e);
-    return undefined;
+    console.warn(`[logout] ${label} failed:`, e)
+    return undefined
   } finally {
-    if (timer) clearTimeout(timer);
+    if (timer) clearTimeout(timer)
   }
 }
 
 function logoutMark(step: string): void {
-  if (import.meta.env.DEV) console.debug(`[logout] ${step}`);
+  if (import.meta.env.DEV) console.debug(`[logout] ${step}`)
 }
 
-let privateKeysCache: RetrievedKeys | null = null;
-type PqKeyPair = { publicKey: Uint8Array; privateKey: Uint8Array };
-let pqEncryptionKeyPairCache: { seed: Uint8Array; keyPair: PqKeyPair } | null = null;
-let pqSignedPreKeyPairCache: { seed: Uint8Array; keyPair: PqKeyPair } | null = null;
+let privateKeysCache: RetrievedKeys | null = null
+type PqKeyPair = { publicKey: Uint8Array; privateKey: Uint8Array }
+let pqEncryptionKeyPairCache: { seed: Uint8Array; keyPair: PqKeyPair } | null = null
+let pqSignedPreKeyPairCache: { seed: Uint8Array; keyPair: PqKeyPair } | null = null
 
 function clearPrivateKeyMaterial(): void {
-  privateKeysCache = null;
-  pqEncryptionKeyPairCache = null;
-  pqSignedPreKeyPairCache = null;
+  privateKeysCache = null
+  pqEncryptionKeyPairCache = null
+  pqSignedPreKeyPairCache = null
 }
 
-let refreshPromise: Promise<boolean> | null = null;
-let keysRetrievalPromise: Promise<RetrievedKeys> | null = null;
+let refreshPromise: Promise<boolean> | null = null
+let keysRetrievalPromise: Promise<RetrievedKeys> | null = null
 
 // Only 'auth' may log out: a network or 5xx failure must not revoke the token family.
-let lastRefreshFailureKind: 'auth' | 'transient' | null = null;
+let lastRefreshFailureKind: 'auth' | 'transient' | null = null
 
 export function getLastRefreshFailureKind(): 'auth' | 'transient' | null {
-  return lastRefreshFailureKind;
+  return lastRefreshFailureKind
 }
 
 export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => {
-  const savedUser = localStorage.getItem("user");
-  const savedReadReceipts = localStorage.getItem('sendReadReceipts');
-  
-  let initialUser: User | null = null;
+  const savedUser = localStorage.getItem('user')
+  const savedReadReceipts = localStorage.getItem('sendReadReceipts')
+
+  let initialUser: User | null = null
   if (savedUser) {
     try {
-        const parsedData = JSON.parse(savedUser);
-        const validated = MinimalUserSchema.safeParse(parsedData);
-        if (validated.success) {
-            initialUser = validated.data;
-        } else {
-            console.warn("[Zustand Persist] Corrupted user data in localStorage, dropping...");
-            localStorage.removeItem("user");
-        }
+      const parsedData = JSON.parse(savedUser)
+      const validated = MinimalUserSchema.safeParse(parsedData)
+      if (validated.success) {
+        initialUser = validated.data
+      } else {
+        console.warn('[Zustand Persist] Corrupted user data in localStorage, dropping...')
+        localStorage.removeItem('user')
+      }
     } catch {
-        console.warn("[Zustand Persist] Invalid JSON in localStorage, dropping...");
-        localStorage.removeItem("user");
+      console.warn('[Zustand Persist] Invalid JSON in localStorage, dropping...')
+      localStorage.removeItem('user')
     }
   }
 
   const retrieveAndCacheKeys = async (): Promise<RetrievedKeys> => {
     if (privateKeysCache) {
-        return privateKeysCache;
+      return privateKeysCache
     }
     if (keysRetrievalPromise) {
-        return keysRetrievalPromise;
+      return keysRetrievalPromise
     }
 
     keysRetrievalPromise = (async () => {
       try {
-        const { retrievePrivateKeys } = await import('@lib/crypto-worker-proxy');
+        const { retrievePrivateKeys } = await import('@lib/crypto-worker-proxy')
 
-        let autoUnlockKey: string | undefined | null = null;
-        let encryptedKeys: string | undefined | null = null;
+        let autoUnlockKey: string | undefined | null = null
+        let encryptedKeys: string | undefined | null = null
 
         try {
-          autoUnlockKey = await getDeviceAutoUnlockKey();
-          encryptedKeys = await getEncryptedKeys();
+          autoUnlockKey = await getDeviceAutoUnlockKey()
+          encryptedKeys = await getEncryptedKeys()
         } catch (_e) {
-          console.error("Failed to read keys/auto-unlock info:", _e);
+          console.error('Failed to read keys/auto-unlock info:', _e)
         }
 
         if (autoUnlockKey && encryptedKeys) {
           try {
-            const result = await retrievePrivateKeys(encryptedKeys, autoUnlockKey);
+            const result = await retrievePrivateKeys(encryptedKeys, autoUnlockKey)
             if (result.success) {
-              privateKeysCache = result.keys;
-              return result.keys;
+              privateKeysCache = result.keys
+              return result.keys
             }
           } catch {}
         }
 
-        const promptForPassword = async (retrieveFn: typeof retrievePrivateKeys): Promise<RetrievedKeys> => {
+        const promptForPassword = async (
+          retrieveFn: typeof retrievePrivateKeys
+        ): Promise<RetrievedKeys> => {
           return new Promise((resolve, reject) => {
-            let isSubmissionStarted = false;
-            let isResolvedOrRejected = false;
+            let isSubmissionStarted = false
+            let isResolvedOrRejected = false
 
             const unsubscribe = useModalStore.subscribe((state) => {
               if (!state.isPasswordPromptOpen && !isSubmissionStarted && !isResolvedOrRejected) {
-                isResolvedOrRejected = true;
-                unsubscribe();
+                isResolvedOrRejected = true
+                unsubscribe()
                 setTimeout(() => {
-                   reject(new Error("Password prompt closed without input."));
-                }, 100);
+                  reject(new Error('Password prompt closed without input.'))
+                }, 100)
               }
-            });
+            })
 
             const cleanup = () => {
-              isResolvedOrRejected = true;
-              unsubscribe();
-            };
+              isResolvedOrRejected = true
+              unsubscribe()
+            }
 
             useModalStore.getState().showPasswordPrompt(async (password) => {
-              if (isResolvedOrRejected) return;
+              if (isResolvedOrRejected) return
 
               if (password === null || password === undefined) {
                 if (privateKeysCache) {
-                  cleanup();
-                  resolve(privateKeysCache);
-                  return;
+                  cleanup()
+                  resolve(privateKeysCache)
+                  return
                 }
-                cleanup();
-                reject(new Error("Password not provided."));
-                return;
+                cleanup()
+                reject(new Error('Password not provided.'))
+                return
               }
 
-              if (!password) { 
-                cleanup();
-                reject(new Error("Password not provided.")); 
-                return; 
+              if (!password) {
+                cleanup()
+                reject(new Error('Password not provided.'))
+                return
               }
 
-              isSubmissionStarted = true;
+              isSubmissionStarted = true
 
               try {
-                const keysInner = await getEncryptedKeys();
-                if (!keysInner) { 
-                  cleanup();
-                  reject(new Error("Encrypted private keys not found.")); 
-                  return; 
+                const keysInner = await getEncryptedKeys()
+                if (!keysInner) {
+                  cleanup()
+                  reject(new Error('Encrypted private keys not found.'))
+                  return
                 }
 
-                const result = await retrieveFn(keysInner, password);
+                const result = await retrieveFn(keysInner, password)
                 if (!result.success) {
-                  const reason = result.reason === 'incorrect_password' ? "Incorrect password." : `Failed to retrieve keys: ${result.reason}`;
-                  cleanup();
-                  reject(new Error(reason));
-                  return;
+                  const reason =
+                    result.reason === 'incorrect_password'
+                      ? 'Incorrect password.'
+                      : `Failed to retrieve keys: ${result.reason}`
+                  cleanup()
+                  reject(new Error(reason))
+                  return
                 }
 
-                cleanup();
-                privateKeysCache = result.keys;
-                resolve(result.keys);
+                cleanup()
+                privateKeysCache = result.keys
+                resolve(result.keys)
               } catch (e) {
-                cleanup();
-                reject(e);
+                cleanup()
+                reject(e)
               }
-            });
-          });
-        };
+            })
+          })
+        }
 
-        return await promptForPassword(retrievePrivateKeys);
+        return await promptForPassword(retrievePrivateKeys)
       } finally {
-        keysRetrievalPromise = null;
+        keysRetrievalPromise = null
       }
-    })();
+    })()
 
-    return keysRetrievalPromise;
-  };
+    return keysRetrievalPromise
+  }
 
   return {
     user: initialUser,
@@ -367,290 +403,349 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
     setHasRestoredKeys: async (_hasKeys) => set({ hasRestoredKeys: await hasStoredKeys() }),
     setAccessToken: (token) => set({ accessToken: token }),
     setReadReceipts: (value) => {
-      set({ sendReadReceipts: value });
-      localStorage.setItem('sendReadReceipts', JSON.stringify(value));
+      set({ sendReadReceipts: value })
+      localStorage.setItem('sendReadReceipts', JSON.stringify(value))
     },
 
     tryAutoUnlock: async () => {
-      let autoUnlockKey: string | undefined | null = null;
-      let encryptedKeys: string | undefined | null = null;
+      let autoUnlockKey: string | undefined | null = null
+      let encryptedKeys: string | undefined | null = null
       try {
-        autoUnlockKey = await getDeviceAutoUnlockKey();
-        encryptedKeys = await getEncryptedKeys();
+        autoUnlockKey = await getDeviceAutoUnlockKey()
+        encryptedKeys = await getEncryptedKeys()
       } catch (e) {
-        console.warn('[tryAutoUnlock] Failed to read stored unlock material:', e);
-        return false;
+        console.warn('[tryAutoUnlock] Failed to read stored unlock material:', e)
+        return false
       }
 
       if (!autoUnlockKey || !encryptedKeys) {
-        return false;
+        return false
       }
 
-      set({ isInitializingCrypto: true });
+      set({ isInitializingCrypto: true })
       try {
-        const { retrievePrivateKeys } = await import('@lib/crypto-worker-proxy');
-        const result = await retrievePrivateKeys(encryptedKeys, autoUnlockKey);
+        const { retrievePrivateKeys } = await import('@lib/crypto-worker-proxy')
+        const result = await retrievePrivateKeys(encryptedKeys, autoUnlockKey)
         if (result.success) {
-          privateKeysCache = result.keys;
-          set({ hasRestoredKeys: true });
-          await setDeviceAutoUnlockReady(true);
+          privateKeysCache = result.keys
+          set({ hasRestoredKeys: true })
+          await setDeviceAutoUnlockReady(true)
 
           import('./auth').then(({ setupAndUploadPreKeyBundle }) => {
-            setupAndUploadPreKeyBundle().catch(e => console.warn("[Auto-Heal] Failed to upload keys:", e));
-          });
+            setupAndUploadPreKeyBundle().catch((e) =>
+              console.warn('[Auto-Heal] Failed to upload keys:', e)
+            )
+          })
 
-          return true;
+          return true
         }
-        const reason = result.reason ?? 'unknown';
-        console.warn(`[tryAutoUnlock] Auto-unlock failed (decrypt): ${reason}`);
-        toast.error(i18n.t('errors:auto_unlock_failed'), { id: 'auto-unlock-failed' });
-        return false;
+        const reason = result.reason ?? 'unknown'
+        console.warn(`[tryAutoUnlock] Auto-unlock failed (decrypt): ${reason}`)
+        toast.error(i18n.t('errors:auto_unlock_failed'), { id: 'auto-unlock-failed' })
+        return false
       } catch (e) {
-        console.warn('[tryAutoUnlock] Error during auto-unlock:', e);
-        toast.error(i18n.t('errors:auto_unlock_failed'), { id: 'auto-unlock-failed' });
-        return false;
+        console.warn('[tryAutoUnlock] Error during auto-unlock:', e)
+        toast.error(i18n.t('errors:auto_unlock_failed'), { id: 'auto-unlock-failed' })
+        return false
       } finally {
-        set({ isInitializingCrypto: false });
+        set({ isInitializingCrypto: false })
       }
     },
 
     lockApp: async () => {
-      clearPrivateKeyMaterial();
-      set({ hasRestoredKeys: false });
-      
-      const { clearKeys, setDeviceAutoUnlockReady } = await import('@lib/keyStorage');
-      await clearKeys();
-      await setDeviceAutoUnlockReady(false);
+      clearPrivateKeyMaterial()
+      set({ hasRestoredKeys: false })
+
+      const { clearKeys, setDeviceAutoUnlockReady } = await import('@lib/keyStorage')
+      await clearKeys()
+      await setDeviceAutoUnlockReady(false)
     },
 
     setDecryptedKeys: async (keys: RetrievedKeys) => {
-      pqEncryptionKeyPairCache = null;
-      pqSignedPreKeyPairCache = null;
-      privateKeysCache = keys;
-      set({ hasRestoredKeys: true });
-      await setDeviceAutoUnlockReady(true);
-      
+      pqEncryptionKeyPairCache = null
+      pqSignedPreKeyPairCache = null
+      privateKeysCache = keys
+      set({ hasRestoredKeys: true })
+      await setDeviceAutoUnlockReady(true)
+
       import('./auth').then(({ setupAndUploadPreKeyBundle }) => {
-        setupAndUploadPreKeyBundle().catch(e => console.warn("[Auto-Heal] Failed to upload keys:", e));
-      });
+        setupAndUploadPreKeyBundle().catch((e) =>
+          console.warn('[Auto-Heal] Failed to upload keys:', e)
+        )
+      })
     },
 
     bootstrap: async (force = false) => {
       if (!force && get().accessToken && get().user) {
-        set({ isBootstrapping: false });
-        return;
+        set({ isBootstrapping: false })
+        return
       }
 
-      set({ isBootstrapping: true });
+      set({ isBootstrapping: true })
       try {
-        const ok = await get().silentRefresh();
+        const ok = await get().silentRefresh()
         if (ok) {
-          const me = await authFetch<User>("/api/users/me");
-          set({ user: me, hasRestoredKeys: await hasStoredKeys() });
-          localStorage.setItem("user", JSON.stringify(me));
+          const me = await authFetch<User>('/api/users/me')
+          set({ user: me, hasRestoredKeys: await hasStoredKeys() })
+          localStorage.setItem('user', JSON.stringify(me))
 
-          await get().tryAutoUnlock();
-          get().loadBlockedUsers();
+          await get().tryAutoUnlock()
+          get().loadBlockedUsers()
 
-          prefetchAppChunks();
+          prefetchAppChunks()
         } else if (getLastRefreshFailureKind() === 'auth') {
-          throw new ApiError(401, 'No session');
+          throw new ApiError(401, 'No session')
         } else {
-          const me = await api<User>("/api/users/me");
-          set({ user: me, hasRestoredKeys: await hasStoredKeys() });
-          localStorage.setItem("user", JSON.stringify(me));
-          await get().tryAutoUnlock();
-          get().loadBlockedUsers();
-          prefetchAppChunks();
+          const me = await api<User>('/api/users/me')
+          set({ user: me, hasRestoredKeys: await hasStoredKeys() })
+          localStorage.setItem('user', JSON.stringify(me))
+          await get().tryAutoUnlock()
+          get().loadBlockedUsers()
+          prefetchAppChunks()
         }
       } catch (error: unknown) {
-        console.debug("Bootstrap failed (No session):", error instanceof Error ? error.message : error);
+        console.debug(
+          'Bootstrap failed (No session):',
+          error instanceof Error ? error.message : error
+        )
 
-        const status = (error as { status?: unknown } | null)?.status;
+        const status = (error as { status?: unknown } | null)?.status
         const transient =
-          status === undefined || status === null || status === 0 ||
+          status === undefined ||
+          status === null ||
+          status === 0 ||
           (typeof status === 'number' && status >= 500) ||
-          lastRefreshFailureKind === 'transient';
-        if (transient && (get().user || localStorage.getItem("user"))) {
-          console.warn('[Bootstrap] Gangguan jaringan — sesi lokal dipertahankan, coba lagi nanti.');
-          set({ isBootstrapping: false });
-          return;
+          lastRefreshFailureKind === 'transient'
+        if (transient && (get().user || localStorage.getItem('user'))) {
+          console.warn('[Bootstrap] Network problem — local session kept, try again later.')
+          set({ isBootstrapping: false })
+          return
         }
 
-        clearPrivateKeyMaterial();
-        set({ user: null, accessToken: null, blockedUserIds: [] });
-        clearAuthCookies();
-        localStorage.removeItem("user");
+        clearPrivateKeyMaterial()
+        set({ user: null, accessToken: null, blockedUserIds: [] })
+        clearAuthCookies()
+        localStorage.removeItem('user')
       } finally {
-        set({ isBootstrapping: false });
+        set({ isBootstrapping: false })
       }
     },
 
     login: async (usernameHash, password, restoredNotSynced = false) => {
-
-      clearPrivateKeyMaterial();
-      set({ isInitializingCrypto: true });
+      clearPrivateKeyMaterial()
+      set({ isInitializingCrypto: true })
 
       try {
-        let newPqPublicKey: string | undefined = undefined;
-        let newSigningKeyV2: string | undefined = undefined;
-        let newEncryptedPrivateKey: string | undefined = undefined;
+        let newPqPublicKey: string | undefined = undefined
+        let newSigningKeyV2: string | undefined = undefined
+        let newEncryptedPrivateKey: string | undefined = undefined
 
-        const alreadyHasKeys = await hasStoredKeys();
-        const existingDeviceId = localStorage.getItem('deviceId') || undefined;
-        
+        const alreadyHasKeys = await hasStoredKeys()
+        const existingDeviceId = localStorage.getItem('deviceId') || undefined
+
         if (alreadyHasKeys && !restoredNotSynced) {
-            const { retrievePrivateKeys } = await import('@lib/crypto-worker-proxy');
-            const localEncryptedKeys = await getEncryptedKeys();
-            if (!localEncryptedKeys) throw new Error("Local keys missing unexpectedly.");
+          const { retrievePrivateKeys } = await import('@lib/crypto-worker-proxy')
+          const localEncryptedKeys = await getEncryptedKeys()
+          if (!localEncryptedKeys) throw new Error('Local keys missing unexpectedly.')
 
-            const result = await retrievePrivateKeys(localEncryptedKeys, password);
-            if (result.success && result.keys) {
-                const { getSodiumLib } = await import('@utils/crypto');
-                const sodium = await getSodiumLib();
-                
-                const pqEncryptionKeyPair = sodium.crypto_kem_xwing_seed_keypair(result.keys.pqEncryption);
-                
-                newPqPublicKey = sodium.to_base64(pqEncryptionKeyPair.publicKey, sodium.base64_variants.URLSAFE_NO_PADDING);
-                newSigningKeyV2 = sodium.to_base64(mlDsaGetPublicKey(result.keys.signingV2), sodium.base64_variants.URLSAFE_NO_PADDING);
-                newEncryptedPrivateKey = localEncryptedKeys;
-            } else {
-                throw new Error("Invalid password for local keys. Please recover your account.");
-            }
+          const result = await retrievePrivateKeys(localEncryptedKeys, password)
+          if (result.success && result.keys) {
+            const { getSodiumLib } = await import('@utils/crypto')
+            const sodium = await getSodiumLib()
+
+            const pqEncryptionKeyPair = sodium.crypto_kem_xwing_seed_keypair(
+              result.keys.pqEncryption
+            )
+
+            newPqPublicKey = sodium.to_base64(
+              pqEncryptionKeyPair.publicKey,
+              sodium.base64_variants.URLSAFE_NO_PADDING
+            )
+            newSigningKeyV2 = sodium.to_base64(
+              mlDsaGetPublicKey(result.keys.signingV2),
+              sodium.base64_variants.URLSAFE_NO_PADDING
+            )
+            newEncryptedPrivateKey = localEncryptedKeys
+          } else {
+            throw new Error('Invalid password for local keys. Please recover your account.')
+          }
         } else if (restoredNotSynced) {
-            const { retrievePrivateKeys } = await import('@lib/crypto-worker-proxy');
-            const localEncryptedKeys = await getEncryptedKeys();
-            if (!localEncryptedKeys) throw new Error("Local keys missing unexpectedly after restore.");
+          const { retrievePrivateKeys } = await import('@lib/crypto-worker-proxy')
+          const localEncryptedKeys = await getEncryptedKeys()
+          if (!localEncryptedKeys) throw new Error('Local keys missing unexpectedly after restore.')
 
-            const result = await retrievePrivateKeys(localEncryptedKeys, password);
-            if (result.success && result.keys) {
-                const { getSodiumLib } = await import('@utils/crypto');
-                const sodium = await getSodiumLib();
-                
-                const pqEncryptionKeyPair = sodium.crypto_kem_xwing_seed_keypair(result.keys.pqEncryption);
-                
-                newPqPublicKey = sodium.to_base64(pqEncryptionKeyPair.publicKey, sodium.base64_variants.URLSAFE_NO_PADDING);
-                newSigningKeyV2 = sodium.to_base64(mlDsaGetPublicKey(result.keys.signingV2), sodium.base64_variants.URLSAFE_NO_PADDING);
-                newEncryptedPrivateKey = localEncryptedKeys;
-            } else {
-                throw new Error("Failed to read restored keys. Please restore your account again.");
-            }
+          const result = await retrievePrivateKeys(localEncryptedKeys, password)
+          if (result.success && result.keys) {
+            const { getSodiumLib } = await import('@utils/crypto')
+            const sodium = await getSodiumLib()
+
+            const pqEncryptionKeyPair = sodium.crypto_kem_xwing_seed_keypair(
+              result.keys.pqEncryption
+            )
+
+            newPqPublicKey = sodium.to_base64(
+              pqEncryptionKeyPair.publicKey,
+              sodium.base64_variants.URLSAFE_NO_PADDING
+            )
+            newSigningKeyV2 = sodium.to_base64(
+              mlDsaGetPublicKey(result.keys.signingV2),
+              sodium.base64_variants.URLSAFE_NO_PADDING
+            )
+            newEncryptedPrivateKey = localEncryptedKeys
+          } else {
+            throw new Error('Failed to read restored keys. Please restore your account again.')
+          }
         }
 
-        const fingerprint = await getBrowserFingerprint();
-        const { getPersistentInstallationId } = await import('@utils/fingerprint');
-        const installationId = await getPersistentInstallationId();
-        const res = await api<{ user: User; accessToken: string; encryptedPrivateKey?: string; deviceId?: string }>("/api/auth/login", {
-          method: "POST",
+        const fingerprint = await getBrowserFingerprint()
+        const { getPersistentInstallationId } = await import('@utils/fingerprint')
+        const installationId = await getPersistentInstallationId()
+        const res = await api<{
+          user: User
+          accessToken: string
+          encryptedPrivateKey?: string
+          deviceId?: string
+        }>('/api/auth/login', {
+          method: 'POST',
           headers: { 'X-Nyx-Fingerprint': fingerprint, 'X-Nyx-Installation-Id': installationId },
-          body: JSON.stringify({ 
-              usernameHash, 
-              password,
-              deviceName: getDeviceName(),
-              deviceId: existingDeviceId,
-              pqPublicKey: newPqPublicKey,
-              signingKeyV2: newSigningKeyV2,
-              encryptedPrivateKey: newEncryptedPrivateKey
-          }),
-        });
+          body: JSON.stringify({
+            usernameHash,
+            password,
+            deviceName: getDeviceName(),
+            deviceId: existingDeviceId,
+            pqPublicKey: newPqPublicKey,
+            signingKeyV2: newSigningKeyV2,
+            encryptedPrivateKey: newEncryptedPrivateKey
+          })
+        })
 
-        set({ 
-          accessToken: res.accessToken, 
-          user: res.user, 
+        set({
+          accessToken: res.accessToken,
+          user: res.user,
           hasRestoredKeys: false,
           isUnlocking: true,
           blockedUserIds: [],
-          loginGeneration: get().loginGeneration + 1,
-        });
-        localStorage.setItem("user", JSON.stringify(res.user));
+          loginGeneration: get().loginGeneration + 1
+        })
+        localStorage.setItem('user', JSON.stringify(res.user))
 
         try {
           if (res.deviceId) {
-             localStorage.setItem('deviceId', res.deviceId);
+            localStorage.setItem('deviceId', res.deviceId)
           }
 
           if (res.encryptedPrivateKey && !alreadyHasKeys) {
-            await saveEncryptedKeys(res.encryptedPrivateKey);
+            await saveEncryptedKeys(res.encryptedPrivateKey)
           }
 
-          const hasKeysNow = await hasStoredKeys();
+          const hasKeysNow = await hasStoredKeys()
 
           if (!hasKeysNow) {
-              get().loadBlockedUsers();
-              connectSocket();
-              throw new Error("IDENTITY_RECOVERY_REQUIRED");
+            get().loadBlockedUsers()
+            connectSocket()
+            throw new Error('IDENTITY_RECOVERY_REQUIRED')
           }
 
           if (hasKeysNow) {
             try {
-              const { retrievePrivateKeys } = await import('@lib/crypto-worker-proxy');
-              const storedEncryptedKeys = await getEncryptedKeys();
+              const { retrievePrivateKeys } = await import('@lib/crypto-worker-proxy')
+              const storedEncryptedKeys = await getEncryptedKeys()
               if (storedEncryptedKeys) {
-                  const result = await retrievePrivateKeys(storedEncryptedKeys, password);
+                const result = await retrievePrivateKeys(storedEncryptedKeys, password)
 
-                  if (result.success) {
-                    privateKeysCache = result.keys;
-                    await saveDeviceAutoUnlockKey(password);
-                    await setDeviceAutoUnlockReady(true);
-                  } else {
-                    throw new Error(`Login successful, but failed to decrypt keys: ${result.reason}`);
-                  }
+                if (result.success) {
+                  privateKeysCache = result.keys
+                  await saveDeviceAutoUnlockKey(password)
+                  await setDeviceAutoUnlockReady(true)
+                } else {
+                  throw new Error(`Login successful, but failed to decrypt keys: ${result.reason}`)
+                }
               }
             } catch (e) {
-              console.error("Failed to decrypt keys on login:", e);
-              toast.error(i18n.t('errors:could_not_decrypt_your_stored_keys_pleas', 'Could not decrypt your stored keys. Please restore your account if the password has changed.'));
+              console.error('Failed to decrypt keys on login:', e)
+              toast.error(
+                i18n.t(
+                  'errors:could_not_decrypt_your_stored_keys_pleas',
+                  'Could not decrypt your stored keys. Please restore your account if the password has changed.'
+                )
+              )
             }
           }
 
-          await saveKtIdentifier(usernameHash, res.user.id);
+          await saveKtIdentifier(usernameHash, res.user.id)
 
-          set({ user: res.user, accessToken: res.accessToken, hasRestoredKeys: hasKeysNow, blockedUserIds: [] });
-          localStorage.setItem("user", JSON.stringify(res.user));
+          set({
+            user: res.user,
+            accessToken: res.accessToken,
+            hasRestoredKeys: hasKeysNow,
+            blockedUserIds: []
+          })
+          localStorage.setItem('user', JSON.stringify(res.user))
 
-          get().loadBlockedUsers();
-          prefetchAppChunks();
+          get().loadBlockedUsers()
+          prefetchAppChunks()
 
           if (restoredNotSynced) {
-            try { await setupAndUploadPreKeyBundle(); } catch(e) { console.error("Failed to sync restored keys:", e); }
+            try {
+              await setupAndUploadPreKeyBundle()
+            } catch (e) {
+              console.error('Failed to sync restored keys:', e)
+            }
           } else if (get().hasRestoredKeys) {
-            setupAndUploadPreKeyBundle().catch(e => console.error("Failed to upload pre-key bundle on login:", e));
+            setupAndUploadPreKeyBundle().catch((e) =>
+              console.error('Failed to upload pre-key bundle on login:', e)
+            )
           } else {
-            toast("To enable secure messaging, restore your account from your recovery phrase in Settings.", { duration: 7000 });
+            toast(
+              'To enable secure messaging, restore your account from your recovery phrase in Settings.',
+              { duration: 7000 }
+            )
           }
         } finally {
-          set({ isUnlocking: false });
+          set({ isUnlocking: false })
         }
 
-        try { await resetOneTimePreKeys(); } catch (e) { console.error("Reset OTPK failed:", e); }
-        connectSocket();
-      } catch (error: unknown) {
-        console.error("Login error:", error);
-        if (error instanceof Error && error.message === "IDENTITY_RECOVERY_REQUIRED") {
-            throw error;
+        try {
+          await resetOneTimePreKeys()
+        } catch (e) {
+          console.error('Reset OTPK failed:', e)
         }
-        set({ user: null, accessToken: null });
-        throw error;
+        connectSocket()
+      } catch (error: unknown) {
+        console.error('Login error:', error)
+        if (error instanceof Error && error.message === 'IDENTITY_RECOVERY_REQUIRED') {
+          throw error
+        }
+        set({ user: null, accessToken: null })
+        throw error
       } finally {
-        set({ isInitializingCrypto: false });
+        set({ isInitializingCrypto: false })
       }
     },
 
-    registerAndGeneratePhrase: async ({ encryptedProfile, usernameHash, password, turnstileToken }) => {
-      set({ isInitializingCrypto: true });
+    registerAndGeneratePhrase: async ({
+      encryptedProfile,
+      usernameHash,
+      password,
+      turnstileToken
+    }) => {
+      set({ isInitializingCrypto: true })
       try {
-        const { registerAndGenerateKeys, retrievePrivateKeys } = await import('@lib/crypto-worker-proxy');
-        const {
-          pqEncryptionPublicKeyB64,
-          signingPublicKeyV2B64,
-          encryptedPrivateKeys,
-          phrase
-        } = await registerAndGenerateKeys(password);
+        const { registerAndGenerateKeys, retrievePrivateKeys } =
+          await import('@lib/crypto-worker-proxy')
+        const { pqEncryptionPublicKeyB64, signingPublicKeyV2B64, encryptedPrivateKeys, phrase } =
+          await registerAndGenerateKeys(password)
 
-        const { getFullDeviceIdentity } = await import('@utils/fingerprint');
-        const { fingerprint, installationId } = await getFullDeviceIdentity();
+        const { getFullDeviceIdentity } = await import('@utils/fingerprint')
+        const { fingerprint, installationId } = await getFullDeviceIdentity()
         const registerOnce = (attestation?: RegistrationAttestation, unattested = false) =>
-          api<{ accessToken: string; user: User; deviceId?: string; attestationTier?: string | null }>("/api/auth/register", {
-            method: "POST",
+          api<{
+            accessToken: string
+            user: User
+            deviceId?: string
+            attestationTier?: string | null
+          }>('/api/auth/register', {
+            method: 'POST',
             headers: {
               'X-Nyx-Fingerprint': fingerprint,
               'X-Nyx-Installation-Id': installationId
@@ -666,353 +761,384 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
               turnstileToken,
               ...(attestation ? { attestation } : {}),
               ...(unattested ? { attestationUnavailable: true } : {})
-            }),
-          });
+            })
+          })
 
-        let res: Awaited<ReturnType<typeof registerOnce>>;
+        let res: Awaited<ReturnType<typeof registerOnce>>
         try {
-          res = await registerOnce();
+          res = await registerOnce()
         } catch (error) {
-          if (!isAttestationRequiredError(error)) throw error;
+          if (!isAttestationRequiredError(error)) throw error
           try {
-            res = await registerOnce(await createRegistrationAttestation());
+            res = await registerOnce(await createRegistrationAttestation())
           } catch (attestationError) {
             if (!isDeviceUnattestableError(attestationError)) {
-              toast.error(i18n.t(
-                `errors:${attestationErrorKey(attestationError)}`,
-                'Registration was rejected: this device could not provide the required hardware attestation.'
-              ));
-              throw attestationError;
+              toast.error(
+                i18n.t(
+                  `errors:${attestationErrorKey(attestationError)}`,
+                  'Registration was rejected: this device could not provide the required hardware attestation.'
+                )
+              )
+              throw attestationError
             }
             try {
-              res = await registerOnce(undefined, true);
+              res = await registerOnce(undefined, true)
             } catch (unattestedError) {
-              toast.error(i18n.t(
-                `errors:${attestationErrorKey(attestationError)}`,
-                'Registration requires device verification, which this device cannot provide.'
-              ));
-              throw unattestedError;
+              toast.error(
+                i18n.t(
+                  `errors:${attestationErrorKey(attestationError)}`,
+                  'Registration requires device verification, which this device cannot provide.'
+                )
+              )
+              throw unattestedError
             }
           }
         }
 
         if (res.deviceId) {
-           localStorage.setItem('deviceId', res.deviceId);
+          localStorage.setItem('deviceId', res.deviceId)
         }
 
-        setAutoUnlockIdentity(res.user.id);
-        await saveEncryptedKeys(encryptedPrivateKeys);
+        setAutoUnlockIdentity(res.user.id)
+        await saveEncryptedKeys(encryptedPrivateKeys)
 
         try {
-          const result = await retrievePrivateKeys(encryptedPrivateKeys, password);
-          if (result.success) privateKeysCache = result.keys;
+          const result = await retrievePrivateKeys(encryptedPrivateKeys, password)
+          if (result.success) privateKeysCache = result.keys
         } catch (_e) {}
 
-        await saveDeviceAutoUnlockKey(password);
-        await setDeviceAutoUnlockReady(true);
-        set({ hasRestoredKeys: true });
+        await saveDeviceAutoUnlockKey(password)
+        await setDeviceAutoUnlockReady(true)
+        set({ hasRestoredKeys: true })
 
-        await saveKtIdentifier(usernameHash, res.user.id);
+        await saveKtIdentifier(usernameHash, res.user.id)
 
-        set({ user: res.user, accessToken: res.accessToken, loginGeneration: get().loginGeneration + 1 });
-        localStorage.setItem("user", JSON.stringify(res.user));
+        set({
+          user: res.user,
+          accessToken: res.accessToken,
+          loginGeneration: get().loginGeneration + 1
+        })
+        localStorage.setItem('user', JSON.stringify(res.user))
 
-        setupAndUploadPreKeyBundle().catch(e => console.error("Failed to upload initial pre-key bundle:", e));
-        prefetchAppChunks();
+        setupAndUploadPreKeyBundle().catch((e) =>
+          console.error('Failed to upload initial pre-key bundle:', e)
+        )
+        prefetchAppChunks()
 
-        return { phrase, userId: res.user.id };
-        } finally {
-        set({ isInitializingCrypto: false });
+        return { phrase, userId: res.user.id }
+      } finally {
+        set({ isInitializingCrypto: false })
       }
     },
 
     logout: async () => {
-      let pushEndpoint: string | null = null;
-      logoutMark('mulai');
+      let pushEndpoint: string | null = null
+      logoutMark('start')
       try {
         if (isPushSupported()) {
-          const registration = await getReadyServiceWorker(1500);
+          const registration = await getReadyServiceWorker(1500)
           if (registration) {
             const subscription = await settleWithin(
               registration.pushManager.getSubscription(),
-              "pushManager.getSubscription",
-              3000,
-            );
-            pushEndpoint = subscription?.endpoint ?? null;
+              'pushManager.getSubscription',
+              3000
+            )
+            pushEndpoint = subscription?.endpoint ?? null
           }
         }
       } catch (e) {
-        console.warn('Push subscription tidak bisa dibaca saat logout:', e);
+        console.warn('Push subscription cannot be read on logout:', e)
       }
-      logoutMark(`push selesai (endpoint ${pushEndpoint ? 'ada' : 'tidak ada'})`);
+      logoutMark(`push done (endpoint ${pushEndpoint ? 'present' : 'absent'})`)
 
       try {
-        logoutMark('POST /api/auth/logout');
+        logoutMark('POST /api/auth/logout')
         await settleWithin(
-          api("/api/auth/logout", {
-            method: "POST",
-            ...(pushEndpoint ? { body: JSON.stringify({ endpoint: pushEndpoint }) } : {}),
+          api('/api/auth/logout', {
+            method: 'POST',
+            ...(pushEndpoint ? { body: JSON.stringify({ endpoint: pushEndpoint }) } : {})
           }),
-          "POST /api/auth/logout",
-          8000,
-        );
-        logoutMark('POST selesai');
+          'POST /api/auth/logout',
+          8000
+        )
+        logoutMark('POST done')
         if (pushEndpoint) {
-          const registration = await getReadyServiceWorker(1500);
+          const registration = await getReadyServiceWorker(1500)
           if (registration) {
-            await registration.pushManager.getSubscription()
+            await registration.pushManager
+              .getSubscription()
               .then((subscription) => subscription?.unsubscribe())
-              .catch(() => {});
+              .catch(() => {})
           }
         }
-      } catch (e) { console.error("Logout error", e); } finally {
-        clearAuthCookies();
-        clearPrivateKeyMaterial();
+      } catch (e) {
+        console.error('Logout error', e)
+      } finally {
+        clearAuthCookies()
+        clearPrivateKeyMaterial()
 
-        localStorage.removeItem('user');
-        set({ user: null, accessToken: null, hasRestoredKeys: false });
-        try { disconnectSocket(); } catch (e) { console.warn('disconnectSocket saat logout gagal:', e); }
-        useConversationStore.getState().reset();
-        useMessageStore.getState().reset();
-        logoutMark('reset state sinkron selesai');
+        localStorage.removeItem('user')
+        set({ user: null, accessToken: null, hasRestoredKeys: false })
+        try {
+          disconnectSocket()
+        } catch (e) {
+          console.warn('disconnectSocket on logout failed:', e)
+        }
+        useConversationStore.getState().reset()
+        useMessageStore.getState().reset()
+        logoutMark('sync state reset done')
 
-        await settleWithin((async () => {
-          logoutMark('pembersihan lokal mulai');
-          await clearKeys();
-          logoutMark('clearKeys selesai');
-          await clearKtIdentifier();
-          logoutMark('clearKtIdentifier selesai');
-          logoutMark('clearKtStates mulai');
-          const { clearKtStates } = await import('../lib/ktMonitoring');
-          await clearKtStates();
-          logoutMark('clearKtStates selesai');
-          const { clearPrivacyEvidence } = await import('../lib/privacyEvidence');
-          await clearPrivacyEvidence();
-          logoutMark('clearPrivacyEvidence selesai');
-          const { clearReconnectTimer } = await import('./connection');
-          clearReconnectTimer();
-          logoutMark('clearReconnectTimer selesai');
-          const { clearBlobCache } = await import('../utils/blobCache');
-          clearBlobCache();
-          logoutMark('clearBlobCache selesai');
-        })(), "pembersihan sesi lokal", 10000);
-        logoutMark('selesai');
+        await settleWithin(
+          (async () => {
+            logoutMark('local cleanup start')
+            await clearKeys()
+            logoutMark('clearKeys done')
+            await clearKtIdentifier()
+            logoutMark('clearKtIdentifier done')
+            logoutMark('clearKtStates start')
+            const { clearKtStates } = await import('../lib/ktMonitoring')
+            await clearKtStates()
+            logoutMark('clearKtStates done')
+            const { clearPrivacyEvidence } = await import('../lib/privacyEvidence')
+            await clearPrivacyEvidence()
+            logoutMark('clearPrivacyEvidence done')
+            const { clearReconnectTimer } = await import('./connection')
+            clearReconnectTimer()
+            logoutMark('clearReconnectTimer done')
+            const { clearBlobCache } = await import('../utils/blobCache')
+            clearBlobCache()
+            logoutMark('clearBlobCache done')
+          })(),
+          'local session cleanup',
+          10000
+        )
+        logoutMark('done')
       }
     },
 
     emergencyLogout: async () => {
       try {
-        await api("/api/auth/logout-all", { method: "POST" }).catch((e) => console.error("Server kill failed:", e));
-        
+        await api('/api/auth/logout-all', { method: 'POST' }).catch((e) =>
+          console.error('Server kill failed:', e)
+        )
+
         if (isPushSupported()) {
-           const registration = await getReadyServiceWorker(1500);
-           if (registration) {
-             const subscription = await registration.pushManager.getSubscription();
-             if (subscription) await subscription.unsubscribe();
-           }
+          const registration = await getReadyServiceWorker(1500)
+          if (registration) {
+            const subscription = await registration.pushManager.getSubscription()
+            if (subscription) await subscription.unsubscribe()
+          }
         }
-      } catch (e) { 
-        console.error("Emergency logout error", e); 
+      } catch (e) {
+        console.error('Emergency logout error', e)
       } finally {
-        clearAuthCookies();
-        clearPrivateKeyMaterial();
+        clearAuthCookies()
+        clearPrivateKeyMaterial()
 
-        await executeLocalWipe('/login');
+        await executeLocalWipe('/login')
 
-        set({ user: null, accessToken: null });
-        disconnectSocket();
-        const { clearBlobCache } = await import('../utils/blobCache');
-        clearBlobCache();
+        set({ user: null, accessToken: null })
+        disconnectSocket()
+        const { clearBlobCache } = await import('../utils/blobCache')
+        clearBlobCache()
 
-        useConversationStore.getState().reset();
-        useMessageStore.getState().reset();
+        useConversationStore.getState().reset()
+        useMessageStore.getState().reset()
       }
     },
 
     updateProfile: async (data) => {
       const updatedUser = await authFetch<User>('/api/users/me', {
         method: 'PUT',
-        body: JSON.stringify(data),
-      });
-      set(state => {
-        const newUser = { ...state.user!, ...updatedUser };
-        localStorage.setItem("user", JSON.stringify(newUser));
-        return { user: newUser };
-      });
-      toast.success(i18n.t('common:profile_updated', 'Profile updated!'));
+        body: JSON.stringify(data)
+      })
+      set((state) => {
+        const newUser = { ...state.user!, ...updatedUser }
+        localStorage.setItem('user', JSON.stringify(newUser))
+        return { user: newUser }
+      })
+      toast.success(i18n.t('common:profile_updated', 'Profile updated!'))
     },
 
     updateAvatar: async (avatar: File) => {
-      const toastId = toast.loading(i18n.t('common:processing_avatar', 'Processing avatar...'));
+      const toastId = toast.loading(i18n.t('common:processing_avatar', 'Processing avatar...'))
       try {
-        const { uploadEncryptedAvatar } = await import('@lib/encryptedAvatar');
-        toast.loading(i18n.t('common:uploading_to_cloud', 'Uploading to Cloud...'), { id: toastId });
-        const uploaded = await uploadEncryptedAvatar(avatar, 'avatars');
-        toast.success(i18n.t('common:avatar_uploaded', 'Avatar uploaded! (Profile update required)'), { id: toastId });
-        return uploaded;
+        const { uploadEncryptedAvatar } = await import('@lib/encryptedAvatar')
+        toast.loading(i18n.t('common:uploading_to_cloud', 'Uploading to Cloud...'), { id: toastId })
+        const uploaded = await uploadEncryptedAvatar(avatar, 'avatars')
+        toast.success(
+          i18n.t('common:avatar_uploaded', 'Avatar uploaded! (Profile update required)'),
+          { id: toastId }
+        )
+        return uploaded
       } catch (e: unknown) {
-        console.error(e);
-        const sanitizeFailed = e instanceof Error && e.name === 'MediaSanitizationError';
+        console.error(e)
+        const sanitizeFailed = e instanceof Error && e.name === 'MediaSanitizationError'
         toast.error(
           sanitizeFailed
-            ? i18n.t('errors:image_sanitization_failed', 'This image could not be cleaned before sending. Try a different image.')
+            ? i18n.t(
+                'errors:image_sanitization_failed',
+                'This image could not be cleaned before sending. Try a different image.'
+              )
             : i18n.t('errors:update_failed', { error: apiErrorText(e) }),
-          { id: toastId },
-        );
-        throw e;
+          { id: toastId }
+        )
+        throw e
       }
     },
 
     async getMasterSeed() {
-      const keys = await retrieveAndCacheKeys();
-      return keys.masterSeed;
+      const keys = await retrieveAndCacheKeys()
+      return keys.masterSeed
     },
     async getMasterSeedIfUnlocked() {
-      if (privateKeysCache) return privateKeysCache.masterSeed;
+      if (privateKeysCache) return privateKeysCache.masterSeed
       try {
-        const { retrievePrivateKeys } = await import('@lib/crypto-worker-proxy');
-        const autoUnlockKey = await getDeviceAutoUnlockKey();
-        if (!autoUnlockKey) return undefined;
-        const encryptedKeys = await getEncryptedKeys();
-        if (!encryptedKeys) return undefined;
-        const result = await retrievePrivateKeys(encryptedKeys, autoUnlockKey);
-        if (!result.success) return undefined;
-        privateKeysCache = result.keys;
-        return result.keys.masterSeed;
+        const { retrievePrivateKeys } = await import('@lib/crypto-worker-proxy')
+        const autoUnlockKey = await getDeviceAutoUnlockKey()
+        if (!autoUnlockKey) return undefined
+        const encryptedKeys = await getEncryptedKeys()
+        if (!encryptedKeys) return undefined
+        const result = await retrievePrivateKeys(encryptedKeys, autoUnlockKey)
+        if (!result.success) return undefined
+        privateKeysCache = result.keys
+        return result.keys.masterSeed
       } catch {
-        return undefined;
+        return undefined
       }
     },
     async getPqEncryptionKeyPair() {
-      const keys = await retrieveAndCacheKeys();
-      if (!keys.pqEncryption) throw new Error("PQ Encryption key missing");
+      const keys = await retrieveAndCacheKeys()
+      if (!keys.pqEncryption) throw new Error('PQ Encryption key missing')
       if (pqEncryptionKeyPairCache?.seed === keys.pqEncryption) {
-        return pqEncryptionKeyPairCache.keyPair;
+        return pqEncryptionKeyPairCache.keyPair
       }
-      const { getSodiumLib } = await import('@utils/crypto');
-      const sodium = await getSodiumLib();
-      const keyPair = sodium.crypto_kem_xwing_seed_keypair(keys.pqEncryption) as PqKeyPair;
-      pqEncryptionKeyPairCache = { seed: keys.pqEncryption, keyPair };
-      return keyPair;
+      const { getSodiumLib } = await import('@utils/crypto')
+      const sodium = await getSodiumLib()
+      const keyPair = sodium.crypto_kem_xwing_seed_keypair(keys.pqEncryption) as PqKeyPair
+      pqEncryptionKeyPairCache = { seed: keys.pqEncryption, keyPair }
+      return keyPair
     },
     async getPqSignedPreKeyPair() {
-      const keys = await retrieveAndCacheKeys();
-      if (!keys.pqSignedPreKey) throw new Error("PQ Signed PreKey missing");
+      const keys = await retrieveAndCacheKeys()
+      if (!keys.pqSignedPreKey) throw new Error('PQ Signed PreKey missing')
       if (pqSignedPreKeyPairCache?.seed === keys.pqSignedPreKey) {
-        return pqSignedPreKeyPairCache.keyPair;
+        return pqSignedPreKeyPairCache.keyPair
       }
-      const { getSodiumLib } = await import('@utils/crypto');
-      const sodium = await getSodiumLib();
-      const keyPair = sodium.crypto_kem_xwing_seed_keypair(keys.pqSignedPreKey) as PqKeyPair;
-      pqSignedPreKeyPairCache = { seed: keys.pqSignedPreKey, keyPair };
-      return keyPair;
+      const { getSodiumLib } = await import('@utils/crypto')
+      const sodium = await getSodiumLib()
+      const keyPair = sodium.crypto_kem_xwing_seed_keypair(keys.pqSignedPreKey) as PqKeyPair
+      pqSignedPreKeyPairCache = { seed: keys.pqSignedPreKey, keyPair }
+      return keyPair
     },
     async getSigningV2KeyPair() {
-      const keys = await retrieveAndCacheKeys();
-      if (!keys.signingV2) return undefined;
-      return { publicKey: mlDsaGetPublicKey(keys.signingV2), secretKey: keys.signingV2 };
+      const keys = await retrieveAndCacheKeys()
+      if (!keys.signingV2) return undefined
+      return { publicKey: mlDsaGetPublicKey(keys.signingV2), secretKey: keys.signingV2 }
     },
     setUser: (user) => {
-      set({ user });
-      localStorage.setItem("user", JSON.stringify(user));
+      set({ user })
+      localStorage.setItem('user', JSON.stringify(user))
     },
 
     blockUser: async (userId) => {
-      const toastId = toast.loading(i18n.t('common:blocking_user', 'Blocking user...'));
+      const toastId = toast.loading(i18n.t('common:blocking_user', 'Blocking user...'))
       try {
-        await authFetch(`/api/users/${userId}/block`, { method: 'POST' });
-        toast.success(i18n.t('common:user_blocked', 'User blocked'), { id: toastId });
-        set(state => ({ blockedUserIds: [...state.blockedUserIds, userId] }));
+        await authFetch(`/api/users/${userId}/block`, { method: 'POST' })
+        toast.success(i18n.t('common:user_blocked', 'User blocked'), { id: toastId })
+        set((state) => ({ blockedUserIds: [...state.blockedUserIds, userId] }))
       } catch (error: unknown) {
-        toast.error(i18n.t('errors:block_failed', { error: apiErrorText(error) }), { id: toastId });
-        throw error;
+        toast.error(i18n.t('errors:block_failed', { error: apiErrorText(error) }), { id: toastId })
+        throw error
       }
     },
 
     unblockUser: async (userId) => {
-      const toastId = toast.loading(i18n.t('common:unblocking_user', 'Unblocking user...'));
+      const toastId = toast.loading(i18n.t('common:unblocking_user', 'Unblocking user...'))
       try {
-        await authFetch(`/api/users/${userId}/block`, { method: 'DELETE' });
-        toast.success(i18n.t('common:user_unblocked_plain', 'User unblocked'), { id: toastId });
-        set(state => ({ blockedUserIds: state.blockedUserIds.filter(id => id !== userId) }));
+        await authFetch(`/api/users/${userId}/block`, { method: 'DELETE' })
+        toast.success(i18n.t('common:user_unblocked_plain', 'User unblocked'), { id: toastId })
+        set((state) => ({ blockedUserIds: state.blockedUserIds.filter((id) => id !== userId) }))
       } catch (error: unknown) {
-        toast.error(i18n.t('errors:unblock_failed', { error: apiErrorText(error) }), { id: toastId });
-        throw error;
+        toast.error(i18n.t('errors:unblock_failed', { error: apiErrorText(error) }), {
+          id: toastId
+        })
+        throw error
       }
     },
 
     loadBlockedUsers: async () => {
       try {
-        const blockedUsers = await authFetch<{ id: string }[]>('/api/users/me/blocked');
-        const blockedIds = blockedUsers.map(user => user.id);
-        set({ blockedUserIds: blockedIds });
+        const blockedUsers = await authFetch<{ id: string }[]>('/api/users/me/blocked')
+        const blockedIds = blockedUsers.map((user) => user.id)
+        set({ blockedUserIds: blockedIds })
       } catch (error) {
-        console.error('Failed to load blocked users:', error);
+        console.error('Failed to load blocked users:', error)
       }
     },
 
     silentRefresh: async () => {
-      const currentUser = get().user;
-      if (currentUser?.role === 'GUEST' || currentUser?.id?.startsWith('guest_')) return false;
+      const currentUser = get().user
+      if (currentUser?.role === 'GUEST' || currentUser?.id?.startsWith('guest_')) return false
 
-      if (refreshPromise) return refreshPromise;
-      lastRefreshFailureKind = null;
+      if (refreshPromise) return refreshPromise
+      lastRefreshFailureKind = null
 
       refreshPromise = (async () => {
         try {
-          const { api } = await import('@lib/api');
-          const { runExclusive } = await import('@lib/refreshLock');
-          const { refreshWithRetry } = await import('@lib/refreshRetry');
+          const { api } = await import('@lib/api')
+          const { runExclusive } = await import('@lib/refreshLock')
+          const { refreshWithRetry } = await import('@lib/refreshRetry')
 
           const doRefresh = async () => {
-            const data = await refreshWithRetry(async () =>
-              runExclusive(async () => {
-                try {
-                  await api('/api/users/me');
-                  return { accessToken: get().accessToken ?? undefined };
-                } catch {
-                }
-                return await api<Record<string, unknown>>('/api/auth/refresh', {
-                  method: 'POST',
-                });
-              }),
+            const data = await refreshWithRetry(
+              async () =>
+                runExclusive(async () => {
+                  try {
+                    await api('/api/users/me')
+                    return { accessToken: get().accessToken ?? undefined }
+                  } catch {}
+                  return await api<Record<string, unknown>>('/api/auth/refresh', {
+                    method: 'POST'
+                  })
+                }),
               3,
               400,
-              (kind) => { lastRefreshFailureKind = kind; },
-            );
+              (kind) => {
+                lastRefreshFailureKind = kind
+              }
+            )
             if (data && typeof data.accessToken === 'string') {
-              set({ accessToken: data.accessToken });
-              return true;
+              set({ accessToken: data.accessToken })
+              return true
             }
-            return false;
-          };
+            return false
+          }
 
           try {
-            await api('/api/users/me');
-            return true;
-          } catch {
-          }
+            await api('/api/users/me')
+            return true
+          } catch {}
           if (typeof navigator !== 'undefined' && navigator.locks?.request) {
             return await navigator.locks.request('nyx-silent-refresh', async () => {
               try {
-                await api('/api/users/me');
-                return true;
+                await api('/api/users/me')
+                return true
               } catch {
-                return await doRefresh();
+                return await doRefresh()
               }
-            });
+            })
           }
 
-          return await doRefresh();
+          return await doRefresh()
         } finally {
-          refreshPromise = null;
+          refreshPromise = null
         }
-      })();
+      })()
 
-      return refreshPromise;
-    },  };
-}, Object.is);
-;
+      return refreshPromise
+    }
+  }
+}, Object.is)
 
-(globalThis as Record<string, unknown>).__nyxAuthStore = useAuthStore;
-
+;(globalThis as Record<string, unknown>).__nyxAuthStore = useAuthStore

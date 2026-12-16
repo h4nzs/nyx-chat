@@ -1,127 +1,138 @@
-declare let self: ServiceWorkerGlobalScope;
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
 
-import { cleanupOutdatedCaches, precacheAndRoute, createHandlerBoundToURL } from 'workbox-precaching';
-import { NavigationRoute, registerRoute } from 'workbox-routing';
-import { clientsClaim } from 'workbox-core';
-import { createMutexRegistry, handleMutexRequest, type MutexRequest } from './lib/swMutexCore';
+declare let self: ServiceWorkerGlobalScope
 
-self.skipWaiting();
-clientsClaim();
+import {
+  cleanupOutdatedCaches,
+  precacheAndRoute,
+  createHandlerBoundToURL
+} from 'workbox-precaching'
+import { NavigationRoute, registerRoute } from 'workbox-routing'
+import { clientsClaim } from 'workbox-core'
+import { createMutexRegistry, handleMutexRequest, type MutexRequest } from './lib/swMutexCore'
 
-cleanupOutdatedCaches();
+self.skipWaiting()
+clientsClaim()
 
-precacheAndRoute(self.__WB_MANIFEST);
+cleanupOutdatedCaches()
+
+precacheAndRoute(self.__WB_MANIFEST)
 
 try {
   registerRoute(
     // App shell fallback: navigation still works when the network or server is down.
     new NavigationRoute(createHandlerBoundToURL('/index.html'), {
-      denylist: [/^\/api(\/|$)/, /^\/api-docs/, /^\/\.well-known\//, /^\/uploads\//],
-    }),
-  );
+      denylist: [/^\/api(\/|$)/, /^\/api-docs/, /^\/\.well-known\//, /^\/uploads\//]
+    })
+  )
 } catch (err) {
-  console.warn('[sw] navigation fallback dinonaktifkan:', err);
+  console.warn('[sw] navigation fallback disabled:', err)
 }
 
-const mutexRegistry = createMutexRegistry();
+const mutexRegistry = createMutexRegistry()
 
 self.addEventListener('message', (event: ExtendableMessageEvent) => {
-  const data = event.data as { __nyxMutex?: boolean; id?: number; req?: MutexRequest } | undefined;
-  if (!data || data.__nyxMutex !== true || !data.req || typeof data.id !== 'number') return;
-  const response = handleMutexRequest(mutexRegistry, data.req);
-  event.source?.postMessage({ ...response, id: data.id });
-});
+  const data = event.data as { __nyxMutex?: boolean; id?: number; req?: MutexRequest } | undefined
+  if (!data || data.__nyxMutex !== true || !data.req || typeof data.id !== 'number') return
+  const response = handleMutexRequest(mutexRegistry, data.req)
+  event.source?.postMessage({ ...response, id: data.id })
+})
 
 async function forwardVerificationChallenge(raw: unknown): Promise<void> {
-  if (typeof raw !== 'string' || raw.length === 0) return;
-  const subscription = await self.registration.pushManager?.getSubscription();
-  const endpoint = subscription?.endpoint;
-  if (!endpoint) return;
-  const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  if (typeof raw !== 'string' || raw.length === 0) return
+  const subscription = await self.registration.pushManager?.getSubscription()
+  const endpoint = subscription?.endpoint
+  if (!endpoint) return
+  const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
   for (const client of windows) {
-    client.postMessage({ type: 'NYX_PUSH_CHALLENGE', endpoint, challenge: raw });
+    client.postMessage({ type: 'NYX_PUSH_CHALLENGE', endpoint, challenge: raw })
   }
 }
 
 self.addEventListener('push', (event: PushEvent) => {
-  if (!event.data) return;
+  if (!event.data) return
 
-  event.waitUntil((async () => {
-    try {
-      const data = event.data?.json();
-      if (!data) return;
+  event.waitUntil(
+    (async () => {
+      try {
+        const data = event.data?.json()
+        if (!data) return
 
-      if (data.type === 'PUSH_VERIFY') {
-        await forwardVerificationChallenge(data.data?.challenge);
-        return;
+        if (data.type === 'PUSH_VERIFY') {
+          await forwardVerificationChallenge(data.data?.challenge)
+          return
+        }
+
+        let title = data.title || 'New message'
+        let body = data.body || 'You have a new message'
+        const pushToken = data.data?.pushToken
+
+        if (data.type === 'ENCRYPTED_MESSAGE') {
+          title = data.title || 'New secure message'
+          body = data.body || 'You have a new end-to-end encrypted message'
+        }
+
+        const options: NotificationOptions = {
+          body,
+          icon: '/nyx.png',
+          badge: '/nyx.png',
+          data: {
+            url: pushToken ? `/chat#push=${encodeURIComponent(pushToken)}` : '/chat'
+          },
+          tag: 'nyx-message',
+          renotify: true,
+          vibrate: [100, 50, 100]
+        } as NotificationOptions
+
+        await self.registration.showNotification(title, options)
+      } catch (err) {
+        console.error('Error handling push event:', err)
       }
-
-      let title = data.title || 'New message';
-      let body = data.body || 'You have a new message';
-      const pushToken = data.data?.pushToken;
-
-      if (data.type === 'ENCRYPTED_MESSAGE') {
-        title = data.title || 'New secure message';
-        body = data.body || 'You have a new end-to-end encrypted message';
-      }
-
-      const options: NotificationOptions = {
-        body,
-        icon: '/nyx.png', 
-        badge: '/nyx.png',
-        data: {
-          url: pushToken ? `/chat#push=${encodeURIComponent(pushToken)}` : '/chat',
-        },
-        tag: 'nyx-message',
-        renotify: true,
-        vibrate: [100, 50, 100], 
-      } as NotificationOptions;
-
-      await self.registration.showNotification(title, options);
-    } catch (err) {
-      console.error('Error handling push event:', err);
-    }
-  })());
-});
+    })()
+  )
+})
 
 function sameOriginPath(raw: unknown): string {
-  if (typeof raw !== 'string' || raw.length === 0) return '/chat';
+  if (typeof raw !== 'string' || raw.length === 0) return '/chat'
   try {
-    const url = new URL(raw, self.location.origin);
-    if (url.origin !== self.location.origin) return '/chat';
-    return `${url.pathname}${url.search}${url.hash}`;
+    const url = new URL(raw, self.location.origin)
+    if (url.origin !== self.location.origin) return '/chat'
+    return `${url.pathname}${url.search}${url.hash}`
   } catch {
-    return '/chat';
+    return '/chat'
   }
 }
 
 self.addEventListener('notificationclick', (event: NotificationEvent) => {
-  event.notification.close();
+  event.notification.close()
 
-  const targetPath = sameOriginPath(event.notification.data?.url);
-  const targetUrl = new URL(targetPath, self.location.origin).href;
+  const targetPath = sameOriginPath(event.notification.data?.url)
+  const targetUrl = new URL(targetPath, self.location.origin).href
 
   event.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (clientList) => {
-      for (const client of clientList) {
-        const clientUrl = new URL(client.url);
-        
-        if (clientUrl.origin === self.location.origin) {
-          if ('focus' in client) {
-            const focusedClient = await client.focus();
-            
-            focusedClient?.postMessage({ 
-              type: 'PWA_ROUTER_NAVIGATE', 
-              url: targetPath 
-            });
-            return;
+    self.clients
+      .matchAll({ type: 'window', includeUncontrolled: true })
+      .then(async (clientList) => {
+        for (const client of clientList) {
+          const clientUrl = new URL(client.url)
+
+          if (clientUrl.origin === self.location.origin) {
+            if ('focus' in client) {
+              const focusedClient = await client.focus()
+
+              focusedClient?.postMessage({
+                type: 'PWA_ROUTER_NAVIGATE',
+                url: targetPath
+              })
+              return
+            }
           }
         }
-      }
 
-      if (self.clients.openWindow) {
-        await self.clients.openWindow(targetUrl);
-      }
-    })
-  );
-});
+        if (self.clients.openWindow) {
+          await self.clients.openWindow(targetUrl)
+        }
+      })
+  )
+})

@@ -1,11 +1,11 @@
 {
   "version": 1,
-  "generatedBy": "tools/dr-oracle (Go: cloudflare/circl + x/crypto; TANPA libsodium)",
-  "warning": "Kunci di sini dibangkitkan deterministik dari label dan HANYA untuk test. Jangan dipakai di produksi.",
+  "generatedBy": "tools/dr-oracle (Go: cloudflare/circl + x/crypto; WITHOUT libsodium)",
+  "warning": "Keys here are generated deterministically from labels and are ONLY for tests. Do not use them in production.",
   "x3dh": [
     {
       "name": "x3dh-plain",
-      "note": "tanpa One-Time Pre-Key (5 rahasia: dh1,dh2,dh3,ss_id,ss_spk)",
+      "note": "without One-Time Pre-Key (5 secrets: dh1,dh2,dh3,ss_id,ss_spk)",
       "aliceSigningPublicKey": "4gPHbO7n2ZmOya6LVuOWvfSbyoPBV8hMVo2pVRDemx4",
       "aliceSigningPrivateKey": "9Gp3Ob7Vh05T1HqqP143abkhlNoMurUbeDPykgLI0wfiA8ds7ufZmY7JrotW45a99JvKg8FXyExWjalVEN6bHg",
       "bobSigningPublicKey": "vPKpBcGyW9YHANDcVa_vrgPiFF1Y3FYXaRr6gPVxlM8",
@@ -43,7 +43,7 @@
     },
     {
       "name": "x3dh-with-otpk",
-      "note": "dengan One-Time Pre-Key (7 rahasia: + dh4, ss_otpk)",
+      "note": "with One-Time Pre-Key (7 secrets: + dh4, ss_otpk)",
       "aliceSigningPublicKey": "HEl5Q-SlxlILtnfvHcauvPzodFv0bE9Fh_LR_xn14t4",
       "aliceSigningPrivateKey": "gY0aA8O0PfW5CapWsOJYMEuYMTvlRWsDZ2Qv5Rci5UwcSXlD5KXGUgu2d-8dxq68_Oh0W_RsT0WH8tH_GfXi3g",
       "bobSigningPublicKey": "6GX2OC-7q1UBa5YO2HeZ9iJij-XM0l4F0dVpM9CtwTs",
@@ -84,7 +84,7 @@
   "x3dhV2": [
     {
       "name": "x3dh-v2-plain",
-      "note": "X-Wing murni tanpa OTPK (3 rahasia: ss_id, ss_spk) + ML-DSA-65",
+      "note": "pure X-Wing without OTPK (3 secrets: ss_id, ss_spk) + ML-DSA-65",
       "aliceSigningV2PublicKey": "_8FaE1fiaPBPtkaF154kMiDJKnGZBpcW3RH4mUEUR-TWZtrC7S56ODZTJJw9hDYj-JMpuwE6zQDK-kCj7-SuECESBBQ7tU4Oayijc0SCKXLo7t-_hEtEK71qAZnrJ5X8HjiCOY8pseaOZThORQG0FHzJIVZFt0VLa_vntbg17ihJGdwiuGPJOHBSKD2swT-ZhALngSXI6wdUcCp4O_hjGaJeQjDojv-QdGT2takWi6SCgTGxtBQu9hrVHZck3aGkaqvvjiV7sPOq5YbtQySbVhNqysdhPqLBRgCdZ7n0eA2Kns9hQiqOo0koGFOO8G12GV2ChgHb7o6QCQmCQlM7IIeF-XS_EANDAysaolVDumEgqLCsViEGmAruUrs4pv5Zo0ZPmt0twaxPs3gI1yIfcZ9I1zIDSC46Q5z2n6EY9FZTchtXnqMMdz0yXmdNg9zczRlwRwOnr_7O8xexku4wdWsDhoXcLt3ggyJNCqGi-GSg09KnHSwuzwIFivlmo7M9qtR-P6g4T612KF_GvrEWdrhNVHrTA47hLGuqHNCDmee6cYXzJr7iH-rDwWGt1gvCKkB_-t0uOXs84W6SjgaMqeoZ5_VCrWiIek0a4Renwu0xS5rX6ZZmNBn_odfhxsRflkY-E8QC3HLo-rIOgrbweGZa8gOiQJqdOR_wI9u7hP7Y7jlAZ2Nw6adteV0R-pLsZdHYQPKxDc6jbnUW4Yj7E8ho16_Xw5lrPpJ3sWif74dt5C62W15NhL-QO9wUgKLtgxjLL6Tn8o4L4Md1Vwmum0EnNZDLrJ4NN-_02EbtDBzWcIRvWZ-q7pV6XSxfso9KL2-OGEqFOtIb1UQ3ATWwIBERhqrP2JADVRAzTyM2UZxi6TU5PfHvGbLGgeMp2C55DaxvtNJbBB9vX1pKax73cdLOsJMcfWSxlXpmKJWaT6QqPJfywrrIVmwYIJ6SBR_dkE8olQt6bqwpSuHQCcYXiu_Du4AHXuWsBfhhTXk_o_lSdncE_hyZDXdJ-z3kog7Ve5FcFo8CZuHFq1fpBoqYiBWiKRape-N1lIwYITbJCndXDhDHJRWL8e74ekkvrdvbtH10jtWydepbmPvs6MrXmyyJAq1PQFI0QkG-kqAeLALb1RybKyc5b2O0s6FPdSTmvUC9TKzHu_aMpZ27m0CZ2BK5PqjVKTRM8Z0nscg7llUrT8BqQzguPvTetz4KNQZ_b53bzBKd-juBS2hRj3tf4S33VAT6BQffkQFEINJ-SmWw5NUizcdAsDfDVeSxqLnMmlhzKLRWQss2PODVbS1SrEgr5XfAo-2MIrmBRFzD6gzhRRoAtfP_LWGgkqfk6IoE49BGwH3yqu4xG3Ws4vkOhqmaiUe_lIxlUEO3yEOjlLa3ZtT0U3O6OXeprC6eUoU3UcOrTmUTIKk3bsifYEg53W0XrBhAOpKCudh1tEWIkw1rRVeekJNhVwp2LLnoVtegTZw9SSFIGpirBhiOhuuKK2TvD69B4LrKh059iu3mbEG8GufIwXEFk3rF4J1B8w_hmd4lW2_GnrpQBSBNztI_k2ud-RPjMldL2NFSLLc6HJy93omobJqgEUTMwyv3TpiRnpQ0rBr5h3QKwjT12mPvMdHQQCjpcJukbd2r4eyX0gvti64eQyoih_IsuZr9qIT9tfaV9AVSkZS7xGYxluqbiaC9ZkjkGz3SFWUjz_IlXNh0VcbrJKV2zxUYGWby8ZuFezZZXPKOjPwmZllgVEcuCOQufkgolYXrTDEqbre2BZ34-uOOCTsGBzaw624u3ZEqzlIf14f1I-pG1ghj0bSx8BhpCSQ06ZFiKOyVuaNGvm9Iw7wer9DVRCsuLyQ5VJC0jzAqUC-XoYiXpTbeahU8AK1SInracCvJHXjWISECmM8znhkiqk2GGoE4xTqBuajteBUHkpkKpCTOIxi7Nppt7UJV0olZeuS4FGeIQWH73k9Ts7iCDu_LkMRZGhsc63YmhH6rAde4-utEV2RVuasxaVdRg3CpnEaW2m_ijg-e3nc3uhhox78CK8197jUn2GKP7vh8GWxIhILnKjpBboMbdGfWcQtoCqYnlpJsLadhD9Gg6mv64cGGUYURv0-qqYYOfNkbkQ0NDNZi2xQPhiRNAspemfHmwkl34IBKKrwArLS9l_qT2UMtrJSKkFDAPDBTFXu9NyvTZ7lp1BxlbLzo2cNw-PnxBMmwSLXSMxAtz9kywy5kCeTiUPJZRjxFfgaCfgPmOY710qilPQVE2udrMQB_7wMo9_yxrc_8fVklEbPLVEA7eB7iyhXPbPTgonWEPOqU-rPNgNAfYQE2_hD5gC02O153rxbcL0HDTlBWN6cMJEoUH_yL7DT0Ava-nCHMF6j0_zTpmYi-98G9D_sO8XZ6_suXZ8wr3yifrQFYm0d6KXmkBrCdytOHSHfl5LPUl0fZDV9Xy-u_8roo5XrGFi-8rKHVpt6IbHBpfMuparit2PgB2y5IemF-jRMEbDcM9ULnlzsZ2Uv0H7-PDC1SiUeluwtW8ChDKD0BGpOf0_scRU1McPhJyiBA-5srtPWe6ziy_PzgsEo1mREPh1DGFkA6CPOqPqcel-TVVjXD4ZE",
       "aliceSigningV2Seed": "8SIhJ0iMiK77JxhbH1RRSZSCi66uH4YzgcohUg1ebo8",
       "bob": {
@@ -106,7 +106,7 @@
     },
     {
       "name": "x3dh-v2-with-otpk",
-      "note": "X-Wing murni dengan OTPK (4 rahasia: ss_id, ss_spk, ss_otpk) + ML-DSA-65",
+      "note": "pure X-Wing with OTPK (4 secrets: ss_id, ss_spk, ss_otpk) + ML-DSA-65",
       "aliceSigningV2PublicKey": "WDlfLWGAte3vbIeUt2UwTy0-mZhm6awxJgZQq5yWdjPPkRPm9B99V_UZa_bMBWMMskVsqpjPFGYRzoEp3XpWDlfJEWs_czCHsbEgPoZZdxmb2AxI204oI8kPED8J_nootNsGuX3e7OmPNx7Y2RiVPrVKcBwuwOwu3m5xJ9pY90U9A9KhrEz40xwRRdDmNmvHbhgh7DmGhZ5uWMDYAflomkAQALcb87vYyiXt2mAVGSB6mzL4TqG407fyfEeevoa4pUUbOQyy4H2-sEX9tgL9BzRwfrqtUP1g1D5LVuWsFbmet2S_bv9T61zKfz2HxlvmSISL9eb4_HZjzYOt_rz9m5gHi6yQNjk24mA3776KNdveVYKdTtn3zS4HauNA2vfGG0omb6C-ODJ7wWOeFgcMAZdzAhweLa-Xn28rhmEwL897xrzzIrRCDlqSyOQg7DP1C5kp_FLMZQd13qa_Ua-zdwuyylJS4P76GlNDirhNUOJEb4uCz4Mrd6qjQEss-y6cVSd6eGy8D7NbzhCtsJjQwKcX-ellsxcGeJzyJsw_ft8K9XTkU0EEjHsB9Y4QUVSx7N4W4-mkYxpsjnIL75V9tPpvgdRgcF9BwCTE78GyfahKjw11S7T8fjun0uHhoKR_Hm98GHrib21hloFzYa3ZRiTW9t2g5IlyNZ0jCAos9P-JxPBArqFPT0sTS22bHqD5r0IchG-PX75nrhA5WpEhRGxvp8QljLQBxjBy4pZ7QKp-yDl4mfdZ-vuPx4O4kSprqg-0j2ePWIsvoByQNmIjGpMvHhAJhFfL0jajjdGzt2XoVt7mFxXRHKnGm_ya-c5sY_1Zd3Bfk5O4nf24ArzTmDgJBXNJoJZA4SFJ8K8_dgXPFCU6k7pI-7X3gfe4EE0oaXr3Ea2pUenS6glAq15RBSj7Df1E8Blzgz6BaB15YhbHW8e-bvSYQXpU552-U2EN_Ydl531qDdDYuOrJvwgfrikNlklVyshogxToFY5f_hZDWOKFf02zMimbJo_C_0nhi0X3YsxKxCbqX9l9i62igTZ_1ZQ_RzubMJvsg14Uck6vlzZ_uWG59ME4xdlbWWacqRlI8Iyq23V9mRVEZ_iSL76kALuCkH0hGfGPUx6w52Ld7kkQkdutDpPaWPQKSfS9RZ1TNO1vVRSVl2xspMKVkwagRPLIxjNJ9UJhdhvSR-ar1XtMZX-WW70mlL1d9yPREnTar40Y7qlSvAH0suHzOt-531aRrSDpeIGe3E5tL_muAUu8DhNHrzJQXdz-niJErhuzWHVurC_OIZ-PryJNYFhyhE61xUwWu_90qAwiIOnIWcy6TvjqgH8vHQpPYT6nmdRR6dk7gnz0G3mXjaJ9a6g6a23GNfNPWmlh-dIV2oOZg0K_wbWV88RcGN4gyELN9Z2ePJcZeuzhkWzj8Py6glpyPIKbSioLTaG0WeecJTASsVXjjJUmwNohv732LfSTk_sb8G5iHfBtP4opNfMOTAwcuciuFNACyXBUf2PpB8KHEOzdpjkiRty-yjSIPhyrev1cdfBMSS4_UHAJCSGhpFrzXXM_wX_61pIzpt_RIXH6iW1OF8yYo2bJm21dZF1Md5dtBC-YINMsqpLYUB1riHR4d4gNXqCY4ggN1WGaIKdKSBilkMpMqEPVtY6lAnogg7ql2x-oyM-qE_RTjtzsilSk3pkYWaRfAIbl2XjLsyk0-AlLRMttnF7XLQHTcmDBxgwHMp_uJPvy0w8tWGWpRlQ3NplF__zUQKazrnqEs47NX_V4nioxBupdchSGwdGscau26ij2r37b43yPRVFdXIRSkCp9Ovi0OF36T9xxjU_qXK1uOVhxEmuGzkFi0uVMLkb3aTtLeN8anjteCAQhTonuzW_70lsgeXd7658nIrc3CbBv6lYWEdty9snOwsdBghozbOFkp-Sza_U2jJ1hAwo5W3YK7OdPrOTYqg8_WT9aT3PZWJ7SdLjK6ijGI3Rjqzs-S-vxOd1V_neOf2eW0j_uHmRi0tqT31kE66Bv9X6uZE5PLmh160A3S9HvFGXFFvr0ggmojFruqw9zy0f06PvDLcBc8iGaqz3-0viigevnyNDTgBZ4XFYGb2HDM6J7F7LX4JNeibCXWUgBECLoulkMr7JMwU_bgT_FnrzETsl2IPxrTUyuIec3PmS4Ok2UhJFkTGjU1bfJwiBO2ZvYhwgSYvOcEXrkRm2qXzJbxCiKpGLRF7G_9l7zUmgoJYKnj8Dsg1mVGBsHHUP5n2aDNfssNTQ6TOgNtbCSZXK6oEO_hUarkqk44imiYr-rAcAluBp_Z1LAMrJGauB1hiyxl8tJJHgsAjIYWFCPqWl42Z5JHKrWN8DZJJ275BnFVXLiPXOBctZ4mMjmIbozzwi2AnSfrDT0xuzdZdwoa21eO8yCojreWZUeOEQYBHlicQu-Z02PTH3GywjLHFlhcP8ts76LlUKsOtKQvOkbj9PcaLa4zIDZOcLQOgnB3teqhIEqhgw-_Y7jCZPbM7ZHpEQbE11vQ2HrNVq3bxiBZkytM_rALPZumHkceUYhoNLJF2ip59t7fD0n4Z6L_DQNI2kGI2bGeEWKDkTkNZbVIgjbn1o",
       "aliceSigningV2Seed": "iRsGnBxUhp2Lm5U2vd6y1YZ-ced7TAjr2PxA51NtYaE",
       "bob": {

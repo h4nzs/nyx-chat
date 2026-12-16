@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 //
 // Independent oracle for the NYX ratchet primitives. Every other NYX crypto test
@@ -91,7 +91,7 @@ func repoRoot() string {
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
-			panic("root repo tidak ditemukan (tidak ada .git di atas CWD)")
+			panic("repo root not found (no .git above CWD)")
 		}
 		dir = parent
 	}
@@ -106,7 +106,7 @@ func unb64(s string) ([]byte, error) { return base64.RawURLEncoding.DecodeString
 func mustB64(s string) []byte {
 	b, err := unb64(s)
 	if err != nil {
-		panic(fmt.Errorf("base64url tidak sah: %w", err))
+		panic(fmt.Errorf("invalid base64url: %w", err))
 	}
 	return b
 }
@@ -139,7 +139,7 @@ func x25519FromSeed(seed []byte) (publicKey, privateKey []byte) {
 func x25519DH(privateKey, publicKey []byte) []byte {
 	shared, err := curve25519.X25519(privateKey, publicKey)
 	if err != nil {
-		panic(fmt.Errorf("x25519 dh gagal: %w", err))
+		panic(fmt.Errorf("x25519 dh failed: %w", err))
 	}
 	return shared
 }
@@ -178,7 +178,7 @@ func ed25519PkToX25519(publicKey []byte) []byte {
 	den.Mod(den, p)
 	denInv := new(big.Int).ModInverse(den, p)
 	if denInv == nil {
-		panic("ed25519PkToX25519: pk tidak sah (penyebut tanpa invers)")
+		panic("ed25519PkToX25519: invalid pk (denominator has no inverse)")
 	}
 	u := new(big.Int).Mul(num, denInv)
 	u.Mod(u, p)
@@ -214,21 +214,21 @@ func xwingFromSeed(seed []byte) (publicKey, privateKey []byte) {
 func xwingEncapsulate(publicKey, seed []byte) (ciphertext, sharedSecret []byte) {
 	ss, ct, err := xwing.Encapsulate(publicKey, seed)
 	if err != nil {
-		panic(fmt.Errorf("xwing encaps gagal: %w", err))
+		panic(fmt.Errorf("xwing encaps failed: %w", err))
 	}
 	return ct, ss
 }
 
 func xwingDecapsulate(ciphertext, privateKey []byte) []byte {
 	if len(ciphertext) != xwingCiphertextLen {
-		panic(fmt.Sprintf("xwing ct harus %d byte, dapat %d", xwingCiphertextLen, len(ciphertext)))
+		panic(fmt.Sprintf("xwing ct must be %d bytes, got %d", xwingCiphertextLen, len(ciphertext)))
 	}
 	if len(privateKey) == 0 {
-		panic("xwing sk kosong")
+		panic("xwing sk is empty")
 	}
 	ss := xwing.Decapsulate(ciphertext, privateKey)
 	if len(ss) != 32 {
-		panic(fmt.Sprintf("xwing ss harus 32 byte, dapat %d", len(ss)))
+		panic(fmt.Sprintf("xwing ss must be 32 bytes, got %d", len(ss)))
 	}
 	return ss
 }
@@ -247,7 +247,7 @@ func blake2bKeyed(outLen int, input, key []byte) []byte {
 	case 64:
 		h, err = blake2b.New512(key)
 	default:
-		panic("blake2bKeyed: panjang keluaran hanya 32 atau 64")
+		panic("blake2bKeyed: output length must be 32 or 64")
 	}
 	if err != nil {
 		panic(err)
@@ -302,13 +302,13 @@ func (h handshake) serialize() []byte {
 func parseHandshake(buf []byte) handshake {
 	minimum := 4 + x25519PKLen + xwingCiphertextLen*2
 	if len(buf) < minimum {
-		panic("handshake terlalu pendek")
+		panic("handshake too short")
 	}
 	if buf[0] != handshakeMagic {
-		panic("magic handshake salah")
+		panic("wrong handshake magic")
 	}
 	if buf[1] != handshakeVersion {
-		panic("versi handshake tidak didukung")
+		panic("unsupported handshake version")
 	}
 	hasOTPK := buf[2]&0x01 != 0
 	offset := 4
@@ -321,7 +321,7 @@ func parseHandshake(buf []byte) handshake {
 	offset += xwingCiphertextLen
 	if hasOTPK {
 		if len(buf) < offset+xwingCiphertextLen {
-			panic("handshake mengaku punya OTPK tapi blob terpotong")
+			panic("handshake claims an OTPK but the blob is truncated")
 		}
 		h.ctOTPK = append([]byte(nil), buf[offset:offset+xwingCiphertextLen]...)
 	}
@@ -351,7 +351,7 @@ func deriveRecipientSession(aliceSigningPublicKey []byte, k recipientKeys, h han
 	secrets := [][]byte{dh1, dh2, dh3, ssID, ssSPK}
 	if len(h.ctOTPK) > 0 {
 		if len(k.otpkClassicalPrivateKey) == 0 || len(k.otpkPqPrivateKey) == 0 {
-			panic("blob memakai OTPK tapi kunci OTPK penerima tidak diberikan")
+			panic("blob uses an OTPK but the recipient OTPK key was not provided")
 		}
 		secrets = append(secrets, x25519DH(k.otpkClassicalPrivateKey, h.ephemeralPublicKey))
 		secrets = append(secrets, xwingDecapsulate(h.ctOTPK, k.otpkPqPrivateKey))
@@ -481,7 +481,7 @@ func buildX3DHVector(name, note string, withOtpk bool) x3dhVector {
 		recipient.otpkPqPrivateKey = otpkPqPriv
 	}
 	if derived := deriveRecipientSession(aliceSigningPub, recipient, parseHandshake(blob)); !bytes.Equal(derived, sessionKey) {
-		panic("oracle tidak konsisten: sessionKey inisiator ≠ penerima")
+		panic("oracle inconsistent: initiator sessionKey ≠ recipient")
 	}
 
 	v := x3dhVector{
@@ -522,7 +522,7 @@ type mlDsaKey struct {
 func mlDsaFromSeed(seed []byte) mlDsaKey {
 	var s [mldsa65.SeedSize]byte
 	if len(seed) != mldsa65.SeedSize {
-		panic(fmt.Sprintf("ml-dsa seed harus %d byte", mldsa65.SeedSize))
+		panic(fmt.Sprintf("ml-dsa seed must be %d bytes", mldsa65.SeedSize))
 	}
 	copy(s[:], seed)
 	pk, sk := mldsa65.NewKeyFromSeed(&s)
@@ -532,21 +532,21 @@ func mlDsaFromSeed(seed []byte) mlDsaKey {
 func mlDsaSign(sk *mldsa65.PrivateKey, message []byte) []byte {
 	sig := make([]byte, mldsa65.SignatureSize)
 	if err := mldsa65.SignTo(sk, message, []byte(handshakeV2Domain), false, sig); err != nil {
-		panic(fmt.Errorf("ml-dsa sign gagal: %w", err))
+		panic(fmt.Errorf("ml-dsa sign failed: %w", err))
 	}
 	return sig
 }
 
 func mlDsaVerify(pkBytes, message, signature []byte) bool {
 	if len(pkBytes) != mlDsa65PublicKeyLen {
-		panic(fmt.Sprintf("ml-dsa pk harus %d byte, dapat %d", mlDsa65PublicKeyLen, len(pkBytes)))
+		panic(fmt.Sprintf("ml-dsa pk must be %d bytes, got %d", mlDsa65PublicKeyLen, len(pkBytes)))
 	}
 	if len(signature) != mlDsa65SignatureLen {
-		panic(fmt.Sprintf("ml-dsa sig harus %d byte, dapat %d", mlDsa65SignatureLen, len(signature)))
+		panic(fmt.Sprintf("ml-dsa sig must be %d bytes, got %d", mlDsa65SignatureLen, len(signature)))
 	}
 	var pk mldsa65.PublicKey
 	if err := pk.UnmarshalBinary(pkBytes); err != nil {
-		panic(fmt.Errorf("ml-dsa pk tidak sah: %w", err))
+		panic(fmt.Errorf("ml-dsa pk invalid: %w", err))
 	}
 	return mldsa65.Verify(&pk, message, []byte(handshakeV2Domain), signature)
 }
@@ -573,10 +573,10 @@ func lengthPrefixed(fields ...[]byte) []byte {
 // exactly. The bound recipient identity is the X-Wing key that `ctId` targets.
 func handshakeV2Transcript(initiatorSigningKeyV2, responderPqIdentityKey, ctID, ctSPK, ctOTPK []byte) []byte {
 	if len(initiatorSigningKeyV2) != mlDsa65PublicKeyLen {
-		panic("transkrip v2: signingKeyV2 panjang salah")
+		panic("v2 transcript: wrong signingKeyV2 length")
 	}
 	if len(responderPqIdentityKey) != xwingPKLen {
-		panic("transkrip v2: responderPqIdentityKey panjang salah")
+		panic("v2 transcript: wrong responderPqIdentityKey length")
 	}
 	otpk := ctOTPK
 	if otpk == nil {
@@ -660,7 +660,7 @@ func buildX3DHV2Vector(name, note string, withOtpk bool) x3dhV2Vector {
 
 	// Self-check 1: the oracle verifies its own signature.
 	if !mlDsaVerify(aliceSigning.publicKey, transcript, signature) {
-		panic("oracle v2 tidak konsisten: tanda tangan transkrip tidak sah")
+		panic("oracle v2 inconsistent: invalid transcript signature")
 	}
 	// Self-check 2: the recipient derives the same key from the blob.
 	recipientSecrets := [][]byte{
@@ -671,7 +671,7 @@ func buildX3DHV2Vector(name, note string, withOtpk bool) x3dhV2Vector {
 		recipientSecrets = append(recipientSecrets, xwingDecapsulate(ctOTPK, otpkPqPriv))
 	}
 	if derived := blake2bKeyed(32, bytes.Join(recipientSecrets, nil), nil); !bytes.Equal(derived, sessionKey) {
-		panic("oracle v2 tidak konsisten: sessionKey inisiator ≠ penerima")
+		panic("oracle v2 inconsistent: initiator sessionKey ≠ recipient")
 	}
 
 	v := x3dhV2Vector{
@@ -694,13 +694,13 @@ func buildX3DHV2Vector(name, note string, withOtpk bool) x3dhV2Vector {
 
 func buildVectors() vectors {
 	x3dh := []x3dhVector{
-		buildX3DHVector("x3dh-plain", "tanpa One-Time Pre-Key (5 rahasia: dh1,dh2,dh3,ss_id,ss_spk)", false),
-		buildX3DHVector("x3dh-with-otpk", "dengan One-Time Pre-Key (7 rahasia: + dh4, ss_otpk)", true),
+		buildX3DHVector("x3dh-plain", "without a One-Time Pre-Key (5 secrets: dh1,dh2,dh3,ss_id,ss_spk)", false),
+		buildX3DHVector("x3dh-with-otpk", "with a One-Time Pre-Key (7 secrets: + dh4, ss_otpk)", true),
 	}
 
 	x3dhV2 := []x3dhV2Vector{
-		buildX3DHV2Vector("x3dh-v2-plain", "X-Wing murni tanpa OTPK (3 rahasia: ss_id, ss_spk) + ML-DSA-65", false),
-		buildX3DHV2Vector("x3dh-v2-with-otpk", "X-Wing murni dengan OTPK (4 rahasia: ss_id, ss_spk, ss_otpk) + ML-DSA-65", true),
+		buildX3DHV2Vector("x3dh-v2-plain", "pure X-Wing without OTPK (3 secrets: ss_id, ss_spk) + ML-DSA-65", false),
+		buildX3DHV2Vector("x3dh-v2-with-otpk", "pure X-Wing with OTPK (4 secrets: ss_id, ss_spk, ss_otpk) + ML-DSA-65", true),
 	}
 
 	kdf := make([]kdfVector, 0, 4)
@@ -713,8 +713,8 @@ func buildVectors() vectors {
 
 	return vectors{
 		Version:     1,
-		GeneratedBy: "tools/dr-oracle (Go: cloudflare/circl + x/crypto; TANPA libsodium)",
-		Warning:     "Kunci di sini dibangkitkan deterministik dari label dan HANYA untuk test. Jangan dipakai di produksi.",
+		GeneratedBy: "tools/dr-oracle (Go: cloudflare/circl + x/crypto; NO libsodium)",
+		Warning:     "Keys here are generated deterministically from labels and are ONLY for tests. Do not use in production.",
 		X3DH:        x3dh,
 		X3DHV2:      x3dhV2,
 		KdfChain:    kdf,
@@ -748,7 +748,7 @@ type interopRecipientRequest struct {
 func runRecipient(stdin io.Reader, stdout io.Writer) int {
 	var req interopRecipientRequest
 	if err := json.NewDecoder(stdin).Decode(&req); err != nil {
-		writeJSON(stdout, interopReply{OK: false, Error: "request tidak sah: " + err.Error()})
+		writeJSON(stdout, interopReply{OK: false, Error: "invalid request: " + err.Error()})
 		return 1
 	}
 	k := recipientKeys{
@@ -764,7 +764,7 @@ func runRecipient(stdin io.Reader, stdout io.Writer) int {
 			Pq        []byte `json:"pq"`
 		}
 		if err := json.Unmarshal([]byte(req.Bob.OtpkPrivateJSON), &otpk); err != nil {
-			writeJSON(stdout, interopReply{OK: false, Error: "otpk json tidak sah: " + err.Error()})
+			writeJSON(stdout, interopReply{OK: false, Error: "invalid otpk json: " + err.Error()})
 			return 1
 		}
 		k.otpkClassicalPrivateKey = otpk.Classical
@@ -797,7 +797,7 @@ type interopRatchetRequest struct {
 func runRatchet(stdin io.Reader, stdout io.Writer) int {
 	var req interopRatchetRequest
 	if err := json.NewDecoder(stdin).Decode(&req); err != nil {
-		writeJSON(stdout, interopReply{OK: false, Error: "request tidak sah: " + err.Error()})
+		writeJSON(stdout, interopReply{OK: false, Error: "invalid request: " + err.Error()})
 		return 1
 	}
 	sk := mustB64(req.Sk)
@@ -819,7 +819,7 @@ func runRatchet(stdin io.Reader, stdout io.Writer) int {
 	}
 	combined := mustB64(req.Ciphertext)
 	if len(combined) < 24+16 {
-		writeJSON(stdout, interopReply{OK: false, Error: "ciphertext terlalu pendek"})
+		writeJSON(stdout, interopReply{OK: false, Error: "ciphertext too short"})
 		return 1
 	}
 	opened, openErr := aead.Open(nil, combined[:24], combined[24:], nil)
@@ -845,7 +845,7 @@ func runRatchet(stdin io.Reader, stdout io.Writer) int {
 	case !okMK:
 		reply.Error = "messageKey oracle ≠ messageKey NYX"
 	case openErr != nil:
-		reply.Error = "oracle gagal membuka ciphertext NYX: " + openErr.Error()
+		reply.Error = "oracle failed to open NYX ciphertext: " + openErr.Error()
 	case plaintext != req.Plaintext:
 		reply.Error = "plaintext oracle ≠ plaintext NYX"
 	}
@@ -863,9 +863,9 @@ func writeJSON(w io.Writer, v interopReply) {
 }
 
 func main() {
-	write := flag.Bool("write", false, "tulis vektor ke path kanonik (default: cetak ke stdout)")
-	check := flag.Bool("check", false, "bandingkan vektor di berkas dengan regenerasi")
-	recipient := flag.Bool("recipient", false, "mode interop: sessionKey sisi penerima")
+	write := flag.Bool("write", false, "write vectors to the canonical path (default: print to stdout)")
+	check := flag.Bool("check", false, "compare vectors in the file with regeneration")
+	recipient := flag.Bool("recipient", false, "interop mode: recipient-side sessionKey")
 	ratchet := flag.Bool("ratchet", false, "mode interop: ratchet + AEAD")
 	flag.Parse()
 
@@ -874,14 +874,14 @@ func main() {
 		path := vectorsPath()
 		onDisk, err := os.ReadFile(path)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "gagal membaca %s: %v\n", path, err)
+			fmt.Fprintf(os.Stderr, "failed to read %s: %v\n", path, err)
 			os.Exit(1)
 		}
 		if !bytes.Equal(onDisk, marshalVectors(buildVectors())) {
-			fmt.Fprintln(os.Stderr, "DRIFT: vektor di berkas berbeda dari hasil oracle. Jalankan ulang: go run ./tools/dr-oracle -write")
+			fmt.Fprintln(os.Stderr, "DRIFT: vectors in the file differ from the oracle output. Re-run: go run ./tools/dr-oracle -write")
 			os.Exit(1)
 		}
-		fmt.Println("OK: vektor oracle identik dengan hasil regenerasi")
+		fmt.Println("OK: oracle vectors match the regenerated output")
 	case *recipient:
 		os.Exit(runRecipient(os.Stdin, os.Stdout))
 	case *ratchet:
@@ -896,7 +896,7 @@ func main() {
 			if err := os.WriteFile(path, data, 0o644); err != nil {
 				panic(err)
 			}
-			fmt.Printf("vektor ditulis ke %s (%d byte)\n", path, len(data))
+			fmt.Printf("vectors written to %s (%d bytes)\n", path, len(data))
 			return
 		}
 		if _, err := os.Stdout.Write(data); err != nil {

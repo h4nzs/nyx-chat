@@ -2,7 +2,7 @@
 
 Status: **active** (2026-11-16). Replaces `docs/27`, `docs/30`, `docs/35`
 as the plan source, and replaces `docs/38` as the policy
-penghapusan.
+removal.
 
 The reason this document exists: the service has been temporarily shut down and **there is no data
 users who need to be protected**. All legacy data/protocol compatibility paths
@@ -19,11 +19,11 @@ at-rest format. No legacy format readers, no dual writers,
 2. **Infra is not limited.** Number of hosts, specifications and service separation
    security needs are determined, not the remainder of the 1 core/8 GB era. Ops document
    stop discussing spec tuning and start discussing confidence limits
-   antar-host.
+   between hosts.
 3. **Classic-only is not maintained.** Cryptography must be hybrid or pure PQ
    which has been tested. Classic-only remainders are closed with replacements, not with
    permanent risk record.
-4. **"Frozen" is no excuse.** Labels `format beku`, `jangan diubah`, and
+4. **"Frozen" is no excuse.** Labels `format beku` (frozen format), `jangan diubah` (do not change), and
    the like is removed. What is preserved are **properties**, not bytes:
    no plaintext on the server, no identity on the transport, padding
    uniform, fail-closed on verification failure.
@@ -148,7 +148,7 @@ SPQR rollback tests were indeed removed in Phase C.
 
 ---
 
-## 43.4 Audit kripto
+## 43.4 Crypto audit
 
 Already PQ or hybrid: X-Wing (X25519 + ML-KEM-768) for KEM, ML-DSA-65 for
 KT signature and log, SPQR braid for ratchet, XChaCha20-Poly1305,
@@ -303,8 +303,8 @@ only those listed.
 | Host | WG | Contents | Public port | Visible data |
 |---|---|---|---|---|
 | `core` | `10.44.0.1` | nginx (web + marketing), API + `nyx-relay` (`:4001` loopback), Postgres primary (Patroni), Redis | 443/tcp (via tunnel/nginx) | class I |
-| `core-b` | `10.44.0.6` | nginx, API + relay kedua, Postgres synchronous standby (Patroni), Redis replica, etcd | 443/tcp (via tunnel/nginx) | class I |
-| `edge` | `10.44.0.2` | sidecar WebTransport, coturn, relay OHTTP | 33333/udp, 3478 tcp+udp, 5349/tcp, rentang relay TURN | kelas III |
+| `core-b` | `10.44.0.6` | nginx, API + second relay, Postgres synchronous standby (Patroni), Redis replica, etcd | 443/tcp (via tunnel/nginx) | class I |
+| `edge` | `10.44.0.2` | sidecar WebTransport, coturn, relay OHTTP | 33333/udp, 3478 tcp+udp, 5349/tcp, TURN relay range | class III |
 | `kt` | `10.44.0.3` | KT v2 log (`nyx-kt-query-v2`) + daily snapshot | none | class III (commitment) |
 | `pir-a` | `10.44.0.4` | PIR A sidecar | none | class III (shard A) |
 | `pir-b-ops` | `10.44.0.5` | PIR B sidecar, KT auditor, Prometheus central + Alertmanager + Grafana | none (UI ops via tunnel/SSH) | class III + class IV |
@@ -350,7 +350,7 @@ lit tonight:
   without relay) already exists. **Current deployment: `core`, separate pm2 process**;
   ingress `/socket.io` must be moved to `:4001` before `WSS_GATEWAY=relay`.
   **Not yet**: separate physical relay host (requires Redis-over-WG) and test two hosts
-  nyata.
+  real hosts.
 - **Plaintext inter-host Redis.** Rust sidecar uses `redis` without TLS; WG the
   encrypt links, and `requirepass`/ACL + per-peer nftables that limit
   who can connect? The Node client also uses the usual `redis://`.
@@ -361,7 +361,7 @@ lit tonight:
   point at a WG address.
 - **Loopback-only metrics exporter.** Multi-host therefore requires Prometheus agent
   per host + remote-write to host ops (§10.1.2), not direct scrape.
-- **Relay OHTTP → gateway API** melewati WG; `OHTTP_GATEWAY_TARGET` non-loopback
+- **OHTTP relay → API gateway** over WG; `OHTTP_GATEWAY_TARGET` non-loopback
 requires that host be at `OHTTP_GATEWAY_TRUSTED_HOSTS`.
 
 `docs/10` stops short of discussing `vm.swappiness`, `shared_buffers`, or the number of cores;
@@ -415,7 +415,7 @@ A–F remain as above.
 
 - Sealing at-rest (`ENC1:`) as **property** (key is never on disk
   in light form), not as frozen format.
-- Padding trafik 8 KB.
+- 8 KB traffic padding.
 - Encrypted `.nyxbak` backup (format may change, properties not).
 - `SERVER_CAPABILITIES` as one negotiation source for two relays.
 - KT monitors fail-closed and verdict per peer.
@@ -528,7 +528,7 @@ conversation destroyed on host stays deleted after reload" is already registered
   `E2E (Playwright, Chromium)` still exists because it is a mandatory branch context
   protection — he is now the one who puts together the report and runs the gate.
   `storage.spec.ts` remains in its own config/step (stack without API), not in
-  suite inti.
+  the core suite.
 - **Fixture via API**, not UI: UI registration takes 20–40 sec per spec and
   The modal chain is the source of flake. Specs that don't test onboarding use helpers
   who creates an account via `POST /api/auth/register` then injects the result key
@@ -557,7 +557,7 @@ conversation destroyed on host stays deleted after reload" is already registered
   `webkit.launchPersistentContext` when `NYX_PERSISTENT_CONTEXT=1` (nightly),
   and nightly `46276244195` (4 tests: auth + settings) running WebKit **2
 pass + 2 reasonable skips** (44.7 sec registration and 5.6 sec login-failure pass;
-Login successful and emergency eject still `SQLite worker timeout setelah 30000ms`
+Login successful and emergency eject still `SQLite worker timeout after 30000ms`
   — suspected exclusive OPFS handle between tabs, noted as a Safari risk
   open in docs/41 §7.1, not hidden). After `1e6cb578` (yet
   on push) config loads 5 tests including `transportFallback`; next night
@@ -607,7 +607,7 @@ IndexedDB is not a query engine.
 | SQLocal (wrapper) | yes via VFS `opfs`, cross-tab event | COOP+COEP | same | worker + reactive + driver Drizzle/Kysely |
 | PGlite | yes (IndexedDB) | no | no | Postgres-WASM, size and latency overload for 25 tables |
 
-Sumber: [dokumentasi persistensi SQLite-WASM](https://sqlite.org/wasm/doc/trunk/persistence.md)
+Sumber: [SQLite-WASM persistence documentation](https://sqlite.org/wasm/doc/trunk/persistence.md)
 (OPFS worker-only, Safari 16.4+, perbedaan `opfs` vs `opfs-sahpool`),
 [PowerSync, May 2026](https://powersync.com/blog/sqlite-persistence-on-the-web)
 (wa-sqlite/SQLocal, SQLCipher doesn't have an official WASM build),
@@ -687,7 +687,7 @@ which has existed; fixed sealed column `ENC1:` (property, not format — §43.9)
   are gone.
 - **Safari ITP**: all script-writable storage is deleted after 7 days without
   interaction, and browser quota ±60–80% disk (WebKit
-  [kebijakan storage](https://webkit.org/blog/14403/updates-to-storage-policy)).
+  [storage policy](https://webkit.org/blog/14403/updates-to-storage-policy)).
 Therefore `navigator.storage.persist()` is called during onboarding (not
   silently), and `.nyxbak` remains the only cross-device guarantee.
 - **Encryption ≠ anti-XSS**: key is in tab memory when unlocked; SQLite3MC only
@@ -704,8 +704,8 @@ Therefore `navigator.storage.persist()` is called during onboarding (not
 
 **Status 2026-11-19 — B1 completed; B2 core behind the flag.** The foundation of the contract is in
 `web/src/lib/storage/`: `types.ts` (`KvStore`, `MessageStore`, `KeyStore`,
-`SqlDriver`), `schema.ts` (skema idempoten `kvStore` + `messages`),
-`sqliteStores.ts` (implementasi SQLite), `dexieStores.ts` (implementasi Dexie),
+`SqlDriver`), `schema.ts` (idempotent `kvStore` schema + `messages`),
+`sqliteStores.ts` (SQLite implementation), `dexieStores.ts` (Dexie implementation),
 and `keyStore.ts` (binary key material above `KvStore`). Contract suite
 (`__tests__/storesContract.test.ts`, 13 tests) performs the same operation on
 Dexie and SQLite, including KeyStore, `getMany`, `listAll`, and cursor bytes
@@ -811,7 +811,7 @@ and `opfsApp.spec.ts` writes/reads monitoring, pins, and gossip after reloading.
 
 **End 2026-11-20:** residual keychain table moved to same `KeyStore`:
 `preKeys` (`pre:`, base64 stored key bytes in JSON), `identityKeys`
-(`id:`), `pendingHeaders` (`ph:`), `messageKeys` (`mk:`, byte mentah),
+(`id:`), `pendingHeaders` (`ph:`), `messageKeys` (`mk:`, raw bytes),
 `groupSenderStates` (`gs:`), `groupReceiverStates` (`gr:`),
 `groupCachedParticipants` (`gcp:`), and `pqDrSessionsV2` (`pq:`, fill in `state`
 remains sealed by `shadowVaultDb`). Group deletion/archive, identity rotation,
@@ -847,7 +847,7 @@ Pass, group epoch, fingerprint verification, installation ID, auto-unlock, retry
 history) now through one door `lib/storage/appKv.ts`; there is no Dexie fallback.
 *(Correction 2026-11-27: panic hash **no** longer user `kvStore` — verify
 panic must run before the vault/SQLite opens, so the record moves to the vault
-IDB `nyx-key-vault`, lihat §43.10.2.)*
+IDB `nyx-key-vault`, see §43.10.2.)*
 SQLite is always on and there is no hydration: this build is pre-launch, so row
 The old Dexie was intentionally not copied. `KvStore.deleteByPrefix` replaces
 Dexie's `where('key').startsWith()` (used `clearSpqrStates`), and
@@ -899,7 +899,7 @@ writing to SQLite in production. Dexie is only used if `openSqlite*` fails in
 Getter `shadowVault.messages` persists as a test/compatibility read fallback,
 not a production write line.
 
-**P1b — migrasi at-rest keychain SQLite (2026-11-21).**
+**P1b — at-rest keychain SQLite migration (2026-11-21).**
 `migrateKeychainAtRestEncryption` now reads and writes prefixes `gs:`/`gr:`/`gskip:`
 via KeyStore SQLite; the Dexie branch is only left for jsdom test fallback.
 `keychainMigrationSqlite.test.ts` forces all Dexie table access throws,
@@ -1134,13 +1134,13 @@ the script is worth writing: (a) `PIR_ENABLED` fires in one deployment with
 round-trip proof (§43.15.4), (b) one in-vendor comparator implementation and
 audited like other Signal vendors, (c) the directory is well above its current size
 (100K users × ~200 B ≈ 20 MB). Until then XOR-PIR remains and nothing
-replacement; `scripts/bench/pir-query.mjs` remains the lane performance gate
-produksi.
+replacement; `scripts/bench/pir-query.mjs` remains the lane gate
+in production.
 
-### 43.12.7 Domain produksi
+### 43.12.7 Production domain
 
-As of November 16, 2026 13:59 UTC, `nyx-app.my.id`, `app.nyx-app.my.id`, and
-`api.nyx-app.my.id` answered **HTTP 502 from Cloudflare** (DNS to `2606:4700:*`,
+As of November 16, 2026 13:59 UTC, `nyx.example`, `app.nyx.example`, and
+`api.nyx.example` answered **HTTP 502 from Cloudflare** (DNS to `2606:4700:*`,
 `server: cloudflare`, `retry-after: 60`). This means the edge is alive but the origin/tunnel is
 off — consistent with the service being intentionally turned off. Before service
 turned on again: `deploy.yml` (manual) → check `/health` API → `/api/system/status`
@@ -1233,8 +1233,8 @@ The trite sentence "new accounts cannot be searched until 04:15" was corrected 2
 
 > **Status 2026-11-22:** #1–#3 completed — `server/.env.example` synced
 > (group blind-RSA key removed, OHTTP/OPRF/PIR/PP/keyring added), typo
-> `VITE_PIR_RELAYS==` fixed, and `POST /create-crypto-transaction`
-> answer 503 `PAYMENTS_NOT_CONFIGURED` before calling NOWPayments.
+> `VITE_PIR_RELAYS==` fixed, and the payment rail guarded; the rail was deleted
+> entirely later on 2026-12-15 (row 3).
 >
 > **Status 2026-11-23:** #5 completed 2026-11-17 in `0ddaa0a0` — residual
 > `tenant|externalIdSealed|/api/engine|embed_at|EmbedChat` in code, schematic,
@@ -1328,7 +1328,7 @@ mandatory, not optional.
 | T2 | **Upload URL contains userId + original extension** | `routes/uploads.ts:93` forms `key = `${folder}/${req.user.id}-${nanoid()}.${ext}`` and returns `publicUrl`; `/uploads` uses `Cross-Origin-Resource-Policy: cross-origin` + a 1-year cache (`app.ts`) | One leaked attachment links every file to the account; the extension leaks the media type even when the body is `octet-stream`; cross-site hotlinking | Random key without userId/extension (`${folder}/${uuidv4()}`), type metadata only on the client; test the regex key does not contain the userId and does not end in the extension | **P0** |
 | T3 | **Push brings `conversationId`/`messageId` to FCM/APNs** | `utils/sendPushNotification.ts:29-45` puts both ids in `data` every notification | Push providers can correlate devices, conversations, and message cadence across time | Remove id from payload; send only "no message" signal + per-subscription opaque token. Test payload does not load `conversationId`/`messageId` | **P0** |
 | T4 | **Stack fingerprint header** | `app.ts:180-185` sets `X-Edge-Relay`, `X-Sec-Protocol`, and `X-Powered-By: NYX-Engine` **after** `app.disable('x-powered-by')` | Adding non-standard fingerprints; `NYX-Engine` also pastes the name of the feature to be removed | Remove all three (or one neutral header with no internal name) | P1 |
-| T5 | **Raw UserId in log** | `realtime/gateway.ts:289` (`Handler ${event} gagal untuk user ${userId}`), `network/redisBridge.ts:86` (error object from upstream payload) | Aggregator/operator logs get account timeline; leaked log = leaked identity | Replace with HMAC tag (`userIdTag`), do not log payload/identifier; test no raw userId | P1 |
+| T5 | **Raw UserId in log** | `realtime/gateway.ts:289` (`Handler ${event} failed for user ${userId}`), `network/redisBridge.ts:86` (error object from upstream payload) | Aggregator/operator logs get account timeline; leaked log = leaked identity | Replace with HMAC tag (`userIdTag`), do not log payload/identifier; test no raw userId | P1 |
 | T6 | **Global compression includes `/api`** | `app.ts:79` `app.use(compression())` | BREACH Class: CSRF token in JSON + bounceable input; The ciphertext itself is fortunately high-entropy | Filter: do not compress `/api`, or `no-transform` for tokenized responses | P1 |
 | T7 | **TURN plaintext comes first** | `.env.example:76` puts `turn:...?transport=udp` before `turns:...:5349` | Call metadata (peer IP, time) is visible on the network when the client selects UDP | `turns:` is the first/only in production example; document that coturn still sees the peer (residual) IP | P1 |
 | T8 | **Default OHTTP/PIR off** | see §43.15.1 | Search is not yet anonymous in the default deployment | 🟡 code prerequisites completed 2026-11-24: no server-side backfill is possible (raw identifiers are not saved), and `oprf:readiness --require-ready` becomes the gate before PIR. **Fixed enable operator actions** (two sidecars + relay + lock), instead of default changes in repo | P1 |
@@ -1396,7 +1396,7 @@ the new model didn't make the cut. `lastUsedAt` can still be sorted; the resolut
 > `pushPayload.test.ts`, `uploadLimits.test.ts`,
 > `temporalBucket.test.ts`, `viewOnceState.test.ts`.
 >
-> **Status 2026-11-17 — P1 transit (T4–T7) implemented.** Header sidik jari
+> **Status 2026-11-17 — P1 transit (T4–T7) implemented.** Fingerprint header
 > removed from Express and nginx; gateway/redis logs use `identityTag`
 > (upstream error object no longer printed); `gzip` compression is turned off for
 > `/api`; TURN example puts `turns:` first with a residual record
@@ -1494,7 +1494,7 @@ excluded from CSRF. This is noted **before** the code is touched; the execution 
 | Docs | `docs/20-subscriptions.md` §20.3 + title/summary; `docs/07`, `09`, `10`, `11`, `12`, `13`, `14` §14.5, `21`, `22`, `28` (D4/D11), `30`; `docs/README` index | Update; do not rewrite audit history |
 | This document | §43.15.2 #5 | Mark complete after execution (not deleted) |
 
-### 43.17.3 Urutan eksekusi
+### 43.17.3 Execution order
 
 1. **Documents + marketing** (this/next PR): delete B2B claims, mark them
 `docs/20` §20.3 superseded, update §43.15.2 #5.

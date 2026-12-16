@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 package main
@@ -21,7 +21,7 @@ func writeKeyFile(t *testing.T, content string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "auditor.key")
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-		t.Fatalf("tulis kunci: %v", err)
+		t.Fatalf("write key: %v", err)
 	}
 	return path
 }
@@ -33,48 +33,48 @@ func TestLoadAuditorKey(t *testing.T) {
 	}
 	expected, err := mldsa.NewPrivateKey(mldsa.MLDSA65(), seed)
 	if err != nil {
-		t.Fatalf("buat kunci acuan: %v", err)
+		t.Fatalf("create reference key: %v", err)
 	}
 
-	t.Run("hex dengan baris baru", func(t *testing.T) {
+	t.Run("hex with newline", func(t *testing.T) {
 		path := writeKeyFile(t, hex.EncodeToString(seed)+"\n")
 		key, err := loadAuditorKey(path)
 		if err != nil {
 			t.Fatalf("loadAuditorKey: %v", err)
 		}
 		if !key.Equal(expected) {
-			t.Fatal("kunci yang dimuat berbeda dari seed")
+			t.Fatal("loaded key differs from the seed")
 		}
 	})
 
-	t.Run("dengan prefiks 0x", func(t *testing.T) {
+	t.Run("with 0x prefix", func(t *testing.T) {
 		path := writeKeyFile(t, "0x"+hex.EncodeToString(seed))
 		key, err := loadAuditorKey(path)
 		if err != nil {
 			t.Fatalf("loadAuditorKey: %v", err)
 		}
 		if !key.Equal(expected) {
-			t.Fatal("kunci dengan prefiks 0x berbeda dari seed")
+			t.Fatal("key with the 0x prefix differs from the seed")
 		}
 	})
 
-	t.Run("bukan hex", func(t *testing.T) {
+	t.Run("not hex", func(t *testing.T) {
 		path := writeKeyFile(t, strings.Repeat("z", 64))
 		if _, err := loadAuditorKey(path); err == nil {
-			t.Fatal("kunci bukan hex diterima")
+			t.Fatal("non-hex key accepted")
 		}
 	})
 
-	t.Run("panjang salah", func(t *testing.T) {
+	t.Run("wrong length", func(t *testing.T) {
 		path := writeKeyFile(t, hex.EncodeToString(seed[:16]))
 		if _, err := loadAuditorKey(path); err == nil {
-			t.Fatal("seed 16 byte diterima")
+			t.Fatal("16-byte seed accepted")
 		}
 	})
 
-	t.Run("berkas tidak ada", func(t *testing.T) {
-		if _, err := loadAuditorKey(filepath.Join(t.TempDir(), "tidak-ada")); err == nil {
-			t.Fatal("berkas tidak ada diterima")
+	t.Run("file missing", func(t *testing.T) {
+		if _, err := loadAuditorKey(filepath.Join(t.TempDir(), "missing")); err == nil {
+			t.Fatal("missing file accepted")
 		}
 	})
 }
@@ -82,27 +82,27 @@ func TestLoadAuditorKey(t *testing.T) {
 func TestFetchPublicConfigMenolakModeBukanTiga(t *testing.T) {
 	privateKey, err := mldsa.GenerateKey(mldsa.MLDSA65())
 	if err != nil {
-		t.Fatalf("buat kunci: %v", err)
+		t.Fatalf("create key: %v", err)
 	}
 	publicKey := privateKey.PublicKey()
-	_, err = fetchPublicConfig("http://127.0.0.1:1/tidak-ada", testAuditorName, publicKey)
+	_, err = fetchPublicConfig("http://127.0.0.1:1/missing", testAuditorName, publicKey)
 	if err == nil {
-		t.Fatal("alamat tidak bisa dihubungi diterima")
+		t.Fatal("an unreachable address was accepted")
 	}
 }
 
 func TestFetchPublicConfigV2(t *testing.T) {
 	logKey, err := mldsa.GenerateKey(mldsa.MLDSA65())
 	if err != nil {
-		t.Fatalf("buat kunci log: %v", err)
+		t.Fatalf("create log key: %v", err)
 	}
 	auditorKey, err := mldsa.GenerateKey(mldsa.MLDSA65())
 	if err != nil {
-		t.Fatalf("buat kunci auditor: %v", err)
+		t.Fatalf("create auditor key: %v", err)
 	}
 	otherKey, err := mldsa.GenerateKey(mldsa.MLDSA65())
 	if err != nil {
-		t.Fatalf("buat kunci lain: %v", err)
+		t.Fatalf("create other key: %v", err)
 	}
 
 	payload := func(abi int, auditorKeys []string) string {
@@ -141,29 +141,29 @@ func TestFetchPublicConfigV2(t *testing.T) {
 			t.Fatalf("mode = %d", config.Mode)
 		}
 		if !config.SigKey.Equal(logKey.PublicKey()) {
-			t.Fatal("kunci tanda tangan log tidak sama")
+			t.Fatal("log signing keys do not match")
 		}
 		if config.AuditorKeys[testAuditorName] == nil {
-			t.Fatal("kunci auditor sendiri tidak terdaftar dengan nama auditor")
+			t.Fatal("the auditor's own key is not registered under the auditor name")
 		}
 		if len(config.AuditorKeys) != 2 {
-			t.Fatalf("auditor terdaftar = %d, ingin 2", len(config.AuditorKeys))
+			t.Fatalf("registered auditors = %d, want 2", len(config.AuditorKeys))
 		}
 	})
 
-	t.Run("menolak log v1", func(t *testing.T) {
+	t.Run("rejects log v1", func(t *testing.T) {
 		server := serve(payload(1, []string{hex.EncodeToString(auditorKey.PublicKey().Bytes())}))
 		defer server.Close()
 		if _, err := fetchPublicConfig(server.URL, testAuditorName, auditorKey.PublicKey()); err == nil {
-			t.Fatal("config abiVersion 1 diterima")
+			t.Fatal("config abiVersion 1 accepted")
 		}
 	})
 
-	t.Run("menolak kunci auditor yang tidak terdaftar", func(t *testing.T) {
+	t.Run("rejects an unregistered auditor key", func(t *testing.T) {
 		server := serve(payload(2, []string{hex.EncodeToString(otherKey.PublicKey().Bytes())}))
 		defer server.Close()
 		if _, err := fetchPublicConfig(server.URL, testAuditorName, auditorKey.PublicKey()); err == nil {
-			t.Fatal("kunci auditor yang tidak terdaftar diterima")
+			t.Fatal("an unregistered auditor key was accepted")
 		}
 	})
 }

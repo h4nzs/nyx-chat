@@ -1,53 +1,49 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { formatBackupSize } from './backupRestore';
-import { countsEqual, startMemorySample, type BenchSodium } from './backupBench';
-import {
-  countHistoryRecords,
-  createHistoryArchive,
-  type HistoryTables,
-} from './linkHistoryExport';
-import { importHistoryArchive } from './linkHistoryImport';
+import { formatBackupSize } from './backupRestore'
+import { countsEqual, startMemorySample, type BenchSodium } from './backupBench'
+import { countHistoryRecords, createHistoryArchive, type HistoryTables } from './linkHistoryExport'
+import { importHistoryArchive } from './linkHistoryImport'
 
 export function generateHistoryFixture(opts: {
-  messageCount: number;
-  conversationCount?: number;
-  contactCount?: number;
-  messageBytes?: number;
-  attachmentRate?: number;
+  messageCount: number
+  conversationCount?: number
+  contactCount?: number
+  messageBytes?: number
+  attachmentRate?: number
 }): HistoryTables {
   const {
     messageCount,
     conversationCount = 20,
     contactCount = Math.min(200, messageCount),
     messageBytes = 160,
-    attachmentRate = 0.1,
-  } = opts;
+    attachmentRate = 0.1
+  } = opts
 
-  const baseTime = Date.parse('2026-01-01T00:00:00.000Z');
-  const messages = [] as HistoryTables['messages'];
-  const conversations = [] as HistoryTables['conversations'];
-  const contacts = [] as HistoryTables['contacts'];
-  const groupCachedParticipants: HistoryTables['groupCachedParticipants'] = [];
+  const baseTime = Date.parse('2026-01-01T00:00:00.000Z')
+  const messages = [] as HistoryTables['messages']
+  const conversations = [] as HistoryTables['conversations']
+  const contacts = [] as HistoryTables['contacts']
+  const groupCachedParticipants: HistoryTables['groupCachedParticipants'] = []
 
   for (let i = 0; i < conversationCount; i++) {
-    const isGroup = i % 3 === 0;
+    const isGroup = i % 3 === 0
     conversations.push({
       id: `conv_${i}`,
       isGroup,
       participants: Array.from({ length: isGroup ? 5 : 2 }, (_, p) => ({
-        id: `user_${(i + p) % 50}`,
+        id: `user_${(i + p) % 50}`
       })),
       unreadCount: 0,
       encryptionMode: 'SENDER_KEY',
-      lastMessage: null,
-    } as unknown as HistoryTables['conversations'][number]);
+      lastMessage: null
+    } as unknown as HistoryTables['conversations'][number])
     if (isGroup) {
       groupCachedParticipants.push({
         conversationId: `conv_${i}`,
-        userIds: Array.from({ length: 5 }, (_, p) => `user_${(i + p) % 50}`),
-      });
+        userIds: Array.from({ length: 5 }, (_, p) => `user_${(i + p) % 50}`)
+      })
     }
   }
 
@@ -59,12 +55,12 @@ export function generateHistoryFixture(opts: {
       publicKey: syntheticText(i, 44),
       firstSeenAt: baseTime,
       lastSeenAt: baseTime + i,
-      blocked: false,
-    } as HistoryTables['contacts'][number]);
+      blocked: false
+    } as HistoryTables['contacts'][number])
   }
 
   for (let i = 0; i < messageCount; i++) {
-    const withAttachment = i % Math.max(1, Math.round(1 / attachmentRate)) === 0;
+    const withAttachment = i % Math.max(1, Math.round(1 / attachmentRate)) === 0
     messages.push({
       id: `msg_${i}`,
       conversationId: `conv_${i % conversationCount}`,
@@ -80,86 +76,86 @@ export function generateHistoryFixture(opts: {
               name: `file_${i}.jpg`,
               size: 128 * 1024,
               mimeType: 'image/jpeg',
-              url: `https://files.invalid/${i}`,
-            },
+              url: `https://files.invalid/${i}`
+            }
           }
-        : {}),
-    } as HistoryTables['messages'][number]);
+        : {})
+    } as HistoryTables['messages'][number])
   }
 
-  return { contacts, conversations, messages, groupCachedParticipants };
+  return { contacts, conversations, messages, groupCachedParticipants }
 }
 
 function syntheticText(seed: number, bytes: number): string {
-  const alphabet = 'abcdefghijklmnopqrstuvwxyz ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,';
-  let state = (seed * 40503 + 17) >>> 0;
-  let out = '';
+  const alphabet = 'abcdefghijklmnopqrstuvwxyz ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,'
+  let state = (seed * 40503 + 17) >>> 0
+  let out = ''
   for (let i = 0; i < bytes; i++) {
-    state = (Math.imul(state, 1103515245) + 12345) >>> 0;
-    out += alphabet[state % alphabet.length];
+    state = (Math.imul(state, 1103515245) + 12345) >>> 0
+    out += alphabet[state % alphabet.length]
   }
-  return out;
+  return out
 }
 
 export interface LinkHistoryBenchPhase {
-  ms: number;
-  peakHeapBytes: number;
-  peakRssBytes: number;
+  ms: number
+  peakHeapBytes: number
+  peakRssBytes: number
 }
 
 export interface LinkHistoryBenchmarkResult {
-  messageCount: number;
-  totalRecords: number;
-  archiveBytes: number;
-  frameCount: number;
-  export: LinkHistoryBenchPhase;
-  import: LinkHistoryBenchPhase;
+  messageCount: number
+  totalRecords: number
+  archiveBytes: number
+  frameCount: number
+  export: LinkHistoryBenchPhase
+  import: LinkHistoryBenchPhase
   integrity: {
-    importedRecords: number;
-    importedMessages: number;
-    matches: boolean;
-  };
+    importedRecords: number
+    importedMessages: number
+    matches: boolean
+  }
 }
 
 export const LINK_HISTORY_BENCH_BUDGET = {
   exportMs: 30_000,
   importMs: 30_000,
-  archiveBytes: 256 * 1024 * 1024,
-} as const;
+  archiveBytes: 256 * 1024 * 1024
+} as const
 
 async function loadSodium(): Promise<BenchSodium> {
-  const mod = (await import('libsodium-wrappers')) as unknown as { default?: unknown };
-  const sodium = (mod.default ?? mod) as { ready: Promise<void> };
-  await sodium.ready;
-  return sodium as unknown as BenchSodium;
+  const mod = (await import('libsodium-wrappers')) as unknown as { default?: unknown }
+  const sodium = (mod.default ?? mod) as { ready: Promise<void> }
+  await sodium.ready
+  return sodium as unknown as BenchSodium
 }
 
 export async function runLinkHistoryBenchmark(opts: {
-  messageCount: number;
-  sodium?: BenchSodium;
-  fixture?: HistoryTables;
-  batchSize?: number;
+  messageCount: number
+  sodium?: BenchSodium
+  fixture?: HistoryTables
+  batchSize?: number
 }): Promise<LinkHistoryBenchmarkResult> {
-  const sodium = opts.sodium ?? (await loadSodium());
-  const tables = opts.fixture ?? generateHistoryFixture({ messageCount: opts.messageCount });
-  const totalRecords = countHistoryRecords(tables);
-  const key = sodium.randombytes_buf(32);
-  const salt = sodium.randombytes_buf(16);
+  const sodium = opts.sodium ?? (await loadSodium())
+  const tables = opts.fixture ?? generateHistoryFixture({ messageCount: opts.messageCount })
+  const totalRecords = countHistoryRecords(tables)
+  const key = sodium.randombytes_buf(32)
+  const salt = sodium.randombytes_buf(16)
 
-  const exportSample = startMemorySample();
-  const exportStart = nowMs();
-  const archive = await createHistoryArchive({ key, tables, salt });
-  const exportMs = nowMs() - exportStart;
-  const exportMem = exportSample.stop();
+  const exportSample = startMemorySample()
+  const exportStart = nowMs()
+  const archive = await createHistoryArchive({ key, tables, salt })
+  const exportMs = nowMs() - exportStart
+  const exportMem = exportSample.stop()
 
-  const written: Record<string, number> = {};
-  let importedMessages = 0;
+  const written: Record<string, number> = {}
+  let importedMessages = 0
   const counted = (table: string, rows: number) => {
-    written[table] = (written[table] ?? 0) + rows;
-  };
+    written[table] = (written[table] ?? 0) + rows
+  }
 
-  const importSample = startMemorySample();
-  const importStart = nowMs();
+  const importSample = startMemorySample()
+  const importStart = nowMs()
   const report = await importHistoryArchive({
     bytes: archive.bytes,
     key,
@@ -169,13 +165,13 @@ export async function runLinkHistoryBenchmark(opts: {
       conversations: async (rows) => counted('conversations', rows.length),
       groupCachedParticipants: async (rows) => counted('groupCachedParticipants', rows.length),
       messages: async (rows) => {
-        counted('messages', rows.length);
-        importedMessages += rows.length;
-      },
-    },
-  });
-  const importMs = nowMs() - importStart;
-  const importMem = importSample.stop();
+        counted('messages', rows.length)
+        importedMessages += rows.length
+      }
+    }
+  })
+  const importMs = nowMs() - importStart
+  const importMem = importSample.stop()
 
   return {
     messageCount: opts.messageCount,
@@ -187,24 +183,24 @@ export async function runLinkHistoryBenchmark(opts: {
     integrity: {
       importedRecords: report.records,
       importedMessages,
-      matches: countsEqual(written, archive.tables),
-    },
-  };
+      matches: countsEqual(written, archive.tables)
+    }
+  }
 }
 
 export function formatLinkHistoryBenchmark(result: LinkHistoryBenchmarkResult): string {
-  const num = (n: number) => n.toLocaleString('en-US');
+  const num = (n: number) => n.toLocaleString('en-US')
   return [
-    `Arsip riwayat benchmark — ${num(result.messageCount)} pesan (${num(result.totalRecords)} catatan)`,
-    `  arsip      : ${formatBackupSize(result.archiveBytes)} · ${num(result.frameCount)} frame`,
-    `  ekspor     : ${result.export.ms.toFixed(0)} ms · puncak heap ${formatBackupSize(result.export.peakHeapBytes)} · rss ${formatBackupSize(result.export.peakRssBytes)}`,
-    `  impor      : ${result.import.ms.toFixed(0)} ms · puncak heap ${formatBackupSize(result.import.peakHeapBytes)} · rss ${formatBackupSize(result.import.peakRssBytes)}`,
-    `  integritas : ${result.integrity.matches ? 'OK' : 'GAGAL'} (${num(result.integrity.importedRecords)} catatan, ${num(result.integrity.importedMessages)} pesan)`,
-  ].join('\n');
+    `History archive benchmark — ${num(result.messageCount)} messages (${num(result.totalRecords)} records)`,
+    `  archive    : ${formatBackupSize(result.archiveBytes)} · ${num(result.frameCount)} frames`,
+    `  export     : ${result.export.ms.toFixed(0)} ms · peak heap ${formatBackupSize(result.export.peakHeapBytes)} · rss ${formatBackupSize(result.export.peakRssBytes)}`,
+    `  import     : ${result.import.ms.toFixed(0)} ms · peak heap ${formatBackupSize(result.import.peakHeapBytes)} · rss ${formatBackupSize(result.import.peakRssBytes)}`,
+    `  integrity : ${result.integrity.matches ? 'OK' : 'FAILED'} (${num(result.integrity.importedRecords)} records, ${num(result.integrity.importedMessages)} messages)`
+  ].join('\n')
 }
 
 function nowMs(): number {
   return typeof performance !== 'undefined' && typeof performance.now === 'function'
     ? performance.now()
-    : Date.now();
+    : Date.now()
 }

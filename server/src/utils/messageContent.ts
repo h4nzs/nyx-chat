@@ -1,9 +1,9 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 export type StoredMessageType = 'USER' | 'SYSTEM'
 
-export function encodeMessageContent (
+export function encodeMessageContent(
   content: string | null | undefined,
   type: StoredMessageType = 'USER'
 ): Uint8Array<ArrayBuffer> | null {
@@ -12,7 +12,7 @@ export function encodeMessageContent (
   return new Uint8Array(Buffer.from(content, type === 'SYSTEM' ? 'utf8' : 'base64url'))
 }
 
-export function decodeMessageContent (
+export function decodeMessageContent(
   content: Uint8Array | string | null | undefined,
   type: StoredMessageType = 'USER'
 ): string | null {

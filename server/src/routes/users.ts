@@ -1,10 +1,10 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
-import { sendJsonToUser, emitEventToUser, emitEventToUsers } from '../network/redisBridge.js';
-import { clearAuthCookies } from '../utils/sessionUtils.js';
-import { redisClient } from '../lib/redis.js';
-import { TransportOpCode } from '@nyx/shared';
-import { identityTag } from '../utils/redisIdentity.js';
+import { sendJsonToUser, emitEventToUser, emitEventToUsers } from '../network/redisBridge.js'
+import { clearAuthCookies } from '../utils/sessionUtils.js'
+import { redisClient } from '../lib/redis.js'
+import { TransportOpCode } from '@nyx/shared'
+import { identityTag } from '../utils/redisIdentity.js'
 import { Router } from 'express'
 import jwt from 'jsonwebtoken'
 import { verifyPassword } from '../utils/password.js'
@@ -17,24 +17,28 @@ import { z } from 'zod'
 import { zodValidate } from '../utils/validate.js'
 import { ApiError } from '../utils/errors.js'
 import { sanitizeForLog } from '../utils/logger.js'
-import {SEARCH_OPRF_SUITE, type UserId} from '@nyx/shared'
-import { AuthJwtPayload } from '../types/auth.js';
+import { SEARCH_OPRF_SUITE, type UserId } from '@nyx/shared'
+import { AuthJwtPayload } from '../types/auth.js'
 import {
   identifierLookupCandidates,
   isSearchableIdentifier,
   isShareId,
-  openAtRest,
-} from '../utils/atRestSecrets.js';
-import { ensureUserShareId } from '../utils/userShareId.js';
-import { ACCESS_TOKEN_TTL_SECONDS } from '../utils/jwt.js';
+  openAtRest
+} from '../utils/atRestSecrets.js'
+import { ensureUserShareId } from '../utils/userShareId.js'
+import { ACCESS_TOKEN_TTL_SECONDS } from '../utils/jwt.js'
 import {
-  purgeSealedUserRows, resolveRoutingUser, revokeConversationTokens, routingCandidates, tagCandidates,
+  purgeSealedUserRows,
+  resolveRoutingUser,
+  revokeConversationTokens,
+  routingCandidates,
+  tagCandidates,
   type SealedOwnedRowsPrisma
-} from '../utils/routingIdentity.js';
-import { identityKey } from '../utils/redisIdentity.js';
-import { markPirSnapshotDirty } from '../pir/dirty.js';
-import { evaluateSearchOprf, isSearchOprfEnabled } from '../utils/searchOprf.js';
-import { purgeUserCloudObjects, type UploadLedgerDb } from '../utils/uploadsLedger.js';
+} from '../utils/routingIdentity.js'
+import { identityKey } from '../utils/redisIdentity.js'
+import { markPirSnapshotDirty } from '../pir/dirty.js'
+import { evaluateSearchOprf, isSearchOprfEnabled } from '../utils/searchOprf.js'
+import { purgeUserCloudObjects, type UploadLedgerDb } from '../utils/uploadsLedger.js'
 
 const router: Router = Router()
 router.use(requireAuth)
@@ -43,24 +47,35 @@ router.get('/me', async (req, res, next) => {
   try {
     if (!req.user) throw new ApiError(401, 'Authentication required.')
     const userId = req.user.id
-    
+
     const user = await prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true, usernameHash: true, shareId: true, role: true, encryptedProfile: true, isVerified: true, hasCompletedOnboarding: true, autoDestructDays: true }
+      select: {
+        id: true,
+        usernameHash: true,
+        shareId: true,
+        role: true,
+        encryptedProfile: true,
+        isVerified: true,
+        hasCompletedOnboarding: true,
+        autoDestructDays: true
+      }
     })
 
-    if (!user) throw new ApiError(404, 'User not found');
-    const shareId = await ensureUserShareId(user);
+    if (!user) throw new ApiError(404, 'User not found')
+    const shareId = await ensureUserShareId(user)
 
     res.json({ ...user, shareId })
-  } catch (error) { next(error) }
+  } catch (error) {
+    next(error)
+  }
 })
 
 router.get('/me/devices', async (req, res, next) => {
   try {
     if (!req.user) throw new ApiError(401, 'Authentication required.')
     const userId = req.user.id
-    const authUser = req.user as AuthJwtPayload;
+    const authUser = req.user as AuthJwtPayload
 
     const devices = await prisma.device.findMany({
       where: { userId },
@@ -68,14 +83,20 @@ router.get('/me/devices', async (req, res, next) => {
       select: { id: true, nameSealed: true, lastActiveAt: true, createdAt: true }
     })
 
-    res.json(await Promise.all(devices.map(async (d) => ({
-      id: d.id,
-      name: (await openAtRest(d.nameSealed)) ?? 'Unknown Device',
-      lastActiveAt: d.lastActiveAt,
-      createdAt: d.createdAt,
-      isCurrent: d.id === authUser.deviceId
-    }))))
-  } catch (error) { next(error) }
+    res.json(
+      await Promise.all(
+        devices.map(async (d) => ({
+          id: d.id,
+          name: (await openAtRest(d.nameSealed)) ?? 'Unknown Device',
+          lastActiveAt: d.lastActiveAt,
+          createdAt: d.createdAt,
+          isCurrent: d.id === authUser.deviceId
+        }))
+      )
+    )
+  } catch (error) {
+    next(error)
+  }
 })
 
 router.get('/me/blocked', async (req, res, next) => {
@@ -88,8 +109,9 @@ router.get('/me/blocked', async (req, res, next) => {
       select: { blockedTag: true }
     })
 
-    const blockedIds = (await Promise.all(rows.map(r => resolveRoutingUser(r.blockedTag))))
-      .filter((id): id is string => !!id)
+    const blockedIds = (
+      await Promise.all(rows.map((r) => resolveRoutingUser(r.blockedTag)))
+    ).filter((id): id is string => !!id)
 
     if (blockedIds.length === 0) return res.json([])
 
@@ -99,7 +121,9 @@ router.get('/me/blocked', async (req, res, next) => {
     })
 
     res.json(blockedUsers)
-  } catch (error) { next(error) }
+  } catch (error) {
+    next(error)
+  }
 })
 
 router.get('/me/contact-bundle', async (req, res, next) => {
@@ -108,45 +132,62 @@ router.get('/me/contact-bundle', async (req, res, next) => {
     const user = await prisma.user.findUnique({
       where: { id: req.user.id },
       select: { encryptedContactBundle: true, contactBundleVersion: true }
-    });
-    if (!user?.encryptedContactBundle) return res.json({ encryptedBundle: null });
-    const requested = req.query.version !== undefined ? Number(req.query.version) : null;
-    if (requested !== null && Number.isFinite(requested) && user.contactBundleVersion === requested) {
-      return res.json({ encryptedBundle: null, unchanged: true });
+    })
+    if (!user?.encryptedContactBundle) return res.json({ encryptedBundle: null })
+    const requested = req.query.version !== undefined ? Number(req.query.version) : null
+    if (
+      requested !== null &&
+      Number.isFinite(requested) &&
+      user.contactBundleVersion === requested
+    ) {
+      return res.json({ encryptedBundle: null, unchanged: true })
     }
     res.json({ encryptedBundle: user.encryptedContactBundle, version: user.contactBundleVersion })
-  } catch (error) { next(error) }
+  } catch (error) {
+    next(error)
+  }
 })
 
-const CONTACT_BUNDLE_MAX_CHARS = 512 * 1024;
-const CONTACT_BUNDLE_PUT_PER_HOUR = 30;
-router.put('/me/contact-bundle', zodValidate({
-  body: z.object({
-    encryptedBundle: z.string().min(1).max(CONTACT_BUNDLE_MAX_CHARS),
-    version: z.number().int().min(0).max(0x7fffffff)
-  })
-}), async (req, res, next) => {
-  try {
-    if (!req.user) throw new ApiError(401, 'Authentication required.')
-    const { encryptedBundle, version } = req.body as { encryptedBundle: string; version: number };
-    const windowKey = `rl:contact-bundle:${identityTag(req.user.id)}:${Math.floor(Date.now() / 3_600_000)}`;
-    const count = Number(await redisClient.eval(`
+const CONTACT_BUNDLE_MAX_CHARS = 512 * 1024
+const CONTACT_BUNDLE_PUT_PER_HOUR = 30
+router.put(
+  '/me/contact-bundle',
+  zodValidate({
+    body: z.object({
+      encryptedBundle: z.string().min(1).max(CONTACT_BUNDLE_MAX_CHARS),
+      version: z.number().int().min(0).max(0x7fffffff)
+    })
+  }),
+  async (req, res, next) => {
+    try {
+      if (!req.user) throw new ApiError(401, 'Authentication required.')
+      const { encryptedBundle, version } = req.body as { encryptedBundle: string; version: number }
+      const windowKey = `rl:contact-bundle:${identityTag(req.user.id)}:${Math.floor(Date.now() / 3_600_000)}`
+      const count = Number(
+        await redisClient.eval(
+          `
 local current = redis.call('INCR', KEYS[1])
 if current == 1 then
   redis.call('EXPIRE', KEYS[1], ARGV[1])
 end
 return current
-`, { keys: [windowKey], arguments: ['3600'] }));
-    if (count > CONTACT_BUNDLE_PUT_PER_HOUR) {
-      return res.status(429).json({ error: 'CONTACT_BUNDLE_RATE_LIMIT' });
+`,
+          { keys: [windowKey], arguments: ['3600'] }
+        )
+      )
+      if (count > CONTACT_BUNDLE_PUT_PER_HOUR) {
+        return res.status(429).json({ error: 'CONTACT_BUNDLE_RATE_LIMIT' })
+      }
+      await prisma.user.update({
+        where: { id: req.user.id },
+        data: { encryptedContactBundle: encryptedBundle, contactBundleVersion: version }
+      })
+      res.json({ success: true })
+    } catch (error) {
+      next(error)
     }
-    await prisma.user.update({
-      where: { id: req.user.id },
-      data: { encryptedContactBundle: encryptedBundle, contactBundleVersion: version }
-    });
-    res.json({ success: true })
-  } catch (error) { next(error) }
-})
+  }
+)
 
 router.delete('/me/contact-bundle', async (req, res, next) => {
   try {
@@ -154,12 +195,15 @@ router.delete('/me/contact-bundle', async (req, res, next) => {
     await prisma.user.update({
       where: { id: req.user.id },
       data: { encryptedContactBundle: null, contactBundleVersion: null }
-    });
+    })
     res.json({ success: true })
-  } catch (error) { next(error) }
+  } catch (error) {
+    next(error)
+  }
 })
 
-router.put('/me', 
+router.put(
+  '/me',
   zodValidate({
     body: z.object({
       encryptedProfile: z.string().optional(),
@@ -187,12 +231,24 @@ router.put('/me',
       const updatedUser = await prisma.user.update({
         where: { id: userId },
         data: dataToUpdate,
-        select: { id: true, encryptedProfile: true, isVerified: true, hasCompletedOnboarding: true, autoDestructDays: true }
+        select: {
+          id: true,
+          encryptedProfile: true,
+          isVerified: true,
+          hasCompletedOnboarding: true,
+          autoDestructDays: true
+        }
       })
 
-      if (encryptedProfile !== undefined && (!existingUser || encryptedProfile !== existingUser.encryptedProfile)) {
+      if (
+        encryptedProfile !== undefined &&
+        (!existingUser || encryptedProfile !== existingUser.encryptedProfile)
+      ) {
         void markPirSnapshotDirty('profile-update')
-        await emitEventToUser(userId, 'user:updated', { id: updatedUser.id as UserId, encryptedProfile: updatedUser.encryptedProfile })
+        await emitEventToUser(userId, 'user:updated', {
+          id: updatedUser.id as UserId,
+          encryptedProfile: updatedUser.encryptedProfile
+        })
 
         try {
           const myCandidates = await routingCandidates(userId)
@@ -200,14 +256,20 @@ router.put('/me',
             where: { userId: { in: myCandidates } },
             select: { conversationId: true }
           })
-          const convIds = memberships.map(m => m.conversationId)
+          const convIds = memberships.map((m) => m.conversationId)
           if (convIds.length > 0) {
             const peers = await prisma.userHiddenConversation.findMany({
-              where: { conversationId: { in: convIds }, userId: { not: null, notIn: myCandidates } },
+              where: {
+                conversationId: { in: convIds },
+                userId: { not: null, notIn: myCandidates }
+              },
               select: { userId: true },
               distinct: ['userId']
             })
-            const peerPayload = { id: updatedUser.id as UserId, encryptedProfile: updatedUser.encryptedProfile }
+            const peerPayload = {
+              id: updatedUser.id as UserId,
+              encryptedProfile: updatedUser.encryptedProfile
+            }
             const peerIds = new Set<string>()
             for (const p of peers) {
               const peerId = await resolveRoutingUser(p.userId)
@@ -223,104 +285,112 @@ router.put('/me',
       }
 
       res.json(updatedUser)
-    } catch (error) { next(error) }
+    } catch (error) {
+      next(error)
+    }
   }
 )
 
 router.post('/:id/block', async (req, res, next) => {
   try {
-    if (!req.user) throw new ApiError(401, 'Authentication required.');
-    const blockerId = req.user.id;
-    const blockedId = req.params.id;
-    
-    if (blockerId === blockedId) throw new ApiError(400, 'You cannot block yourself.');
-    
-    const targetUser = await prisma.user.findUnique({ where: { id: blockedId } });
-    if (!targetUser) throw new ApiError(404, 'User not found.');
+    if (!req.user) throw new ApiError(401, 'Authentication required.')
+    const blockerId = req.user.id
+    const blockedId = req.params.id
+
+    if (blockerId === blockedId) throw new ApiError(400, 'You cannot block yourself.')
+
+    const targetUser = await prisma.user.findUnique({ where: { id: blockedId } })
+    if (!targetUser) throw new ApiError(404, 'User not found.')
 
     const [blockerCandidates, blockedCandidates] = [
       await tagCandidates(blockerId),
-      await tagCandidates(blockedId),
-    ];
+      await tagCandidates(blockedId)
+    ]
     const existingBlock = await prisma.blockedUser.findFirst({
       where: {
         blockerTag: { in: blockerCandidates },
-        blockedTag: { in: blockedCandidates },
+        blockedTag: { in: blockedCandidates }
       },
-      select: { id: true },
-    });
+      select: { id: true }
+    })
     if (!existingBlock) {
       await prisma.blockedUser.create({
-        data: { blockerTag: blockerCandidates[0]!, blockedTag: blockedCandidates[0]! },
-      });
+        data: { blockerTag: blockerCandidates[0]!, blockedTag: blockedCandidates[0]! }
+      })
     }
 
-    res.json({ message: 'User blocked successfully', blockedId });
+    res.json({ message: 'User blocked successfully', blockedId })
   } catch (error) {
-    next(error);
+    next(error)
   }
-});
+})
 
 router.delete('/:id/block', async (req, res, next) => {
   try {
-    if (!req.user) throw new ApiError(401, 'Authentication required.');
-    const blockerId = req.user.id;
-    const blockedId = req.params.id;
+    if (!req.user) throw new ApiError(401, 'Authentication required.')
+    const blockerId = req.user.id
+    const blockedId = req.params.id
 
     await prisma.blockedUser.deleteMany({
       where: {
         blockerTag: { in: await tagCandidates(blockerId) },
-        blockedTag: { in: await tagCandidates(blockedId) },
-      },
-    });
+        blockedTag: { in: await tagCandidates(blockedId) }
+      }
+    })
 
-    res.json({ message: 'User unblocked successfully', blockedId });
+    res.json({ message: 'User unblocked successfully', blockedId })
   } catch (error) {
-    next(error);
+    next(error)
   }
-});
+})
 
 router.delete('/me/devices/:deviceId', async (req, res, next) => {
   try {
-    if (!req.user) throw new ApiError(401, 'Authentication required.');
-    const authUser = req.user as AuthJwtPayload;
-    const targetDeviceId = req.params.deviceId;
+    if (!req.user) throw new ApiError(401, 'Authentication required.')
+    const authUser = req.user as AuthJwtPayload
+    const targetDeviceId = req.params.deviceId
 
     const deletedInfo = await prisma.device.deleteMany({
-        where: { id: targetDeviceId, userId: authUser.id }
-    });
+      where: { id: targetDeviceId, userId: authUser.id }
+    })
 
     if (deletedInfo.count === 0) {
-        throw new ApiError(404, "Device not found or already removed.");
+      throw new ApiError(404, 'Device not found or already removed.')
     }
 
     await prisma.refreshToken.deleteMany({
-        where: { deviceId: targetDeviceId }
-    });
+      where: { deviceId: targetDeviceId }
+    })
 
     await revokeConversationTokens(prisma, authUser.id).catch((e: unknown) => {
-      console.error('[Users] failed to bump conversation token epochs:', e);
-      return 0;
-    });
+      console.error('[Users] failed to bump conversation token epochs:', e)
+      return 0
+    })
 
     await Promise.all([
       redisClient.del(identityKey('cache:keys:bundle', authUser.id)),
-      redisClient.del(identityKey('cache:keys:public', authUser.id)),
+      redisClient.del(identityKey('cache:keys:public', authUser.id))
     ]).catch((e: unknown) => {
-      console.error('[Users] failed to invalidate key cache:', e);
-    });
+      console.error('[Users] failed to invalidate key cache:', e)
+    })
 
     try {
-      await sendJsonToUser(authUser.id, TransportOpCode.KICK, { deviceId: targetDeviceId }, false, targetDeviceId);
+      await sendJsonToUser(
+        authUser.id,
+        TransportOpCode.KICK,
+        { deviceId: targetDeviceId },
+        false,
+        targetDeviceId
+      )
     } catch (err) {
-      console.error("[Users] Failed to send KICK to device:", err);
+      console.error('[Users] Failed to send KICK to device:', err)
     }
 
-    res.json({ message: "Device access revoked successfully." });
-  } catch (e) { 
-      next(e); 
+    res.json({ message: 'Device access revoked successfully.' })
+  } catch (e) {
+    next(e)
   }
-});
+})
 
 router.post('/me/complete-onboarding', async (req, res, next) => {
   try {
@@ -328,91 +398,106 @@ router.post('/me/complete-onboarding', async (req, res, next) => {
     await prisma.user.update({ where: { id: req.user.id }, data: { hasCompletedOnboarding: true } })
     void markPirSnapshotDirty('onboarding-complete')
     res.status(200).json({ success: true })
-  } catch (error) { next(error) }
+  } catch (error) {
+    next(error)
+  }
 })
 
-router.delete('/me', zodValidate({
-  body: z.object({
-    password: z.string()
-  })
-}), async (req, res, next) => {
-  try {
-    if (!req.user) throw new ApiError(401, 'Authentication required.')
-    const userId = req.user.id
-    const { password } = req.body
-
-    const user = await prisma.user.findUnique({ where: { id: userId } })
-    if (!user) throw new ApiError(404, 'User not found')
-
-    const ok = await verifyPassword(password, user.passwordHash)
-    if (!ok) throw new ApiError(401, 'Invalid password')
-
-    const marked = await prisma.user.updateMany({
-      where: { id: userId, deletionStartedAt: null },
-      data: { deletionStartedAt: new Date() },
+router.delete(
+  '/me',
+  zodValidate({
+    body: z.object({
+      password: z.string()
     })
-    if (marked.count !== 1) {
-      throw new ApiError(409, 'ACCOUNT_DELETION_IN_PROGRESS')
-    }
-
-    let accountDeleted = false
+  }),
+  async (req, res, next) => {
     try {
-      try {
-        await purgeUserCloudObjects(prisma as unknown as UploadLedgerDb, userId)
-      } catch (error) {
-        console.error('[Users] gagal menghapus objek awan saat hapus akun:', sanitizeForLog(String(error)))
-        throw new ApiError(503, 'ACCOUNT_DELETE_STORAGE_UNAVAILABLE')
-      }
+      if (!req.user) throw new ApiError(401, 'Authentication required.')
+      const userId = req.user.id
+      const { password } = req.body
 
-      await purgeSealedUserRows(prisma as unknown as SealedOwnedRowsPrisma, userId)
+      const user = await prisma.user.findUnique({ where: { id: userId } })
+      if (!user) throw new ApiError(404, 'User not found')
 
-      const tombstoneExpiry = deletedAccountExpiry(env.deletedAccountRetentionDays)
-      await prisma.$transaction(async (tx) => {
-        await lockUsername(tx, user.usernameHash)
-        await tx.deletedAccount.upsert({
-          where: { usernameHash: user.usernameHash },
-          create: { usernameHash: user.usernameHash, expiresAt: tombstoneExpiry },
-          update: { deletedAt: new Date(), expiresAt: tombstoneExpiry },
-        })
-        await tx.user.delete({ where: { id: userId } })
+      const ok = await verifyPassword(password, user.passwordHash)
+      if (!ok) throw new ApiError(401, 'Invalid password')
+
+      const marked = await prisma.user.updateMany({
+        where: { id: userId, deletionStartedAt: null },
+        data: { deletionStartedAt: new Date() }
       })
-      accountDeleted = true
-    } finally {
-      if (!accountDeleted) {
-        await prisma.user.updateMany({
-          where: { id: userId },
-          data: { deletionStartedAt: null },
-        }).catch((resetError: unknown) => {
-          console.error('[Users] gagal mereset penanda hapus akun:', sanitizeForLog(String(resetError)))
-        })
+      if (marked.count !== 1) {
+        throw new ApiError(409, 'ACCOUNT_DELETION_IN_PROGRESS')
       }
+
+      let accountDeleted = false
+      try {
+        try {
+          await purgeUserCloudObjects(prisma as unknown as UploadLedgerDb, userId)
+        } catch (error) {
+          console.error(
+            '[Users] failed to delete cloud objects on account deletion:',
+            sanitizeForLog(String(error))
+          )
+          throw new ApiError(503, 'ACCOUNT_DELETE_STORAGE_UNAVAILABLE')
+        }
+
+        await purgeSealedUserRows(prisma as unknown as SealedOwnedRowsPrisma, userId)
+
+        const tombstoneExpiry = deletedAccountExpiry(env.deletedAccountRetentionDays)
+        await prisma.$transaction(async (tx) => {
+          await lockUsername(tx, user.usernameHash)
+          await tx.deletedAccount.upsert({
+            where: { usernameHash: user.usernameHash },
+            create: { usernameHash: user.usernameHash, expiresAt: tombstoneExpiry },
+            update: { deletedAt: new Date(), expiresAt: tombstoneExpiry }
+          })
+          await tx.user.delete({ where: { id: userId } })
+        })
+        accountDeleted = true
+      } finally {
+        if (!accountDeleted) {
+          await prisma.user
+            .updateMany({
+              where: { id: userId },
+              data: { deletionStartedAt: null }
+            })
+            .catch((resetError: unknown) => {
+              console.error(
+                '[Users] failed to reset the account deletion marker:',
+                sanitizeForLog(String(resetError))
+              )
+            })
+        }
+      }
+      void markPirSnapshotDirty('account-delete')
+
+      clearAuthCookies(res)
+
+      try {
+        await emitEventToUser(userId, 'auth:banned', { reason: 'Account deleted' })
+        await sendJsonToUser(userId, TransportOpCode.KICK, { reason: 'Account deleted' })
+      } catch (err) {
+        console.error('[Users] Failed to send KICK on deletion:', err)
+      }
+
+      res.status(204).send()
+    } catch (error) {
+      next(error)
     }
-    void markPirSnapshotDirty('account-delete')
-
-    clearAuthCookies(res)
-
-    try {
-      await emitEventToUser(userId, 'auth:banned', { reason: 'Account deleted' });
-      await sendJsonToUser(userId, TransportOpCode.KICK, { reason: 'Account deleted' });
-    } catch (err) {
-      console.error("[Users] Failed to send KICK on deletion:", err);
-    }
-
-    res.status(204).send()
-  } catch (error) { next(error) }
-})
+  }
+)
 
 router.post('/me/logout', async (req, res, next) => {
   try {
     const refreshToken = req.cookies?.rt
     if (refreshToken) {
       try {
-        const payload = jwt.verify(refreshToken, env.jwtSecret) as { jti: string };
+        const payload = jwt.verify(refreshToken, env.jwtSecret) as { jti: string }
         if (payload.jti) {
-          await prisma.refreshToken.deleteMany({ where: { jti: payload.jti } });
+          await prisma.refreshToken.deleteMany({ where: { jti: payload.jti } })
         }
-      } catch {
-      }
+      } catch {}
     }
 
     const accessJti = (req.user as AuthJwtPayload | undefined)?.jti
@@ -424,7 +509,9 @@ router.post('/me/logout', async (req, res, next) => {
 
     clearAuthCookies(res)
     res.status(200).json({ success: true })
-  } catch (error) { next(error) }
+  } catch (error) {
+    next(error)
+  }
 })
 
 router.post('/search/oprf', searchIpLimiter, searchLimiter, async (req, res, next) => {
@@ -447,9 +534,11 @@ router.post('/search/oprf', searchIpLimiter, searchLimiter, async (req, res, nex
     res.setHeader('Cache-Control', 'no-store')
     res.json({
       suite: SEARCH_OPRF_SUITE,
-      evaluated: Buffer.from(evaluated).toString('base64url'),
+      evaluated: Buffer.from(evaluated).toString('base64url')
     })
-  } catch (error) { next(error) }
+  } catch (error) {
+    next(error)
+  }
 })
 
 router.get('/search', searchIpLimiter, searchLimiter, async (req, res, next) => {
@@ -460,7 +549,10 @@ router.get('/search', searchIpLimiter, searchLimiter, async (req, res, next) => 
     if (!req.user) throw new ApiError(401, 'Authentication required.')
 
     if (!isSearchableIdentifier(q)) {
-      throw new ApiError(400, 'INVALID_IDENTIFIER_HASH: Search only accepts an identifier hash (43 base64url characters or 64 hex).');
+      throw new ApiError(
+        400,
+        'INVALID_IDENTIFIER_HASH: Search only accepts an identifier hash (43 base64url characters or 64 hex).'
+      )
     }
 
     const shareLookup = isShareId(q)
@@ -468,39 +560,42 @@ router.get('/search', searchIpLimiter, searchLimiter, async (req, res, next) => 
       where: shareLookup
         ? { shareId: q.trim() }
         : {
-            OR: [
-              { usernameHash: { in: identifierLookupCandidates(q) } },
-              { oprfIndex: q },
-            ],
+            OR: [{ usernameHash: { in: identifierLookupCandidates(q) } }, { oprfIndex: q }]
           },
       take: shareLookup ? 1 : 20,
-      select: { 
-        id: true, 
-        encryptedProfile: true, 
-        isVerified: true, 
-        hasCompletedOnboarding: true, 
-        devices: { 
-          orderBy: [{ lastActiveAt: 'desc' }, { createdAt: 'desc' }], 
-          take: 1, 
-          select: { pqPublicKey: true, signingKeyV2: true } 
-        } 
+      select: {
+        id: true,
+        encryptedProfile: true,
+        isVerified: true,
+        hasCompletedOnboarding: true,
+        devices: {
+          orderBy: [{ lastActiveAt: 'desc' }, { createdAt: 'desc' }],
+          take: 1,
+          select: { pqPublicKey: true, signingKeyV2: true }
+        }
       }
     })
-    
-    const mappedUsers = users.map(user => {
-      const latestDevice = user.devices[0];
+
+    const mappedUsers = users.map((user) => {
+      const latestDevice = user.devices[0]
       return {
         id: user.id,
         encryptedProfile: user.encryptedProfile,
         isVerified: user.isVerified,
         hasCompletedOnboarding: user.hasCompletedOnboarding,
-        pqPublicKey: latestDevice?.pqPublicKey ? Buffer.from(latestDevice.pqPublicKey).toString('base64url') : null,
-        signingKeyV2: latestDevice?.signingKeyV2 ? Buffer.from(latestDevice.signingKeyV2).toString('base64url') : null
+        pqPublicKey: latestDevice?.pqPublicKey
+          ? Buffer.from(latestDevice.pqPublicKey).toString('base64url')
+          : null,
+        signingKeyV2: latestDevice?.signingKeyV2
+          ? Buffer.from(latestDevice.signingKeyV2).toString('base64url')
+          : null
       }
-    });
-    
+    })
+
     res.json(mappedUsers)
-  } catch (error) { next(error) }
+  } catch (error) {
+    next(error)
+  }
 })
 
 router.get('/:id', async (req, res, next) => {
@@ -508,10 +603,10 @@ router.get('/:id', async (req, res, next) => {
     if (!req.user) throw new ApiError(401, 'Authentication required.')
     const user = await prisma.user.findUnique({
       where: { id: req.params.id },
-      select: { 
-        id: true, 
-        encryptedProfile: true, 
-        isVerified: true, 
+      select: {
+        id: true,
+        encryptedProfile: true,
+        isVerified: true,
         hasCompletedOnboarding: true,
         devices: {
           orderBy: [{ lastActiveAt: 'desc' }, { createdAt: 'desc' }],
@@ -528,10 +623,16 @@ router.get('/:id', async (req, res, next) => {
       encryptedProfile: user.encryptedProfile,
       isVerified: user.isVerified,
       hasCompletedOnboarding: user.hasCompletedOnboarding,
-      pqPublicKey: latestDevice?.pqPublicKey ? Buffer.from(latestDevice.pqPublicKey).toString('base64url') : null,
-      signingKeyV2: latestDevice?.signingKeyV2 ? Buffer.from(latestDevice.signingKeyV2).toString('base64url') : null
+      pqPublicKey: latestDevice?.pqPublicKey
+        ? Buffer.from(latestDevice.pqPublicKey).toString('base64url')
+        : null,
+      signingKeyV2: latestDevice?.signingKeyV2
+        ? Buffer.from(latestDevice.signingKeyV2).toString('base64url')
+        : null
     })
-  } catch (error) { next(error) }
+  } catch (error) {
+    next(error)
+  }
 })
 
 export default router

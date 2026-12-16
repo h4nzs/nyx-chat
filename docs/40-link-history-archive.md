@@ -178,7 +178,7 @@ directly `none` and no delay.
 
 ---
 
-## 40.5 Format & kripto
+## 40.5 Format & crypto
 
 | Element | Value |
 |---|---|
@@ -188,7 +188,7 @@ directly `none` and no delay.
 | Salt headers | 16 random bytes (not used by `K` line; written anyway so header is valid) |
 | `scramble` | `true` — frames of the same type are not arranged according to social structure |
 | `digest` | BLAKE2b-256 over the final archive bytes, hex 64 |
-| Key wrapper | `pq_box_seal_v2(JSON{v:1, k:b64, n:<jumlah pesan>, d:<ISO>}, pqPublicKey_new)` → envelope `NYS2` |
+| Key wrapper | `pq_box_seal_v2(JSON{v:1, k:b64, n:<message count>, d:<ISO>}, pqPublicKey_new)` → envelope `NYS2` |
 | Sign "this is not .nyxbak" | Each chunk carries `k: "history"` **inside plaintext AEAD** (see below) |
 
 ### Why is the marker in the frame, not new magic
@@ -298,7 +298,7 @@ Same pattern as `backupObject.ts`: deterministic, no `userId`/
 
 TTL and size limits are deliberately **constants in the code** (single source of truth):
 `LINK_HISTORY_TTL_SECONDS` 1800, `LINK_HISTORY_PRESIGN_TTL_SECONDS` and
-`LINK_HISTORY_INTENT_TTL_SECONDS` 600, batas sandbox 25 MB. Env
+`LINK_HISTORY_INTENT_TTL_SECONDS` 600, sandbox limit 25 MB. Env
 `LINK_HISTORY_TTL_SECONDS`/`LINK_HISTORY_MAX_BYTES` which was planned
 **not** present in this build — don't turn it on on `.env` and assume
 berpengaruh.
@@ -361,7 +361,7 @@ exists** — not a raw query to storage:1. `HISTORY_TABLES = ['contacts','conver
    (without resealing), different from `profileCache` which remains thrown away
    (the profile blob is sealed with the old key).
 2. **Contact**: `getAllContacts()` (already decrypted `data`), form = regular contact record.
-3. **Percakapan**: `shadowVault.getAllConversations()` → objek `Conversation`
+3. **Conversations**: `shadowVault.getAllConversations()` → `Conversation` objects
 with `participants`/`decryptedMetadata` already decrypted. `unreadCount`
    zeroed in the copy (badge 99+ on new device = lie).
 4. **Message**: `shadowVault.getMessagesForExport()` → `db.messages.toArray()`
@@ -379,7 +379,7 @@ with `participants`/`decryptedMetadata` already decrypted. `unreadCount`
    - `offlineQueue`, `pendingHeaders`, `messageKeys`, `skippedKeys`, all
      `identityKeys`/`preKeys`/`sessionKeys`/`ratchetSessions`/`pqDrSessionsV2`,
 state group, `kvStore`, `storyKeys` — see §40.11.
-6. Bangun arsip: `createFramedBackup({ store: historyStore, key: K, salt, tables: HISTORY_TABLES, chunkBytes: 256 KB, scramble: true, marker: 'history' })`
+6. Build the archive: `createFramedBackup({ store: historyStore, key: K, salt, tables: HISTORY_TABLES, chunkBytes: 256 KB, scramble: true, marker: 'history' })`
 (+ small `marker` option in `buildBackupFrames`). **`historyStore` it's not
    `liveBackupStore()`**: `readTables` returns the result domain object
    steps 2–4, not the storage row — that's the point that differentiates this archive from `.nyxbak`.
@@ -433,7 +433,7 @@ New module `web/src/lib/linkHistoryImport.ts`:
 with **new** vault key, filling `orderBucketMs`, and filter "Shield"
      create idempotent repetition),
    - `conversations` → `shadowVault.saveConversation(conv)`,
-   - `contacts` → penulis kontak (`encryptRecord` + `notifyContactsChanged`),
+   - `contacts` → contact writer (`encryptRecord` + `notifyContactsChanged`),
 - `groupCachedParticipants` → direct write (not secret; name cache).
 6. After success: `pushContactBundle()` so that you can bundle on the server again
    opened new identity (closing finding 2), then `POST …/consume`.
@@ -718,7 +718,7 @@ uploaded → new device reads it with new identity vault key →
    `saveConversation`). If the history import fails/is skipped, the client refuses
    sending with `Group sender pseudonym not available … group metadata v2/v3 undecrypted`; that's the right behavior, but the UX is necessary
    seen. When running its e2e: make sure the API is local (§11.2), not the API
-   produksi.
+   in production.
 2. **`seq` import — RESPONDED.** The server sequence number remains valid for the account
    same. `olderPageCursor` (`web/src/utils/messageOrder.ts`) selects `seq` message
    **oldest** owned (fallback `createdAt` only for legacy lines) and

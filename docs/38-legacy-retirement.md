@@ -12,7 +12,7 @@ Background: the service is temporarily disabled and there is no user data. The c
 1. Every old format reader path is **removed**, unless there is a written reason
    can be proven now — not "maybe there will be an old device later."
 2. Any duplicate author paths **removed**; only one format is written.
-3. Any labels `format beku`, `jangan diubah`, or `pertahankan mutlak`
+3. Any labels `format beku` (frozen format), `jangan diubah` (do not change), or `pertahankan mutlak` (keep absolutely)
    revoked. What is preserved is the **property** (no plaintext in
    server, no identity on transport, uniform padding, fail-closed),
    not bytes.
@@ -21,7 +21,7 @@ Background: the service is temporarily disabled and there is no user data. The c
 5. Tests that lock the old behavior are **rewritten** to the new invariant. No
    there were deleted tests without replacement, and there were no attenuated tests.
 6. Completed plan documents have their contents **deleted**, not saved as
-   "reference" (lihat `docs/27`, `docs/30`, `docs/35`).
+   "reference" (see `docs/27`, `docs/30`, `docs/35`).
 
 ## 38.2 Deleted inventory (per phase)
 
@@ -37,7 +37,7 @@ File and line details are in `docs/43` §43.3. In summary:
 ## 38.3 That is maintained as property
 
 - Sealing at-rest: the key is never stored in a clear form on the disk.
-- Padding trafik 8 KB.
+- 8 KB traffic padding.
 - `.nyxbak` backup is encrypted (format may change, properties may not).
 - `SERVER_CAPABILITIES` as one negotiation source for two relays.
 - KT monitor fail-closed, verdict per peer saved.

@@ -1,111 +1,126 @@
-import { describe, expect, it, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
 
-const PQ_LEN = 1216;
-const SIG_LEN = 1952;
+import { describe, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+
+const PQ_LEN = 1216
+const SIG_LEN = 1952
 
 vi.mock('@lib/sodiumInitializer', () => ({
-    getSodium: async () => ({
-        crypto_kem_xwing_PUBLICKEYBYTES: 1216,
-        crypto_sign_ml_dsa_65_PUBLICKEYBYTES: 1952,
-        base64_variants: { URLSAFE_NO_PADDING: 1 },
-        from_base64: (value: string) =>
-            new Uint8Array(Buffer.from(value.replace(/-/g, '+').replace(/_/g, '/'), 'base64')),
-    }),
-}));
+  getSodium: async () => ({
+    crypto_kem_xwing_PUBLICKEYBYTES: 1216,
+    crypto_sign_ml_dsa_65_PUBLICKEYBYTES: 1952,
+    base64_variants: { URLSAFE_NO_PADDING: 1 },
+    from_base64: (value: string) =>
+      new Uint8Array(Buffer.from(value.replace(/-/g, '+').replace(/_/g, '/'), 'base64'))
+  })
+}))
 
-const { computeSafetyNumberParts } = await import('@utils/safetyNumber');
+const { computeSafetyNumberParts } = await import('@utils/safetyNumber')
 
 function toB64(bytes: Uint8Array): string {
-    return Buffer.from(bytes)
-        .toString('base64')
-        .replace(/\+/g, '-')
-        .replace(/\//g, '_')
-        .replace(/=+$/g, '');
+  return Buffer.from(bytes)
+    .toString('base64')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/g, '')
 }
 
 function key(length: number, fill: number): Uint8Array {
-    return new Uint8Array(length).fill(fill);
+  return new Uint8Array(length).fill(fill)
 }
 
 function peer(pqFill: number, sigFill: number) {
-    return { pqPublicKey: toB64(key(PQ_LEN, pqFill)), signingKeyV2: toB64(key(SIG_LEN, sigFill)) };
+  return { pqPublicKey: toB64(key(PQ_LEN, pqFill)), signingKeyV2: toB64(key(SIG_LEN, sigFill)) }
 }
 
 describe('computeSafetyNumberParts', () => {
-    it('menggabungkan kunci PQ lalu kunci verifikasi, untuk kedua pihak', async () => {
-        const myPq = key(PQ_LEN, 1);
-        const mySig = key(SIG_LEN, 2);
-        const theirPq = key(PQ_LEN, 3);
-        const theirSig = key(SIG_LEN, 4);
+  it('combines the PQ keys then the verification key, for both sides', async () => {
+    const myPq = key(PQ_LEN, 1)
+    const mySig = key(SIG_LEN, 2)
+    const theirPq = key(PQ_LEN, 3)
+    const theirSig = key(SIG_LEN, 4)
 
-        const parts = await computeSafetyNumberParts(myPq, mySig, {
-            pqPublicKey: toB64(theirPq),
-            signingKeyV2: toB64(theirSig),
-        });
+    const parts = await computeSafetyNumberParts(myPq, mySig, {
+      pqPublicKey: toB64(theirPq),
+      signingKeyV2: toB64(theirSig)
+    })
 
-        expect(Array.from(parts.myPublicKeyCombined)).toEqual([...myPq, ...mySig]);
-        expect(Array.from(parts.theirPublicKeyCombined)).toEqual([...theirPq, ...theirSig]);
-        expect(parts.myPublicKeyCombined.length).toBe(PQ_LEN + SIG_LEN);
-    });
+    expect(Array.from(parts.myPublicKeyCombined)).toEqual([...myPq, ...mySig])
+    expect(Array.from(parts.theirPublicKeyCombined)).toEqual([...theirPq, ...theirSig])
+    expect(parts.myPublicKeyCombined.length).toBe(PQ_LEN + SIG_LEN)
+  })
 
-    it('komutatif: A memverifikasi B menghasilkan pasangan kunci yang sama dengan B memverifikasi A (tertukar)', async () => {
-        const aPq = key(PQ_LEN, 7);
-        const aSig = key(SIG_LEN, 8);
-        const bPq = key(PQ_LEN, 9);
-        const bSig = key(SIG_LEN, 10);
+  it('commutative: A verifying B yields the same key pair as B verifying A (swapped)', async () => {
+    const aPq = key(PQ_LEN, 7)
+    const aSig = key(SIG_LEN, 8)
+    const bPq = key(PQ_LEN, 9)
+    const bSig = key(SIG_LEN, 10)
 
-        const aSeesB = await computeSafetyNumberParts(aPq, aSig, {
-            pqPublicKey: toB64(bPq),
-            signingKeyV2: toB64(bSig),
-        });
-        const bSeesA = await computeSafetyNumberParts(bPq, bSig, {
-            pqPublicKey: toB64(aPq),
-            signingKeyV2: toB64(aSig),
-        });
+    const aSeesB = await computeSafetyNumberParts(aPq, aSig, {
+      pqPublicKey: toB64(bPq),
+      signingKeyV2: toB64(bSig)
+    })
+    const bSeesA = await computeSafetyNumberParts(bPq, bSig, {
+      pqPublicKey: toB64(aPq),
+      signingKeyV2: toB64(aSig)
+    })
 
-        expect(Array.from(aSeesB.myPublicKeyCombined)).toEqual(Array.from(bSeesA.theirPublicKeyCombined));
-        expect(Array.from(aSeesB.theirPublicKeyCombined)).toEqual(Array.from(bSeesA.myPublicKeyCombined));
-    });
+    expect(Array.from(aSeesB.myPublicKeyCombined)).toEqual(
+      Array.from(bSeesA.theirPublicKeyCombined)
+    )
+    expect(Array.from(aSeesB.theirPublicKeyCombined)).toEqual(
+      Array.from(bSeesA.myPublicKeyCombined)
+    )
+  })
 
-    it('fail-closed: panjang kunci salah ditolak, bukan di-hash sebagian', async () => {
-        const myPq = key(PQ_LEN, 1);
-        const mySig = key(SIG_LEN, 2);
+  it('fail-closed: wrong key length is rejected, not partially hashed', async () => {
+    const myPq = key(PQ_LEN, 1)
+    const mySig = key(SIG_LEN, 2)
 
-        await expect(
-            computeSafetyNumberParts(myPq, mySig, { pqPublicKey: toB64(key(PQ_LEN - 1, 3)), signingKeyV2: toB64(key(SIG_LEN, 4)) })
-        ).rejects.toThrow(/pqPublicKey/);
+    await expect(
+      computeSafetyNumberParts(myPq, mySig, {
+        pqPublicKey: toB64(key(PQ_LEN - 1, 3)),
+        signingKeyV2: toB64(key(SIG_LEN, 4))
+      })
+    ).rejects.toThrow(/pqPublicKey/)
 
-        await expect(
-            computeSafetyNumberParts(myPq, mySig, { pqPublicKey: toB64(key(PQ_LEN, 3)), signingKeyV2: toB64(key(SIG_LEN - 1, 4)) })
-        ).rejects.toThrow(/signingKeyV2/);
+    await expect(
+      computeSafetyNumberParts(myPq, mySig, {
+        pqPublicKey: toB64(key(PQ_LEN, 3)),
+        signingKeyV2: toB64(key(SIG_LEN - 1, 4))
+      })
+    ).rejects.toThrow(/signingKeyV2/)
 
-        await expect(
-            computeSafetyNumberParts(key(PQ_LEN - 1, 1), mySig, peer(3, 4))
-        ).rejects.toThrow(/myPqIdentityKey/);
+    await expect(computeSafetyNumberParts(key(PQ_LEN - 1, 1), mySig, peer(3, 4))).rejects.toThrow(
+      /myPqIdentityKey/
+    )
 
-        await expect(
-            computeSafetyNumberParts(myPq, key(SIG_LEN - 1, 2), peer(3, 4))
-        ).rejects.toThrow(/mySigningV2Key/);
-    });
+    await expect(computeSafetyNumberParts(myPq, key(SIG_LEN - 1, 2), peer(3, 4))).rejects.toThrow(
+      /mySigningV2Key/
+    )
+  })
 
-    it('peer tanpa kunci PQ lengkap ditolak (bukan angka kosong)', async () => {
-        await expect(
-            computeSafetyNumberParts(key(PQ_LEN, 1), key(SIG_LEN, 2), { pqPublicKey: toB64(key(PQ_LEN, 3)) })
-        ).rejects.toThrow(/kunci PQ lengkap/);
-    });
-});
+  it('a peer without complete PQ keys is rejected (not a blank number)', async () => {
+    await expect(
+      computeSafetyNumberParts(key(PQ_LEN, 1), key(SIG_LEN, 2), {
+        pqPublicKey: toB64(key(PQ_LEN, 3))
+      })
+    ).rejects.toThrow(/full PQ keys/)
+  })
+})
 
-describe('worker: pengurutan kunci sebelum hash', () => {
-    it('generateSafetyNumber mengurutkan kedua kunci (komutatif)', () => {
-        const worker = readFileSync('src/workers/crypto.worker.ts', 'utf8');
-        const start = worker.indexOf('function generateSafetyNumber');
-        expect(start).toBeGreaterThan(0);
+describe('worker: key ordering before hashing', () => {
+  it('generateSafetyNumber sorts both keys (commutative)', () => {
+    const worker = readFileSync('src/workers/crypto.worker.ts', 'utf8')
+    const start = worker.indexOf('function generateSafetyNumber')
+    expect(start).toBeGreaterThan(0)
 
-        const body = worker.slice(start, worker.indexOf('\n}', start));
-        expect(body).toMatch(/sodium\.compare\(myPublicKey, theirPublicKey\) < 0/);
-        expect(body).toMatch(/combined\.set\(myPublicKey, 0\)/);
-        expect(body).toMatch(/combined\.set\(theirPublicKey, 0\)/);
-        expect(body).toMatch(/crypto_generichash\(64, combined/);
-    });
-});
+    const body = worker.slice(start, worker.indexOf('\n}', start))
+    expect(body).toMatch(/sodium\.compare\(myPublicKey, theirPublicKey\) < 0/)
+    expect(body).toMatch(/combined\.set\(myPublicKey, 0\)/)
+    expect(body).toMatch(/combined\.set\(theirPublicKey, 0\)/)
+    expect(body).toMatch(/crypto_generichash\(64, combined/)
+  })
+})

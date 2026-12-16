@@ -1,101 +1,101 @@
 {
   "version": 1,
-  "note": "Manifest tes wajib E2E (docs/41 \u00a76.5). Dibaca oleh web/e2e/verify-required-tests.mjs dari report JSON Playwright. Aturannya: `minTotal` = jumlah tes yang harus terkumpul untuk project itu; `mustPass` = tes yang wajib ada DAN benar-benar dijalankan (skip selalu pelanggaran); `allowedSkipReasons` = substring/regex alasan skip yang boleh (skip tanpa alasan atau dengan alasan baru = pelanggaran, jadi skip baru harus lewat PR yang mengubah berkas ini).",
+  "note": "Required E2E test manifest (docs/41 §6.5). Read by web/e2e/verify-required-tests.mjs from the Playwright JSON report. Rules: `minTotal` = number of tests that must be collected for that project; `mustPass` = tests that must exist AND actually run (skip is always a violation); `allowedSkipReasons` = allowed skip reason substring/regex (a skip without a reason or with a new reason = violation, so new skips must go through a PR that changes this file).",
   "projects": {
     "chromium": {
       "minTotal": 35,
       "mustPass": [
         {
           "file": "story.spec.ts",
-          "title": "Story \u203a posting, penerima kunci, tanpa kunci, blokir, expiry"
+          "title": "Story › posting, key recipients, no key, block, expiry"
         },
         {
           "file": "receipts.spec.ts",
-          "title": "Encrypted receipt batches (docs/44 A) \u203a group receipts are opaque, participant-gated, and fetched offline"
+          "title": "Encrypted receipt batches (docs/44 A) › group receipts are opaque, participant-gated, and fetched offline"
         },
         {
           "file": "offlineQueue.spec.ts",
-          "title": "Antrean offline (SQLite) \u203a kirim saat offline \u2192 reconnect \u2192 tepat sekali"
+          "title": "Offline queue (SQLite) › send while offline → reconnect → exactly once"
         },
         {
           "file": "auth.spec.ts",
-          "title": "Authentication & Onboarding \u203a Register with Proof of Work"
+          "title": "Authentication & Onboarding › Register with Proof of Work"
         },
         {
           "file": "auth.spec.ts",
-          "title": "Authentication & Onboarding \u203a Login with correct password"
+          "title": "Authentication & Onboarding › Login with correct password"
         },
         {
           "file": "auth.spec.ts",
-          "title": "Authentication & Onboarding \u203a Fail login with incorrect password"
+          "title": "Authentication & Onboarding › Fail login with incorrect password"
         },
         {
           "file": "profile.spec.ts",
-          "title": "Profile & Identity Settings \u203a Update profile display name and bio"
+          "title": "Profile & Identity Settings › Update profile display name and bio"
         },
         {
           "file": "security.spec.ts",
-          "title": "Security & Sessions \u203a View active sessions and verify current device"
+          "title": "Security & Sessions › View active sessions and verify current device"
         },
         {
           "file": "settings.spec.ts",
-          "title": "Settings & Emergency Eject \u203a Emergency eject clears session data"
+          "title": "Settings & Emergency Eject › Emergency eject clears session data"
         },
         {
           "file": "recovery.spec.ts",
-          "title": "Pemulihan akun (recovery v2) \u203a frasa memulihkan akun dan server menerima tanda tangan ML-DSA"
+          "title": "Account recovery (recovery v2) › phrase restores the account and the server accepts the ML-DSA signature"
         },
         {
           "file": "deviceLinking.spec.ts",
-          "title": "Tautan perangkat (QR) \u203a perangkat baru ditautkan lewat QR dan disetujui perangkat lama"
+          "title": "Device linking (QR) › new device is linked by QR and approved by the old device"
         },
         {
           "file": "groupLifecycle.spec.ts",
-          "title": "Group lifecycle (API contract) \u203a admin rotate/kick/purge menegakkan gate dan era token"
+          "title": "Group lifecycle (API contract) › admin rotate/kick/purge enforce gates and token eras"
         },
         {
           "file": "groupEra.spec.ts",
-          "title": "Group era (kripto UI) \u203a pesan era lama tetap terbaca setelah rotasi epoch"
+          "title": "Group era (crypto UI) › old-era messages stay readable after epoch rotation"
         },
         {
           "file": "groupFaults.spec.ts",
-          "title": "Group era (fault injection) \u203a rotasi gagal saat jaringan putus, reload di tengah rotasi, dan mailbox ditahan"
+          "title": "Group era (fault injection) › rotation fails while the network is down, reload mid-rotation, and mailbox held"
         },
         {
           "file": "backupRestore.spec.ts",
-          "title": "Backup & restore .nyxbak \u203a ekspor dari Settings lalu restore dengan phrase yang sama"
+          "title": "Backup & restore .nyxbak › export from Settings then restore with the same phrase"
         },
         {
           "file": "panic.spec.ts",
-          "title": "Panic password \u203a panic password menghapus state lokal, bukan membuka sesi"
+          "title": "Panic password › panic password clears local state, does not open a session"
         },
         {
           "file": "clientVersion.spec.ts",
-          "title": "Gerbang versi klien (426) \u203a CLIENT_TOO_OLD menampilkan layar penuh tanpa jalan keluar"
+          "title": "Client version gate (426) › CLIENT_TOO_OLD shows a full-screen block with no way out"
         },
         {
           "file": "clientVersion.spec.ts",
-          "title": "Gerbang versi klien (426) \u203a CLIENT_VERSION_REQUIRED bisa ditutup untuk lanjut membaca"
+          "title": "Client version gate (426) › CLIENT_VERSION_REQUIRED can be dismissed to keep reading"
         },
         {
           "file": "errorBoundary.spec.ts",
-          "title": "chunk halaman gagal diunduh \u2192 layar pemulihan, bukan halaman putih"
+          "title": "page chunk fails to download → recovery screen, not a blank page"
         }
       ],
       "allowedSkipReasons": [
-        "WebTransport tidak tersedia di environment ini",
-        "WebTransport aktif — jalur fallback tidak dapat dipicu di environment ini",
-        "WebTransport/uplink sidecar tidak tersedia",
+        "WebTransport is not available in this environment",
+        "WebTransport is active — the fallback path cannot be triggered in this environment",
+        "WebTransport/uplink sidecar is unavailable",
         "TURN self-host",
         "Object storage",
-        "opt-in: jalankan",
-        "OHTTP tidak aktif di server uji",
-        "PP_SYNC_REQUIRED tidak aktif",
-        "VITE_PQ_V2 tidak aktif",
-        "relay tidak mengiklankan spqr-ratchet",
-        "jalur v2 tidak aktif",
-        "integrasi jalur v2 dimatikan",
-        "KT_QUERY_URL tidak aktif di stack uji"
+        "opt-in: run",
+        "OHTTP is not enabled on the test server",
+        "PP_SYNC_REQUIRED is not enabled",
+        "VITE_PQ_V2 is not enabled",
+        "relay does not advertise spqr-ratchet",
+        "the v2 path is not enabled",
+        "the v2 path integration is disabled",
+        "KT_QUERY_URL is not enabled in the test stack"
       ]
     },
     "chrome": {
@@ -103,142 +103,142 @@
       "mustPass": [
         {
           "file": "story.spec.ts",
-          "title": "Story \u203a posting, penerima kunci, tanpa kunci, blokir, expiry"
+          "title": "Story › posting, key recipients, no key, block, expiry"
         },
         {
           "file": "receipts.spec.ts",
-          "title": "Encrypted receipt batches (docs/44 A) \u203a group receipts are opaque, participant-gated, and fetched offline"
+          "title": "Encrypted receipt batches (docs/44 A) › group receipts are opaque, participant-gated, and fetched offline"
         },
         {
           "file": "offlineQueue.spec.ts",
-          "title": "Antrean offline (SQLite) \u203a kirim saat offline \u2192 reconnect \u2192 tepat sekali"
+          "title": "Offline queue (SQLite) › send while offline → reconnect → exactly once"
         },
         {
           "file": "auth.spec.ts",
-          "title": "Authentication & Onboarding \u203a Register with Proof of Work"
+          "title": "Authentication & Onboarding › Register with Proof of Work"
         },
         {
           "file": "auth.spec.ts",
-          "title": "Authentication & Onboarding \u203a Login with correct password"
+          "title": "Authentication & Onboarding › Login with correct password"
         },
         {
           "file": "auth.spec.ts",
-          "title": "Authentication & Onboarding \u203a Fail login with incorrect password"
+          "title": "Authentication & Onboarding › Fail login with incorrect password"
         },
         {
           "file": "transport.spec.ts",
-          "title": "Real-time Transport (WebTransport) \u203a kirim pesan \u2192 terima di peer (latency end-to-end)"
+          "title": "Real-time Transport (WebTransport) › send message → receive at peer (end-to-end latency)"
         },
         {
           "file": "transport.spec.ts",
-          "title": "Real-time Transport (WebTransport) \u203a unsend: pengirim menghapus \u2192 pesan hilang di kedua sisi"
+          "title": "Real-time Transport (WebTransport) › unsend: sender deletes → message gone on both sides"
         },
         {
           "file": "chat.spec.ts",
-          "title": "Chat Functionality \u203a Start a new conversation and send a message"
+          "title": "Chat Functionality › Start a new conversation and send a message"
         },
         {
           "file": "profile.spec.ts",
-          "title": "Profile & Identity Settings \u203a Update profile display name and bio"
+          "title": "Profile & Identity Settings › Update profile display name and bio"
         },
         {
           "file": "security.spec.ts",
-          "title": "Security & Sessions \u203a View active sessions and verify current device"
+          "title": "Security & Sessions › View active sessions and verify current device"
         },
         {
           "file": "settings.spec.ts",
-          "title": "Settings & Emergency Eject \u203a Emergency eject clears session data"
+          "title": "Settings & Emergency Eject › Emergency eject clears session data"
         },
         {
           "file": "recovery.spec.ts",
-          "title": "Pemulihan akun (recovery v2) \u203a frasa memulihkan akun dan server menerima tanda tangan ML-DSA"
+          "title": "Account recovery (recovery v2) › phrase restores the account and the server accepts the ML-DSA signature"
         },
         {
           "file": "deviceLinking.spec.ts",
-          "title": "Tautan perangkat (QR) \u203a perangkat baru ditautkan lewat QR dan disetujui perangkat lama"
+          "title": "Device linking (QR) › new device is linked by QR and approved by the old device"
         },
         {
           "file": "groupLifecycle.spec.ts",
-          "title": "Group lifecycle (API contract) \u203a admin rotate/kick/purge menegakkan gate dan era token"
+          "title": "Group lifecycle (API contract) › admin rotate/kick/purge enforce gates and token eras"
         },
         {
           "file": "groupEra.spec.ts",
-          "title": "Group era (kripto UI) \u203a pesan era lama tetap terbaca setelah rotasi epoch"
+          "title": "Group era (crypto UI) › old-era messages stay readable after epoch rotation"
         },
         {
           "file": "groupFaults.spec.ts",
-          "title": "Group era (fault injection) \u203a rotasi gagal saat jaringan putus, reload di tengah rotasi, dan mailbox ditahan"
+          "title": "Group era (fault injection) › rotation fails while the network is down, reload mid-rotation, and mailbox held"
         },
         {
           "file": "backupRestore.spec.ts",
-          "title": "Backup & restore .nyxbak \u203a ekspor dari Settings lalu restore dengan phrase yang sama"
+          "title": "Backup & restore .nyxbak › export from Settings then restore with the same phrase"
         },
         {
           "file": "panic.spec.ts",
-          "title": "Panic password \u203a panic password menghapus state lokal, bukan membuka sesi"
+          "title": "Panic password › panic password clears local state, does not open a session"
         },
         {
           "file": "regression.spec.ts",
-          "title": "Regression: burner flows \u203a burner conversation destroyed on host stays deleted after reload (regression: reappears)"
+          "title": "Regression: burner flows › burner conversation destroyed on host stays deleted after reload (regression: reappears)"
         },
         {
           "file": "clientVersion.spec.ts",
-          "title": "Gerbang versi klien (426) \u203a CLIENT_TOO_OLD menampilkan layar penuh tanpa jalan keluar"
+          "title": "Client version gate (426) › CLIENT_TOO_OLD shows a full-screen block with no way out"
         },
         {
           "file": "clientVersion.spec.ts",
-          "title": "Gerbang versi klien (426) \u203a CLIENT_VERSION_REQUIRED bisa ditutup untuk lanjut membaca"
+          "title": "Client version gate (426) › CLIENT_VERSION_REQUIRED can be dismissed to keep reading"
         },
         {
           "file": "errorBoundary.spec.ts",
-          "title": "chunk halaman gagal diunduh \u2192 layar pemulihan, bukan halaman putih"
+          "title": "page chunk fails to download → recovery screen, not a blank page"
         },
         {
           "file": "call.spec.ts",
-          "title": "Panggilan (relay coturn nyata) \u203a kredensial coturn dari server benar-benar merelay media"
+          "title": "Calls (real coturn relay) › coturn credentials from the server actually relay media"
         },
         {
           "file": "ktLive.spec.ts",
-          "title": "KT live (ABI 2) \u203a config ABI 2, head, anchor, dan bukti publik dapat diambil"
+          "title": "KT live (ABI 2) › config ABI 2, head, anchor, and public proofs can be fetched"
         },
         {
           "file": "ohttp.spec.ts",
-          "title": "OHTTP \u2014 pencarian lewat relay \u2192 gateway \u203a pencarian memakai amplop OHTTP, bukan request langsung"
+          "title": "OHTTP — search via relay → gateway › search uses an OHTTP envelope, not a direct request"
         },
         {
           "file": "pqV2.spec.ts",
-          "title": "PQ v2 (X3DH/grup/burner) \u2014 gerbang VITE_PQ_V2 \u203a 1:1 memakai X3DH v2 di wire dan peer bisa membacanya"
+          "title": "PQ v2 (X3DH/group/burner) — VITE_PQ_V2 gate › 1:1 uses X3DH v2 on the wire and the peer can read it"
         },
         {
           "file": "pqV2.spec.ts",
-          "title": "PQ v2 (X3DH/grup/burner) \u2014 gerbang VITE_PQ_V2 \u203a grup memakai tanda tangan ML-DSA (sigV=2 + senderKeyId)"
+          "title": "PQ v2 (X3DH/group/burner) — VITE_PQ_V2 gate › group uses ML-DSA signatures (sigV=2 + senderKeyId)"
         },
         {
           "file": "pqV2.spec.ts",
-          "title": "PQ v2 (X3DH/grup/burner) \u2014 gerbang VITE_PQ_V2 \u203a burner init PQ-only tanpa kunci X25519"
+          "title": "PQ v2 (X3DH/group/burner) — VITE_PQ_V2 gate › PQ-only burner init without an X25519 key"
         },
         {
           "file": "privacyPassSync.spec.ts",
-          "title": "Group sync anonim (Privacy Pass) \u203a PP_SYNC_REQUIRED menolak sync tanpa bukti dan menerima token sekali pakai tanpa cookie"
+          "title": "Anonymous group sync (Privacy Pass) › PP_SYNC_REQUIRED rejects sync without proof and accepts a single-use token with no cookie"
         },
         {
           "file": "spqr.spec.ts",
-          "title": "Ratchet v2 (braid SPQR) \u203a semua pesan v2 dan kedua sisi bisa membacanya"
+          "title": "Ratchet v2 (braid SPQR) › all messages are v2 and both sides can read them"
         }
       ],
       "allowedSkipReasons": [
-        "WebTransport/uplink sidecar tidak tersedia",
-        "WebTransport aktif — jalur fallback tidak dapat dipicu di environment ini",
+        "WebTransport/uplink sidecar is unavailable",
+        "WebTransport is active — the fallback path cannot be triggered in this environment",
         "TURN self-host",
         "Object storage",
-        "opt-in: jalankan",
-        "OHTTP tidak aktif di server uji",
-        "PP_SYNC_REQUIRED tidak aktif",
-        "VITE_PQ_V2 tidak aktif",
-        "relay tidak mengiklankan spqr-ratchet",
-        "jalur v2 tidak aktif",
-        "integrasi jalur v2 dimatikan",
-        "KT_QUERY_URL tidak aktif di stack uji"
+        "opt-in: run",
+        "OHTTP is not enabled on the test server",
+        "PP_SYNC_REQUIRED is not enabled",
+        "VITE_PQ_V2 is not enabled",
+        "relay does not advertise spqr-ratchet",
+        "the v2 path is not enabled",
+        "the v2 path integration is disabled",
+        "KT_QUERY_URL is not enabled in the test stack"
       ]
     }
   }

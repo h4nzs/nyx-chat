@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { Router } from 'express'
 import { requireAuth } from '../middleware/auth.js'
 import { redisClient } from '../lib/redis.js'
@@ -10,7 +13,7 @@ router.post('/link', requireAuth, async (req, res) => {
   const conversationId = token
     ? await resolvePushLinkToken(redisClient as unknown as PushLinkStore, {
         token,
-        userId: req.user!.id,
+        userId: req.user!.id
       })
     : null
 

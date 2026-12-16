@@ -47,7 +47,7 @@ nyx-kt-query-v2 -config /etc/nyx/kt-v2/config.yaml
 | `-db` | — | from config | overriding `db.file` |
 | `-distinguished` | — | `api.distinguished` | anchor key interval; `0` = disabled |
 | `-snapshot-dir` | `NYX_KT_V2_SNAPSHOT_DIR` | — | snapshot archive directory; empty = disabled |
-| `-snapshot-interval` | `NYX_KT_V2_SNAPSHOT_INTERVAL` | `24h` | jeda antar snapshot |
+| `-snapshot-interval` | `NYX_KT_V2_SNAPSHOT_INTERVAL` | `24h` | delay between snapshots |
 | `-snapshot-keep` | `NYX_KT_V2_SNAPSHOT_KEEP` | `7` | last local archive count |
 | `-metrics-addr` | `NYX_KT_V2_METRICS_ADDR` | `127.0.0.1:9468` | exporter `/metrics` — **loopback required**; `0` = off |
 | `-check` | — | — | open database + build tree, then exit (health check deploy) |
@@ -60,7 +60,7 @@ visible, not silent TOFU.
 
 The successful answer contains the raw protobuf (its parser in the WASM client):
 
-| Endpoint | Permintaan | Jawaban |
+| Endpoint | Request | Response |
 |---|---|---|
 | `GET /search` | `hash=<b64url 32B>` **or** `key=<b64url>`, `last=<n>`, `distinguished=<n>` | `u32 len ‖ FullTreeHead ‖ u32 len ‖ CondensedTreeSearchResponse` |
 | `GET /distinguished` | `last`, `distinguished` | such as `/search` (search key `distinguished`) |
@@ -85,9 +85,9 @@ registered in `api.auditors` config log; name sent via metadata
 `x-nyx-auditor-name`.
 
 ```bash
-nyx-kt-auditor-v2 -name <nama> -key-file /etc/nyx/kt-v2/auditor.key -print-public-key
-nyx-kt-auditor-v2 -name <nama> -key-file /etc/nyx/kt-v2/auditor.key -check
-nyx-kt-auditor-v2 -name <nama> -key-file /etc/nyx/kt-v2/auditor.key -once
+nyx-kt-auditor-v2 -name <name> -key-file /etc/nyx/kt-v2/auditor.key -print-public-key
+nyx-kt-auditor-v2 -name <name> -key-file /etc/nyx/kt-v2/auditor.key -check
+nyx-kt-auditor-v2 -name <name> -key-file /etc/nyx/kt-v2/auditor.key -once
 ```
 
 Flag/env: `-name` (`NYX_KT_V2_AUDITOR_NAME`), `-key-file`
@@ -108,7 +108,7 @@ prove historical consistency, not organizational independence; interop
 The upstream `cmd/kt-client` and the second auditor on the other machine are not yet running
 (`docs/34` §34.6).
 
-## Snapshot harian → R2
+## Daily snapshot → R2
 
 `-snapshot-dir` turns on **verified** daily archive: write paused, LevelDB
 directory copied, copy reopened, then tree head **and root** compared to

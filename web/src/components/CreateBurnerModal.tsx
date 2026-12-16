@@ -1,48 +1,53 @@
-import { FiCopy, FiCheck, FiZap } from 'react-icons/fi';
-import ModalBase from './ui/ModalBase';
-import { useState, useEffect } from 'react';
-import toast from 'react-hot-toast';
-import { useTranslation } from 'react-i18next';
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { FiCopy, FiCheck, FiZap } from 'react-icons/fi'
+import ModalBase from './ui/ModalBase'
+import { useState, useEffect } from 'react'
+import toast from 'react-hot-toast'
+import { useTranslation } from 'react-i18next'
 
 interface Props {
-  onClose: () => void;
+  onClose: () => void
 }
 
-import { useConversationStore } from '@store/conversation';
+import { useConversationStore } from '@store/conversation'
 
 export default function CreateBurnerModal({ onClose }: Props) {
-  const { t } = useTranslation(['modals', 'common']);
-  const [copied, setCopied] = useState(false);
-  const [link, setLink] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [isGenerating, setIsGenerating] = useState(true);
+  const { t } = useTranslation(['modals', 'common'])
+  const [copied, setCopied] = useState(false)
+  const [link, setLink] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [isGenerating, setIsGenerating] = useState(true)
 
   useEffect(() => {
-    let mounted = true;
+    let mounted = true
     const generate = async () => {
       try {
-        const { generateBurnerLink } = await import('@store/burner');
-        const generatedLink = await generateBurnerLink();
+        const { generateBurnerLink } = await import('@store/burner')
+        const generatedLink = await generateBurnerLink()
         if (mounted) {
-          setLink(generatedLink);
-          setIsGenerating(false);
+          setLink(generatedLink)
+          setIsGenerating(false)
         }
       } catch (e) {
-        console.error(e);
+        console.error(e)
         if (mounted) {
-          setError(t('modals:burner.generate_failed'));
-          setIsGenerating(false);
+          setError(t('modals:burner.generate_failed'))
+          setIsGenerating(false)
         }
       }
-    };
-    generate();
-    return () => { mounted = false; };
-  }, []);
+    }
+    generate()
+    return () => {
+      mounted = false
+    }
+  }, [])
 
   const handleCopy = async () => {
-    if (!link) return;
-    const hashPart = link.split('#')[1];
-    const [roomId] = hashPart ? hashPart.split(':') : [];
+    if (!link) return
+    const hashPart = link.split('#')[1]
+    const [roomId] = hashPart ? hashPart.split(':') : []
     if (roomId) {
       useConversationStore.getState().addOrUpdateConversation({
         id: roomId,
@@ -54,56 +59,56 @@ export default function CreateBurnerModal({ onClose }: Props) {
         updatedAt: new Date().toISOString(),
         lastMessage: null,
         encryptionMode: 'SENDER_KEY' as const,
-        encryptedMetadata: "BURNER_CHAT"
-      } as unknown as import('@nyx/shared').ConversationUi);
+        encryptedMetadata: 'BURNER_CHAT'
+      } as unknown as import('@nyx/shared').ConversationUi)
     }
 
     try {
-      await navigator.clipboard.writeText(link);
-      setCopied(true);
-      toast.success(t('modals:burner.link_copied'));
-      setTimeout(() => setCopied(false), 2000);
+      await navigator.clipboard.writeText(link)
+      setCopied(true)
+      toast.success(t('modals:burner.link_copied'))
+      setTimeout(() => setCopied(false), 2000)
     } catch {
-      toast.error(t('common:actions.copy_failed'));
+      toast.error(t('common:actions.copy_failed'))
     }
-  };
+  }
 
   return (
     <ModalBase isOpen onClose={onClose} title={t('modals:burner.title')}>
-          <div className="text-center mb-6">
-            <div className="mx-auto w-12 h-12 rounded-full bg-accent/20 text-accent flex items-center justify-center mb-4">
-              <FiZap size={24} />
+      <div className="text-center mb-6">
+        <div className="mx-auto w-12 h-12 rounded-full bg-accent/20 text-accent flex items-center justify-center mb-4">
+          <FiZap size={24} />
+        </div>
+        <p className="text-xs text-text-secondary mt-2 font-mono leading-relaxed">
+          {t('modals:burner.subtitle')}
+        </p>
+      </div>
+
+      <div className="bg-bg-main p-4 rounded-xl flex items-center justify-center mx-auto w-full mb-6 border border-border">
+        {isGenerating ? (
+          <div className="flex items-center gap-3 text-text-secondary">
+            <div className="w-4 h-4 border-2 border-accent border-t-transparent rounded-full animate-spin"></div>
+            <span className="text-sm font-mono">{t('modals:burner.provisioning')}</span>
+          </div>
+        ) : error ? (
+          <span className="text-sm font-mono text-red-500">{error}</span>
+        ) : (
+          <div className="w-full relative">
+            <div className="text-xs font-mono text-text-secondary break-all truncate overflow-hidden whitespace-nowrap px-2">
+              {link}
             </div>
-            <p className="text-xs text-text-secondary mt-2 font-mono leading-relaxed">
-              {t('modals:burner.subtitle')}
-            </p>
           </div>
+        )}
+      </div>
 
-          <div className="bg-bg-main p-4 rounded-xl flex items-center justify-center mx-auto w-full mb-6 border border-border">
-            {isGenerating ? (
-              <div className="flex items-center gap-3 text-text-secondary">
-                 <div className="w-4 h-4 border-2 border-accent border-t-transparent rounded-full animate-spin"></div>
-                 <span className="text-sm font-mono">{t('modals:burner.provisioning')}</span>
-              </div>
-            ) : error ? (
-              <span className="text-sm font-mono text-red-500">{error}</span>
-            ) : (
-              <div className="w-full relative">
-                 <div className="text-xs font-mono text-text-secondary break-all truncate overflow-hidden whitespace-nowrap px-2">
-                    {link}
-                 </div>
-              </div>
-            )}
-          </div>
-
-          <button 
-            onClick={handleCopy}
-            disabled={isGenerating || !!error}
-            className="w-full py-3 rounded-xl bg-accent text-white font-bold uppercase tracking-wider hover:bg-accent/90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex items-center justify-center gap-2 shadow-neu-flat-light dark:shadow-neu-flat-dark"
-          >
-            {copied ? <FiCheck className="text-white" /> : <FiCopy />}
-            {copied ? t('common:actions.copied') : t('modals:burner.copy_secure_link')}
-          </button>
+      <button
+        onClick={handleCopy}
+        disabled={isGenerating || !!error}
+        className="w-full py-3 rounded-xl bg-accent text-white font-bold uppercase tracking-wider hover:bg-accent/90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex items-center justify-center gap-2 shadow-neu-flat-light dark:shadow-neu-flat-dark"
+      >
+        {copied ? <FiCheck className="text-white" /> : <FiCopy />}
+        {copied ? t('common:actions.copied') : t('modals:burner.copy_secure_link')}
+      </button>
     </ModalBase>
-  );
+  )
 }

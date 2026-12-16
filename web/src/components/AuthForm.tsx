@@ -1,19 +1,27 @@
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { useId, useState } from 'react'
 import { FiEye, FiEyeOff } from 'react-icons/fi'
 import Alert from './Alert'
-import { Spinner } from './Spinner';
-import { apiErrorTranslator, formatApiError } from '@lib/apiErrorText';
-import { useTranslation } from 'react-i18next';
+import { Spinner } from './Spinner'
+import { apiErrorTranslator, formatApiError } from '@lib/apiErrorText'
+import { useTranslation } from 'react-i18next'
 
 interface AuthFormProps {
-  onSubmit: (v: { a: string; b?: string; d?: string; name?: string }) => Promise<void>;
-  button: string;
-  isRegister?: boolean;
-  disabled?: boolean;
+  onSubmit: (v: { a: string; b?: string; d?: string; name?: string }) => Promise<void>
+  button: string
+  isRegister?: boolean
+  disabled?: boolean
 }
 
-export default function AuthForm({ onSubmit, button, isRegister = false, disabled = false }: AuthFormProps) {
-  const { t } = useTranslation(['auth', 'common']);
+export default function AuthForm({
+  onSubmit,
+  button,
+  isRegister = false,
+  disabled = false
+}: AuthFormProps) {
+  const { t } = useTranslation(['auth', 'common'])
   const [emailOrUsername, setA] = useState('')
   const [password, setB] = useState('')
   const [username, setD] = useState('')
@@ -30,30 +38,29 @@ export default function AuthForm({ onSubmit, button, isRegister = false, disable
   })
 
   const getButtonText = () => {
-      if (button === 'Login') return t('auth:buttons.login');
-      if (button === 'Register') return t('auth:buttons.register');
-      return button;
-  };
-  
-  const buttonText = getButtonText();
-  const loadingText = t('common:actions.loading');
+    if (button === 'Login') return t('auth:buttons.login')
+    if (button === 'Register') return t('auth:buttons.register')
+    return button
+  }
 
-  const isButtonDisabled = isLoading || disabled;
+  const buttonText = getButtonText()
+  const loadingText = t('common:actions.loading')
+
+  const isButtonDisabled = isLoading || disabled
 
   return (
     <form
       className="space-y-4"
       onSubmit={async (e) => {
         e.preventDefault()
-        if (isButtonDisabled) return;
-        
+        if (isButtonDisabled) return
+
         setErr('')
         setIsLoading(true)
         try {
           await onSubmit({ a: emailOrUsername, b: password, d: username, name })
-        }
-        catch (ex: unknown) {
-          setErr(formatApiError(ex, apiErrorTranslator(t)));
+        } catch (ex: unknown) {
+          setErr(formatApiError(ex, apiErrorTranslator(t)))
         } finally {
           setIsLoading(false)
         }
@@ -64,7 +71,9 @@ export default function AuthForm({ onSubmit, button, isRegister = false, disable
       {isRegister ? (
         <>
           <div className="relative">
-            <label htmlFor={`${formId}-name`} className="sr-only">{t('auth:fields.display_name')}</label>
+            <label htmlFor={`${formId}-name`} className="sr-only">
+              {t('auth:fields.display_name')}
+            </label>
             <input
               id={`${formId}-name`}
               name="name"
@@ -77,21 +86,23 @@ export default function AuthForm({ onSubmit, button, isRegister = false, disable
               maxLength={80}
               required
               className={`w-full px-4 py-3 bg-bg-main text-text-primary rounded-lg focus:outline-none focus:ring-2 focus:ring-accent transition-all duration-300 ${
-                isFocused.name 
-                  ? 'shadow-neu-pressed dark:shadow-neu-pressed-dark' 
+                isFocused.name
+                  ? 'shadow-neu-pressed dark:shadow-neu-pressed-dark'
                   : 'shadow-neu-flat dark:shadow-neu-flat-dark'
               }`}
               placeholder={t('auth:fields.display_name')}
               value={name}
               onChange={(e) => setE(e.target.value)}
               disabled={isLoading}
-              onFocus={() => setIsFocused({...isFocused, name: true})}
-              onBlur={() => setIsFocused({...isFocused, name: false})}
+              onFocus={() => setIsFocused({ ...isFocused, name: true })}
+              onBlur={() => setIsFocused({ ...isFocused, name: false })}
             />
           </div>
 
           <div className="relative">
-            <label htmlFor={`${formId}-username`} className="sr-only">{t('auth:fields.username_id')}</label>
+            <label htmlFor={`${formId}-username`} className="sr-only">
+              {t('auth:fields.username_id')}
+            </label>
             <input
               id={`${formId}-username`}
               name="username"
@@ -103,22 +114,24 @@ export default function AuthForm({ onSubmit, button, isRegister = false, disable
               enterKeyHint="next"
               required
               className={`w-full px-4 py-3 bg-bg-main text-text-primary rounded-lg focus:outline-none focus:ring-2 focus:ring-accent transition-all duration-300 ${
-                isFocused.username 
-                  ? 'shadow-neu-pressed dark:shadow-neu-pressed-dark' 
+                isFocused.username
+                  ? 'shadow-neu-pressed dark:shadow-neu-pressed-dark'
                   : 'shadow-neu-flat dark:shadow-neu-flat-dark'
               }`}
               placeholder={t('auth:fields.username_id')}
               value={username}
               onChange={(e) => setD(e.target.value)}
               disabled={isLoading}
-              onFocus={() => setIsFocused({...isFocused, username: true})}
-              onBlur={() => setIsFocused({...isFocused, username: false})}
+              onFocus={() => setIsFocused({ ...isFocused, username: true })}
+              onBlur={() => setIsFocused({ ...isFocused, username: false })}
             />
           </div>
         </>
       ) : (
         <div className="relative">
-          <label htmlFor={`${formId}-username`} className="sr-only">{t('auth:fields.username')}</label>
+          <label htmlFor={`${formId}-username`} className="sr-only">
+            {t('auth:fields.username')}
+          </label>
           <input
             id={`${formId}-username`}
             name="username"
@@ -130,22 +143,24 @@ export default function AuthForm({ onSubmit, button, isRegister = false, disable
             enterKeyHint="next"
             required
             className={`w-full px-4 py-3 bg-bg-main text-text-primary rounded-lg focus:outline-none focus:ring-2 focus:ring-accent transition-all duration-300 ${
-              isFocused.emailOrUsername 
-                ? 'shadow-neu-pressed dark:shadow-neu-pressed-dark' 
+              isFocused.emailOrUsername
+                ? 'shadow-neu-pressed dark:shadow-neu-pressed-dark'
                 : 'shadow-neu-flat dark:shadow-neu-flat-dark'
             }`}
             placeholder={t('auth:fields.username')}
             value={emailOrUsername}
             onChange={(e) => setA(e.target.value)}
             disabled={isLoading}
-            onFocus={() => setIsFocused({...isFocused, emailOrUsername: true})}
-            onBlur={() => setIsFocused({...isFocused, emailOrUsername: false})}
+            onFocus={() => setIsFocused({ ...isFocused, emailOrUsername: true })}
+            onBlur={() => setIsFocused({ ...isFocused, emailOrUsername: false })}
           />
         </div>
       )}
 
       <div className="relative">
-        <label htmlFor={`${formId}-password`} className="sr-only">{t('auth:fields.password')}</label>
+        <label htmlFor={`${formId}-password`} className="sr-only">
+          {t('auth:fields.password')}
+        </label>
         <input
           id={`${formId}-password`}
           name={isRegister ? 'new-password' : 'current-password'}
@@ -155,8 +170,8 @@ export default function AuthForm({ onSubmit, button, isRegister = false, disable
           required
           aria-describedby={isRegister ? `${formId}-password-constraints` : undefined}
           className={`w-full px-4 py-3 pr-12 bg-bg-main text-text-primary rounded-lg focus:outline-none focus:ring-2 focus:ring-accent transition-all duration-300 ${
-            isFocused.password 
-              ? 'shadow-neu-pressed dark:shadow-neu-pressed-dark' 
+            isFocused.password
+              ? 'shadow-neu-pressed dark:shadow-neu-pressed-dark'
               : 'shadow-neu-flat dark:shadow-neu-flat-dark'
           }`}
           placeholder={t('auth:fields.password')}
@@ -164,8 +179,8 @@ export default function AuthForm({ onSubmit, button, isRegister = false, disable
           value={password}
           onChange={(e) => setB(e.target.value)}
           disabled={isLoading}
-          onFocus={() => setIsFocused({...isFocused, password: true})}
-          onBlur={() => setIsFocused({...isFocused, password: false})}
+          onFocus={() => setIsFocused({ ...isFocused, password: true })}
+          onBlur={() => setIsFocused({ ...isFocused, password: false })}
         />
         {isRegister && (
           <p id={`${formId}-password-constraints`} className="sr-only">
@@ -175,7 +190,9 @@ export default function AuthForm({ onSubmit, button, isRegister = false, disable
         <button
           type="button"
           onClick={() => setShowPassword((visible) => !visible)}
-          aria-label={showPassword ? t('auth:fields.hide_password') : t('auth:fields.show_password')}
+          aria-label={
+            showPassword ? t('auth:fields.hide_password') : t('auth:fields.show_password')
+          }
           aria-pressed={showPassword}
           className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-2 text-text-secondary transition-colors hover:text-text-primary focus-visible:ring-2 focus-visible:ring-accent"
         >
@@ -196,7 +213,9 @@ export default function AuthForm({ onSubmit, button, isRegister = false, disable
             <Spinner size="sm" className="mr-2" />
             {loadingText}
           </div>
-        ) : buttonText}
+        ) : (
+          buttonText
+        )}
       </button>
     </form>
   )

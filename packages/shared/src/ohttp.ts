@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 /**
@@ -13,207 +13,226 @@
  * §4.1–4.4: hdr(7) ‖ enc ‖ ct, and Binary HTTP (RFC 9292) known-length inside.
  */
 
-import { Aes256Gcm, CipherSuite, DhkemP256HkdfSha256, HkdfSha256, type KemInterface } from '@hpke/core';
-import { XWing } from '@hpke/hybridkem-x-wing';
-import { expand, extract } from '@noble/hashes/hkdf.js';
-import { sha256 } from '@noble/hashes/sha2.js';
+import {
+  Aes256Gcm,
+  CipherSuite,
+  DhkemP256HkdfSha256,
+  HkdfSha256,
+  type KemInterface
+} from '@hpke/core'
+import { XWing } from '@hpke/hybridkem-x-wing'
+import { expand, extract } from '@noble/hashes/hkdf.js'
+import { sha256 } from '@noble/hashes/sha2.js'
 
-export const OHTTP_KEY_ID = 0x01;
+export const OHTTP_KEY_ID = 0x01
 /** Rotation slot: the active key plus the next one (old keys still open). */
-export const OHTTP_MAX_KEY_CONFIGS = 4;
-export const OHTTP_KEM_P256_SHA256 = 0x0010;
-export const OHTTP_KEM_XWING = 0x647a;
-export const OHTTP_KDF_SHA256 = 0x0001;
-export const OHTTP_AEAD_AES256_GCM = 0x0002;
+export const OHTTP_MAX_KEY_CONFIGS = 4
+export const OHTTP_KEM_P256_SHA256 = 0x0010
+export const OHTTP_KEM_XWING = 0x647a
+export const OHTTP_KDF_SHA256 = 0x0001
+export const OHTTP_AEAD_AES256_GCM = 0x0002
 /** Media type a new client sends so the gateway advertises the hybrid suite. */
-export const OHTTP_XWING_ACCEPT = 'application/ohttp-keys+xwing';
+export const OHTTP_XWING_ACCEPT = 'application/ohttp-keys+xwing'
 /** Hybrid key id slots; the classic suite uses 1/2, hybrid 3/4. */
-export const OHTTP_XWING_KEY_ID = 3;
-export const OHTTP_XWING_NEXT_KEY_ID = 4;
-export const OHTTP_XWING_PUBLIC_KEY_BYTES = 1216;
-export const OHTTP_XWING_PRIVATE_KEY_BYTES = 32;
-export const OHTTP_XWING_ENC_BYTES = 1120;
+export const OHTTP_XWING_KEY_ID = 3
+export const OHTTP_XWING_NEXT_KEY_ID = 4
+export const OHTTP_XWING_PUBLIC_KEY_BYTES = 1216
+export const OHTTP_XWING_PRIVATE_KEY_BYTES = 32
+export const OHTTP_XWING_ENC_BYTES = 1120
 
-export const OHTTP_REQUEST_INFO = 'message/bhttp request';
-export const OHTTP_RESPONSE_INFO = 'message/bhttp response';
-export const OHTTP_GATEWAY_KEY_BYTES = 65; // uncompressed P-256 point
-export const OHTTP_PRIVATE_KEY_BYTES = 32;
-export const OHTTP_ENC_BYTES = 65;
-export const OHTTP_HEADER_BYTES = 7;
-export const OHTTP_RESPONSE_NONCE_BYTES = 32; // max(Nk, Nn) untuk AES-256-GCM
-export const OHTTP_MAX_MESSAGE_BYTES = 8 * 1024 * 1024;
+export const OHTTP_REQUEST_INFO = 'message/bhttp request'
+export const OHTTP_RESPONSE_INFO = 'message/bhttp response'
+export const OHTTP_GATEWAY_KEY_BYTES = 65 // uncompressed P-256 point
+export const OHTTP_PRIVATE_KEY_BYTES = 32
+export const OHTTP_ENC_BYTES = 65
+export const OHTTP_HEADER_BYTES = 7
+export const OHTTP_RESPONSE_NONCE_BYTES = 32 // max(Nk, Nn) for AES-256-GCM
+export const OHTTP_MAX_MESSAGE_BYTES = 8 * 1024 * 1024
 
 export class OhttpError extends Error {
   constructor(message: string) {
-    super(message);
-    this.name = 'OhttpError';
+    super(message)
+    this.name = 'OhttpError'
   }
 }
 
-const textEncoder = new TextEncoder();
-const textDecoder = new TextDecoder();
+const textEncoder = new TextEncoder()
+const textDecoder = new TextDecoder()
 
-const suites = new Map<number, CipherSuite>();
+const suites = new Map<number, CipherSuite>()
 
 /** Key/ciphertext sizes per supported KEM. */
-export function ohttpKemSizes(kemId: number): { publicKey: number; privateKey: number; enc: number } {
+export function ohttpKemSizes(kemId: number): {
+  publicKey: number
+  privateKey: number
+  enc: number
+} {
   if (kemId === OHTTP_KEM_P256_SHA256) {
-    return { publicKey: OHTTP_GATEWAY_KEY_BYTES, privateKey: OHTTP_PRIVATE_KEY_BYTES, enc: OHTTP_ENC_BYTES };
+    return {
+      publicKey: OHTTP_GATEWAY_KEY_BYTES,
+      privateKey: OHTTP_PRIVATE_KEY_BYTES,
+      enc: OHTTP_ENC_BYTES
+    }
   }
   if (kemId === OHTTP_KEM_XWING) {
     return {
       publicKey: OHTTP_XWING_PUBLIC_KEY_BYTES,
       privateKey: OHTTP_XWING_PRIVATE_KEY_BYTES,
-      enc: OHTTP_XWING_ENC_BYTES,
-    };
+      enc: OHTTP_XWING_ENC_BYTES
+    }
   }
-  throw new OhttpError(`ohttp: KEM tidak didukung (0x${kemId.toString(16)})`);
+  throw new OhttpError(`ohttp: unsupported KEM (0x${kemId.toString(16)})`)
 }
 
 function ohttpKem(kemId: number): KemInterface {
-  if (kemId === OHTTP_KEM_P256_SHA256) return new DhkemP256HkdfSha256();
-  if (kemId === OHTTP_KEM_XWING) return new XWing();
-  throw new OhttpError(`ohttp: KEM tidak didukung (0x${kemId.toString(16)})`);
+  if (kemId === OHTTP_KEM_P256_SHA256) return new DhkemP256HkdfSha256()
+  if (kemId === OHTTP_KEM_XWING) return new XWing()
+  throw new OhttpError(`ohttp: unsupported KEM (0x${kemId.toString(16)})`)
 }
 
 /** Suite per KEM, built lazily; safe in both the browser and Node. */
 export function ohttpSuite(kemId: number = OHTTP_KEM_P256_SHA256): CipherSuite {
-  const existing = suites.get(kemId);
-  if (existing) return existing;
+  const existing = suites.get(kemId)
+  if (existing) return existing
   const created = new CipherSuite({
     kem: ohttpKem(kemId),
     kdf: new HkdfSha256(),
-    aead: new Aes256Gcm(),
-  });
-  suites.set(kemId, created);
-  return created;
+    aead: new Aes256Gcm()
+  })
+  suites.set(kemId, created)
+  return created
 }
 
 /** Encode an integer as a minimal-length QUIC varint. */
 export function encodeVarint(value: number): Uint8Array {
   if (!Number.isInteger(value) || value < 0 || value > 0xffffffff) {
-    throw new OhttpError(`varint di luar rentang: ${value}`);
+    throw new OhttpError(`varint out of range: ${value}`)
   }
-  if (value < 0x40) return Uint8Array.of(value);
-  if (value < 0x4000) return Uint8Array.of(0x40 | (value >> 8), value & 0xff);
+  if (value < 0x40) return Uint8Array.of(value)
+  if (value < 0x4000) return Uint8Array.of(0x40 | (value >> 8), value & 0xff)
   // Hard limit: a PIR query can be several MB, so an 8-byte varint is never
   // needed and is rejected instead of encoded half-correct.
-  if (value > 0x3fffffff) throw new OhttpError(`varint terlalu besar: ${value}`);
-  return Uint8Array.of(0x80 | (value >> 24), (value >> 16) & 0xff, (value >> 8) & 0xff, value & 0xff);
+  if (value > 0x3fffffff) throw new OhttpError(`varint too large: ${value}`)
+  return Uint8Array.of(
+    0x80 | (value >> 24),
+    (value >> 16) & 0xff,
+    (value >> 8) & 0xff,
+    value & 0xff
+  )
 }
 
 export interface VarintResult {
-  value: number;
-  bytesRead: number;
+  value: number
+  bytesRead: number
 }
 
 /** Decode a QUIC varint. Throws on a truncated buffer. */
 export function decodeVarint(bytes: Uint8Array, offset = 0): VarintResult {
-  if (offset >= bytes.length) throw new OhttpError('varint: buffer habis');
-  const first = bytes[offset]!;
-  const length = 1 << (first >> 6); // 1, 2, 4, 8
-  if (offset + length > bytes.length) throw new OhttpError('varint: buffer terpotong');
-  let value = first & 0x3f;
-  for (let i = 1; i < length; i += 1) value = value * 256 + bytes[offset + i]!;
-  if (!Number.isSafeInteger(value)) throw new OhttpError('varint: nilai terlalu besar');
-  return { value, bytesRead: length };
+  if (offset >= bytes.length) throw new OhttpError('varint: buffer exhausted')
+  const first = bytes[offset]!
+  const length = 1 << (first >> 6) // 1, 2, 4, 8
+  if (offset + length > bytes.length) throw new OhttpError('varint: truncated buffer')
+  let value = first & 0x3f
+  for (let i = 1; i < length; i += 1) value = value * 256 + bytes[offset + i]!
+  if (!Number.isSafeInteger(value)) throw new OhttpError('varint: value too large')
+  return { value, bytesRead: length }
 }
 
-export type OhttpHeader = readonly [name: string, value: string];
+export type OhttpHeader = readonly [name: string, value: string]
 
 export interface OhttpRequest {
-  method: string;
-  scheme: string;
-  authority: string;
-  path: string;
-  headers: OhttpHeader[];
-  content: Uint8Array;
+  method: string
+  scheme: string
+  authority: string
+  path: string
+  headers: OhttpHeader[]
+  content: Uint8Array
 }
 
 export interface OhttpResponse {
-  status: number;
-  headers: OhttpHeader[];
-  content: Uint8Array;
+  status: number
+  headers: OhttpHeader[]
+  content: Uint8Array
 }
 
 function concatBytes(...parts: Uint8Array[]): Uint8Array {
-  let total = 0;
-  for (const part of parts) total += part.length;
-  const out = new Uint8Array(total);
-  let offset = 0;
+  let total = 0
+  for (const part of parts) total += part.length
+  const out = new Uint8Array(total)
+  let offset = 0
   for (const part of parts) {
-    out.set(part, offset);
-    offset += part.length;
+    out.set(part, offset)
+    offset += part.length
   }
-  return out;
+  return out
 }
 
 function encodeLengthPrefixed(value: string | Uint8Array): Uint8Array {
-  const bytes = typeof value === 'string' ? textEncoder.encode(value) : value;
-  return concatBytes(encodeVarint(bytes.length), bytes);
+  const bytes = typeof value === 'string' ? textEncoder.encode(value) : value
+  return concatBytes(encodeVarint(bytes.length), bytes)
 }
 
 function encodeFieldSection(headers: readonly OhttpHeader[]): Uint8Array {
-  const parts: Uint8Array[] = [];
+  const parts: Uint8Array[] = []
   for (const [name, value] of headers) {
-    const lower = name.toLowerCase();
-    if (!lower) throw new OhttpError('bhttp: nama field kosong');
-    parts.push(encodeLengthPrefixed(lower), encodeLengthPrefixed(value));
+    const lower = name.toLowerCase()
+    if (!lower) throw new OhttpError('bhttp: empty field name')
+    parts.push(encodeLengthPrefixed(lower), encodeLengthPrefixed(value))
   }
-  return concatBytes(...parts);
+  return concatBytes(...parts)
 }
 
 class Reader {
-  private offset = 0;
+  private offset = 0
 
   constructor(private readonly bytes: Uint8Array) {}
 
   varint(): number {
-    const { value, bytesRead } = decodeVarint(this.bytes, this.offset);
-    this.offset += bytesRead;
-    return value;
+    const { value, bytesRead } = decodeVarint(this.bytes, this.offset)
+    this.offset += bytesRead
+    return value
   }
 
   bytesOf(length: number): Uint8Array {
     if (length < 0 || this.offset + length > this.bytes.length) {
-      throw new OhttpError('bhttp: buffer terpotong');
+      throw new OhttpError('bhttp: truncated buffer')
     }
-    const out = this.bytes.slice(this.offset, this.offset + length);
-    this.offset += length;
-    return out;
+    const out = this.bytes.slice(this.offset, this.offset + length)
+    this.offset += length
+    return out
   }
 
   string(): string {
-    return textDecoder.decode(this.bytesOf(this.varint()));
+    return textDecoder.decode(this.bytesOf(this.varint()))
   }
 
   get done(): boolean {
-    return this.offset >= this.bytes.length;
+    return this.offset >= this.bytes.length
   }
 
   get position(): number {
-    return this.offset;
+    return this.offset
   }
 }
 
 function decodeFieldSection(reader: Reader): OhttpHeader[] {
-  const length = reader.varint();
-  const end = reader.position + length;
-  const headers: OhttpHeader[] = [];
+  const length = reader.varint()
+  const end = reader.position + length
+  const headers: OhttpHeader[] = []
   while (reader.position < end) {
-    const name = reader.string();
-    const value = reader.string();
-    if (!name) throw new OhttpError('bhttp: nama field kosong');
-    headers.push([name, value]);
-    if (headers.length > 128) throw new OhttpError('bhttp: terlalu banyak field');
+    const name = reader.string()
+    const value = reader.string()
+    if (!name) throw new OhttpError('bhttp: empty field name')
+    headers.push([name, value])
+    if (headers.length > 128) throw new OhttpError('bhttp: too many fields')
   }
-  if (reader.position !== end) throw new OhttpError('bhttp: field section tidak konsisten');
-  return headers;
+  if (reader.position !== end) throw new OhttpError('bhttp: inconsistent field section')
+  return headers
 }
 
 /** Encode a known-length request (framing indicator 0). */
 export function encodeBinaryHttpRequest(request: OhttpRequest): Uint8Array {
-  const headerSection = encodeFieldSection(request.headers);
+  const headerSection = encodeFieldSection(request.headers)
   return concatBytes(
     encodeVarint(0),
     encodeLengthPrefixed(request.method),
@@ -224,30 +243,30 @@ export function encodeBinaryHttpRequest(request: OhttpRequest): Uint8Array {
     headerSection,
     encodeVarint(request.content.length),
     request.content,
-    encodeVarint(0), // trailer section kosong
-  );
+    encodeVarint(0) // empty trailer section
+  )
 }
 
 export function decodeBinaryHttpRequest(bytes: Uint8Array): OhttpRequest {
-  const reader = new Reader(bytes);
-  if (reader.varint() !== 0) throw new OhttpError('bhttp: framing request harus 0');
-  const method = reader.string();
-  const scheme = reader.string();
-  const authority = reader.string();
-  const path = reader.string();
-  const headers = decodeFieldSection(reader);
-  const content = reader.bytesOf(reader.varint());
+  const reader = new Reader(bytes)
+  if (reader.varint() !== 0) throw new OhttpError('bhttp: request framing must be 0')
+  const method = reader.string()
+  const scheme = reader.string()
+  const authority = reader.string()
+  const path = reader.string()
+  const headers = decodeFieldSection(reader)
+  const content = reader.bytesOf(reader.varint())
   if (!reader.done) {
-    const trailerLength = reader.varint();
-    if (trailerLength !== 0) throw new OhttpError('bhttp: trailer tidak didukung');
+    const trailerLength = reader.varint()
+    if (trailerLength !== 0) throw new OhttpError('bhttp: trailers not supported')
   }
-  if (!method || !scheme || !path) throw new OhttpError('bhttp: request tidak lengkap');
-  return { method, scheme, authority, path, headers, content };
+  if (!method || !scheme || !path) throw new OhttpError('bhttp: incomplete request')
+  return { method, scheme, authority, path, headers, content }
 }
 
 /** Encode a known-length response (framing indicator 1). */
 export function encodeBinaryHttpResponse(response: OhttpResponse): Uint8Array {
-  const headerSection = encodeFieldSection(response.headers);
+  const headerSection = encodeFieldSection(response.headers)
   return concatBytes(
     encodeVarint(1),
     encodeVarint(response.status),
@@ -255,68 +274,70 @@ export function encodeBinaryHttpResponse(response: OhttpResponse): Uint8Array {
     headerSection,
     encodeVarint(response.content.length),
     response.content,
-    encodeVarint(0),
-  );
+    encodeVarint(0)
+  )
 }
 
 export function decodeBinaryHttpResponse(bytes: Uint8Array): OhttpResponse {
-  const reader = new Reader(bytes);
-  if (reader.varint() !== 1) throw new OhttpError('bhttp: framing response harus 1');
-  const status = reader.varint();
-  if (status < 200 || status > 599) throw new OhttpError(`bhttp: status tidak sah (${status})`);
-  const headers = decodeFieldSection(reader);
-  const content = reader.bytesOf(reader.varint());
+  const reader = new Reader(bytes)
+  if (reader.varint() !== 1) throw new OhttpError('bhttp: response framing must be 1')
+  const status = reader.varint()
+  if (status < 200 || status > 599) throw new OhttpError(`bhttp: invalid status (${status})`)
+  const headers = decodeFieldSection(reader)
+  const content = reader.bytesOf(reader.varint())
   if (!reader.done) {
-    const trailerLength = reader.varint();
-    if (trailerLength !== 0) throw new OhttpError('bhttp: trailer tidak didukung');
+    const trailerLength = reader.varint()
+    if (trailerLength !== 0) throw new OhttpError('bhttp: trailers not supported')
   }
-  return { status, headers, content };
+  return { status, headers, content }
 }
 
 export interface OhttpKeyConfig {
-  keyId: number;
-  kemId: number;
-  kdfId: number;
-  aeadId: number;
-  publicKey: Uint8Array;
+  keyId: number
+  kemId: number
+  kdfId: number
+  aeadId: number
+  publicKey: Uint8Array
 }
 
 /** Encode one key config (RFC 9458 §3.1), not a collection. */
 export function encodeOhttpKeyConfig(config: OhttpKeyConfig): Uint8Array {
-  const sizes = ohttpKemSizes(config.kemId);
+  const sizes = ohttpKemSizes(config.kemId)
   if (config.publicKey.length !== sizes.publicKey) {
-    throw new OhttpError(`ohttp: public key KEM 0x${config.kemId.toString(16)} harus ${sizes.publicKey} byte`);
+    throw new OhttpError(
+      `ohttp: KEM public key 0x${config.kemId.toString(16)} must be ${sizes.publicKey} bytes`
+    )
   }
-  const out = new Uint8Array(1 + 2 + sizes.publicKey + 2 + 4);
-  const view = new DataView(out.buffer);
-  out[0] = config.keyId;
-  view.setUint16(1, config.kemId, false);
-  out.set(config.publicKey, 3);
-  view.setUint16(3 + sizes.publicKey, 4, false); // panjang algoritma simetris
-  view.setUint16(3 + sizes.publicKey + 2, config.kdfId, false);
-  view.setUint16(3 + sizes.publicKey + 4, config.aeadId, false);
-  return out;
+  const out = new Uint8Array(1 + 2 + sizes.publicKey + 2 + 4)
+  const view = new DataView(out.buffer)
+  out[0] = config.keyId
+  view.setUint16(1, config.kemId, false)
+  out.set(config.publicKey, 3)
+  view.setUint16(3 + sizes.publicKey, 4, false) // symmetric algorithm length
+  view.setUint16(3 + sizes.publicKey + 2, config.kdfId, false)
+  view.setUint16(3 + sizes.publicKey + 4, config.aeadId, false)
+  return out
 }
 
 /** Decode one key config, without the collection length prefix. */
 export function decodeOhttpKeyConfig(config: Uint8Array): OhttpKeyConfig {
-  if (config.length < 3) throw new OhttpError('ohttp: key config terlalu pendek');
-  const view = new DataView(config.buffer, config.byteOffset, config.byteLength);
-  const kemId = view.getUint16(1, false);
-  const sizes = ohttpKemSizes(kemId);
+  if (config.length < 3) throw new OhttpError('ohttp: key config is too short')
+  const view = new DataView(config.buffer, config.byteOffset, config.byteLength)
+  const kemId = view.getUint16(1, false)
+  const sizes = ohttpKemSizes(kemId)
   if (config.length < 3 + sizes.publicKey + 6) {
-    throw new OhttpError('ohttp: key config terlalu pendek');
+    throw new OhttpError('ohttp: key config is too short')
   }
-  const publicKey = config.slice(3, 3 + sizes.publicKey);
-  const symLength = view.getUint16(3 + sizes.publicKey, false);
-  if (symLength < 4) throw new OhttpError('ohttp: algoritma simetris tidak ada');
+  const publicKey = config.slice(3, 3 + sizes.publicKey)
+  const symLength = view.getUint16(3 + sizes.publicKey, false)
+  if (symLength < 4) throw new OhttpError('ohttp: no symmetric algorithm')
   return {
     keyId: config[0]!,
     kemId,
     kdfId: view.getUint16(3 + sizes.publicKey + 2, false),
     aeadId: view.getUint16(3 + sizes.publicKey + 4, false),
-    publicKey,
-  };
+    publicKey
+  }
 }
 
 /**
@@ -325,54 +346,54 @@ export function decodeOhttpKeyConfig(config: Uint8Array): OhttpKeyConfig {
  * answers, new clients take the highest key id.
  */
 export function encodeOhttpKeyConfigCollection(
-  input: OhttpKeyConfig | readonly OhttpKeyConfig[],
+  input: OhttpKeyConfig | readonly OhttpKeyConfig[]
 ): Uint8Array {
-  const configs = Array.isArray(input) ? input : [input as OhttpKeyConfig];
-  if (configs.length === 0) throw new OhttpError('ohttp: collection kosong');
+  const configs = Array.isArray(input) ? input : [input as OhttpKeyConfig]
+  if (configs.length === 0) throw new OhttpError('ohttp: collection is empty')
   if (configs.length > OHTTP_MAX_KEY_CONFIGS) {
-    throw new OhttpError(`ohttp: maksimal ${OHTTP_MAX_KEY_CONFIGS} key config`);
+    throw new OhttpError(`ohttp: at most ${OHTTP_MAX_KEY_CONFIGS} key configs`)
   }
-  const ids = new Set<number>();
-  const encoded: Uint8Array[] = [];
+  const ids = new Set<number>()
+  const encoded: Uint8Array[] = []
   for (const config of configs) {
-    if (ids.has(config.keyId)) throw new OhttpError(`ohttp: key id duplikat (${config.keyId})`);
-    ids.add(config.keyId);
-    encoded.push(encodeOhttpKeyConfig(config));
+    if (ids.has(config.keyId)) throw new OhttpError(`ohttp: key id duplikat (${config.keyId})`)
+    ids.add(config.keyId)
+    encoded.push(encodeOhttpKeyConfig(config))
   }
-  const total = encoded.reduce((sum, bytes) => sum + 2 + bytes.length, 0);
-  const out = new Uint8Array(total);
-  const view = new DataView(out.buffer);
-  let offset = 0;
+  const total = encoded.reduce((sum, bytes) => sum + 2 + bytes.length, 0)
+  const out = new Uint8Array(total)
+  const view = new DataView(out.buffer)
+  let offset = 0
   for (const bytes of encoded) {
-    view.setUint16(offset, bytes.length, false);
-    offset += 2;
-    out.set(bytes, offset);
-    offset += bytes.length;
+    view.setUint16(offset, bytes.length, false)
+    offset += 2
+    out.set(bytes, offset)
+    offset += bytes.length
   }
-  return out;
+  return out
 }
 
 /** Decode a collection; returns every config (needed for rotation). */
 export function decodeOhttpKeyConfigCollection(bytes: Uint8Array): OhttpKeyConfig[] {
-  if (bytes.length < 2) throw new OhttpError('ohttp: key collection terlalu pendek');
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const configs: OhttpKeyConfig[] = [];
-  let offset = 0;
+  if (bytes.length < 2) throw new OhttpError('ohttp: key collection is too short')
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const configs: OhttpKeyConfig[] = []
+  let offset = 0
   while (offset < bytes.length) {
-    if (offset + 2 > bytes.length) throw new OhttpError('ohttp: panjang config terpotong');
-    const length = view.getUint16(offset, false);
-    offset += 2;
+    if (offset + 2 > bytes.length) throw new OhttpError('ohttp: truncated config length')
+    const length = view.getUint16(offset, false)
+    offset += 2
     if (length < 3 || offset + length > bytes.length) {
-      throw new OhttpError('ohttp: panjang config tidak sah');
+      throw new OhttpError('ohttp: invalid config length')
     }
-    configs.push(decodeOhttpKeyConfig(bytes.slice(offset, offset + length)));
-    offset += length;
+    configs.push(decodeOhttpKeyConfig(bytes.slice(offset, offset + length)))
+    offset += length
     if (configs.length > OHTTP_MAX_KEY_CONFIGS) {
-      throw new OhttpError('ohttp: terlalu banyak key config');
+      throw new OhttpError('ohttp: too many key configs')
     }
   }
-  if (configs.length === 0) throw new OhttpError('ohttp: collection kosong');
-  return configs;
+  if (configs.length === 0) throw new OhttpError('ohttp: collection is empty')
+  return configs
 }
 
 /**
@@ -380,13 +401,13 @@ export function decodeOhttpKeyConfigCollection(bytes: Uint8Array): OhttpKeyConfi
  * server decides which key is active, and RFC 9458 defines no priority.
  */
 export function selectOhttpKeyConfig(configs: readonly OhttpKeyConfig[]): OhttpKeyConfig {
-  if (configs.length === 0) throw new OhttpError('ohttp: collection kosong');
-  return configs.reduce((best, item) => (item.keyId > best.keyId ? item : best));
+  if (configs.length === 0) throw new OhttpError('ohttp: collection is empty')
+  return configs.reduce((best, item) => (item.keyId > best.keyId ? item : best))
 }
 
 export interface OhttpAllowRule {
-  method: string;
-  path: RegExp;
+  method: string
+  path: RegExp
 }
 
 /**
@@ -415,39 +436,39 @@ export const OHTTP_DEFAULT_ALLOWLIST: readonly OhttpAllowRule[] = [
   { method: 'GET', path: /^\/api\/presence\/[A-Za-z0-9_-]{1,64}$/ },
   { method: 'POST', path: /^\/api\/presence\/[A-Za-z0-9_-]{1,64}\/poll$/ },
   { method: 'POST', path: /^\/api\/presence\/[A-Za-z0-9_-]{1,64}\/typing$/ },
-  { method: 'POST', path: /^\/api\/presence\/[A-Za-z0-9_-]{1,64}\/away$/ },
-];
+  { method: 'POST', path: /^\/api\/presence\/[A-Za-z0-9_-]{1,64}\/away$/ }
+]
 
 /**
  * Body limits for POST targets in the allowlist. The envelope itself allows up
  * to 8 MB; these limits keep a "small" target from becoming an upload path
  * disguised as a sync.
  */
-export const OHTTP_SYNC_MAX_BODY_BYTES = 64 * 1024;
-export const OHTTP_KT_SEARCH_MAX_BODY_BYTES = 4 * 1024;
-export const OHTTP_PRESENCE_MAX_BODY_BYTES = 8 * 1024;
+export const OHTTP_SYNC_MAX_BODY_BYTES = 64 * 1024
+export const OHTTP_KT_SEARCH_MAX_BODY_BYTES = 4 * 1024
+export const OHTTP_PRESENCE_MAX_BODY_BYTES = 8 * 1024
 
 /** Paths with a body limit of their own. */
 export function ohttpBodyLimitFor(path: string): number | null {
-  const pathname = path.split('?')[0] ?? '';
-  if (pathname === '/api/groups/sync') return OHTTP_SYNC_MAX_BODY_BYTES;
-  if (pathname === '/api/keys/kt/search') return OHTTP_KT_SEARCH_MAX_BODY_BYTES;
+  const pathname = path.split('?')[0] ?? ''
+  if (pathname === '/api/groups/sync') return OHTTP_SYNC_MAX_BODY_BYTES
+  if (pathname === '/api/keys/kt/search') return OHTTP_KT_SEARCH_MAX_BODY_BYTES
   if (/^\/api\/presence\/[A-Za-z0-9_-]{1,64}\/(?:poll|typing|away)$/.test(pathname)) {
-    return OHTTP_PRESENCE_MAX_BODY_BYTES;
+    return OHTTP_PRESENCE_MAX_BODY_BYTES
   }
-  return null;
+  return null
 }
 
 export function isOhttpTargetAllowed(
   method: string,
   path: string,
-  rules: readonly OhttpAllowRule[] = OHTTP_DEFAULT_ALLOWLIST,
+  rules: readonly OhttpAllowRule[] = OHTTP_DEFAULT_ALLOWLIST
 ): boolean {
-  const upper = method.toUpperCase();
+  const upper = method.toUpperCase()
   // A Binary HTTP `path` carries the query string; rules match the pathname so
   // a legal `?q=...` target is not rejected.
-  const pathname = path.split('?')[0] ?? '';
-  return rules.some((rule) => rule.method === upper && rule.path.test(pathname));
+  const pathname = path.split('?')[0] ?? ''
+  return rules.some((rule) => rule.method === upper && rule.path.test(pathname))
 }
 
 /** Hop-by-hop and identity headers the gateway must not forward. */
@@ -468,12 +489,12 @@ const FORBIDDEN_FORWARD_HEADERS = new Set([
   'x-forwarded-proto',
   'x-real-ip',
   'cf-connecting-ip',
-  'true-client-ip',
-]);
+  'true-client-ip'
+])
 
 /** Drop forbidden headers before forwarding (gateway). */
 export function sanitizeOhttpForwardHeaders(headers: readonly OhttpHeader[]): OhttpHeader[] {
-  return headers.filter(([name]) => !FORBIDDEN_FORWARD_HEADERS.has(name.toLowerCase()));
+  return headers.filter(([name]) => !FORBIDDEN_FORWARD_HEADERS.has(name.toLowerCase()))
 }
 
 function buildRequestInfo(config: OhttpKeyConfig): Uint8Array {
@@ -483,68 +504,85 @@ function buildRequestInfo(config: OhttpKeyConfig): Uint8Array {
     Uint8Array.of(config.keyId),
     Uint8Array.of((config.kemId >> 8) & 0xff, config.kemId & 0xff),
     Uint8Array.of((config.kdfId >> 8) & 0xff, config.kdfId & 0xff),
-    Uint8Array.of((config.aeadId >> 8) & 0xff, config.aeadId & 0xff),
-  );
+    Uint8Array.of((config.aeadId >> 8) & 0xff, config.aeadId & 0xff)
+  )
 }
 
 /** Copy into a fresh ArrayBuffer; WebCrypto rejects ArrayBufferLike. */
 function copyBytes(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
-  const out = new Uint8Array(bytes.length);
-  out.set(bytes);
-  return out;
+  const out = new Uint8Array(bytes.length)
+  out.set(bytes)
+  return out
 }
 
-async function aesGcmSeal(keyBytes: Uint8Array, nonce: Uint8Array, plaintext: Uint8Array): Promise<Uint8Array> {
-  const key = await crypto.subtle.importKey('raw', copyBytes(keyBytes), 'AES-GCM', false, ['encrypt']);
+async function aesGcmSeal(
+  keyBytes: Uint8Array,
+  nonce: Uint8Array,
+  plaintext: Uint8Array
+): Promise<Uint8Array> {
+  const key = await crypto.subtle.importKey('raw', copyBytes(keyBytes), 'AES-GCM', false, [
+    'encrypt'
+  ])
   const sealed = await crypto.subtle.encrypt(
     { name: 'AES-GCM', iv: copyBytes(nonce), tagLength: 128 },
     key,
-    copyBytes(plaintext),
-  );
-  return new Uint8Array(sealed);
+    copyBytes(plaintext)
+  )
+  return new Uint8Array(sealed)
 }
 
-async function aesGcmOpen(keyBytes: Uint8Array, nonce: Uint8Array, ciphertext: Uint8Array): Promise<Uint8Array> {
-  const key = await crypto.subtle.importKey('raw', copyBytes(keyBytes), 'AES-GCM', false, ['decrypt']);
+async function aesGcmOpen(
+  keyBytes: Uint8Array,
+  nonce: Uint8Array,
+  ciphertext: Uint8Array
+): Promise<Uint8Array> {
+  const key = await crypto.subtle.importKey('raw', copyBytes(keyBytes), 'AES-GCM', false, [
+    'decrypt'
+  ])
   const opened = await crypto.subtle.decrypt(
     { name: 'AES-GCM', iv: copyBytes(nonce), tagLength: 128 },
     key,
-    copyBytes(ciphertext),
-  );
-  return new Uint8Array(opened);
+    copyBytes(ciphertext)
+  )
+  return new Uint8Array(opened)
 }
 
 async function deriveResponseKeys(
   context: {
-    export: (context: ArrayBufferView<ArrayBufferLike> | ArrayBufferLike, length: number) => Promise<ArrayBuffer>;
+    export: (
+      context: ArrayBufferView<ArrayBufferLike> | ArrayBufferLike,
+      length: number
+    ) => Promise<ArrayBuffer>
   },
   enc: Uint8Array,
-  responseNonce: Uint8Array,
+  responseNonce: Uint8Array
 ): Promise<{ key: Uint8Array; nonce: Uint8Array }> {
-  const secret = new Uint8Array(await context.export(copyBytes(textEncoder.encode(OHTTP_RESPONSE_INFO)), 32));
-  const prk = extract(sha256, secret, concatBytes(enc, responseNonce));
-  const key = expand(sha256, prk, textEncoder.encode('key'), 32);
-  const nonce = expand(sha256, prk, textEncoder.encode('nonce'), 12);
-  return { key, nonce };
+  const secret = new Uint8Array(
+    await context.export(copyBytes(textEncoder.encode(OHTTP_RESPONSE_INFO)), 32)
+  )
+  const prk = extract(sha256, secret, concatBytes(enc, responseNonce))
+  const key = expand(sha256, prk, textEncoder.encode('key'), 32)
+  const nonce = expand(sha256, prk, textEncoder.encode('nonce'), 12)
+  return { key, nonce }
 }
 
 export interface OhttpClientSealedRequest {
   /** Body of `message/ohttp-req`, sent to the relay. */
-  body: Uint8Array;
+  body: Uint8Array
   /** Open `message/ohttp-res` into an HTTP response. */
-  openResponse: (encapsulatedResponse: Uint8Array) => Promise<OhttpResponse>;
+  openResponse: (encapsulatedResponse: Uint8Array) => Promise<OhttpResponse>
 }
 
 /** Generate a gateway keypair (P-256 or X-Wing). Provisioning only, not runtime. */
 export async function generateOhttpKeyPair(
-  kemId: number = OHTTP_KEM_P256_SHA256,
+  kemId: number = OHTTP_KEM_P256_SHA256
 ): Promise<{ privateKey: Uint8Array; publicKey: Uint8Array }> {
-  const kem = ohttpKem(kemId);
-  const keyPair = await kem.generateKeyPair();
+  const kem = ohttpKem(kemId)
+  const keyPair = await kem.generateKeyPair()
   return {
     privateKey: new Uint8Array(await kem.serializePrivateKey(keyPair.privateKey)),
-    publicKey: new Uint8Array(await kem.serializePublicKey(keyPair.publicKey)),
-  };
+    publicKey: new Uint8Array(await kem.serializePublicKey(keyPair.publicKey))
+  }
 }
 
 /**
@@ -554,7 +592,7 @@ export async function generateOhttpKeyPair(
 export async function assertOhttpKeyPair(
   privateKey: Uint8Array,
   publicKey: Uint8Array,
-  kemId: number = OHTTP_KEM_P256_SHA256,
+  kemId: number = OHTTP_KEM_P256_SHA256
 ): Promise<void> {
   const probe = await encapsulateOhttpRequest(
     {
@@ -562,19 +600,30 @@ export async function assertOhttpKeyPair(
       kemId,
       kdfId: OHTTP_KDF_SHA256,
       aeadId: OHTTP_AEAD_AES256_GCM,
-      publicKey,
+      publicKey
     },
-    { method: 'GET', scheme: 'https', authority: 'localhost', path: '/', headers: [], content: new Uint8Array() },
-  );
-  await decapsulateOhttpRequest({ keyId: OHTTP_KEY_ID, privateKey, encapsulatedRequest: probe.body });
+    {
+      method: 'GET',
+      scheme: 'https',
+      authority: 'localhost',
+      path: '/',
+      headers: [],
+      content: new Uint8Array()
+    }
+  )
+  await decapsulateOhttpRequest({
+    keyId: OHTTP_KEY_ID,
+    privateKey,
+    encapsulatedRequest: probe.body
+  })
 }
 
 /** Client: wrap a Binary HTTP request in HPKE (RFC 9458 §4.3). */
 export async function encapsulateOhttpRequest(
   config: OhttpKeyConfig,
-  request: OhttpRequest,
+  request: OhttpRequest
 ): Promise<OhttpClientSealedRequest> {
-  return encapsulateOhttpRequestInternal(config, request);
+  return encapsulateOhttpRequestInternal(config, request)
 }
 
 /**
@@ -585,133 +634,129 @@ export async function encapsulateOhttpRequest(
 export async function encapsulateOhttpRequestWithRandomness(
   config: OhttpKeyConfig,
   request: OhttpRequest,
-  encapsulationRandomness: Uint8Array,
+  encapsulationRandomness: Uint8Array
 ): Promise<OhttpClientSealedRequest> {
-  return encapsulateOhttpRequestInternal(config, request, encapsulationRandomness);
+  return encapsulateOhttpRequestInternal(config, request, encapsulationRandomness)
 }
 
 async function encapsulateOhttpRequestInternal(
   config: OhttpKeyConfig,
   request: OhttpRequest,
-  encapsulationRandomness?: Uint8Array,
+  encapsulationRandomness?: Uint8Array
 ): Promise<OhttpClientSealedRequest> {
-  const sizes = ohttpKemSizes(config.kemId);
+  const sizes = ohttpKemSizes(config.kemId)
   if (config.publicKey.length !== sizes.publicKey) {
-    throw new OhttpError('ohttp: public key gateway tidak sah');
+    throw new OhttpError('ohttp: invalid gateway public key')
   }
-  const cs = ohttpSuite(config.kemId);
-  const kem = ohttpKem(config.kemId);
-  const recipientPublicKey = await kem.deserializePublicKey(config.publicKey);
-  const randomness = encapsulationRandomness;
+  const cs = ohttpSuite(config.kemId)
+  const kem = ohttpKem(config.kemId)
+  const recipientPublicKey = await kem.deserializePublicKey(config.publicKey)
+  const randomness = encapsulationRandomness
   if (randomness) {
     if (config.kemId !== OHTTP_KEM_XWING || randomness.length !== 64) {
-      throw new OhttpError('ohttp: encapsulationRandomness hanya untuk X-Wing (64 byte)');
+      throw new OhttpError('ohttp: encapsulationRandomness is only for X-Wing (64 bytes)')
     }
   }
   const senderParams = {
     recipientPublicKey,
     info: buildRequestInfo(config),
-    ...(randomness ? { ekm: copyBytes(randomness) } : {}),
-  };
+    ...(randomness ? { ekm: copyBytes(randomness) } : {})
+  }
   // `ekm` is an X-Wing parameter, not a standard SenderContextParams field;
   // @hpke/core passes it to Kem.encap, which checks the 64-byte length.
   const context = await cs.createSenderContext(
-    senderParams as Parameters<typeof cs.createSenderContext>[0] & { ekm?: Uint8Array },
-  );
+    senderParams as Parameters<typeof cs.createSenderContext>[0] & { ekm?: Uint8Array }
+  )
 
-  const plaintext = encodeBinaryHttpRequest(request);
-  const ciphertext = new Uint8Array(await context.seal(plaintext));
+  const plaintext = encodeBinaryHttpRequest(request)
+  const ciphertext = new Uint8Array(await context.seal(plaintext))
   const header = concatBytes(
     Uint8Array.of(config.keyId),
     Uint8Array.of((config.kemId >> 8) & 0xff, config.kemId & 0xff),
     Uint8Array.of((config.kdfId >> 8) & 0xff, config.kdfId & 0xff),
-    Uint8Array.of((config.aeadId >> 8) & 0xff, config.aeadId & 0xff),
-  );
-  const enc = new Uint8Array(context.enc);
-  if (enc.length !== sizes.enc) throw new OhttpError('ohttp: panjang enc KEM tidak sah');
-  const body = concatBytes(header, enc, ciphertext);
-  if (body.length > OHTTP_MAX_MESSAGE_BYTES) throw new OhttpError('ohttp: request terlalu besar');
+    Uint8Array.of((config.aeadId >> 8) & 0xff, config.aeadId & 0xff)
+  )
+  const enc = new Uint8Array(context.enc)
+  if (enc.length !== sizes.enc) throw new OhttpError('ohttp: invalid KEM enc length')
+  const body = concatBytes(header, enc, ciphertext)
+  if (body.length > OHTTP_MAX_MESSAGE_BYTES) throw new OhttpError('ohttp: request too large')
 
   return {
     body,
     openResponse: async (encapsulatedResponse) => {
       if (encapsulatedResponse.length < OHTTP_RESPONSE_NONCE_BYTES + 16) {
-        throw new OhttpError('ohttp: response terpotong');
+        throw new OhttpError('ohttp: truncated response')
       }
-      const responseNonce = encapsulatedResponse.slice(0, OHTTP_RESPONSE_NONCE_BYTES);
-      const ct = encapsulatedResponse.slice(OHTTP_RESPONSE_NONCE_BYTES);
+      const responseNonce = encapsulatedResponse.slice(0, OHTTP_RESPONSE_NONCE_BYTES)
+      const ct = encapsulatedResponse.slice(OHTTP_RESPONSE_NONCE_BYTES)
       try {
-        const { key, nonce } = await deriveResponseKeys(context, enc, responseNonce);
-        const opened = await aesGcmOpen(key, nonce, ct);
-        return decodeBinaryHttpResponse(opened);
+        const { key, nonce } = await deriveResponseKeys(context, enc, responseNonce)
+        const opened = await aesGcmOpen(key, nonce, ct)
+        return decodeBinaryHttpResponse(opened)
       } catch {
-        throw new OhttpError('ohttp: dekripsi response gagal');
+        throw new OhttpError('ohttp: response decryption failed')
       }
-    },
-  };
+    }
+  }
 }
 
 export interface OhttpGatewaySealedRequest {
-  request: OhttpRequest;
+  request: OhttpRequest
   /** Wrap a Binary HTTP response into `message/ohttp-res` (§4.4). */
-  sealResponse: (response: OhttpResponse) => Promise<Uint8Array>;
+  sealResponse: (response: OhttpResponse) => Promise<Uint8Array>
 }
 
 /** Gateway: open an Encapsulated Request (RFC 9458 §4.3). */
 export async function decapsulateOhttpRequest(input: {
-  keyId: number;
-  privateKey: Uint8Array;
-  encapsulatedRequest: Uint8Array;
+  keyId: number
+  privateKey: Uint8Array
+  encapsulatedRequest: Uint8Array
 }): Promise<OhttpGatewaySealedRequest> {
-  const bytes = input.encapsulatedRequest;
+  const bytes = input.encapsulatedRequest
   if (bytes.length < OHTTP_HEADER_BYTES + 16) {
-    throw new OhttpError('ohttp: encapsulated request terpotong');
+    throw new OhttpError('ohttp: truncated encapsulated request')
   }
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const keyId = bytes[0]!;
-  if (keyId !== input.keyId) throw new OhttpError('ohttp: key id tidak dikenal');
-  const kemId = view.getUint16(1, false);
-  const kdfId = view.getUint16(3, false);
-  const aeadId = view.getUint16(5, false);
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const keyId = bytes[0]!
+  if (keyId !== input.keyId) throw new OhttpError('ohttp: unknown key id')
+  const kemId = view.getUint16(1, false)
+  const kdfId = view.getUint16(3, false)
+  const aeadId = view.getUint16(5, false)
   if (kdfId !== OHTTP_KDF_SHA256 || aeadId !== OHTTP_AEAD_AES256_GCM) {
-    throw new OhttpError('ohttp: parameter HPKE tidak didukung');
+    throw new OhttpError('ohttp: unsupported HPKE parameters')
   }
-  const sizes = ohttpKemSizes(kemId);
+  const sizes = ohttpKemSizes(kemId)
   if (bytes.length < OHTTP_HEADER_BYTES + sizes.enc + 16) {
-    throw new OhttpError('ohttp: encapsulated request terpotong');
+    throw new OhttpError('ohttp: truncated encapsulated request')
   }
   if (input.privateKey.length !== sizes.privateKey) {
-    throw new OhttpError('ohttp: private key gateway tidak sah');
+    throw new OhttpError('ohttp: invalid gateway private key')
   }
-  const header = bytes.slice(0, OHTTP_HEADER_BYTES);
-  const enc = bytes.slice(OHTTP_HEADER_BYTES, OHTTP_HEADER_BYTES + sizes.enc);
-  const ciphertext = bytes.slice(OHTTP_HEADER_BYTES + sizes.enc);
-  const info = concatBytes(
-    textEncoder.encode(OHTTP_REQUEST_INFO),
-    Uint8Array.of(0),
-    header,
-  );
-  const cs = ohttpSuite(kemId);
-  const kem = ohttpKem(kemId);
-  let context;
-  let plaintext: Uint8Array;
+  const header = bytes.slice(0, OHTTP_HEADER_BYTES)
+  const enc = bytes.slice(OHTTP_HEADER_BYTES, OHTTP_HEADER_BYTES + sizes.enc)
+  const ciphertext = bytes.slice(OHTTP_HEADER_BYTES + sizes.enc)
+  const info = concatBytes(textEncoder.encode(OHTTP_REQUEST_INFO), Uint8Array.of(0), header)
+  const cs = ohttpSuite(kemId)
+  const kem = ohttpKem(kemId)
+  let context
+  let plaintext: Uint8Array
   try {
-    const recipientKey = await kem.deserializePrivateKey(input.privateKey);
-    context = await cs.createRecipientContext({ recipientKey, enc, info });
-    plaintext = new Uint8Array(await context.open(ciphertext));
+    const recipientKey = await kem.deserializePrivateKey(input.privateKey)
+    context = await cs.createRecipientContext({ recipientKey, enc, info })
+    plaintext = new Uint8Array(await context.open(ciphertext))
   } catch {
     // One public error class only; never leak HPKE detail to the caller.
-    throw new OhttpError('ohttp: dekripsi request gagal');
+    throw new OhttpError('ohttp: request decryption failed')
   }
-  const request = decodeBinaryHttpRequest(plaintext);
+  const request = decodeBinaryHttpRequest(plaintext)
 
   return {
     request,
     sealResponse: async (response) => {
-      const responseNonce = crypto.getRandomValues(new Uint8Array(OHTTP_RESPONSE_NONCE_BYTES));
-      const { key, nonce } = await deriveResponseKeys(context, enc, responseNonce);
-      const ct = await aesGcmSeal(key, nonce, encodeBinaryHttpResponse(response));
-      return concatBytes(responseNonce, ct);
-    },
-  };
+      const responseNonce = crypto.getRandomValues(new Uint8Array(OHTTP_RESPONSE_NONCE_BYTES))
+      const { key, nonce } = await deriveResponseKeys(context, enc, responseNonce)
+      const ct = await aesGcmSeal(key, nonce, encodeBinaryHttpResponse(response))
+      return concatBytes(responseNonce, ct)
+    }
+  }
 }

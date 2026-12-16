@@ -20,20 +20,20 @@ while [[ $# -gt 0 ]]; do
     --age-key) AGE_KEY="${2:-}"; shift 2 ;;
     --apply) APPLY=1; shift ;;
     --db-push) DB_PUSH=1; shift ;;
-    *) echo "restore: argumen tidak dikenal: $1" >&2; exit 2 ;;
+    *) echo "restore: unknown argument: $1" >&2; exit 2 ;;
   esac
 done
-[[ -f "$BUNDLE" ]] || { echo "restore: --bundle wajib dan harus ada" >&2; exit 2; }
-[[ -f "$AGE_KEY" ]] || { echo "restore: private key age tidak ada: $AGE_KEY" >&2; exit 2; }
-command -v age >/dev/null || { echo "restore: age tidak terpasang" >&2; exit 1; }
-command -v pg_restore >/dev/null || { echo "restore: pg_restore tidak terpasang" >&2; exit 1; }
+[[ -f "$BUNDLE" ]] || { echo "restore: --bundle is required and must exist" >&2; exit 2; }
+[[ -f "$AGE_KEY" ]] || { echo "restore: age private key missing: $AGE_KEY" >&2; exit 2; }
+command -v age >/dev/null || { echo "restore: age is not installed" >&2; exit 1; }
+command -v pg_restore >/dev/null || { echo "restore: pg_restore is not installed" >&2; exit 1; }
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 age -d -i "$AGE_KEY" "$BUNDLE" > "$TMP/bundle.tar.gz"
 tar -C "$TMP" -xzf "$TMP/bundle.tar.gz"
 STAGE="$(find "$TMP" -maxdepth 1 -type d -name 'nyx-backup-*' | head -1)"
-[[ -n "$STAGE" ]] || { echo "restore: struktur bundle tidak dikenal" >&2; exit 1; }
+[[ -n "$STAGE" ]] || { echo "restore: unknown bundle structure" >&2; exit 1; }
 
 # Anchor of the KT v2 log from the bundle: the tree size + root seen at backup
 # time. Step 6 uses it to prove the recovered log is the SAME log (a partly
@@ -47,10 +47,10 @@ if [[ -f "$META_FILE" ]]; then
   KT_EXPECT_ROOT="$(sed -n 's/^ktV2Root=//p' "$META_FILE" | head -1)"
 fi
 if [[ -z "$KT_EXPECT_SIZE" || -z "$KT_EXPECT_ROOT" ]]; then
-  echo "PERINGATAN: bundle ini TIDAK memuat anchor log KT v2 (ktV2TreeSize/ktV2Root)." >&2
-  echo "            Restore tetap bisa jalan, tetapi tidak ada bukti otomatis bahwa log KT v2" >&2
-  echo "            hasil pulih = log yang dibackup. Bandingkan manual dengan snapshot/latest.json," >&2
-  echo "            atau jalankan backup baru dengan skrip terbaru." >&2
+  echo "WARNING: this bundle does NOT contain the KT v2 log anchor (ktV2TreeSize/ktV2Root)." >&2
+  echo "            Restore can still run, but there is no automatic proof that the recovered KT v2 log" >&2
+  echo "            equals the backed-up log. Compare it by hand with snapshot/latest.json," >&2
+  echo "            or run a new backup with the updated script." >&2
 fi
 
 echo "Bundle : $BUNDLE"
@@ -60,20 +60,20 @@ echo "State  : $STATE_DIR"
 if [[ -n "$KT_EXPECT_SIZE" ]]; then
   echo "KT v2  : treeSize=$KT_EXPECT_SIZE root=$KT_EXPECT_ROOT"
 fi
-[[ "$APPLY" -eq 1 ]] || { echo "DRY-RUN: tidak ada yang diubah. Tambahkan --apply."; exit 0; }
+[[ "$APPLY" -eq 1 ]] || { echo "DRY-RUN: nothing changed. Add --apply."; exit 0; }
 
 # shellcheck disable=SC1090
 set -a; . "$STAGE/env/server.env"; set +a
-[[ -n "${DATABASE_URL:-}" ]] || { echo "restore: DATABASE_URL tidak ada di bundle" >&2; exit 1; }
+[[ -n "${DATABASE_URL:-}" ]] || { echo "restore: DATABASE_URL is not in the bundle" >&2; exit 1; }
 
-echo "== 1/6  Hentikan layanan =="
+echo "== 1/6  Stop services =="
 systemctl --user stop nyx.target 2>/dev/null || true
 
 echo "== 2/6  Postgres =="
 PG_URL="${DATABASE_URL%%\?*}"
 pg_restore --clean --if-exists --no-owner --no-privileges -d "$PG_URL" "$STAGE/db.dump"
 
-echo "== 3/6  Env + sertifikat =="
+echo "== 3/6  Env + certificates =="
 install -m 600 "$STAGE/env/server.env" "$REPO_DIR/server/.env"
 [[ -f "$STAGE/env/web.env" ]] && install -m 600 "$STAGE/env/web.env" "$REPO_DIR/web/.env"
 mkdir -p "$STATE_DIR/ohttp" "$STATE_DIR/pir" "$STATE_DIR/grafana" \
@@ -124,13 +124,13 @@ for _ in $(seq 1 30); do
   sleep 1
 done
 if [[ "$kt_ready" -eq 1 ]]; then
-  echo "   log KT v2 siap (:8089)"
+  echo "   KT v2 log ready (:8089)"
 else
-  echo "   PERINGATAN: log KT v2 (:8089) belum menjawab; auditor mungkin gagal putaran pertama" >&2
+  echo "   WARNING: KT v2 log (:8089) is not answering yet; the auditor may fail its first round" >&2
 fi
 systemctl --user restart nyx-kt-auditor-v2 2>/dev/null || true
 
-echo "== 6/6  Verifikasi =="
+echo "== 6/6  Verification =="
 bash "$SCRIPT_DIR/verify-boot.sh"
 
 # Compare the recovered KT v2 log head with the bundle anchor. A mismatch means the
@@ -139,7 +139,7 @@ bash "$SCRIPT_DIR/verify-boot.sh"
 # binary exists; if not, the script still compares with curl and warns.
 kt_anchor_check() {
   if [[ -z "$KT_EXPECT_SIZE" || -z "$KT_EXPECT_ROOT" ]]; then
-    echo "   PERINGATAN: anchor KT v2 tidak ada di meta bundle — perbandingan tree size/root DILEWATI." >&2
+    echo "   WARNING: KT v2 anchor is not in the bundle metadata — tree size/root comparison SKIPPED." >&2
     return 0
   fi
   local read_url="${NYX_KT_V2_READ_URL:-http://127.0.0.1:8089}"
@@ -147,10 +147,10 @@ kt_anchor_check() {
   if [[ -n "$bin" ]]; then
     if "$bin" head -url "$read_url" \
       -expect-size "$KT_EXPECT_SIZE" -expect-root "$KT_EXPECT_ROOT"; then
-      echo "   anchor KT v2 cocok (treeSize=$KT_EXPECT_SIZE root=$KT_EXPECT_ROOT)"
+      echo "   KT v2 anchor matches (treeSize=$KT_EXPECT_SIZE root=$KT_EXPECT_ROOT)"
       return 0
     fi
-    echo "   GAGAL: head log KT v2 hasil pulih TIDAK cocok dengan bundle (ingin size=$KT_EXPECT_SIZE root=$KT_EXPECT_ROOT)." >&2
+    echo "   FAILED: the restored KT v2 log head does NOT match the bundle (want size=$KT_EXPECT_SIZE root=$KT_EXPECT_ROOT)." >&2
     return 1
   fi
   local head_json size root
@@ -158,23 +158,23 @@ kt_anchor_check() {
   size="$(printf '%s' "$head_json" | sed -n 's/.*"treeSize"[[:space:]]*:[[:space:]]*\([0-9]\{1,\}\).*/\1/p')"
   root="$(printf '%s' "$head_json" | sed -n 's/.*"root"[[:space:]]*:[[:space:]]*"\([0-9a-fA-F]\{1,\}\)".*/\1/p')"
   if [[ -z "$size" || -z "$root" ]]; then
-    echo "   PERINGATAN: /head tidak terbaca dan nyx-kt-v2-check tidak ada — perbandingan anchor KT v2 DILEWATI." >&2
-    echo "              Jalankan manual: nyx-kt-v2-check head -url $read_url -expect-size $KT_EXPECT_SIZE -expect-root $KT_EXPECT_ROOT" >&2
+    echo "   WARNING: /head is unreadable and nyx-kt-v2-check is missing — KT v2 anchor comparison SKIPPED." >&2
+    echo "              Run manually: nyx-kt-v2-check head -url $read_url -expect-size $KT_EXPECT_SIZE -expect-root $KT_EXPECT_ROOT" >&2
     return 0
   fi
   if [[ "$size" != "$KT_EXPECT_SIZE" || "${root,,}" != "${KT_EXPECT_ROOT,,}" ]]; then
-    echo "   GAGAL: head log KT v2 hasil pulih size=$size root=$root, ingin size=$KT_EXPECT_SIZE root=$KT_EXPECT_ROOT." >&2
+    echo "   FAILED: recovered KT v2 log head size=$size root=$root, want size=$KT_EXPECT_SIZE root=$KT_EXPECT_ROOT." >&2
     return 1
   fi
-  echo "   anchor KT v2 cocok (treeSize=$size root=$root)"
+  echo "   KT v2 anchor matches (treeSize=$size root=$root)"
   return 0
 }
 
 if ! kt_anchor_check; then
-  echo "restore: GAGAL — log KT v2 hasil pulih tidak cocok dengan anchor di bundle." >&2
-  echo "         JANGAN buka layanan ke publik sebelum dijelaskan (lihat docs/39 §39.5d)." >&2
+  echo "restore: FAILED — the restored KT v2 log does not match the anchor in the bundle." >&2
+  echo "         DO NOT expose the service to the public before this is resolved (see docs/39 §39.5d)." >&2
   systemctl --user stop nyx.target 2>/dev/null || true
   exit 1
 fi
 
-echo "restore selesai"
+echo "restore complete"

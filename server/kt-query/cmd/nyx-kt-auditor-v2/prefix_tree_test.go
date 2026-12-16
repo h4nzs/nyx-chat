@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 package main
@@ -33,10 +33,10 @@ func TestVerifyStartingRootHashProofNewTreeKeduaDitolak(t *testing.T) {
 	second := realUpdate(auditorProof{kind: proofNewTree})
 
 	if err := tree.apply(first, 0); err != nil {
-		t.Fatalf("update pertama ditolak: %v", err)
+		t.Fatalf("first update rejected: %v", err)
 	}
 	if err := tree.verifyStartingRootHash(second, 1); err == nil {
-		t.Fatal("proof newTree kedua diterima — seharusnya ditolak")
+		t.Fatal("second newTree proof accepted — should be rejected")
 	}
 }
 
@@ -44,7 +44,7 @@ func TestVerifyStartingRootHashTanpaPohonKosong(t *testing.T) {
 	tree := &condensedPrefixTree{}
 	update := realUpdate(auditorProof{kind: proofDifferentKey, copath: [][]byte{randomBytes(32)}, oldSeed: randomBytes(16)})
 	if err := tree.apply(update, 0); err == nil {
-		t.Fatal("proof differentKey sebagai update pertama diterima — seharusnya ditolak")
+		t.Fatal("differentKey proof as the first update accepted — should be rejected")
 	}
 }
 
@@ -54,10 +54,10 @@ func TestVerifyStartingRootHashSameKeyTidakCocok(t *testing.T) {
 	second := realUpdate(auditorProof{kind: proofDifferentKey, copath: [][]byte{randomBytes(32)}, oldSeed: randomBytes(16)})
 
 	if err := tree.apply(first, 0); err != nil {
-		t.Fatalf("update pertama ditolak: %v", err)
+		t.Fatalf("first update rejected: %v", err)
 	}
 	if err := tree.verifyStartingRootHash(second, 1); !errors.Is(err, errInvalidProof) {
-		t.Fatalf("error = %v, ingin errInvalidProof (root lama tidak cocok)", err)
+		t.Fatalf("error = %v, want errInvalidProof (old root does not match)", err)
 	}
 }
 
@@ -65,27 +65,27 @@ func TestVerifyStartingRootHashTanpaRootHash(t *testing.T) {
 	tree := &condensedPrefixTree{}
 	update := realUpdate(auditorProof{kind: proofUnknown})
 	if err := tree.verifyStartingRootHash(update, 1); err == nil {
-		t.Fatal("update tanpa root hash tersimpan diterima — seharusnya ditolak")
+		t.Fatal("update without a stored root hash accepted — should be rejected")
 	}
 }
 
 func TestNewRootHashProofTidakDikenalDitolak(t *testing.T) {
 	update := realUpdate(auditorProof{kind: proofUnknown})
 	if _, err := calculateNewRootHashForRealUpdate(update, 0); err == nil {
-		t.Fatal("proof tidak dikenal diterima pada update nyata")
+		t.Fatal("unknown proof accepted on a real update")
 	}
 	if _, err := calculateNewRootHashForFakeUpdate(update); err == nil {
-		t.Fatal("proof tidak dikenal diterima pada update palsu")
+		t.Fatal("unknown proof accepted on a fake update")
 	}
 }
 
 func TestNewRootHashUntukUpdatePalsuMenolakNewTreeDanSameKey(t *testing.T) {
 	if _, err := calculateNewRootHashForFakeUpdate(realUpdate(auditorProof{kind: proofNewTree})); !errors.Is(err, errInvalidProof) {
-		t.Fatalf("newTree untuk update palsu: error = %v, ingin errInvalidProof", err)
+		t.Fatalf("newTree for a fake update: error = %v, want errInvalidProof", err)
 	}
 	sameKey := realUpdate(auditorProof{kind: proofSameKey, copath: [][]byte{randomBytes(32)}, counter: 0, firstLogTreePosition: 1})
 	if _, err := calculateNewRootHashForFakeUpdate(sameKey); !errors.Is(err, errInvalidProof) {
-		t.Fatalf("sameKey untuk update palsu: error = %v, ingin errInvalidProof", err)
+		t.Fatalf("sameKey for a fake update: error = %v, want errInvalidProof", err)
 	}
 }
 
@@ -112,14 +112,14 @@ func TestCalculateRootHashInputTidakSah(t *testing.T) {
 		{"seed 15 byte", validHash, randomBytes(15), validIndex, validCopath, 25},
 		{"commitment index 31 byte", validHash, validSeed, randomBytes(31), validCopath, 25},
 		{"hash copath 31 byte", validHash, validSeed, validIndex, [][]byte{randomBytes(31)}, 25},
-		{"copath lebih dari 256", validHash, validSeed, validIndex, tooLongCopath, 25},
-		{"level awal 0", validHash, validSeed, validIndex, validCopath, 0},
-		{"level awal 257", validHash, validSeed, validIndex, validCopath, 257},
+		{"copath over 256", validHash, validSeed, validIndex, tooLongCopath, 25},
+		{"initial level 0", validHash, validSeed, validIndex, validCopath, 0},
+		{"initial level 257", validHash, validSeed, validIndex, validCopath, 257},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
 			if _, err := calculateRootHash(testCase.startingHash, testCase.seed, testCase.index, testCase.copath, testCase.startingLevel); err == nil {
-				t.Fatal("input tidak sah diterima")
+				t.Fatal("invalid input accepted")
 			}
 		})
 	}
@@ -128,35 +128,35 @@ func TestCalculateRootHashInputTidakSah(t *testing.T) {
 func TestHashHelperInputTidakSah(t *testing.T) {
 	t.Run("leaf hash", func(t *testing.T) {
 		if _, err := calculatePrefixLeafHash(randomBytes(31), 0, 0); err == nil {
-			t.Fatal("commitment index 31 byte diterima")
+			t.Fatal("31-byte index commitment accepted")
 		}
 		if _, err := calculatePrefixLeafHash(randomBytes(32), -1, 0); err == nil {
-			t.Fatal("update count negatif diterima")
+			t.Fatal("negative update count accepted")
 		}
 	})
 
 	t.Run("parent hash", func(t *testing.T) {
 		got, err := calculatePrefixParentHash(randomBytes(32), randomBytes(32))
 		if err != nil {
-			t.Fatalf("hash induk menolak input sah: %v", err)
+			t.Fatalf("parent hash rejected valid input: %v", err)
 		}
 		if len(got) != 32 {
-			t.Fatalf("hash induk menghasilkan %d byte", len(got))
+			t.Fatalf("parent hash produced %d bytes", len(got))
 		}
 		if _, err := calculatePrefixParentHash(randomBytes(31), randomBytes(32)); err == nil {
-			t.Fatal("hash anak 31 byte diterima")
+			t.Fatal("31-byte child hash accepted")
 		}
 	})
 
 	t.Run("stand-in hash", func(t *testing.T) {
 		if _, err := calculateStandInHash(randomBytes(16), 0); err == nil {
-			t.Fatal("level 0 diterima")
+			t.Fatal("level 0 accepted")
 		}
 		if _, err := calculateStandInHash(randomBytes(16), 257); err == nil {
-			t.Fatal("level 257 diterima")
+			t.Fatal("level 257 accepted")
 		}
 		if _, err := calculateStandInHash(randomBytes(15), 1); err == nil {
-			t.Fatal("seed 15 byte diterima")
+			t.Fatal("15-byte seed accepted")
 		}
 	})
 }
@@ -174,7 +174,7 @@ func TestIsCommitmentBitSet(t *testing.T) {
 	}
 	for _, testCase := range cases {
 		if got := isCommitmentBitSet(index, testCase.level); got != testCase.expected {
-			t.Fatalf("isCommitmentBitSet(%v, %d) = %v, ingin %v", index, testCase.level, got, testCase.expected)
+			t.Fatalf("isCommitmentBitSet(%v, %d) = %v, want %v", index, testCase.level, got, testCase.expected)
 		}
 	}
 }
@@ -186,25 +186,25 @@ func TestValidateUpdateShape(t *testing.T) {
 		commitment:      randomBytes(32),
 	}
 	if err := validateUpdateShape(valid); err != nil {
-		t.Fatalf("update sah ditolak: %v", err)
+		t.Fatalf("valid update rejected: %v", err)
 	}
 
 	badIndex := valid
 	badIndex.commitmentIndex = randomBytes(31)
 	if err := validateUpdateShape(badIndex); err == nil {
-		t.Fatal("index 31 byte diterima")
+		t.Fatal("31-byte index accepted")
 	}
 
 	badSeed := valid
 	badSeed.seed = randomBytes(15)
 	if err := validateUpdateShape(badSeed); err == nil {
-		t.Fatal("seed 15 byte diterima")
+		t.Fatal("15-byte seed accepted")
 	}
 
 	badCommitment := valid
 	badCommitment.commitment = randomBytes(33)
 	if err := validateUpdateShape(badCommitment); err == nil {
-		t.Fatal("commitment 33 byte diterima")
+		t.Fatal("33-byte commitment accepted")
 	}
 }
 
@@ -222,7 +222,7 @@ func TestRootHashBerubahSaatNilaiBerubah(t *testing.T) {
 		t.Fatalf("leaf hash: %v", err)
 	}
 	if bytes.Equal(first, second) {
-		t.Fatal("hash daun sama untuk counter berbeda")
+		t.Fatal("same leaf hash for different counters")
 	}
 
 	rootFirst, err := calculateRootHash(first, seed, index, copath, 25)
@@ -234,6 +234,6 @@ func TestRootHashBerubahSaatNilaiBerubah(t *testing.T) {
 		t.Fatalf("root hash: %v", err)
 	}
 	if bytes.Equal(rootFirst, rootSecond) {
-		t.Fatal("root hash sama untuk daun berbeda")
+		t.Fatal("same root hash for different leaves")
 	}
 }

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import { Router } from 'express'
 
@@ -7,7 +7,11 @@ import { requireAuth } from '../middleware/auth.js'
 import { generalLimiter, uploadLimiter } from '../middleware/rateLimiter.js'
 import { env } from '../config.js'
 import { deleteR2File, getPresignedDownloadUrl, getPresignedUploadUrl } from '../utils/r2.js'
-import { clampBackupUrlTtl, deriveBackupObjectKey, validateBackupUpload } from '../utils/backupObject.js'
+import {
+  clampBackupUrlTtl,
+  deriveBackupObjectKey,
+  validateBackupUpload
+} from '../utils/backupObject.js'
 import { BACKUP_OPS, incCounter } from '../utils/metrics.js'
 
 const router: Router = Router()
@@ -23,7 +27,9 @@ router.post('/presign', requireAuth, uploadLimiter, async (req, res, next) => {
     })
     if (!user?.isVerified) {
       incCounter(BACKUP_OPS, { op: 'presign', result: 'unverified' })
-      return res.status(403).json({ error: 'SANDBOX_UPLOAD_RESTRICTION: Unverified users cannot store backups.' })
+      return res
+        .status(403)
+        .json({ error: 'SANDBOX_UPLOAD_RESTRICTION: Unverified users cannot store backups.' })
     }
 
     const decision = validateBackupUpload(req.body?.size, req.body?.urlTtl)
@@ -33,7 +39,12 @@ router.post('/presign', requireAuth, uploadLimiter, async (req, res, next) => {
     }
 
     const key = deriveBackupObjectKey(env.backupKeySecret, userId)
-    const uploadUrl = await getPresignedUploadUrl(key, 'application/octet-stream', decision.urlTtl, decision.size)
+    const uploadUrl = await getPresignedUploadUrl(
+      key,
+      'application/octet-stream',
+      decision.urlTtl,
+      decision.size
+    )
 
     incCounter(BACKUP_OPS, { op: 'presign', result: 'ok' })
     res.json({

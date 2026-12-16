@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { applyDocumentTheme } from '../theme'
@@ -21,14 +21,15 @@ describe('applyDocumentTheme', () => {
     document.querySelector('meta[name="theme-color"]')?.remove()
   })
 
-  it('memperbarui kelas, atribut boot, color-scheme, dan meta saat tema berganti', () => {
+  it('updates class, boot attribute, color-scheme, and meta when the theme changes', () => {
     applyDocumentTheme('dark', 'purple')
     const root = document.documentElement
     expect(root.classList.contains('dark')).toBe(true)
     expect(root.dataset.bootTheme).toBe('dark')
     expect(root.style.colorScheme).toBe('dark')
-    expect(document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.content)
-      .toBe('#0f172a')
+    expect(document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.content).toBe(
+      '#0f172a'
+    )
 
     applyDocumentTheme('light', 'blue')
     expect(root.classList.contains('light')).toBe(true)
@@ -36,7 +37,8 @@ describe('applyDocumentTheme', () => {
     expect(root.dataset.bootTheme).toBe('light')
     expect(root.dataset.accent).toBe('blue')
     expect(root.style.colorScheme).toBe('light')
-    expect(document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.content)
-      .toBe('#f0f2f5')
+    expect(document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.content).toBe(
+      '#f0f2f5'
+    )
   })
 })

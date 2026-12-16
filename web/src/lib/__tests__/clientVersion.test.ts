@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { describe, it, expect, vi, beforeEach, afterEach, beforeAll } from 'vitest'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import path from 'node:path'
@@ -11,7 +14,7 @@ import idErrors from '../../../public/locales/id/errors.json'
 import ptBrErrors from '../../../public/locales/pt-BR/errors.json'
 
 vi.mock('@utils/fingerprint', () => ({
-  getPersistentInstallationId: vi.fn(async () => 'iid-test'),
+  getPersistentInstallationId: vi.fn(async () => 'iid-test')
 }))
 
 const { toastError } = vi.hoisted(() => ({ toastError: vi.fn() }))
@@ -29,7 +32,7 @@ function errorResponse(status: number, body: unknown) {
     status,
     statusText: 'Error',
     text: async () => JSON.stringify(body),
-    json: async () => body,
+    json: async () => body
   } as unknown as Response
 }
 
@@ -49,8 +52,8 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe('header versi klien (R2)', () => {
-  it('setiap request membawa x-nyx-client-version = __APP_VERSION__', async () => {
+describe('client version header (R2)', () => {
+  it('every request carries x-nyx-client-version = __APP_VERSION__', async () => {
     fetchMock.mockResolvedValue(okResponse({ ok: true }))
 
     await api('/api/whatever', { timeoutMs: 1000 })
@@ -65,7 +68,7 @@ describe('header versi klien (R2)', () => {
     expect(headers['x-nyx-installation-id']).toBe('iid-test')
   })
 
-  it('jalur anonim tidak mengirim cookie, installation ID, atau CSRF', async () => {
+  it('anonymous path sends no cookie, installation ID, or CSRF', async () => {
     fetchMock.mockResolvedValue(okResponse({ ok: true }))
 
     await api('/api/groups/sync', { method: 'POST', body: '{}', anonymous: true, timeoutMs: 1000 })
@@ -80,20 +83,20 @@ describe('header versi klien (R2)', () => {
     expect(headers[CLIENT_VERSION_HEADER]).toBe(CLIENT_VERSION_VALUE)
   })
 
-  it('versi build yang dikirim benar-benar versi nyata, bukan string kosong', () => {
+  it('the build version sent is a real version, not an empty string', () => {
     expect(typeof __APP_VERSION__).toBe('string')
     expect(__APP_VERSION__).toMatch(/^\d+\.\d+\.\d+/)
   })
 })
 
-describe('jawaban 426 → layar khusus, bukan toast (R2)', () => {
-  it('CLIENT_TOO_OLD menyalakan layar penuh dengan versi minimum, tanpa toast', async () => {
+describe('426 response → dedicated screen, not a toast (R2)', () => {
+  it('CLIENT_TOO_OLD turns on the full-screen view with the minimum version, no toast', async () => {
     fetchMock.mockResolvedValue(
       errorResponse(426, {
         error: 'CLIENT_TOO_OLD',
-        message: 'Versi NYX ini tidak lagi didukung',
+        message: 'This NYX version is no longer supported',
         minimumVersion: '3.1.0',
-        clientVersion: '2.4.0',
+        clientVersion: '2.4.0'
       })
     )
 
@@ -103,16 +106,16 @@ describe('jawaban 426 → layar khusus, bukan toast (R2)', () => {
     expect(useClientVersionGateStore.getState().rejection).toEqual({
       kind: 'too-old',
       minimumVersion: '3.1.0',
-      clientVersion: '2.4.0',
+      clientVersion: '2.4.0'
     })
   })
 
-  it('426 pada GET /api/csrf-token tetap menyalakan layar terlalu-tua', async () => {
+  it('426 on GET /api/csrf-token still turns on the too-old screen', async () => {
     fetchMock.mockResolvedValue(
       errorResponse(426, {
         error: 'CLIENT_TOO_OLD',
         minimumVersion: '3.1.0',
-        clientVersion: '2.4.0',
+        clientVersion: '2.4.0'
       })
     )
 
@@ -124,11 +127,11 @@ describe('jawaban 426 → layar khusus, bukan toast (R2)', () => {
     expect(useClientVersionGateStore.getState().rejection).toEqual({
       kind: 'too-old',
       minimumVersion: '3.1.0',
-      clientVersion: '2.4.0',
+      clientVersion: '2.4.0'
     })
   })
 
-  it('CLIENT_VERSION_REQUIRED dibedakan dari too-old (hanya mutasi yang ditolak)', async () => {
+  it('CLIENT_VERSION_REQUIRED is distinguished from too-old (only mutations are rejected)', async () => {
     fetchMock.mockImplementation((url: string) =>
       Promise.resolve(
         String(url).includes('/api/csrf-token')
@@ -138,17 +141,17 @@ describe('jawaban 426 → layar khusus, bukan toast (R2)', () => {
     )
 
     await expect(api('/api/messages', { method: 'POST', timeoutMs: 1000 })).rejects.toMatchObject({
-      status: 426,
+      status: 426
     })
 
     expect(useClientVersionGateStore.getState().rejection).toEqual({
       kind: 'version-required',
       minimumVersion: '3.2.0',
-      clientVersion: undefined,
+      clientVersion: undefined
     })
   })
 
-  it('426 tanpa kode kontrak tidak menyalakan layar', async () => {
+  it('426 without a contract code does not turn on the screen', async () => {
     fetchMock.mockResolvedValue(errorResponse(426, { error: 'SOMETHING_ELSE' }))
 
     await expect(api('/api/messages', { timeoutMs: 1000 })).rejects.toMatchObject({ status: 426 })
@@ -156,7 +159,7 @@ describe('jawaban 426 → layar khusus, bukan toast (R2)', () => {
     expect(toastError).not.toHaveBeenCalled()
   })
 
-  it('too-old menang atas version-required, tidak bisa ditutup, dan minimum terbaru dipakai', () => {
+  it('too-old beats version-required, cannot be dismissed, and the latest minimum is used', () => {
     const store = useClientVersionGateStore.getState()
     store.report('version-required', { minimumVersion: '3.2.0' })
     store.report('too-old', { minimumVersion: '3.1.0', clientVersion: '2.0.0' })
@@ -164,14 +167,14 @@ describe('jawaban 426 → layar khusus, bukan toast (R2)', () => {
     store.report('version-required', { minimumVersion: '3.3.0' })
     expect(useClientVersionGateStore.getState().rejection).toMatchObject({
       kind: 'too-old',
-      clientVersion: '2.0.0',
+      clientVersion: '2.0.0'
     })
 
     store.dismiss()
     expect(useClientVersionGateStore.getState().dismissed).toBe(false)
   })
 
-  it('version-required boleh ditutup, dan pengulangan jenis yang sama tidak membukanya lagi', () => {
+  it('version-required can be dismissed, and a repeat of the same kind does not open it again', () => {
     const store = useClientVersionGateStore.getState()
     store.report('version-required', { minimumVersion: '3.2.0' })
     store.dismiss()
@@ -181,18 +184,20 @@ describe('jawaban 426 → layar khusus, bukan toast (R2)', () => {
     expect(useClientVersionGateStore.getState().dismissed).toBe(true)
 
     store.report('too-old', { minimumVersion: '3.4.0' })
-    expect(useClientVersionGateStore.getState().rejection).toMatchObject({ minimumVersion: '3.4.0' })
+    expect(useClientVersionGateStore.getState().rejection).toMatchObject({
+      minimumVersion: '3.4.0'
+    })
     expect(useClientVersionGateStore.getState().dismissed).toBe(false)
   })
 })
 
-describe('satu sumber kebenaran untuk header versi (R2)', () => {
-  it('helper mengembalikan header yang sama dengan yang dipakai api()', () => {
+describe('single source of truth for the version header (R2)', () => {
+  it('the helper returns the same header that api() uses', () => {
     expect(clientVersionHeaders()).toEqual({ [CLIENT_VERSION_HEADER]: CLIENT_VERSION_VALUE })
     expect(CLIENT_VERSION_VALUE).toMatch(/^\d+\.\d+\.\d+/)
   })
 
-  it('TIDAK ada jalur REST di luar lib/api.ts yang lupa mengirim header versi', () => {
+  it('NO REST path outside lib/api.ts forgets to send the version header', () => {
     const root = path.resolve(__dirname, '..', '..')
     const offenders: string[] = []
 
@@ -231,7 +236,7 @@ describe('satu sumber kebenaran untuk header versi (R2)', () => {
   })
 })
 
-describe('kunci i18n layar versi klien ada di keempat bahasa (R2)', () => {
+describe('client version screen i18n keys exist in all four languages (R2)', () => {
   const REQUIRED_KEYS = [
     'client_too_old',
     'client_version_too_old_title',
@@ -243,14 +248,14 @@ describe('kunci i18n layar versi klien ada di keempat bahasa (R2)', () => {
     'client_version_unknown_minimum',
     'client_version_reload',
     'client_version_continue',
-    'client_version_pwa_hint',
+    'client_version_pwa_hint'
   ] as const
 
   it.each([
     ['en', enErrors],
     ['es', esErrors],
     ['id', idErrors],
-    ['pt-BR', ptBrErrors],
+    ['pt-BR', ptBrErrors]
   ])('%s', (_lang, bundle) => {
     const strings = bundle as Record<string, string>
     for (const key of REQUIRED_KEYS) {

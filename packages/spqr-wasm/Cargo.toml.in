@@ -1,9 +1,9 @@
-# TEMPLATE — `build.sh` menyalin berkas ini ke `Cargo.toml` sambil mengganti
-# `__SPQR_PATH__` dengan path crate `spqr` (pin NOTICE §1: 3a69df8f0117,
-# crate `spqr` v1.7.0). Default = salinan ter-vendor `vendor/signal/spqr`
-# (lihat `vendor/README.md`), jadi clone bersih tidak butuh checkout di luar;
-# `SPQR_CRATE_PATH` masih bisa menunjuk checkout lain. Cargo.toml hasil generate
-# tidak di-commit karena memuat path tersebut.
+# TEMPLATE — `build.sh` copies this file to `Cargo.toml` and replaces
+# `__SPQR_PATH__` with the `spqr` crate path (NOTICE §1 pin: 3a69df8f0117,
+# crate `spqr` v1.7.0). Default = the vendored copy `vendor/signal/spqr`
+# (see `vendor/README.md`), so a clean clone needs no checkout outside;
+# `SPQR_CRATE_PATH` can still point at another checkout. The generated Cargo.toml
+# is not committed because it holds that path.
 [package]
 name = "nyx-spqr-wasm"
 version = "0.1.0"
@@ -16,8 +16,8 @@ crate-type = ["cdylib"]
 
 [dependencies]
 spqr = { path = "__SPQR_PATH__", default-features = false }
-# Entropi datang dari host (cfg getrandom_backend="custom"); crate ini tidak
-# pernah memakai backend wasm_js/wasm-bindgen.
+# Entropy comes from the host (cfg getrandom_backend="custom"); this crate
+# never uses the wasm_js/wasm-bindgen backend.
 getrandom = "0.3"
 rand = "0.9"
 

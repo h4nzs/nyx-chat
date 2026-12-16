@@ -146,7 +146,7 @@ ceremony, so the user gets the message `registration_attestation_no_platform`, r
 `NotAllowedError` raw. For devices like this the options are:
 
 - register from a biometric cellphone or laptop (same origin & RP ID,
-  `app.nyx-app.my.id`), then log in from the desktop; or
+  `app.nyx.example`), then log in from the desktop; or
 - install an external security key **after** the registration option is changed to
   `authenticatorAttachment: 'either'` (not supported code at this time), or
 - temporarily turn off the gate (`ABUSE_REQUIRE_ATTESTATION=off`) — Turnstile
@@ -164,7 +164,7 @@ The phone doesn't automatically pass either: the default Android/iOS passkey is 
 Manager `ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4`. The rejection is visible in the log:
 
 ```
-[WS-H] Attestation akun baru ditolak: { reason: 'NOT_HARDWARE_ATTESTATION',
+[WS-H] New-account attestation rejected: { reason: 'NOT_HARDWARE_ATTESTATION',
   tier: 'none', deviceType: 'multiDevice', backedUp: true }
 ```
 
@@ -173,8 +173,8 @@ device-bound. If the operator chooses to accept the passkey (as in this deployme
 three envs must be changed at the same time:
 
 ```bash
-ABUSE_ATTESTATION_ALLOW_NONE=on      # terima fmt: none
-ABUSE_ATTESTATION_ALLOW_SYNCED=on    # terima multiDevice
+ABUSE_ATTESTATION_ALLOW_NONE=on      # accept fmt: none
+ABUSE_ATTESTATION_ALLOW_SYNCED=on    # accept multiDevice
 ABUSE_ATTESTATION_FORMATS=packed,tpm,android-key,apple,fido-u2f,none
 ```
 
@@ -244,7 +244,7 @@ make warning exit 2 so cron sends email):
 
 Chromium's virtual authenticator sends a single self-signed certificate
 (`CN=Chromium Batch Certificate`), not a vendor chain. Two ways to test paths
-ketat:
+strict:
 
 ```bash
 # (a) the exact pin of the certificate via fingerprint

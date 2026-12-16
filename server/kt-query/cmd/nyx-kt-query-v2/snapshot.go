@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 package main
@@ -102,57 +102,57 @@ func (s *snapshotter) runOnce(ctx context.Context) (snapshotManifest, error) {
 
 	liveTree, err := transparency.NewTree(s.cfg, s.store)
 	if err != nil {
-		return manifest, fmt.Errorf("bangun pohon hidup: %w", err)
+		return manifest, fmt.Errorf("build live tree: %w", err)
 	}
 	liveHead := liveTree.GetTransparencyTreeHead()
 	if liveHead == nil {
-		return manifest, fmt.Errorf("tree head hilang")
+		return manifest, fmt.Errorf("tree head missing")
 	}
 	liveRoot, err := liveTree.GetLogTree().GetRoot(liveHead.TreeSize)
 	if err != nil {
-		return manifest, fmt.Errorf("ambil root hidup: %w", err)
+		return manifest, fmt.Errorf("get live root: %w", err)
 	}
 
 	auditorName, auditorHead := newestAuditorHead(liveTree)
 	if s.cfg.Mode == transparency.ThirdPartyAuditing && auditorHead == nil {
 		// Warn, do not abort: this archive then needs the auditor to run first.
-		s.logf("PERINGATAN: snapshot tanpa auditor head — auditor belum menandatangani head; " +
-			"pemulihan dari arsip ini memerlukan auditor berjalan lebih dulu (docs/39 §39.5d)")
+		s.logf("WARNING: snapshot without auditor head — no auditor has signed the head yet; " +
+			"restoring from this archive requires the auditor to run first (docs/39 §39.5d)")
 	}
 
 	stamp := s.nowFn().UTC()
 	copyDir := filepath.Join(s.dir, "in-progress")
 	if err := os.RemoveAll(copyDir); err != nil {
-		return manifest, fmt.Errorf("bersihkan direktori kerja: %w", err)
+		return manifest, fmt.Errorf("clean the working directory: %w", err)
 	}
 	if err := s.copyTree(s.dbFile, copyDir); err != nil {
 		_ = os.RemoveAll(copyDir)
-		return manifest, fmt.Errorf("salin basis data: %w", err)
+		return manifest, fmt.Errorf("copy the database: %w", err)
 	}
 
 	copyStore, err := db.NewLDBTransparencyStore(copyDir)
 	if err != nil {
 		_ = os.RemoveAll(copyDir)
-		return manifest, fmt.Errorf("buka salinan: %w", err)
+		return manifest, fmt.Errorf("open copy: %w", err)
 	}
 	copyTree, err := transparency.NewTree(s.cfg, copyStore)
 	if err != nil {
 		_ = os.RemoveAll(copyDir)
-		return manifest, fmt.Errorf("bangun pohon salinan: %w", err)
+		return manifest, fmt.Errorf("build copy tree: %w", err)
 	}
 	copyHead := copyTree.GetTransparencyTreeHead()
 	if copyHead == nil {
 		_ = os.RemoveAll(copyDir)
-		return manifest, fmt.Errorf("tree head salinan hilang")
+		return manifest, fmt.Errorf("copy tree head missing")
 	}
 	copyRoot, err := copyTree.GetLogTree().GetRoot(copyHead.TreeSize)
 	if err != nil {
 		_ = os.RemoveAll(copyDir)
-		return manifest, fmt.Errorf("ambil root salinan: %w", err)
+		return manifest, fmt.Errorf("get copy root: %w", err)
 	}
 	if copyHead.TreeSize != liveHead.TreeSize || !strings.EqualFold(hex.EncodeToString(copyRoot), hex.EncodeToString(liveRoot)) {
 		_ = os.RemoveAll(copyDir)
-		return manifest, fmt.Errorf("salinan tidak konsisten: ukuran %d/%d, root %s/%s",
+		return manifest, fmt.Errorf("copy is inconsistent: size %d/%d, root %s/%s",
 			copyHead.TreeSize, liveHead.TreeSize, hex.EncodeToString(copyRoot), hex.EncodeToString(liveRoot))
 	}
 
@@ -161,7 +161,7 @@ func (s *snapshotter) runOnce(ctx context.Context) (snapshotManifest, error) {
 	_ = os.RemoveAll(copyDir)
 	if err != nil {
 		_ = os.Remove(archive)
-		return manifest, fmt.Errorf("bungkus arsip: %w", err)
+		return manifest, fmt.Errorf("pack archive: %w", err)
 	}
 
 	manifest = snapshotManifest{
@@ -177,20 +177,20 @@ func (s *snapshotter) runOnce(ctx context.Context) (snapshotManifest, error) {
 		manifest.AuditorTimestamp = auditorHead.Timestamp
 	}
 	if err := writeManifest(filepath.Join(s.dir, manifestName), manifest); err != nil {
-		return manifest, fmt.Errorf("tulis manifest: %w", err)
+		return manifest, fmt.Errorf("write manifest: %w", err)
 	}
 
 	s.pruneSnapshots()
-	s.logf("snapshot tersimpan %s (treeSize=%d, %d byte)", manifest.File, manifest.TreeSize, manifest.Bytes)
+	s.logf("snapshot saved %s (treeSize=%d, %d bytes)", manifest.File, manifest.TreeSize, manifest.Bytes)
 	return manifest, nil
 }
 
 func (s *snapshotter) run(ctx context.Context, interval time.Duration) {
 	if interval <= 0 {
-		s.logf("snapshot nonaktif (interval %s)", interval)
+		s.logf("snapshot disabled (interval %s)", interval)
 		return
 	}
-	s.logf("snapshot KT aktif: setiap %s ke %s (simpan %d arsip terakhir)", interval, s.dir, s.keep)
+	s.logf("KT snapshots active: every %s to %s (keep the last %d archives)", interval, s.dir, s.keep)
 
 	timer := time.NewTimer(0)
 	defer timer.Stop()
@@ -201,7 +201,7 @@ func (s *snapshotter) run(ctx context.Context, interval time.Duration) {
 		case <-timer.C:
 			if _, err := s.runOnce(ctx); err != nil {
 				queryMetrics.snapshotFailed()
-				s.logf("snapshot gagal: %v", err)
+				s.logf("snapshot failed: %v", err)
 			} else {
 				queryMetrics.snapshotStored(s.nowFn())
 			}
@@ -229,10 +229,10 @@ func (s *snapshotter) pruneSnapshots() {
 	sort.Sort(sort.Reverse(sort.StringSlice(archives)))
 	for _, name := range archives[s.keep:] {
 		if err := os.Remove(filepath.Join(s.dir, name)); err != nil {
-			s.logf("gagal menghapus arsip lama %s: %v", name, err)
+			s.logf("failed to delete old archive %s: %v", name, err)
 			continue
 		}
-		s.logf("arsip lama dihapus: %s", name)
+		s.logf("old archive deleted: %s", name)
 	}
 }
 

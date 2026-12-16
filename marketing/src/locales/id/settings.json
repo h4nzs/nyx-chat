@@ -14,7 +14,7 @@
   "identity": {
     "anonymous_id": "ID ANONIM",
     "verified": "Terverifikasi",
-    "sandboxed": "Sandbox (Tingkatkan)",
+    "sandboxed": "Sandbox",
     "display_name": "Nama Tampilan",
     "bio": "Biodata",
     "save_btn": "Simpan Identitas",
@@ -32,7 +32,7 @@
   },
   "privacy": {
     "read_receipts": "Laporan Dibaca",
-    "biometric_active": "Brankas Aktif (VIP)",
+    "biometric_active": "Brankas Aktif (Terverifikasi)",
     "biometric_enable": "Aktifkan Biometrik",
     "panic_password": "Kata Sandi Panik",
     "panic_desc": "Jika dipaksa membuka kunci dalam keadaan darurat, memasukkan sandi ini akan menghapus semua data lokal secara diam-diam.",
@@ -72,13 +72,13 @@
     "delete_desc": "Hapus PERMANEN semua data dari server. Tindakan ini tidak dapat dibatalkan."
   },
   "modals": {
-    "upgrade_title": "Tingkatkan ke VIP",
+    "upgrade_title": "Verifikasi Akun",
     "delete_confirm_title": "Konfirmasi Penghapusan",
     "final_warning": "PERINGATAN TERAKHIR",
     "confirm_password": "Konfirmasi Kata Sandi",
     "abort": "Batalkan",
     "execute_delete": "Eksekusi Hapus",
-    "sandbox_mode": "Anda saat ini dalam <1>Mode Sandbox</1>. Tingkatkan untuk menghapus batas pesan dan membuka pembuatan grup.",
+    "sandbox_mode": "Anda saat ini dalam <1>Mode Sandbox</1>. Verifikasi akun Anda gratis untuk menaikkan batas chat harian, upload, dan backup.",
     "instant_biometric": "Biometrik Instan",
     "biometric_desc": "Gunakan Sidik Jari atau FaceID. Membutuhkan 1 detik.",
     "pow_mining": "Penambangan Proof of Work",
@@ -131,7 +131,7 @@
     "mining_connecting": "Menghubungkan ke penambangan...",
     "mining_processing": "Menambang teka-teki kriptografi... (Intensif CPU)",
     "mining_verifying": "Memverifikasi bukti...",
-    "mining_success": "Bukti Diterima! Akun ditingkatkan ke VIP.",
+    "mining_success": "Bukti diterima! Akun terverifikasi.",
     "mining_failed": "Penambangan hash gagal: {{error}}",
     "export_success": "Brankas berhasil diekspor! Simpan file ini dengan aman.",
     "export_failed": "Gagal mengekspor brankas.",

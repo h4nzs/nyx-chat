@@ -1,14 +1,17 @@
-import { motion } from 'framer-motion';
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { motion } from 'framer-motion'
 
 type Tab = {
-  id: string;
-  label: string;
-};
+  id: string
+  label: string
+}
 
 interface AnimatedTabsProps {
-  tabs: Tab[];
-  activeTab: string;
-  onTabChange: (id: string) => void;
+  tabs: Tab[]
+  activeTab: string
+  onTabChange: (id: string) => void
 }
 
 export const AnimatedTabs = ({ tabs, activeTab, onTabChange }: AnimatedTabsProps) => {
@@ -30,11 +33,13 @@ export const AnimatedTabs = ({ tabs, activeTab, onTabChange }: AnimatedTabsProps
               transition={{ type: 'tween', ease: 'easeInOut', duration: 0.4 }}
             />
           )}
-          <span className={`relative z-10 transition-colors ${activeTab === tab.id ? 'text-slate-950 dark:text-white' : 'text-text-secondary'}`}>
+          <span
+            className={`relative z-10 transition-colors ${activeTab === tab.id ? 'text-slate-950 dark:text-white' : 'text-text-secondary'}`}
+          >
             {tab.label}
           </span>
         </button>
       ))}
     </div>
-  );
-};
+  )
+}

@@ -419,7 +419,7 @@ per-member revocation (still epoch-wide). Do not turn on the RSA blind again.
 The text below is the initial design 2026-10-24; the numbers/claims in it already
 replaced by `docs/37` if different.
 
-**Status asli (2026-10-24): not implemented.** This is the agreed direction for the next group-privacy
+**Original status (2026-10-24): not implemented.** This is the agreed direction for the next group-privacy
 step, not a commitment to a credential primitive. Order matters: token epochs →
 anonymous sync + OHTTP → credential presentation. Do not revive blind RSA or write
 lattice/UOV crypto in-house.

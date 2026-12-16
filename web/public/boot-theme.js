@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 /*
  * Applies the saved theme BEFORE the first paint so the loader/theme-color does not
  * flash to the OS preference. An external file (not inline) because the production CSP
@@ -16,7 +19,7 @@
     var stored = saved && saved.state ? saved.state.theme : null;
     if (stored === 'light' || stored === 'dark') theme = stored;
   } catch (e) {
-    /* localStorage rusak/diblokir → ikuti preferensi OS */
+    /* localStorage corrupt/blocked → follow the OS preference */
   }
 
   var root = document.documentElement;

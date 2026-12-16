@@ -1,55 +1,87 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { test } from 'node:test';
-import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 
-const deploy = readFileSync(new URL('../../.github/workflows/deploy.yml', import.meta.url), 'utf8');
+const deploy = readFileSync(new URL('../../.github/workflows/deploy.yml', import.meta.url), 'utf8')
 
-test('deploy: pm2 menjalankan API dengan NODE_ENV=production', () => {
+test('deploy: pm2 runs the API with NODE_ENV=production', () => {
   assert.match(
     deploy,
     /NODE_ENV=production pm2 start/,
-    'tanpa NODE_ENV=production, cookie sesi kehilangan Secure dan CSP produksi tidak aktif'
-  );
-});
+    'without NODE_ENV=production, the session cookie loses Secure and production CSP is off'
+  )
+})
 
-test('deploy: guard rahasia produksi berjalan sebelum pm2 delete', () => {
-  const guard = deploy.indexOf('Verifikasi rahasia produksi');
-  const del = deploy.indexOf('pm2 delete nyx-api');
-  assert.ok(guard > 0, 'langkah verifikasi rahasia produksi hilang');
-  assert.ok(del > guard, 'verifikasi harus SEBELUM proses lama dihapus, kalau tidak layanan mati saat guard gagal');
-  assert.match(deploy, /JWT_SECRET kosong\/placeholder/, 'pesan kegagalan JWT_SECRET harus menyebut penyebabnya');
-});
+test('deploy: the production secrets guard runs before pm2 delete', () => {
+  const guard = deploy.indexOf('Verify production secrets')
+  const del = deploy.indexOf('pm2 delete nyx-api')
+  assert.ok(guard > 0, 'the production secrets verification step is missing')
+  assert.ok(
+    del > guard,
+    'verification must come BEFORE old processes are deleted, or the service dies when the guard fails'
+  )
+  assert.match(
+    deploy,
+    /JWT_SECRET empty\/placeholder/,
+    'the JWT_SECRET failure message must name the cause'
+  )
+})
 
-test('deploy: prisma db push tidak menelan kegagalan', () => {
-  assert.doesNotMatch(deploy, /prisma db push \|\| true/, '`|| true` membuat deploy hijau dengan skema DB lama');
-  assert.match(deploy, /if ! PRISMA_USER_CONSENT_FOR_DANGEROUS_AI_ACTION=.*prisma db push; then/, 'push harus fail-closed');
-});
+test('deploy: prisma db push does not swallow failures', () => {
+  assert.doesNotMatch(
+    deploy,
+    /prisma db push \|\| true/,
+    '`|| true` makes deploy green with an old DB schema'
+  )
+  assert.match(
+    deploy,
+    /if ! PRISMA_USER_CONSENT_FOR_DANGEROUS_AI_ACTION=.*prisma db push; then/,
+    'push must be fail-closed'
+  )
+})
 
-test('deploy: verifikasi kolom wajib setelah push', () => {
-  assert.match(deploy, /nyx-verify-schema\.mjs/, 'verifikasi information_schema hilang');
-  for (const needle of ['UserHiddenConversation', 'tokenHash', 'adminSecretHash', 'GroupMailboxItem']) {
-    assert.ok(deploy.includes(needle), `verifikasi skema harus memeriksa ${needle}`);
+test('deploy: verify required columns after push', () => {
+  assert.match(deploy, /nyx-verify-schema\.mjs/, 'information_schema verification missing')
+  for (const needle of [
+    'UserHiddenConversation',
+    'tokenHash',
+    'adminSecretHash',
+    'GroupMailboxItem'
+  ]) {
+    assert.ok(deploy.includes(needle), `schema verification must check ${needle}`)
   }
-});
+})
 
-test('deploy: action pemegang kunci SSH tidak memakai ref bergerak', () => {
-  assert.doesNotMatch(deploy, /uses:\s*'?appleboy\/(ssh|scp)-action@(master|main)/, 'pin ke SHA, bukan master');
-  assert.match(deploy, /appleboy\/ssh-action@[0-9a-f]{40}/);
-  assert.match(deploy, /appleboy\/scp-action@[0-9a-f]{40}/);
-});
+test('deploy: the SSH key action does not use a moving ref', () => {
+  assert.doesNotMatch(
+    deploy,
+    /uses:\s*'?appleboy\/(ssh|scp)-action@(master|main)/,
+    'pin to a SHA, not master'
+  )
+  assert.match(deploy, /appleboy\/ssh-action@[0-9a-f]{40}/)
+  assert.match(deploy, /appleboy\/scp-action@[0-9a-f]{40}/)
+})
 
-test('deploy: memakai kunci SSH, bukan password', () => {
-  assert.doesNotMatch(deploy, /password:\s*\$\{\{\s*secrets\.VPS_PASSWORD/, 'deploy masih mengirim password VPS');
+test('deploy: uses an SSH key, not a password', () => {
+  assert.doesNotMatch(
+    deploy,
+    /password:\s*\$\{\{\s*secrets\.VPS_PASSWORD/,
+    'deploy still sends the VPS password'
+  )
   assert.equal(
     (deploy.match(/key:\s*\$\{\{\s*secrets\.VPS_SSH_KEY/g) || []).length,
     2,
-    'scp dan ssh harus sama-sama memakai secrets.VPS_SSH_KEY'
-  );
-});
+    'scp and ssh must both use secrets.VPS_SSH_KEY'
+  )
+})
 
 test('deploy: permission token minimum', () => {
-  assert.match(deploy, /^permissions:\n  contents: read$/m, 'job deploy tidak butuh izin tulis GITHUB');
-});
+  assert.match(
+    deploy,
+    /^permissions:\n  contents: read$/m,
+    'the deploy job needs no GITHUB write permission'
+  )
+})

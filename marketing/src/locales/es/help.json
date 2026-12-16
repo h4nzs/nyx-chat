@@ -25,7 +25,7 @@
   "sandbox_mode": {
     "title": "¿Por qué mi cuenta está en \"Modo Sandbox\"?",
     "desc": "Para prevenir bots de spam sin recolectar datos personales (como números de teléfono), las cuentas nuevas comienzan en <strong>Modo Sandbox</strong> con cuotas de mensajería limitadas.",
-    "upgrade_text": "Puede actualizar al <strong>Estado VIP</strong> instantáneamente y gratis verificando que es humano. Vaya a <span class=\"font-mono bg-bg-main px-1.5 py-0.5 rounded-md text-text-primary\">Configuración &gt; Actualizar a VIP</span> y elija entre <strong>Verificación Biométrica</strong> (Huella/FaceID) o <strong>Prueba de Trabajo</strong> (Minería de CPU)."
+    "upgrade_text": "Puede obtener el <strong>Estado Verificado</strong> instantáneamente y gratis demostrando que es humano. Vaya a <span class=\"font-mono bg-bg-main px-1.5 py-0.5 rounded-md text-text-primary\">Configuración &gt; Verificar cuenta</span> y elija entre <strong>Verificación Biométrica</strong> (Huella/FaceID) o <strong>Prueba de Trabajo</strong> (Minería de CPU)."
   },
   "forgot_password": {
     "title": "Olvidé mi contraseña. ¿Qué hago?",

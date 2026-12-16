@@ -1,4 +1,16 @@
-import { S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand, DeleteObjectCommand, DeleteObjectsCommand, ListObjectsV2Command, PutObjectCommandInput } from '@aws-sdk/client-s3'
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import {
+  S3Client,
+  PutObjectCommand,
+  GetObjectCommand,
+  HeadObjectCommand,
+  DeleteObjectCommand,
+  DeleteObjectsCommand,
+  ListObjectsV2Command,
+  PutObjectCommandInput
+} from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 import { env } from '../config.js'
 
@@ -19,32 +31,43 @@ export const s3Client = new S3Client({
 })
 
 export const r2Configured = (): boolean =>
-  Boolean((env.r2AccountId || env.r2Endpoint) && env.r2AccessKeyId && env.r2SecretAccessKey && env.r2BucketName)
+  Boolean(
+    (env.r2AccountId || env.r2Endpoint) &&
+    env.r2AccessKeyId &&
+    env.r2SecretAccessKey &&
+    env.r2BucketName
+  )
 
 // contentLength is signed into the presign, so R2 rejects a body of another size.
-export const getPresignedUploadUrl = async (key: string, contentType: string, urlTtl: number = 600, contentLength?: number, deleteAt?: Date) => {
+export const getPresignedUploadUrl = async (
+  key: string,
+  contentType: string,
+  urlTtl: number = 600,
+  contentLength?: number,
+  deleteAt?: Date
+) => {
   const commandInput: PutObjectCommandInput = {
     Bucket: env.r2BucketName,
     Key: key,
     ContentType: contentType,
-    ChecksumAlgorithm: undefined 
-  };
+    ChecksumAlgorithm: undefined
+  }
 
   if (typeof contentLength === 'number' && contentLength > 0) {
-    commandInput.ContentLength = contentLength;
+    commandInput.ContentLength = contentLength
   }
 
   // No Expires header: the SDK would sign it and the browser never sends it.
   if (deleteAt) {
     commandInput.Metadata = {
       'delete-at': deleteAt.toISOString()
-    };
+    }
   }
 
   const command = new PutObjectCommand(commandInput)
 
   const url = await getSignedUrl(s3Client, command, {
-    expiresIn: urlTtl, 
+    expiresIn: urlTtl,
     signableHeaders: new Set(['content-type'])
   })
 
@@ -60,7 +83,11 @@ export const getPresignedDownloadUrl = async (key: string, urlTtl: number = 300)
   return await getSignedUrl(s3Client, command, { expiresIn: urlTtl })
 }
 
-export const putR2Object = async (key: string, body: Uint8Array, contentType = 'application/octet-stream') => {
+export const putR2Object = async (
+  key: string,
+  body: Uint8Array,
+  contentType = 'application/octet-stream'
+) => {
   const command = new PutObjectCommand({
     Bucket: env.r2BucketName,
     Key: key,
@@ -72,17 +99,19 @@ export const putR2Object = async (key: string, body: Uint8Array, contentType = '
 }
 
 export const listR2Objects = async (
-  prefix: string,
+  prefix: string
 ): Promise<Array<{ key: string; lastModified?: Date; size?: number }>> => {
   const out: Array<{ key: string; lastModified?: Date; size?: number }> = []
   let continuationToken: string | undefined
 
   do {
-    const page = await s3Client.send(new ListObjectsV2Command({
-      Bucket: env.r2BucketName,
-      Prefix: prefix,
-      ContinuationToken: continuationToken
-    }))
+    const page = await s3Client.send(
+      new ListObjectsV2Command({
+        Bucket: env.r2BucketName,
+        Prefix: prefix,
+        ContinuationToken: continuationToken
+      })
+    )
     for (const object of page.Contents ?? []) {
       if (object.Key) {
         out.push({ key: object.Key, lastModified: object.LastModified, size: object.Size })
@@ -96,10 +125,12 @@ export const listR2Objects = async (
 
 export const headR2Object = async (key: string): Promise<{ contentLength: number } | null> => {
   try {
-    const head = await s3Client.send(new HeadObjectCommand({
-      Bucket: env.r2BucketName,
-      Key: key
-    }))
+    const head = await s3Client.send(
+      new HeadObjectCommand({
+        Bucket: env.r2BucketName,
+        Key: key
+      })
+    )
     return { contentLength: typeof head.ContentLength === 'number' ? head.ContentLength : 0 }
   } catch (error) {
     const status = (error as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode
@@ -118,7 +149,10 @@ export const deleteR2File = async (key: string) => {
   return await s3Client.send(command)
 }
 
-export interface DeleteObjectsFailure { Key?: string; Code?: string }
+export interface DeleteObjectsFailure {
+  Key?: string
+  Code?: string
+}
 
 // Delete ledger rows only when every object really went; otherwise the blob is orphaned.
 export function deleteObjectsFailure(
@@ -130,7 +164,7 @@ export function deleteObjectsFailure(
     .filter((key): key is string => typeof key === 'string' && key.length > 0)
     .slice(0, 5)
   return new Error(
-    `R2 delete gagal untuk ${errors.length} objek${keys.length ? `: ${keys.join(', ')}` : ''}`
+    `R2 delete failed for ${errors.length} objects${keys.length ? `: ${keys.join(', ')}` : ''}`
   )
 }
 
@@ -140,7 +174,7 @@ export const deleteR2Files = async (keys: string[]) => {
   const command = new DeleteObjectsCommand({
     Bucket: env.r2BucketName,
     Delete: {
-      Objects: keys.map(Key => ({ Key })),
+      Objects: keys.map((Key) => ({ Key })),
       Quiet: true
     }
   })

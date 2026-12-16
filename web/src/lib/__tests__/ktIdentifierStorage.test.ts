@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
@@ -12,28 +15,38 @@ const localStore = new Map<string, string>()
 
 vi.stubGlobal('localStorage', {
   getItem: vi.fn((k: string) => localStore.get(k) ?? null),
-  setItem: vi.fn((k: string, v: string) => { localStore.set(k, v) }),
-  removeItem: vi.fn((k: string) => { localStore.delete(k) }),
-  clear: vi.fn(() => localStore.clear()),
+  setItem: vi.fn((k: string, v: string) => {
+    localStore.set(k, v)
+  }),
+  removeItem: vi.fn((k: string) => {
+    localStore.delete(k)
+  }),
+  clear: vi.fn(() => localStore.clear())
 })
 vi.stubGlobal('sessionStorage', {
   getItem: vi.fn(() => null),
   setItem: vi.fn(),
   removeItem: vi.fn(),
-  clear: vi.fn(),
+  clear: vi.fn()
 })
 
 vi.mock('../storage/appKv', () => ({
   getKvStore: async () => ({
-    get: async <T,>(key: string) => kv.get(key)?.value as T | undefined,
-    put: async (item: { key: string; value: unknown }) => { kv.set(item.key, item) },
-    delete: async (key: string) => { kv.delete(key) },
+    get: async <T>(key: string) => kv.get(key)?.value as T | undefined,
+    put: async (item: { key: string; value: unknown }) => {
+      kv.set(item.key, item)
+    },
+    delete: async (key: string) => {
+      kv.delete(key)
+    },
     deleteByPrefix: async (prefix: string) => {
       for (const key of kv.keys()) if (key.startsWith(prefix)) kv.delete(key)
     },
-    clear: async () => { kv.clear() },
-    keys: async () => [...kv.keys()],
-  }),
+    clear: async () => {
+      kv.clear()
+    },
+    keys: async () => [...kv.keys()]
+  })
 }))
 vi.mock('../keychainDb', () => ({
   migrateKeychainAtRestEncryption: vi.fn(async () => {}),
@@ -46,27 +59,29 @@ vi.mock('../keychainDb', () => ({
   decryptValueAtRest: vi.fn(async (value: string) => {
     const vault = (globalThis as Record<string, unknown>).__ktVault as Map<string, string>
     return vault.get(value) ?? null
-  }),
+  })
 }))
 vi.mock('../sodiumInitializer', () => ({ getSodium: vi.fn(async () => ({})) }))
 
 const fakeAuthState = { user: null as null | { id: string } }
 ;(globalThis as Record<string, unknown>).__nyxAuthStore = {
-  getState: () => fakeAuthState,
+  getState: () => fakeAuthState
 }
 
 import {
   saveKtIdentifier,
   getKtIdentifier,
   clearKtIdentifier,
-  __resetAutoUnlockIdentityForTest,
+  __resetAutoUnlockIdentityForTest
 } from '../keyStorage'
 
 const ID_HASH_A = 'A'.repeat(43)
 const ID_HASH_B = 'B'.repeat(43)
 const SLOT_A = 'nyx_kt_identifier:user-A'
 
-const asUser = (id: string) => { fakeAuthState.user = { id } }
+const asUser = (id: string) => {
+  fakeAuthState.user = { id }
+}
 
 beforeEach(() => {
   kv.clear()
@@ -78,8 +93,8 @@ beforeEach(() => {
 
 const storedValue = (slot: string): unknown => kv.get(slot)?.value
 
-describe('identifier KT — penyimpanan ter-seal & scoped per user', () => {
-  it('menyimpan ter-seal (bukan plaintext) di slot user aktif', async () => {
+describe('KT identifier — sealed, per-user scoped storage', () => {
+  it('stores sealed (not plaintext) in the active user slot', async () => {
     asUser('user-A')
     await saveKtIdentifier(ID_HASH_A)
 
@@ -90,7 +105,7 @@ describe('identifier KT — penyimpanan ter-seal & scoped per user', () => {
     expect(await getKtIdentifier()).toBe(ID_HASH_A)
   })
 
-  it('akun B tidak mewarisi identifier akun A', async () => {
+  it("account B does not inherit account A's identifier", async () => {
     asUser('user-A')
     await saveKtIdentifier(ID_HASH_A)
 
@@ -104,7 +119,7 @@ describe('identifier KT — penyimpanan ter-seal & scoped per user', () => {
     expect(await getKtIdentifier()).toBe(ID_HASH_A)
   })
 
-  it('clearKtIdentifier (logout) hanya membuang slot user aktif', async () => {
+  it('clearKtIdentifier (logout) only drops the active user slot', async () => {
     asUser('user-A')
     await saveKtIdentifier(ID_HASH_A)
     asUser('user-B')
@@ -118,14 +133,14 @@ describe('identifier KT — penyimpanan ter-seal & scoped per user', () => {
     expect(await getKtIdentifier()).toBe(ID_HASH_B)
   })
 
-  it('register: userId eksplisit dipakai saat user belum ada di store', async () => {
+  it('register: explicit userId is used when the user is not yet in the store', async () => {
     fakeAuthState.user = null
     await saveKtIdentifier(ID_HASH_A, 'user-new')
     expect(storedValue('nyx_kt_identifier:user-new')).toBeDefined()
     expect(storedValue('nyx_kt_identifier:anon')).toBeUndefined()
   })
 
-  it('vault terkunci (dekripsi gagal) → undefined, bukan melempar', async () => {
+  it('vault locked (decryption fails) → undefined, does not throw', async () => {
     asUser('user-A')
     await saveKtIdentifier(ID_HASH_A)
     const keychain = await import('../keychainDb')
@@ -135,30 +150,37 @@ describe('identifier KT — penyimpanan ter-seal & scoped per user', () => {
   })
 })
 
-describe('wiring store auth — identifier disimpan & dilampirkan', () => {
+describe('auth store wiring — identifier is stored & attached', () => {
   const authSource = () => readFileSync(path.join(here, '../../store/auth.ts'), 'utf8')
 
-  it('login & register menyimpan identifier, logout membersihkannya', () => {
+  it('login & register store the identifier, logout clears it', () => {
     const source = authSource()
     const saves = source.match(/await saveKtIdentifier\(/g) ?? []
-    expect(saves.length, 'dua jalur: login + register').toBe(2)
+    expect(saves.length, 'two paths: login + register').toBe(2)
     expect(source).toMatch(/await saveKtIdentifier\(usernameHash, res\.user\.id\)/)
     expect(source).toMatch(/await clearKtIdentifier\(\)/)
     const register = source.slice(
       source.indexOf('registerAndGeneratePhrase: async'),
       source.indexOf('return { phrase, userId: res.user.id };')
     )
-    expect(register.indexOf('await saveKtIdentifier(usernameHash, res.user.id);'))
-      .toBeGreaterThan(register.indexOf('retrievePrivateKeys(encryptedPrivateKeys, password)'))
-    const lockApp = source.slice(source.indexOf('lockApp: async () => {'), source.indexOf('setDecryptedKeys: async'));
+    expect(register.indexOf('await saveKtIdentifier(usernameHash, res.user.id)')).toBeGreaterThan(
+      register.indexOf('retrievePrivateKeys(encryptedPrivateKeys, password)')
+    )
+    const lockApp = source.slice(
+      source.indexOf('lockApp: async () => {'),
+      source.indexOf('setDecryptedKeys: async')
+    )
     expect(lockApp).not.toMatch(/clearKtIdentifier/)
   })
 
-  it('upload bundle melampirkan identifier hanya bila tersedia', () => {
+  it('upload bundle attaches the identifier only when available', () => {
     const source = authSource()
-    expect(source).toMatch(/const ktIdentifier = await getKtIdentifier\(\);/)
+    expect(source).toMatch(/const ktIdentifier = await getKtIdentifier\(\)/)
     expect(source).toMatch(/\.\.\.\(ktIdentifier \? \{ usernameHash: ktIdentifier \} : \{\}\)/)
-    const bundleBody = source.slice(source.indexOf('const bundle = {'), source.indexOf('/api/keys/prekey-bundle'));
+    const bundleBody = source.slice(
+      source.indexOf('const bundle = {'),
+      source.indexOf('/api/keys/prekey-bundle')
+    )
     for (const field of ['pqIdentityKey', 'signingKeyV2', 'signedPreKey']) {
       expect(bundleBody).toContain(field)
     }

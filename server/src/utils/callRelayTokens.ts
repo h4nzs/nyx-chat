@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import crypto from 'crypto'
@@ -21,7 +21,8 @@ export const newCallRelayToken = (): string =>
 
 export const callRelayTokenKey = (token: string): string => `${TOKEN_NAMESPACE}:tok:${token}`
 
-export const callRelayUserKey = (userId: string): string => `${TOKEN_NAMESPACE}:user:${identityTag(userId)}`
+export const callRelayUserKey = (userId: string): string =>
+  `${TOKEN_NAMESPACE}:user:${identityTag(userId)}`
 
 export interface CallRelayRedis {
   get(key: string): Promise<string | null>
@@ -40,7 +41,7 @@ export async function issueCallRelayToken(
   const token = newCallRelayToken()
   const record = JSON.stringify({
     identity: await sealIdentity(input.userId),
-    deviceId: input.deviceId,
+    deviceId: input.deviceId
   })
   await redis.setEx(callRelayTokenKey(token), CALL_RELAY_TOKEN_TTL_SECONDS, record)
   await redis.setEx(callRelayUserKey(input.userId), CALL_RELAY_TOKEN_TTL_SECONDS, token)
@@ -85,27 +86,27 @@ export async function resolveCallRelayToken(
 
   return {
     userId,
-    deviceId: typeof parsed.deviceId === 'string' && parsed.deviceId ? parsed.deviceId : null,
+    deviceId: typeof parsed.deviceId === 'string' && parsed.deviceId ? parsed.deviceId : null
   }
 }
 
 export interface CallRelayUserDb {
   user: {
-    findMany(args: unknown): Promise<Array<{ id: string }>>;
-  };
+    findMany(args: unknown): Promise<Array<{ id: string }>>
+  }
 }
 
 export async function knownCallPeerIds(
   db: CallRelayUserDb,
-  ids: readonly string[],
+  ids: readonly string[]
 ): Promise<string[]> {
-  if (ids.length === 0) return [];
+  if (ids.length === 0) return []
   const rows = await db.user.findMany({
     where: { id: { in: [...ids] } },
-    select: { id: true },
-  });
-  const known = new Set(rows.map((row) => row.id));
-  return ids.filter((id) => known.has(id));
+    select: { id: true }
+  })
+  const known = new Set(rows.map((row) => row.id))
+  return ids.filter((id) => known.has(id))
 }
 
 export function buildCallRelayEnvelope(
@@ -133,13 +134,13 @@ export async function relayCallSignal(
 
   const fromToken = await ensureCallRelayToken(redis, {
     userId: input.fromUserId,
-    deviceId: input.fromDeviceId,
+    deviceId: input.fromDeviceId
   })
   return {
     target,
     envelope: buildCallRelayEnvelope(fromToken, {
       type: input.payload?.type,
-      payload: input.payload?.payload,
-    }),
+      payload: input.payload?.payload
+    })
   }
 }

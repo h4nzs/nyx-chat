@@ -1,46 +1,53 @@
-import express from 'express';
-import { prisma } from '../lib/prisma.js';
-import { requireAuth } from '../middleware/auth.js';
-import { redisClient } from '../lib/redis.js';
-import { storyAuthorTag, tagCandidates, resolveRoutingUser } from '../utils/routingIdentity.js';
-import { identityTag } from '../utils/redisIdentity.js';
-import { messageTimeBucket } from '../utils/temporalBucket.js';
-import { z } from 'zod';
-import { zodValidate } from '../utils/validate.js';
-import { isValidObjectKey } from '../utils/uploadLimits.js';
-import { deleteObjectsAndForget, type UploadLedgerDb } from '../utils/uploadsLedger.js';
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
 
-const router = express.Router();
+import express from 'express'
+import { prisma } from '../lib/prisma.js'
+import { requireAuth } from '../middleware/auth.js'
+import { redisClient } from '../lib/redis.js'
+import { storyAuthorTag, tagCandidates, resolveRoutingUser } from '../utils/routingIdentity.js'
+import { identityTag } from '../utils/redisIdentity.js'
+import { messageTimeBucket } from '../utils/temporalBucket.js'
+import { z } from 'zod'
+import { zodValidate } from '../utils/validate.js'
+import { isValidObjectKey } from '../utils/uploadLimits.js'
+import { deleteObjectsAndForget, type UploadLedgerDb } from '../utils/uploadsLedger.js'
 
-export const STORY_MAX_PAYLOAD_BYTES = 256 * 1024;
-export const STORY_CREATE_DAILY_LIMIT = 20;
+const router = express.Router()
 
-const STORY_VIEW_PER_HOUR = 120;
+export const STORY_MAX_PAYLOAD_BYTES = 256 * 1024
+export const STORY_CREATE_DAILY_LIMIT = 20
+
+const STORY_VIEW_PER_HOUR = 120
 const RATE_LIMIT_LUA = `
 local current = redis.call('INCR', KEYS[1])
 if current == 1 then
   redis.call('EXPIRE', KEYS[1], ARGV[1])
 end
 return current
-`;
+`
 
-async function isStoryViewAllowed(requesterId: string, targetId: string): Promise<'ok' | 'blocked' | 'rate_limited'> {
+async function isStoryViewAllowed(
+  requesterId: string,
+  targetId: string
+): Promise<'ok' | 'blocked' | 'rate_limited'> {
   const block = await prisma.blockedUser.findFirst({
     where: {
       blockerTag: { in: await tagCandidates(targetId) },
-      blockedTag: { in: await tagCandidates(requesterId) },
+      blockedTag: { in: await tagCandidates(requesterId) }
     },
     select: { id: true }
-  });
-  if (block) return 'blocked';
-  const hourBucket = Math.floor(Date.now() / 3_600_000);
-  const key = `rl:story-view:${identityTag(requesterId)}:${identityTag(targetId)}:${hourBucket}`;
+  })
+  if (block) return 'blocked'
+  const hourBucket = Math.floor(Date.now() / 3_600_000)
+  const key = `rl:story-view:${identityTag(requesterId)}:${identityTag(targetId)}:${hourBucket}`
   try {
-    const count = Number(await redisClient.eval(RATE_LIMIT_LUA, { keys: [key], arguments: ['3600'] }));
-    if (count > STORY_VIEW_PER_HOUR) return 'rate_limited';
-  } catch (_e) {
-  }
-  return 'ok';
+    const count = Number(
+      await redisClient.eval(RATE_LIMIT_LUA, { keys: [key], arguments: ['3600'] })
+    )
+    if (count > STORY_VIEW_PER_HOUR) return 'rate_limited'
+  } catch (_e) {}
+  return 'ok'
 }
 
 function toClientStory(
@@ -52,147 +59,155 @@ function toClientStory(
     encryptedPayload: story.encryptedPayload,
     createdAt: story.createdAt,
     expiresAt: story.expiresAt,
-    senderId,
-  };
+    senderId
+  }
 }
 
-router.post('/', requireAuth, zodValidate({
-  body: z.object({
-    encryptedPayload: z.string().min(1).max(STORY_MAX_PAYLOAD_BYTES),
-    mediaObjectKey: z.string().max(255).optional(),
-  })
-}), async (req, res) => {
-  try {
-    const { encryptedPayload, mediaObjectKey } = req.body;
-    const userId = req.user!.id;
-
-    if (mediaObjectKey !== undefined) {
-      if (!isValidObjectKey(mediaObjectKey)) {
-        return res.status(400).json({ error: 'Invalid mediaObjectKey' });
-      }
-      const owned = await prisma.uploadedObject.findFirst({
-        where: { objectKey: mediaObjectKey, ownerTag: { in: await tagCandidates(userId) } },
-        select: { id: true },
-      });
-      if (!owned) {
-        return res.status(403).json({ error: 'Media object not owned by user' });
-      }
-    }
-
-    const quotaKey = `rl:story-create:${identityTag(userId)}`;
+router.post(
+  '/',
+  requireAuth,
+  zodValidate({
+    body: z.object({
+      encryptedPayload: z.string().min(1).max(STORY_MAX_PAYLOAD_BYTES),
+      mediaObjectKey: z.string().max(255).optional()
+    })
+  }),
+  async (req, res) => {
     try {
-      const count = Number(await redisClient.eval(RATE_LIMIT_LUA, { keys: [quotaKey], arguments: ['86400'] }));
-      if (count > STORY_CREATE_DAILY_LIMIT) {
-        return res.status(429).json({ error: 'STORY_RATE_LIMIT' });
+      const { encryptedPayload, mediaObjectKey } = req.body
+      const userId = req.user!.id
+
+      if (mediaObjectKey !== undefined) {
+        if (!isValidObjectKey(mediaObjectKey)) {
+          return res.status(400).json({ error: 'Invalid mediaObjectKey' })
+        }
+        const owned = await prisma.uploadedObject.findFirst({
+          where: { objectKey: mediaObjectKey, ownerTag: { in: await tagCandidates(userId) } },
+          select: { id: true }
+        })
+        if (!owned) {
+          return res.status(403).json({ error: 'Media object not owned by user' })
+        }
       }
-    } catch (_e) {
+
+      const quotaKey = `rl:story-create:${identityTag(userId)}`
+      try {
+        const count = Number(
+          await redisClient.eval(RATE_LIMIT_LUA, { keys: [quotaKey], arguments: ['86400'] })
+        )
+        if (count > STORY_CREATE_DAILY_LIMIT) {
+          return res.status(429).json({ error: 'STORY_RATE_LIMIT' })
+        }
+      } catch (_e) {}
+
+      const createdAt = messageTimeBucket()
+      const expiresAt = new Date(createdAt.getTime() + 24 * 60 * 60 * 1000)
+
+      const story = await prisma.story.create({
+        data: {
+          authorTag: await storyAuthorTag(userId),
+          encryptedPayload,
+          mediaObjectKey: mediaObjectKey ?? null,
+          createdAt,
+          expiresAt
+        }
+      })
+
+      res.status(201).json(toClientStory(story, userId))
+    } catch (error) {
+      console.error('[Stories] Create error:', error)
+      res.status(500).json({ error: 'Failed to create story' })
     }
-
-    const createdAt = messageTimeBucket();
-    const expiresAt = new Date(createdAt.getTime() + 24 * 60 * 60 * 1000);
-
-    const story = await prisma.story.create({
-      data: {
-        authorTag: await storyAuthorTag(userId),
-        encryptedPayload,
-        mediaObjectKey: mediaObjectKey ?? null,
-        createdAt,
-        expiresAt,
-      },
-    });
-
-    res.status(201).json(toClientStory(story, userId));
-  } catch (error) {
-    console.error('[Stories] Create error:', error);
-    res.status(500).json({ error: 'Failed to create story' });
   }
-});
+)
 
 router.get('/user/:userId', requireAuth, async (req, res) => {
   try {
-    if (!req.user) return res.status(401).json({ error: 'Authentication required.' });
-    const requesterId = req.user.id;
-    const userId = String(req.params.userId);
+    if (!req.user) return res.status(401).json({ error: 'Authentication required.' })
+    const requesterId = req.user.id
+    const userId = String(req.params.userId)
     if (!/^[A-Za-z0-9_-]{1,64}$/.test(userId)) {
-      return res.status(400).json({ error: 'Invalid userId' });
+      return res.status(400).json({ error: 'Invalid userId' })
     }
     if (userId !== requesterId) {
-      const verdict = await isStoryViewAllowed(requesterId, userId);
-      if (verdict === 'blocked') return res.status(403).json({ error: 'STORY_BLOCKED' });
-      if (verdict === 'rate_limited') return res.status(429).json({ error: 'STORY_VIEW_RATE_LIMIT' });
+      const verdict = await isStoryViewAllowed(requesterId, userId)
+      if (verdict === 'blocked') return res.status(403).json({ error: 'STORY_BLOCKED' })
+      if (verdict === 'rate_limited')
+        return res.status(429).json({ error: 'STORY_VIEW_RATE_LIMIT' })
     }
     const stories = await prisma.story.findMany({
       where: {
         authorTag: { in: await tagCandidates(userId) },
-        expiresAt: { gt: new Date() },
+        expiresAt: { gt: new Date() }
       },
-      orderBy: { createdAt: 'asc' },
-    });
+      orderBy: { createdAt: 'asc' }
+    })
 
-    res.json(stories.map(s => toClientStory(s, userId)));
+    res.json(stories.map((s) => toClientStory(s, userId)))
   } catch (error) {
-    console.error('[Stories] Get active error:', error);
-    res.status(500).json({ error: 'Failed to fetch active stories' });
+    console.error('[Stories] Get active error:', error)
+    res.status(500).json({ error: 'Failed to fetch active stories' })
   }
-});
+})
 
 router.get('/:id', requireAuth, async (req, res) => {
   try {
-    if (!req.user) return res.status(401).json({ error: 'Authentication required.' });
-    const id = String(req.params.id);
-    const story = await prisma.story.findUnique({ where: { id } });
+    if (!req.user) return res.status(401).json({ error: 'Authentication required.' })
+    const id = String(req.params.id)
+    const story = await prisma.story.findUnique({ where: { id } })
 
     if (!story) {
-      return res.status(404).json({ error: 'Story not found' });
+      return res.status(404).json({ error: 'Story not found' })
     }
 
     if (story.expiresAt < new Date()) {
-      return res.status(410).json({ error: 'Story has expired' });
+      return res.status(410).json({ error: 'Story has expired' })
     }
 
-    const authorId = await resolveRoutingUser(story.authorTag);
-    if (!authorId) return res.status(404).json({ error: 'Story not found' });
+    const authorId = await resolveRoutingUser(story.authorTag)
+    if (!authorId) return res.status(404).json({ error: 'Story not found' })
 
     if (authorId !== req.user.id) {
-      const verdict = await isStoryViewAllowed(req.user.id, authorId);
-      if (verdict === 'blocked') return res.status(403).json({ error: 'STORY_BLOCKED' });
-      if (verdict === 'rate_limited') return res.status(429).json({ error: 'STORY_VIEW_RATE_LIMIT' });
+      const verdict = await isStoryViewAllowed(req.user.id, authorId)
+      if (verdict === 'blocked') return res.status(403).json({ error: 'STORY_BLOCKED' })
+      if (verdict === 'rate_limited')
+        return res.status(429).json({ error: 'STORY_VIEW_RATE_LIMIT' })
     }
 
-    res.json(toClientStory(story, authorId));
+    res.json(toClientStory(story, authorId))
   } catch (error) {
-    console.error('[Stories] Get error:', error);
-    res.status(500).json({ error: 'Failed to fetch story' });
+    console.error('[Stories] Get error:', error)
+    res.status(500).json({ error: 'Failed to fetch story' })
   }
-});
+})
 
 router.delete('/:id', requireAuth, async (req, res) => {
   try {
-    const id = String(req.params.id);
-    const userId = req.user!.id;
+    const id = String(req.params.id)
+    const userId = req.user!.id
 
-    const story = await prisma.story.findUnique({ where: { id } });
+    const story = await prisma.story.findUnique({ where: { id } })
 
     if (!story) {
-      return res.status(404).json({ error: 'Story not found' });
+      return res.status(404).json({ error: 'Story not found' })
     }
 
-    const myTags = await tagCandidates(userId);
-    const isOwner = myTags.includes(story.authorTag);
+    const myTags = await tagCandidates(userId)
+    const isOwner = myTags.includes(story.authorTag)
     if (!isOwner) {
-      return res.status(403).json({ error: 'Unauthorized to delete this story' });
+      return res.status(403).json({ error: 'Unauthorized to delete this story' })
     }
 
     if (story.mediaObjectKey) {
-      await deleteObjectsAndForget(prisma as unknown as UploadLedgerDb, [story.mediaObjectKey]);
+      await deleteObjectsAndForget(prisma as unknown as UploadLedgerDb, [story.mediaObjectKey])
     }
 
-    await prisma.story.delete({ where: { id } });
-    res.json({ success: true });
+    await prisma.story.delete({ where: { id } })
+    res.json({ success: true })
   } catch (error) {
-    console.error('[Stories] Delete error:', error);
-    res.status(500).json({ error: 'Failed to delete story' });
+    console.error('[Stories] Delete error:', error)
+    res.status(500).json({ error: 'Failed to delete story' })
   }
-});
+})
 
-export default router;
+export default router

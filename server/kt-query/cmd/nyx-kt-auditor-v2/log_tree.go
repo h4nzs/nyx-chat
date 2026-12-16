@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Ported from signalapp/key-transparency-auditor (AGPL-3.0, Copyright 2024 Signal Messenger, LLC).
@@ -44,17 +44,17 @@ func newCondensedLogTree(nodes []logTreeNode, numLogEntries uint64) (*condensedL
 
 func logTreeMaxLeafNodeID(numLogEntries uint64) (uint64, error) {
 	if numLogEntries == 0 {
-		return 0, errors.New("jumlah entri pohon log harus lebih besar dari 0")
+		return 0, errors.New("log tree entry count must be greater than 0")
 	}
 	return (numLogEntries - 1) * 2, nil
 }
 
 func (t *condensedLogTree) addLeafNode(commitment, prefixTreeRootHash []byte, position uint64) error {
 	if len(commitment) != 32 {
-		return fmt.Errorf("commitment harus 32 byte, dapat %d", len(commitment))
+		return fmt.Errorf("commitment must be 32 bytes, got %d", len(commitment))
 	}
 	if len(prefixTreeRootHash) != 32 {
-		return fmt.Errorf("root prefix tree harus 32 byte, dapat %d", len(prefixTreeRootHash))
+		return fmt.Errorf("prefix tree root must be 32 bytes, got %d", len(prefixTreeRootHash))
 	}
 
 	maxLeafNodeID := position * 2
@@ -99,7 +99,7 @@ func logTreeLeafHash(prefixTreeRootHash, commitment []byte) []byte {
 func (t *condensedLogTree) rootHash() ([]byte, error) {
 	switch {
 	case len(t.nodes) == 0:
-		return nil, errors.New("tidak bisa menghitung root hash pohon log kosong")
+		return nil, errors.New("cannot compute the root hash of an empty log tree")
 	case len(t.nodes) == 1:
 		return t.nodes[0].hash, nil
 	}
@@ -131,11 +131,11 @@ func verifyLogTreeConsistentState(nodes []logTreeNode, maxLeafNodeID uint64) err
 		return err
 	}
 	if len(expected) != len(nodes) {
-		return fmt.Errorf("jumlah simpul tersimpan %d, ingin %d untuk pohon berukuran ini", len(nodes), len(expected))
+		return fmt.Errorf("stored node count %d, want %d for a tree of this size", len(nodes), len(expected))
 	}
 	for index, id := range expected {
 		if nodes[index].id != id {
-			return fmt.Errorf("ID simpul ke-%d = %d, ingin %d (state tidak konsisten dengan ukuran pohon)", index, nodes[index].id, id)
+			return fmt.Errorf("node %d ID = %d, want %d (state is inconsistent with the tree size)", index, nodes[index].id, id)
 		}
 	}
 	return nil
@@ -143,7 +143,7 @@ func verifyLogTreeConsistentState(nodes []logTreeNode, maxLeafNodeID uint64) err
 
 func logTreeIsFullSubtree(nodeID, maxLeafNodeID uint64) (bool, error) {
 	if nodeID > maxLeafNodeID {
-		return false, errors.New("simpul tidak ada di pohon berukuran ini")
+		return false, errors.New("node not present in a tree of this size")
 	}
 	expectedMaxLeafNodeID := nodeID + (uint64(1) << logTreeLevel(nodeID)) - 1
 	return expectedMaxLeafNodeID <= maxLeafNodeID, nil
@@ -176,10 +176,10 @@ func logTreeFullSubtreeRootNodeIDs(maxLeafNodeID uint64) ([]uint64, error) {
 
 func logTreeParent(nodeID, maxLeafNodeID uint64) (uint64, error) {
 	if nodeID > maxLeafNodeID {
-		return 0, errors.New("simpul tidak ada di pohon berukuran ini")
+		return 0, errors.New("node not present in a tree of this size")
 	}
 	if nodeID == logTreeRoot(maxLeafNodeID) {
-		return 0, errors.New("simpul akar tidak punya induk")
+		return 0, errors.New("root node has no parent")
 	}
 
 	parentNodeID := logTreeRoot(maxLeafNodeID)
@@ -207,17 +207,17 @@ func logTreeParent(nodeID, maxLeafNodeID uint64) (uint64, error) {
 
 func logTreeLeftChild(nodeID uint64) (uint64, error) {
 	if logTreeIsLeafNode(nodeID) {
-		return 0, errors.New("daun tidak punya anak")
+		return 0, errors.New("leaf has no children")
 	}
 	return nodeID - (uint64(1) << (logTreeLevel(nodeID) - 1)), nil
 }
 
 func logTreeRightChild(nodeID, maxLeafNodeID uint64) (uint64, error) {
 	if logTreeIsLeafNode(nodeID) {
-		return 0, errors.New("daun tidak punya anak")
+		return 0, errors.New("leaf has no children")
 	}
 	if nodeID > maxLeafNodeID {
-		return 0, errors.New("pohon tidak memuat simpul dalam ini")
+		return 0, errors.New("the tree does not contain this inner node")
 	}
 
 	rightNodeID := nodeID + (uint64(1) << (logTreeLevel(nodeID) - 1))

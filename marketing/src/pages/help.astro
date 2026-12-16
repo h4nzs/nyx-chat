@@ -1,4 +1,6 @@
 ---
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
 import MainLayout from '../layouts/MainLayout.astro';
 import Footer from '../components/Footer.astro';
 import '../index.css';
@@ -119,7 +121,7 @@ const toneClasses: Record<string, string> = {
             </div>
             <div class="card-neumorphic-flat text-text-secondary">
               <p class="mb-3 leading-relaxed" set:html={t('help:sandbox_mode.desc') !== 'help:sandbox_mode.desc' ? t('help:sandbox_mode.desc') : 'To prevent spam bots without collecting personal data (like phone numbers), new accounts start in <strong>Sandbox Mode</strong> with limited messaging quotas.'} />
-              <p class="leading-relaxed" set:html={t('help:sandbox_mode.upgrade_text') !== 'help:sandbox_mode.upgrade_text' ? t('help:sandbox_mode.upgrade_text') : 'You can upgrade to <strong>VIP Status</strong> instantly for free by verifying you are human. Go to <span class="font-mono bg-bg-main px-1.5 py-0.5 rounded-md text-text-primary">Settings &gt; Upgrade to VIP</span> and choose either <strong>Biometric Verification</strong> (Fingerprint/FaceID) or <strong>Proof of Work</strong> (CPU Mining).'} />
+              <p class="leading-relaxed" set:html={t('help:sandbox_mode.upgrade_text') !== 'help:sandbox_mode.upgrade_text' ? t('help:sandbox_mode.upgrade_text') : 'You can become <strong>Verified</strong> instantly for free by proving you are human. Go to <span class="font-mono bg-bg-main px-1.5 py-0.5 rounded-md text-text-primary">Settings &gt; Become Verified</span> and choose either <strong>Biometric Verification</strong> (Fingerprint/FaceID) or <strong>Proof of Work</strong> (CPU Mining).'} />
             </div>
           </section>
 

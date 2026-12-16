@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 export function isPushSupported(): boolean {
@@ -7,5 +7,5 @@ export function isPushSupported(): boolean {
     typeof navigator !== 'undefined' &&
     'serviceWorker' in navigator &&
     'PushManager' in window
-  );
+  )
 }

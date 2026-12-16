@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 package main
@@ -20,45 +20,45 @@ import (
 
 var (
 	metricRoundsTotal = defineCounter("nyx_kt_auditor_rounds_total",
-		"Putaran audit auditor KT yang selesai, per hasil",
+		"Completed KT auditor audit rounds, per result",
 		"result",
 	)
 
 	metricUpdatesVerifiedTotal = defineCounter("nyx_kt_auditor_updates_verified_total",
-		"Update log KT yang berhasil diverifikasi auditor, sejak proses hidup",
+		"KT log updates successfully verified by the auditor since process start",
 	)
 
 	metricHeadSendsTotal = defineCounter("nyx_kt_auditor_head_sends_total",
-		"Pengiriman tree head auditor ke layanan log, per hasil",
+		"Auditor tree head submissions to the log service, per result",
 		"result",
 	)
 
 	metricTreeSize = defineGauge("nyx_kt_auditor_tree_size",
-		"Ukuran pohon log KT menurut auditor (jumlah update yang sudah diverifikasi)",
+		"KT log tree size according to the auditor (number of verified updates)",
 	)
 
 	metricLastRoundTimestamp = defineGauge("nyx_kt_auditor_last_round_timestamp_seconds",
-		"Unix timestamp putaran audit terakhir yang selesai (hasil apa pun)",
+		"Unix timestamp of the last completed audit round (any result)",
 	)
 
 	metricLastConsistentTimestamp = defineGauge("nyx_kt_auditor_last_consistent_timestamp_seconds",
-		"Unix timestamp putaran audit terakhir yang seluruh buktinya konsisten",
+		"Unix timestamp of the last audit round where all proofs were consistent",
 	)
 
 	metricLastHeadTimestamp = defineGauge("nyx_kt_auditor_last_head_timestamp_seconds",
-		"Unix timestamp tree head auditor terakhir yang diterima layanan log (tidak ada sebelum kiriman pertama)",
+		"Unix timestamp of the last auditor tree head accepted by the log service (absent before the first send)",
 	)
 
 	metricHeadTreeSize = defineGauge("nyx_kt_auditor_head_tree_size",
-		"Ukuran pohon pada tree head auditor terakhir yang diterima layanan log",
+		"Tree size at the last auditor tree head accepted by the log service",
 	)
 
 	metricUptimeSeconds = defineGauge("nyx_kt_auditor_uptime_seconds",
-		"Umur proses auditor dalam detik (sejak proses start)",
+		"Auditor process age in seconds (since process start)",
 	)
 
 	metricMetricsRejected = defineCounter("nyx_kt_auditor_metrics_rejected_total",
-		"Percobaan mencatat metrik auditor dengan label tidak sah (indikasi kebocoran identitas ke metrik)",
+		"Attempts to record an auditor metric with an invalid label (indicates identity leaking into metrics)",
 		"reason",
 	)
 )
@@ -124,14 +124,14 @@ var declaredAuditorMetrics = map[string]metricDef{}
 
 func defineMetric(kind metricKind, name, help string, labels []string) metricDef {
 	if !metricNamePattern.MatchString(name) {
-		panic("nama metrik tidak sah (harus nyx_<snake_case>): " + name)
+		panic("invalid metric name (must be nyx_<snake_case>): " + name)
 	}
 	if _, exists := declaredAuditorMetrics[name]; exists {
-		panic("metrik sudah dideklarasikan: " + name)
+		panic("metric already declared: " + name)
 	}
 	for _, label := range labels {
 		if !metricLabelPattern.MatchString(label) {
-			panic("nama label tidak sah pada " + name + ": " + label)
+			panic("invalid label name on " + name + ": " + label)
 		}
 	}
 	def := metricDef{name: name, kind: kind, help: help, labels: labels}
@@ -414,16 +414,16 @@ func (m *auditorMetrics) syncUptime() {
 	}
 }
 
-var errMetricsAddrNotLoopback = errors.New("alamat metrik harus loopback (127.0.0.1 / ::1)")
+var errMetricsAddrNotLoopback = errors.New("metrics address must be loopback (127.0.0.1 / ::1)")
 
 func startAuditorMetrics(ctx context.Context, addr string, metrics *auditorMetrics, logf func(string, ...any)) (net.Addr, error) {
 	if addr == "" || addr == "0" {
-		logf("metrik: dimatikan (alamat %q)", addr)
+		logf("metrics: disabled (address %q)", addr)
 		return nil, nil
 	}
 	host, _, err := net.SplitHostPort(addr)
 	if err != nil {
-		return nil, fmt.Errorf("alamat metrik %q tidak sah: %w", addr, err)
+		return nil, fmt.Errorf("metrics address %q invalid: %w", addr, err)
 	}
 	if !isLoopbackHost(host) {
 		return nil, fmt.Errorf("%w: %s", errMetricsAddrNotLoopback, addr)
@@ -431,7 +431,7 @@ func startAuditorMetrics(ctx context.Context, addr string, metrics *auditorMetri
 
 	listener, err := net.Listen("tcp", addr)
 	if err != nil {
-		return nil, fmt.Errorf("metrik tidak bisa listen di %s: %w", addr, err)
+		return nil, fmt.Errorf("metrics cannot listen on %s: %w", addr, err)
 	}
 
 	mux := http.NewServeMux()
@@ -457,7 +457,7 @@ func startAuditorMetrics(ctx context.Context, addr string, metrics *auditorMetri
 
 	go func() {
 		if err := server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			logf("metrik: exporter berhenti: %v", err)
+			logf("metrics: exporter stopped: %v", err)
 		}
 	}()
 	go func() {
@@ -467,7 +467,7 @@ func startAuditorMetrics(ctx context.Context, addr string, metrics *auditorMetri
 		_ = server.Shutdown(shutdownCtx)
 	}()
 
-	logf("metrik: http://%s/metrics (loopback)", listener.Addr().String())
+	logf("metrics: http://%s/metrics (loopback)", listener.Addr().String())
 	return listener.Addr(), nil
 }
 

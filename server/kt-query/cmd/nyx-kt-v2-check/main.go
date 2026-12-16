@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 package main
@@ -69,7 +69,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprint(os.Stderr, `nyx-kt-v2-check — verifier bukti log Key Transparency v2
+	fmt.Fprint(os.Stderr, `nyx-kt-v2-check — Key Transparency v2 log proof verifier
 
   config        -url URL [-expect-abi N]
   head          -url URL [-expect-size N] [-expect-root HEX]
@@ -101,15 +101,15 @@ func fetchJSON(url string, out any) error {
 		return fmt.Errorf("GET %s: status %d: %s", url, response.StatusCode, strings.TrimSpace(string(body)))
 	}
 	if err := json.NewDecoder(response.Body).Decode(out); err != nil {
-		return fmt.Errorf("urai JSON dari %s: %w", url, err)
+		return fmt.Errorf("parse JSON from %s: %w", url, err)
 	}
 	return nil
 }
 
 func runConfig(args []string) error {
 	flags := flag.NewFlagSet("config", flag.ContinueOnError)
-	url := flags.String("url", "http://127.0.0.1:18089", "basis URL layanan baca")
-	expectABI := flags.Int("expect-abi", 0, "gagal bila abiVersion berbeda dari nilai ini")
+	url := flags.String("url", "http://127.0.0.1:18089", "read service base URL")
+	expectABI := flags.Int("expect-abi", 0, "fail if abiVersion differs from this value")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -119,10 +119,10 @@ func runConfig(args []string) error {
 		return err
 	}
 	if *expectABI != 0 && payload.ABIVersion != *expectABI {
-		return fmt.Errorf("abiVersion=%d, ingin %d", payload.ABIVersion, *expectABI)
+		return fmt.Errorf("abiVersion=%d, want %d", payload.ABIVersion, *expectABI)
 	}
 	if payload.ValueFormat != "nyx-kt-value-v2" {
-		return fmt.Errorf("valueFormat=%q, ingin nyx-kt-value-v2", payload.ValueFormat)
+		return fmt.Errorf("valueFormat=%q, want nyx-kt-value-v2", payload.ValueFormat)
 	}
 	fmt.Printf("OK config mode=%d abiVersion=%d valueFormat=%s signatureKeyBytes=%d auditors=%d\n",
 		payload.Mode, payload.ABIVersion, payload.ValueFormat, len(payload.SignatureKey)/2, len(payload.AuditorKeys))
@@ -137,9 +137,9 @@ type headResponse struct {
 
 func runHead(args []string) error {
 	flags := flag.NewFlagSet("head", flag.ContinueOnError)
-	url := flags.String("url", "http://127.0.0.1:18089", "basis URL layanan baca")
-	expectSize := flags.Uint64("expect-size", 0, "gagal bila tree size berbeda")
-	expectRoot := flags.String("expect-root", "", "gagal bila root (hex) berbeda")
+	url := flags.String("url", "http://127.0.0.1:18089", "read service base URL")
+	expectSize := flags.Uint64("expect-size", 0, "fail if tree size differs")
+	expectRoot := flags.String("expect-root", "", "fail if root (hex) differs")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -149,10 +149,10 @@ func runHead(args []string) error {
 		return err
 	}
 	if *expectSize != 0 && head.TreeSize != *expectSize {
-		return fmt.Errorf("tree size=%d, ingin %d", head.TreeSize, *expectSize)
+		return fmt.Errorf("tree size=%d, want %d", head.TreeSize, *expectSize)
 	}
 	if *expectRoot != "" && !strings.EqualFold(head.Root, *expectRoot) {
-		return fmt.Errorf("root=%s, ingin %s", head.Root, *expectRoot)
+		return fmt.Errorf("root=%s, want %s", head.Root, *expectRoot)
 	}
 	fmt.Printf("OK head treeSize=%d root=%s timestamp=%d\n", head.TreeSize, head.Root, head.Timestamp)
 	return nil
@@ -163,12 +163,12 @@ func readFrames(body []byte) ([][]byte, error) {
 	offset := 0
 	for offset < len(body) {
 		if offset+4 > len(body) {
-			return nil, fmt.Errorf("frame terpotong di offset %d", offset)
+			return nil, fmt.Errorf("frame truncated at offset %d", offset)
 		}
 		length := int(binary.BigEndian.Uint32(body[offset : offset+4]))
 		offset += 4
 		if length < 0 || offset+length > len(body) {
-			return nil, fmt.Errorf("payload terpotong di offset %d (len=%d)", offset, length)
+			return nil, fmt.Errorf("payload truncated at offset %d (len=%d)", offset, length)
 		}
 		frames = append(frames, body[offset:offset+length])
 		offset += length
@@ -199,15 +199,15 @@ func loadAnchorStorage(path string, cfg *transparency.PublicConfig) (*anchorStor
 		return storage, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("baca anchor %s: %w", path, err)
+		return nil, fmt.Errorf("read anchor %s: %w", path, err)
 	}
 	var anchor anchorFile
 	if err := json.Unmarshal(raw, &anchor); err != nil {
-		return nil, fmt.Errorf("anchor %s bukan JSON yang sah: %w", path, err)
+		return nil, fmt.Errorf("anchor %s is not valid JSON: %w", path, err)
 	}
 	root, err := hex.DecodeString(anchor.Root)
 	if err != nil {
-		return nil, fmt.Errorf("root di anchor bukan hex: %w", err)
+		return nil, fmt.Errorf("root in the anchor is not hex: %w", err)
 	}
 	storage.head = &db.TransparencyTreeHead{TreeSize: anchor.TreeSize, Timestamp: anchor.Timestamp}
 	storage.root = root
@@ -253,7 +253,7 @@ type minimalConfig struct {
 func publicConfigFromFile(path string) (*transparency.PublicConfig, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("baca config %s: %w", path, err)
+		return nil, fmt.Errorf("read config %s: %w", path, err)
 	}
 	var parsed minimalConfig
 	if err := yaml.Unmarshal(raw, &parsed); err != nil {
@@ -261,21 +261,21 @@ func publicConfigFromFile(path string) (*transparency.PublicConfig, error) {
 	}
 	seed, err := hex.DecodeString(strings.TrimSpace(os.ExpandEnv(parsed.API.SigningKey)))
 	if err != nil {
-		return nil, fmt.Errorf("api.signing-key bukan hex: %w", err)
+		return nil, fmt.Errorf("api.signing-key is not hex: %w", err)
 	}
 	private, err := mldsa.NewPrivateKey(mldsa.MLDSA65(), seed)
 	if err != nil {
-		return nil, fmt.Errorf("api.signing-key tidak sah: %w", err)
+		return nil, fmt.Errorf("api.signing-key invalid: %w", err)
 	}
 	auditors := make(map[string]*mldsa.PublicKey, len(parsed.API.Auditors))
 	for name, value := range parsed.API.Auditors {
 		bytesValue, err := hex.DecodeString(strings.TrimSpace(os.ExpandEnv(value)))
 		if err != nil {
-			return nil, fmt.Errorf("auditor %s bukan hex: %w", name, err)
+			return nil, fmt.Errorf("auditor %s is not hex: %w", name, err)
 		}
 		key, err := mldsa.NewPublicKey(mldsa.MLDSA65(), bytesValue)
 		if err != nil {
-			return nil, fmt.Errorf("auditor %s tidak sah: %w", name, err)
+			return nil, fmt.Errorf("auditor %s invalid: %w", name, err)
 		}
 		auditors[name] = key
 	}
@@ -289,43 +289,43 @@ func publicConfigFromFile(path string) (*transparency.PublicConfig, error) {
 func publicConfigFromKey(hexKey string) (*transparency.PublicConfig, error) {
 	raw, err := hex.DecodeString(strings.TrimSpace(hexKey))
 	if err != nil {
-		return nil, fmt.Errorf("signature-key bukan hex: %w", err)
+		return nil, fmt.Errorf("signature-key is not hex: %w", err)
 	}
 	key, err := mldsa.NewPublicKey(mldsa.MLDSA65(), raw)
 	if err != nil {
-		return nil, fmt.Errorf("signature-key tidak sah: %w", err)
+		return nil, fmt.Errorf("signature-key invalid: %w", err)
 	}
 	return &transparency.PublicConfig{Mode: transparency.ContactMonitoring, SigKey: key}, nil
 }
 
 func runVerifySearch(args []string) error {
 	flags := flag.NewFlagSet("verify-search", flag.ContinueOnError)
-	url := flags.String("url", "http://127.0.0.1:18089", "basis URL layanan baca")
+	url := flags.String("url", "http://127.0.0.1:18089", "read service base URL")
 	hash := flags.String("hash", "", "base64url usernameHash (32 byte)")
-	key := flags.String("key", "", "base64url search key mentah")
-	expectValue := flags.String("expect-value", "", "hex nilai log yang diharapkan")
-	anchorPath := flags.String("anchor", "", "berkas anchor klien (dibaca lalu diperbarui)")
-	configPath := flags.String("config", "", "config kt-server (kunci publik log)")
-	signatureKey := flags.String("signature-key", "", "hex kunci publik ML-DSA-65 log")
-	consistentWith := flags.Uint64("consistent-with", 0, "uji konsistensi terhadap ukuran pohon ini (tanpa memakai anchor)")
+	key := flags.String("key", "", "raw base64url search key")
+	expectValue := flags.String("expect-value", "", "expected log value in hex")
+	anchorPath := flags.String("anchor", "", "client anchor file (read then updated)")
+	configPath := flags.String("config", "", "kt-server config (log public key)")
+	signatureKey := flags.String("signature-key", "", "log ML-DSA-65 public key in hex")
+	consistentWith := flags.Uint64("consistent-with", 0, "test consistency against this tree size (without using the anchor)")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 
 	if (*hash == "") == (*key == "") {
-		return errors.New("wajib salah satu: -hash atau -key")
+		return errors.New("exactly one is required: -hash or -key")
 	}
 	var cfg *transparency.PublicConfig
 	var err error
 	switch {
 	case *configPath != "" && *signatureKey != "":
-		return errors.New("-config dan -signature-key tidak boleh bersamaan")
+		return errors.New("-config and -signature-key must not be combined")
 	case *configPath != "":
 		cfg, err = publicConfigFromFile(*configPath)
 	case *signatureKey != "":
 		cfg, err = publicConfigFromKey(*signatureKey)
 	default:
-		return errors.New("wajib -config atau -signature-key (tanpa kunci, bukti tidak bisa dipercaya)")
+		return errors.New("-config or -signature-key is required (without a key, the proof cannot be trusted)")
 	}
 	if err != nil {
 		return err
@@ -367,7 +367,7 @@ func runVerifySearch(args []string) error {
 		return err
 	}
 	if len(frames) != 2 {
-		return fmt.Errorf("jumlah frame = %d, ingin 2", len(frames))
+		return fmt.Errorf("frame count = %d, want 2", len(frames))
 	}
 
 	fullTreeHead := &tpb.FullTreeHead{}
@@ -379,7 +379,7 @@ func runVerifySearch(args []string) error {
 		return fmt.Errorf("urai CondensedTreeSearchResponse: %w", err)
 	}
 	if condensed.Value == nil || condensed.Search == nil {
-		return errors.New("respons tidak memuat bukti search/nilai")
+		return errors.New("response does not contain a search proof/value")
 	}
 
 	searchResponse := &tpb.TreeSearchResponse{
@@ -394,17 +394,17 @@ func runVerifySearch(args []string) error {
 	}
 
 	if err := transparency.VerifySearch(storage, searchRequest, searchResponse); err != nil {
-		return fmt.Errorf("verifikasi search GAGAL: %w", err)
+		return fmt.Errorf("search verification FAILED: %w", err)
 	}
 
 	value := condensed.Value.GetValue()
 	if *expectValue != "" {
 		want, err := hex.DecodeString(strings.TrimSpace(*expectValue))
 		if err != nil {
-			return fmt.Errorf("-expect-value bukan hex: %w", err)
+			return fmt.Errorf("-expect-value is not hex: %w", err)
 		}
 		if !bytes.Equal(value, want) {
-			return fmt.Errorf("nilai tidak cocok: dapat %s… (%d byte)", hex.EncodeToString(value[:min(8, len(value))]), len(value))
+			return fmt.Errorf("value mismatch: got %s… (%d bytes)", hex.EncodeToString(value[:min(8, len(value))]), len(value))
 		}
 	}
 	fmt.Printf("OK verify-search treeSize=%d valueBytes=%d anchor=%s\n",
@@ -414,7 +414,7 @@ func runVerifySearch(args []string) error {
 
 func describeAnchor(storage *anchorStorage) string {
 	if storage.head == nil {
-		return "baru"
+		return "new"
 	}
 	return fmt.Sprintf("%d/%s", storage.head.TreeSize, hex.EncodeToString(storage.root)[:min(16, len(hex.EncodeToString(storage.root)))])
 }
@@ -423,16 +423,16 @@ func resolveSearchKey(hash, key string) ([]byte, error) {
 	if key != "" {
 		decoded, err := decodeBase64URL(key)
 		if err != nil {
-			return nil, fmt.Errorf("-key bukan base64url: %w", err)
+			return nil, fmt.Errorf("-key is not base64url: %w", err)
 		}
 		return decoded, nil
 	}
 	decoded, err := decodeBase64URL(hash)
 	if err != nil {
-		return nil, fmt.Errorf("-hash bukan base64url: %w", err)
+		return nil, fmt.Errorf("-hash is not base64url: %w", err)
 	}
 	if len(decoded) != 32 {
-		return nil, fmt.Errorf("-hash harus 32 byte, dapat %d", len(decoded))
+		return nil, fmt.Errorf("-hash must be 32 bytes, got %d", len(decoded))
 	}
 	return append([]byte{0x75}, decoded...), nil
 }
@@ -444,7 +444,7 @@ func decodeBase64URL(value string) ([]byte, error) {
 		return nil, err
 	}
 	if len(decoded) == 0 {
-		return nil, errors.New("kosong")
+		return nil, errors.New("empty")
 	}
 	return decoded, nil
 }
@@ -459,7 +459,7 @@ func dialAuditor(addr string) (*grpc.ClientConn, error) {
 
 func runTreeSize(args []string) error {
 	flags := flag.NewFlagSet("tree-size", flag.ContinueOnError)
-	addr := flags.String("addr", "127.0.0.1:18087", "alamat gRPC auditor")
+	addr := flags.String("addr", "127.0.0.1:18087", "auditor gRPC address")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -480,9 +480,9 @@ func runTreeSize(args []string) error {
 
 func runAudit(args []string) error {
 	flags := flag.NewFlagSet("audit", flag.ContinueOnError)
-	addr := flags.String("addr", "127.0.0.1:18087", "alamat gRPC auditor")
-	start := flags.Uint64("start", 0, "posisi awal")
-	limit := flags.Uint64("limit", 100, "jumlah update")
+	addr := flags.String("addr", "127.0.0.1:18087", "auditor gRPC address")
+	start := flags.Uint64("start", 0, "initial position")
+	limit := flags.Uint64("limit", 100, "update count")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}

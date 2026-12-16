@@ -111,9 +111,9 @@
   "tier": {
     "badge": "11 / TINGKAT KEPERCAYAAN",
     "title": "Anti-spam tanpa nomor telepon.",
-    "p1": "Akun baru mulai di <strong>Sandbox Mode</strong> dengan batas laju ketat. Untuk menjadi <strong>VIP</strong>, buktikan Anda manusia — dengan biometrik <strong>WebAuthn</strong> atau puzzle <strong>Proof-of-Work BLAKE2b</strong> di sisi klien.",
+    "p1": "Akun baru mulai di <strong>Sandbox Mode</strong> dengan batas laju ketat. Untuk menjadi <strong>Terverifikasi</strong>, buktikan Anda manusia — dengan biometrik <strong>WebAuthn</strong> atau puzzle <strong>Proof-of-Work BLAKE2b</strong> di sisi klien.",
     "visual_sandbox": "Sandbox",
-    "visual_vip": "VIP",
+    "visual_vip": "Terverifikasi",
     "visual_webauthn": "WebAuthn · Biometrik",
     "visual_pow": "BLAKE2b · Proof-of-Work"
   },

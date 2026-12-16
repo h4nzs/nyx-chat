@@ -1,13 +1,16 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { useMessageStore } from '../message';
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
 
-const convId = 'conv1';
-let conversationParticipants: Array<Record<string, unknown>> = [{ userId: 'u1', id: 'u1' }];
-let restPayload: Record<string, unknown> | null = null;
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { useMessageStore } from '../message'
+
+const convId = 'conv1'
+let conversationParticipants: Array<Record<string, unknown>> = [{ userId: 'u1', id: 'u1' }]
+let restPayload: Record<string, unknown> | null = null
 const conversationFetchMock = vi.fn((_id: string, _path: string, init: { body: string }) => {
-  restPayload = JSON.parse(init.body) as Record<string, unknown>;
-  return new Promise(() => {});
-});
+  restPayload = JSON.parse(init.body) as Record<string, unknown>
+  return new Promise(() => {})
+})
 
 vi.mock('@utils/crypto', () => ({
   encryptMessage: vi.fn().mockResolvedValue({ ciphertext: 'ct', mk: undefined }),
@@ -17,63 +20,67 @@ vi.mock('@utils/crypto', () => ({
   deriveSessionKeyAsRecipient: vi.fn().mockResolvedValue(undefined),
   storeRatchetStateSecurely: vi.fn().mockResolvedValue(undefined),
   retrieveRatchetStateSecurely: vi.fn().mockResolvedValue(undefined),
-  PreKeyBundle: class {},
-}));
+  PreKeyBundle: class {}
+}))
 
 vi.mock('@lib/sodiumInitializer', () => ({
   getSodium: vi.fn().mockResolvedValue({
     from_base64: () => new Uint8Array(8),
     to_base64: () => 'x',
-    base64_variants: { URLSAFE_NO_PADDING: 0, ORIGINAL: 1, URLSAFE: 2 },
-  }),
-}));
+    base64_variants: { URLSAFE_NO_PADDING: 0, ORIGINAL: 1, URLSAFE: 2 }
+  })
+}))
 
 vi.mock('@lib/crypto-worker-proxy', () => ({
   worker_crypto_box_seal: vi.fn().mockResolvedValue(new Uint8Array(8)),
-  worker_crypto_secretbox_xchacha20poly1305_open_easy: vi.fn().mockResolvedValue(new Uint8Array(8)),
-}));
+  worker_crypto_secretbox_xchacha20poly1305_open_easy: vi.fn().mockResolvedValue(new Uint8Array(8))
+}))
 
 vi.mock('@lib/pqBoxSeal', () => ({
-  sealForDevice: vi.fn().mockResolvedValue(new Uint8Array(8)),
-}));
+  sealForDevice: vi.fn().mockResolvedValue(new Uint8Array(8))
+}))
 
 vi.mock('../profile', () => ({
-  useProfileStore: { getState: () => ({ decryptAndCache: vi.fn().mockResolvedValue(null), profiles: {} }) },
-}));
+  useProfileStore: {
+    getState: () => ({ decryptAndCache: vi.fn().mockResolvedValue(null), profiles: {} })
+  }
+}))
 
 vi.mock('../conversation', () => ({
   useConversationStore: {
     getState: () => ({
       conversations: [{ id: convId, participants: conversationParticipants, isGroup: false }],
       updateConversationLastMessage: vi.fn(),
-      markKeyRotationNeeded: vi.fn(),
-    }),
-  },
-}));
+      markKeyRotationNeeded: vi.fn()
+    })
+  }
+}))
 
 vi.mock('../auth', () => ({
-  useAuthStore: { getState: () => ({ user: { id: 'u1', encryptedProfile: undefined }, hasRestoredKeys: true }) },
-}));
+  useAuthStore: {
+    getState: () => ({ user: { id: 'u1', encryptedProfile: undefined }, hasRestoredKeys: true })
+  }
+}))
 
 vi.mock('../dynamicIsland', () => ({
   default: { getState: () => ({}) },
-  UploadActivity: class {},
-}));
+  UploadActivity: class {}
+}))
 
 vi.mock('../connection', () => ({
-  useConnectionStore: { getState: () => ({}) },
-}));
+  useConnectionStore: { getState: () => ({}) }
+}))
 
 vi.mock('../keychain', () => ({
-  useKeychainStore: { getState: () => ({}) },
-}));
+  useKeychainStore: { getState: () => ({}) }
+}))
 
 vi.mock('@lib/keychainDb', () => ({
   getProfileKey: vi.fn().mockResolvedValue(undefined),
   storeMessageKeySecurely: vi.fn().mockResolvedValue(undefined),
   getGroupSenderState: vi.fn().mockResolvedValue(null),
-  saveGroupSenderState: vi.fn().mockResolvedValue(undefined),
-}));
+  saveGroupSenderState: vi.fn().mockResolvedValue(undefined)
+}))
 
 vi.mock('@lib/transportClient', () => ({
   transportClient: {
@@ -81,74 +88,78 @@ vi.mock('@lib/transportClient', () => ({
     timeout: vi.fn(() => ({ emit: vi.fn() })),
     emitSessionKeyRequest: vi.fn(),
     emitGroupKeyDistribution: vi.fn().mockResolvedValue(undefined),
-    sendEvent: vi.fn(),
-  },
-}));
+    sendEvent: vi.fn()
+  }
+}))
 
-vi.mock('react-hot-toast', () => ({ default: { error: vi.fn(), success: vi.fn() } }));
-vi.mock('../../i18n', () => ({ default: { t: (k: string, d: string) => d } }));
+vi.mock('react-hot-toast', () => ({ default: { error: vi.fn(), success: vi.fn() } }))
+vi.mock('../../i18n', () => ({ default: { t: (k: string, d: string) => d } }))
 vi.mock('@lib/messagePipeline', () => ({
   decryptMessageObject: vi.fn(),
   evaluateControlMessage: vi.fn(),
-  createRepliedToForStoryReply: vi.fn(),
-}));
+  createRepliedToForStoryReply: vi.fn()
+}))
 vi.mock('@lib/offlineQueueDb', () => ({
   addToQueue: vi.fn(),
   getQueueItems: vi.fn().mockResolvedValue([]),
   removeFromQueue: vi.fn(),
-  updateQueueAttempt: vi.fn().mockResolvedValue(undefined),
-}));
+  updateQueueAttempt: vi.fn().mockResolvedValue(undefined)
+}))
 vi.mock('@lib/api', () => ({
   api: vi.fn(),
   authFetch: vi.fn(),
-  ApiError: class ApiError extends Error {},
-}));
+  ApiError: class ApiError extends Error {}
+}))
 vi.mock('@lib/conversationAuth', () => ({
-  conversationFetch: (...args: unknown[]) => conversationFetchMock(...(args as [string, string, { body: string }])),
-  fetchConversationMetadata: vi.fn(),
-}));
-vi.mock('@lib/shadowVaultDb', () => ({ shadowVault: { upsertMessages: vi.fn() }, saveStoryKey: vi.fn() }));
+  conversationFetch: (...args: unknown[]) =>
+    conversationFetchMock(...(args as [string, string, { body: string }])),
+  fetchConversationMetadata: vi.fn()
+}))
+vi.mock('@lib/shadowVaultDb', () => ({
+  shadowVault: { upsertMessages: vi.fn() },
+  saveStoryKey: vi.fn()
+}))
 
 describe('Optimistic send terminal-state guarantee (H1)', () => {
   beforeEach(() => {
-    vi.useFakeTimers();
-    conversationParticipants = [{ userId: 'u1', id: 'u1' }];
-    restPayload = null;
-    conversationFetchMock.mockClear();
-    useMessageStore.setState({ messages: { [convId]: [] } } as any);
-  });
+    vi.useFakeTimers()
+    conversationParticipants = [{ userId: 'u1', id: 'u1' }]
+    restPayload = null
+    conversationFetchMock.mockClear()
+    useMessageStore.setState({ messages: { [convId]: [] } } as any)
+  })
 
   afterEach(() => {
-    vi.useRealTimers();
-  });
+    vi.useRealTimers()
+  })
 
-  it('bubble optimistik berubah ke FAILED bila callback emit tidak pernah fire', async () => {
-    await useMessageStore.getState().sendMessage(convId, { content: 'hello' });
+  it('optimistic bubble turns FAILED when the emit callback never fires', async () => {
+    await useMessageStore.getState().sendMessage(convId, { content: 'hello' })
 
-    const msgs = useMessageStore.getState().messages[convId] || [];
-    const opt = msgs.find((m) => m.optimistic);
-    expect(opt).toBeTruthy();
-    expect(opt!.status).toBe('SENDING');
+    const msgs = useMessageStore.getState().messages[convId] || []
+    const opt = msgs.find((m) => m.optimistic)
+    expect(opt).toBeTruthy()
+    expect(opt!.status).toBe('SENDING')
 
-    await vi.advanceTimersByTimeAsync(21000);
+    await vi.advanceTimersByTimeAsync(21000)
 
-    const after = (useMessageStore.getState().messages[convId] || []).find(
-      (m) => m.id === opt!.id
-    );
-    expect(after).toBeTruthy();
-    expect(after!.status).toBe('FAILED');
-    expect((after as any).error).toBe(true);
-  });
+    const after = (useMessageStore.getState().messages[convId] || []).find((m) => m.id === opt!.id)
+    expect(after).toBeTruthy()
+    expect(after!.status).toBe('FAILED')
+    expect((after as any).error).toBe(true)
+  })
 
-  it('push payload disegel ke perangkat yang hanya punya pqPublicKey', async () => {
+  it('push payload is sealed to a device that only has pqPublicKey', async () => {
     conversationParticipants = [
-      { id: 'u2', userId: 'u2', devices: [{ id: 'd2', pqPublicKey: 'pq-b64' }] },
-    ];
-    await useMessageStore.getState().sendMessage(convId, { content: 'hello' });
+      { id: 'u2', userId: 'u2', devices: [{ id: 'd2', pqPublicKey: 'pq-b64' }] }
+    ]
+    await useMessageStore.getState().sendMessage(convId, { content: 'hello' })
 
-    expect(conversationFetchMock).toHaveBeenCalledTimes(1);
-    expect((restPayload as { pushPayloads?: Record<string, string> } | null)?.pushPayloads).toEqual({
-      d2: 'x',
-    });
-  });
-});
+    expect(conversationFetchMock).toHaveBeenCalledTimes(1)
+    expect((restPayload as { pushPayloads?: Record<string, string> } | null)?.pushPayloads).toEqual(
+      {
+        d2: 'x'
+      }
+    )
+  })
+})

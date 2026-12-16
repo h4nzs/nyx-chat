@@ -14,7 +14,7 @@
   "identity": {
     "anonymous_id": "ANONYMOUS ID",
     "verified": "Verified",
-    "sandboxed": "Sandboxed (Upgrade)",
+    "sandboxed": "Sandboxed",
     "display_name": "Display Name",
     "bio": "Bio-Data",
     "save_btn": "Save Identity",
@@ -32,7 +32,7 @@
   },
   "privacy": {
     "read_receipts": "Read Receipts",
-    "biometric_active": "Vault Active (VIP)",
+    "biometric_active": "Vault Active (Verified)",
     "biometric_enable": "Enable Biometrics",
     "panic_password": "Panic Password",
     "panic_desc": "If forced to unlock your device, entering this password will silently obliterate all local data.",
@@ -72,13 +72,13 @@
     "delete_desc": "PERMANENTLY erase all data from servers. This action is irreversible."
   },
   "modals": {
-    "upgrade_title": "Upgrade to VIP",
+    "upgrade_title": "Become Verified",
     "delete_confirm_title": "Confirm Deletion",
     "final_warning": "FINAL WARNING",
     "confirm_password": "Confirm Password",
     "abort": "Abort",
     "execute_delete": "Execute Delete",
-    "sandbox_mode": "You are currently in <1>Sandbox Mode</1>. Upgrade to remove messaging limits and unlock group creation.",
+    "sandbox_mode": "You are currently in <1>Sandbox Mode</1>. Verify your account for free to lift the daily chat limit, uploads and backups.",
     "instant_biometric": "Instant Biometric",
     "biometric_desc": "Use Fingerprint or FaceID. Takes 1 second.",
     "pow_mining": "Proof of Work Mining",
@@ -131,7 +131,7 @@
     "mining_connecting": "Connecting to mining pool...",
     "mining_processing": "Mining cryptographic puzzle... (CPU Intensive)",
     "mining_verifying": "Verifying proof...",
-    "mining_success": "Proof Accepted! Account upgraded to VIP.",
+    "mining_success": "Proof accepted! Account verified.",
     "mining_failed": "Mining failed: {{error}}",
     "export_success": "Vault exported successfully! Keep this file safe.",
     "export_failed": "Failed to export vault.",

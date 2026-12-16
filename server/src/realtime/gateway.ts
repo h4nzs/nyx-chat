@@ -1,20 +1,23 @@
-import { Server, type Socket } from 'socket.io';
-import type { Server as HttpServer } from 'http';
-import { redisClient } from '../lib/redis.js';
-import { prisma } from '../lib/prisma.js';
-import { verifyAuth } from '../middleware/auth.js';
-import { evaluateTokenGate, type TokenGateDb } from '../utils/authGate.js';
-import { isAllowedOrigin as isOriginAllowed } from '../utils/allowedOrigin.js';
-import { env } from '../config.js';
-import { identityTag } from '../utils/redisIdentity.js';
-import { TransportOpCode } from '@nyx/shared';
-import type { AuthPayload } from '../types/auth.js';
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { Server, type Socket } from 'socket.io'
+import type { Server as HttpServer } from 'http'
+import { redisClient } from '../lib/redis.js'
+import { prisma } from '../lib/prisma.js'
+import { verifyAuth } from '../middleware/auth.js'
+import { evaluateTokenGate, type TokenGateDb } from '../utils/authGate.js'
+import { isAllowedOrigin as isOriginAllowed } from '../utils/allowedOrigin.js'
+import { env } from '../config.js'
+import { identityTag } from '../utils/redisIdentity.js'
+import { TransportOpCode } from '@nyx/shared'
+import type { AuthPayload } from '../types/auth.js'
 import {
   negotiateWssCapabilities,
   parseAnnouncedCapabilities,
-  recordWssCapabilities,
-} from '../utils/transportCapability.js';
-import { measureWssIngress } from '../utils/transportLatency.js';
+  recordWssCapabilities
+} from '../utils/transportCapability.js'
+import { measureWssIngress } from '../utils/transportLatency.js'
 import {
   sendToUser,
   sendToDevice,
@@ -22,31 +25,31 @@ import {
   sendJsonToUser,
   checkRateLimit,
   isActiveDeviceAllowed,
-  pubClient,
-} from '../network/redisBridge.js';
+  pubClient
+} from '../network/redisBridge.js'
 import {
   handleKeySync,
   handleWebRtcRelay,
-  type RealtimeContext,
-} from '../network/realtimeHandlers.js';
+  type RealtimeContext
+} from '../network/realtimeHandlers.js'
 
 function parseAtCookie(cookieHeader?: string): string | null {
-  if (!cookieHeader) return null;
+  if (!cookieHeader) return null
   for (const part of cookieHeader.split(';')) {
-    const seg = part.trim();
-    if (!seg) continue;
-    const eq = seg.indexOf('=');
-    if (eq === -1) continue;
-    const name = seg.slice(0, eq);
+    const seg = part.trim()
+    if (!seg) continue
+    const eq = seg.indexOf('=')
+    if (eq === -1) continue
+    const name = seg.slice(0, eq)
     if (name === 'at') {
       try {
-        return decodeURIComponent(seg.slice(eq + 1));
+        return decodeURIComponent(seg.slice(eq + 1))
       } catch {
-        return seg.slice(eq + 1);
+        return seg.slice(eq + 1)
       }
     }
   }
-  return null;
+  return null
 }
 
 const wsCtx: RealtimeContext = {
@@ -58,72 +61,84 @@ const wsCtx: RealtimeContext = {
   isActiveDeviceAllowed,
   prisma,
   redisClient,
-  pubClient,
-};
-
-// A Set per `${userId}:${deviceId}` so a new socket never evicts an existing one (multi-tab).
-export type SocketRegistry = Map<string, Set<Socket>>;
-
-export function registerSocketInRegistry(registry: SocketRegistry, key: string, socket: Socket): void {
-  let set = registry.get(key);
-  if (!set) {
-    set = new Set<Socket>();
-    registry.set(key, set);
-  }
-  set.add(socket);
+  pubClient
 }
 
-export function collectTargets(registry: SocketRegistry, userId: string, deviceId?: string | null): Socket[] {
+// A Set per `${userId}:${deviceId}` so a new socket never evicts an existing one (multi-tab).
+export type SocketRegistry = Map<string, Set<Socket>>
+
+export function registerSocketInRegistry(
+  registry: SocketRegistry,
+  key: string,
+  socket: Socket
+): void {
+  let set = registry.get(key)
+  if (!set) {
+    set = new Set<Socket>()
+    registry.set(key, set)
+  }
+  set.add(socket)
+}
+
+export function collectTargets(
+  registry: SocketRegistry,
+  userId: string,
+  deviceId?: string | null
+): Socket[] {
   if (deviceId) {
-    const set = registry.get(`${userId}:${deviceId}`);
-    return set ? [...set] : [];
+    const set = registry.get(`${userId}:${deviceId}`)
+    return set ? [...set] : []
   }
-  const prefix = `${userId}:`;
-  const out: Socket[] = [];
+  const prefix = `${userId}:`
+  const out: Socket[] = []
   for (const [k, set] of registry) {
-    if (k.startsWith(prefix)) out.push(...set);
+    if (k.startsWith(prefix)) out.push(...set)
   }
-  return out;
+  return out
 }
 
 export function downstreamRecipients(userId: string, userIds?: string[]): string[] {
-  const source = Array.isArray(userIds) && userIds.length > 0 ? userIds : [userId];
-  return [...new Set(source.filter((id): id is string => typeof id === 'string' && id.length > 0))];
+  const source = Array.isArray(userIds) && userIds.length > 0 ? userIds : [userId]
+  return [...new Set(source.filter((id): id is string => typeof id === 'string' && id.length > 0))]
 }
 
 export function collectTargetsForUsers(
   registry: SocketRegistry,
   userIds: string[],
-  deviceId?: string | null,
+  deviceId?: string | null
 ): Socket[] {
   if (deviceId) {
-    const out: Socket[] = [];
+    const out: Socket[] = []
     for (const userId of userIds) {
-      const set = registry.get(`${userId}:${deviceId}`);
-      if (set) out.push(...set);
+      const set = registry.get(`${userId}:${deviceId}`)
+      if (set) out.push(...set)
     }
-    return out;
+    return out
   }
 
-  const wanted = new Set(userIds.filter((id) => typeof id === 'string' && id.length > 0));
-  if (wanted.size === 0) return [];
-  const out: Socket[] = [];
+  const wanted = new Set(userIds.filter((id) => typeof id === 'string' && id.length > 0))
+  if (wanted.size === 0) return []
+  const out: Socket[] = []
   for (const [key, set] of registry) {
-    const sep = key.indexOf(':');
-    if (sep > 0 && wanted.has(key.slice(0, sep))) out.push(...set);
+    const sep = key.indexOf(':')
+    if (sep > 0 && wanted.has(key.slice(0, sep))) out.push(...set)
   }
-  return out;
+  return out
 }
 
-export function removeSocketFromRegistry(registry: SocketRegistry, key: string, socket: Socket): void {
-  const set = registry.get(key);
-  if (!set) return;
-  set.delete(socket);
-  if (set.size === 0) registry.delete(key);
+export function removeSocketFromRegistry(
+  registry: SocketRegistry,
+  key: string,
+  socket: Socket
+): void {
+  const set = registry.get(key)
+  if (!set) return
+  set.delete(socket)
+  if (set.size === 0) registry.delete(key)
 }
 
-let ioRef: Server | null = null;
-let downstreamSubRef: typeof redisClient | null = null;
+let ioRef: Server | null = null
+let downstreamSubRef: typeof redisClient | null = null
 
 export const WSS_KEYS_SYNC_EVENTS = [
   'session:request_key',
@@ -141,25 +156,23 @@ export const WSS_KEYS_SYNC_EVENTS = [
   'burner:join',
   'burner:send',
   'burner:reply',
-  'burner:destroy',
-] as const;
+  'burner:destroy'
+] as const
 
-export const WSS_FIXED_EVENTS = [
-  'webrtc:secure_signal',
-] as const;
+export const WSS_FIXED_EVENTS = ['webrtc:secure_signal'] as const
 
-export type WssInboundKind = 'webrtc' | 'keysync';
+export type WssInboundKind = 'webrtc' | 'keysync'
 
 export interface WssInboundEntry {
-  event: string;
-  kind: WssInboundKind;
+  event: string
+  kind: WssInboundKind
 }
 
 export function wssInboundTable(): WssInboundEntry[] {
   return [
     { event: 'webrtc:secure_signal', kind: 'webrtc' },
-    ...WSS_KEYS_SYNC_EVENTS.map((event): WssInboundEntry => ({ event, kind: 'keysync' })),
-  ];
+    ...WSS_KEYS_SYNC_EVENTS.map((event): WssInboundEntry => ({ event, kind: 'keysync' }))
+  ]
 }
 
 export function wssDownstreamRoute(
@@ -168,52 +181,51 @@ export function wssDownstreamRoute(
 ): { event: string; payload: unknown } {
   switch (opCode) {
     case TransportOpCode.CHAT_MESSAGE:
-      return { event: 'message:new', payload: json };
+      return { event: 'message:new', payload: json }
     case TransportOpCode.KICK:
-      return { event: 'force_logout', payload: json };
+      return { event: 'force_logout', payload: json }
     case TransportOpCode.ACK:
-      return { event: 'message:ack_delivered', payload: json };
+      return { event: 'message:ack_delivered', payload: json }
     case TransportOpCode.WEBRTC_SIGNAL:
     case TransportOpCode.WEBRTC_ICE:
-      return { event: 'webrtc:secure_signal', payload: json };
+      return { event: 'webrtc:secure_signal', payload: json }
     default:
       return {
         event: typeof json.event === 'string' && json.event.length > 0 ? json.event : 'message:new',
-        payload: json.data,
-      };
+        payload: json.data
+      }
   }
 }
 
-export function makeGuardedOn (
+export function makeGuardedOn(
   socket: Pick<Socket, 'on' | 'disconnect'>,
   onError: (event: string, err: unknown, maybeCb: unknown) => void
 ): (event: string, handler: (...args: unknown[]) => Promise<void>) => void {
   return (event, handler) => {
     socket.on(event, (...args: unknown[]) => {
-      const maybeCb = args[args.length - 1];
+      const maybeCb = args[args.length - 1]
       void (async () => {
-        await measureWssIngress(() => handler(...args));
+        await measureWssIngress(() => handler(...args))
       })().catch((err) => {
-        onError(event, err, maybeCb);
-      });
-    });
-  };
+        onError(event, err, maybeCb)
+      })
+    })
+  }
 }
 
-export function createHandlerFailureReporter (
+export function createHandlerFailureReporter(
   socket: Pick<Socket, 'disconnect'>,
   userId: string
 ): (event: string, err: unknown, maybeCb: unknown) => void {
   return (event, err, maybeCb) => {
-    console.error(`[WS-Gateway] Handler ${event} gagal untuk user ${identityTag(userId)}:`, err);
+    console.error(`[WS-Gateway] Handler ${event} failed for user ${identityTag(userId)}:`, err)
     if (typeof maybeCb === 'function') {
       try {
-        (maybeCb as (payload: unknown) => void)({ ok: false, error: 'INTERNAL_ERROR' });
-      } catch {
-      }
+        ;(maybeCb as (payload: unknown) => void)({ ok: false, error: 'INTERNAL_ERROR' })
+      } catch {}
     }
-    socket.disconnect(true);
-  };
+    socket.disconnect(true)
+  }
 }
 
 export function attachWssGateway(httpServer: HttpServer): void {
@@ -221,149 +233,161 @@ export function attachWssGateway(httpServer: HttpServer): void {
     path: '/socket.io',
     cors: {
       origin: (origin, callback) => {
-        if (isOriginAllowed(origin || '', { corsOrigin: env.corsOrigin, isProd: env.nodeEnv === 'production' })) callback(null, true);
+        if (
+          isOriginAllowed(origin || '', {
+            corsOrigin: env.corsOrigin,
+            isProd: env.nodeEnv === 'production'
+          })
+        )
+          callback(null, true)
         else {
-          console.warn(`[WS-Gateway] Blocked by CORS: ${origin}`);
-          callback(null, false);
+          console.warn(`[WS-Gateway] Blocked by CORS: ${origin}`)
+          callback(null, false)
         }
       },
-      credentials: true,
+      credentials: true
     },
-    transports: ['websocket', 'polling'],
-  });
+    transports: ['websocket', 'polling']
+  })
 
-  const sockets: SocketRegistry = new Map();
-  ioRef = io;
+  const sockets: SocketRegistry = new Map()
+  ioRef = io
 
   io.use((socket, next) => {
-    const cookieHeader = socket.handshake.headers.cookie;
+    const cookieHeader = socket.handshake.headers.cookie
     const token =
       parseAtCookie(cookieHeader) ||
-      (typeof socket.handshake.auth?.token === 'string' ? socket.handshake.auth.token : undefined);
-    const payload = verifyAuth(token);
+      (typeof socket.handshake.auth?.token === 'string' ? socket.handshake.auth.token : undefined)
+    const payload = verifyAuth(token)
     if (!payload) {
-      socket.disconnect(true);
-      return next(new Error('unauthorized'));
+      socket.disconnect(true)
+      return next(new Error('unauthorized'))
     }
 
     void evaluateTokenGate(payload, { redis: redisClient, db: prisma as unknown as TokenGateDb })
       .then((gate) => {
         if (!gate.ok) {
-          console.warn(`[WS-Gateway] Koneksi ditolak: ${gate.error}`);
-          socket.disconnect(true);
-          return next(new Error('unauthorized'));
+          console.warn(`[WS-Gateway] Connection rejected: ${gate.error}`)
+          socket.disconnect(true)
+          return next(new Error('unauthorized'))
         }
-        socket.data.user = payload;
+        socket.data.user = payload
         socket.data.announcedCapabilities = parseAnnouncedCapabilities(
           socket.handshake.auth?.capabilities
-        );
-        next();
+        )
+        next()
       })
       .catch((err) => {
-        console.error('[WS-Gateway] Gagal memeriksa status token:', err);
-        socket.disconnect(true);
-        next(new Error('unauthorized'));
-      });
-  });
+        console.error('[WS-Gateway] Failed to check token status:', err)
+        socket.disconnect(true)
+        next(new Error('unauthorized'))
+      })
+  })
 
   io.on('connection', (socket: Socket) => {
-    const user = socket.data.user as AuthPayload;
-    const userId = user.id;
-    const deviceId = user.deviceId || socket.id;
-    const key = `${userId}:${deviceId}`;
-    registerSocketInRegistry(sockets, key, socket);
+    const user = socket.data.user as AuthPayload
+    const userId = user.id
+    const deviceId = user.deviceId || socket.id
+    const key = `${userId}:${deviceId}`
+    registerSocketInRegistry(sockets, key, socket)
 
     // Must match the WT sidecar: SERVER_CAPABILITIES in @nyx/shared is the single source.
-    const announced = socket.data.announcedCapabilities ?? [];
+    const announced = socket.data.announcedCapabilities ?? []
     if (announced.length > 0) {
-      const agreed = negotiateWssCapabilities(announced);
-      socket.emit('capabilities', agreed);
-      recordWssCapabilities(agreed);
+      const agreed = negotiateWssCapabilities(announced)
+      socket.emit('capabilities', agreed)
+      recordWssCapabilities(agreed)
     }
 
     socket.on('disconnect', () => {
-      removeSocketFromRegistry(sockets, key, socket);
-    });
+      removeSocketFromRegistry(sockets, key, socket)
+    })
 
-    const guardedOn = makeGuardedOn(socket, createHandlerFailureReporter(socket, userId));
+    const guardedOn = makeGuardedOn(socket, createHandlerFailureReporter(socket, userId))
     const webRtcHandler = async (payload: unknown) => {
-      if (!await isActiveDeviceAllowed(userId, deviceId)) return;
+      if (!(await isActiveDeviceAllowed(userId, deviceId))) return
       await handleWebRtcRelay(
         wsCtx,
         userId,
         deviceId,
         (payload ?? {}) as { to?: string; type?: string; payload?: string },
         TransportOpCode.WEBRTC_SIGNAL
-      );
-    };
+      )
+    }
 
-    const keySyncHandler =
-      (event: string) =>
-      async (data: unknown, msgId?: unknown) => {
-        if (!await isActiveDeviceAllowed(userId, deviceId)) return;
-        await handleKeySync(wsCtx, userId, deviceId, { event, msgId: typeof msgId === 'string' ? msgId : '', data });
-      };
+    const keySyncHandler = (event: string) => async (data: unknown, msgId?: unknown) => {
+      if (!(await isActiveDeviceAllowed(userId, deviceId))) return
+      await handleKeySync(wsCtx, userId, deviceId, {
+        event,
+        msgId: typeof msgId === 'string' ? msgId : '',
+        data
+      })
+    }
     for (const entry of wssInboundTable()) {
       switch (entry.kind) {
         case 'webrtc':
-          guardedOn(entry.event, webRtcHandler);
-          break;
+          guardedOn(entry.event, webRtcHandler)
+          break
         case 'keysync':
-          guardedOn(entry.event, keySyncHandler(entry.event));
-          break;
+          guardedOn(entry.event, keySyncHandler(entry.event))
+          break
       }
     }
-  });
+  })
 
-  const downstreamSub = redisClient.duplicate();
-  downstreamSubRef = downstreamSub;
+  const downstreamSub = redisClient.duplicate()
+  downstreamSubRef = downstreamSub
   downstreamSub.on('error', (err) => {
-    console.error('❌ WSS downstream Redis error:', err instanceof Error ? err.message : err);
-  });
+    console.error('❌ WSS downstream Redis error:', err instanceof Error ? err.message : err)
+  })
   downstreamSub
     .connect()
-    .then(() => downstreamSub.subscribe('nyx:downstream', (message: string) => {
-      try {
-        const env = JSON.parse(message) as {
-          user_id: string;
-          user_ids?: string[];
-          device_id?: string | null;
-          op_code: number;
-          payload: string;
-        };
-        const { user_id, user_ids, device_id, op_code, payload } = env;
-        const json = JSON.parse(Buffer.from(payload, 'base64').toString('utf-8')) as Record<string, unknown>;
+    .then(() =>
+      downstreamSub.subscribe('nyx:downstream', (message: string) => {
+        try {
+          const env = JSON.parse(message) as {
+            user_id: string
+            user_ids?: string[]
+            device_id?: string | null
+            op_code: number
+            payload: string
+          }
+          const { user_id, user_ids, device_id, op_code, payload } = env
+          const json = JSON.parse(Buffer.from(payload, 'base64').toString('utf-8')) as Record<
+            string,
+            unknown
+          >
 
-        const route = wssDownstreamRoute(op_code, json);
-        const recipients = downstreamRecipients(user_id, user_ids);
-        const seenSockets = new Set<string>();
-        for (const sock of collectTargetsForUsers(sockets, recipients, device_id)) {
-          if (seenSockets.has(sock.id)) continue;
-          seenSockets.add(sock.id);
-          sock.emit(route.event, route.payload);
+          const route = wssDownstreamRoute(op_code, json)
+          const recipients = downstreamRecipients(user_id, user_ids)
+          const seenSockets = new Set<string>()
+          for (const sock of collectTargetsForUsers(sockets, recipients, device_id)) {
+            if (seenSockets.has(sock.id)) continue
+            seenSockets.add(sock.id)
+            sock.emit(route.event, route.payload)
+          }
+        } catch (err) {
+          console.error('[WS-Gateway] Failed to process downstream message:', err)
         }
-      } catch (err) {
-        console.error('[WS-Gateway] Failed to process downstream message:', err);
-      }
-    }))
-    .catch((err) => console.error('[WS-Gateway] Failed to subscribe to nyx:downstream:', err));
+      })
+    )
+    .catch((err) => console.error('[WS-Gateway] Failed to subscribe to nyx:downstream:', err))
 
-  console.log('🔌 WebSocket fallback gateway attached at /socket.io');
+  console.log('🔌 WebSocket fallback gateway attached at /socket.io')
 }
 
 export async function closeWssGateway(): Promise<void> {
   if (downstreamSubRef) {
     try {
-      await downstreamSubRef.unsubscribe('nyx:downstream');
-      await downstreamSubRef.quit();
-    } catch {
-    }
-    downstreamSubRef = null;
+      await downstreamSubRef.unsubscribe('nyx:downstream')
+      await downstreamSubRef.quit()
+    } catch {}
+    downstreamSubRef = null
   }
   if (ioRef) {
-    ioRef.disconnectSockets(true);
-    ioRef.close();
-    ioRef = null;
-    console.log('[WS-Gateway] Closed — all fallback sockets drained.');
+    ioRef.disconnectSockets(true)
+    ioRef.close()
+    ioRef = null
+    console.log('[WS-Gateway] Closed — all fallback sockets drained.')
   }
 }

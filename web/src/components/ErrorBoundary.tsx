@@ -1,55 +1,57 @@
-import { Component, ReactNode, ErrorInfo } from 'react';
-import { FiAlertTriangle, FiRefreshCw } from 'react-icons/fi';
-import { withTranslation, WithTranslation } from 'react-i18next';
-import { sanitizeErrorLog } from '../utils/sanitize';
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { Component, ReactNode, ErrorInfo } from 'react'
+import { FiAlertTriangle, FiRefreshCw } from 'react-icons/fi'
+import { withTranslation, WithTranslation } from 'react-i18next'
+import { sanitizeErrorLog } from '../utils/sanitize'
 
 interface ErrorBoundaryProps extends WithTranslation {
-  children: ReactNode;
-  fallback?: ReactNode;
+  children: ReactNode
+  fallback?: ReactNode
 }
 
 interface ErrorBoundaryState {
-  hasError: boolean;
-  error?: Error;
+  hasError: boolean
+  error?: Error
 }
 
 class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   constructor(props: ErrorBoundaryProps) {
-    super(props);
-    this.state = { hasError: false };
+    super(props)
+    this.state = { hasError: false }
   }
 
   static getDerivedStateFromError(error: Error): ErrorBoundaryState {
-    return { hasError: true, error };
+    return { hasError: true, error }
   }
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
-    const safeError = sanitizeErrorLog(error);
-    const safeComponentStack = sanitizeErrorLog(errorInfo.componentStack);
+    const safeError = sanitizeErrorLog(error)
+    const safeComponentStack = sanitizeErrorLog(errorInfo.componentStack)
 
-    console.error('Error caught by boundary:', safeError, '\nStack:', safeComponentStack);
+    console.error('Error caught by boundary:', safeError, '\nStack:', safeComponentStack)
   }
 
   handleReload = () => {
-    window.location.reload();
-  };
+    window.location.reload()
+  }
 
   render() {
-    const { t } = this.props;
+    const { t } = this.props
 
     if (this.state.hasError) {
       if (this.props.fallback) {
-        return this.props.fallback;
+        return this.props.fallback
       }
 
       return (
         <div className="min-h-dvh w-full flex flex-col items-center justify-center bg-bg-main p-6 text-center text-text-primary">
           <div className="max-w-md w-full flex flex-col items-center space-y-8 animate-in fade-in zoom-in duration-500">
-            
             <div className="relative">
               <div className="absolute inset-0 bg-red-500/20 blur-3xl rounded-full" />
               <div className="relative w-32 h-32 rounded-full bg-bg-main shadow-neu-pressed flex items-center justify-center text-red-500">
-                 <FiAlertTriangle size={64} />
+                <FiAlertTriangle size={64} />
               </div>
             </div>
 
@@ -62,9 +64,7 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
                   {t('error_boundary.desc')}
                 </p>
               </div>
-              <p className="text-text-secondary text-sm">
-                {t('error_boundary.message')}
-              </p>
+              <p className="text-text-secondary text-sm">{t('error_boundary.message')}</p>
             </div>
 
             <button
@@ -86,11 +86,11 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
             {t('error_boundary.footer')}
           </div>
         </div>
-      );
+      )
     }
 
-    return this.props.children;
+    return this.props.children
   }
 }
 
-export default withTranslation('common')(ErrorBoundary);
+export default withTranslation('common')(ErrorBoundary)

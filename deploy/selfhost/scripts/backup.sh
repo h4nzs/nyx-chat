@@ -21,17 +21,17 @@ TS="$(date -u +%Y%m%dT%H%M%SZ)"
 STAGE="$BACKUP_DIR/nyx-backup-$TS"
 ARCHIVE="$BACKUP_DIR/nyx-backup-$TS.tar.gz.age"
 
-need() { command -v "$1" >/dev/null 2>&1 || { echo "backup: '$1' tidak ada. $2" >&2; exit 1; }; }
+need() { command -v "$1" >/dev/null 2>&1 || { echo "backup: '$1' is missing. $2" >&2; exit 1; }; }
 need age "Pasang age (mis. ke ~/.local/bin): https://github.com/FiloSottile/age/releases"
 need pg_dump "Pasang postgresql-client."
-[[ -f "$RECIPIENT_FILE" ]] || { echo "backup: recipient age tidak ada: $RECIPIENT_FILE" >&2; exit 1; }
-[[ -f "$REPO_DIR/server/.env" ]] || { echo "backup: $REPO_DIR/server/.env tidak ada" >&2; exit 1; }
+[[ -f "$RECIPIENT_FILE" ]] || { echo "backup: recipient age file missing: $RECIPIENT_FILE" >&2; exit 1; }
+[[ -f "$REPO_DIR/server/.env" ]] || { echo "backup: $REPO_DIR/server/.env is missing" >&2; exit 1; }
 
 set -a
 # shellcheck disable=SC1091
 . "$REPO_DIR/server/.env"
 set +a
-[[ -n "${DATABASE_URL:-}" ]] || { echo "backup: DATABASE_URL kosong" >&2; exit 1; }
+[[ -n "${DATABASE_URL:-}" ]] || { echo "backup: DATABASE_URL is empty" >&2; exit 1; }
 
 mkdir -p "$STAGE"/{env,units,kt}
 restarted=0
@@ -65,10 +65,10 @@ if command -v curl >/dev/null 2>&1; then
   fi
 fi
 if [[ -z "$kt_v2_tree_size" || -z "$kt_v2_root" ]]; then
-  echo "   PERINGATAN: head log KT v2 tidak terbaca dari $KT_V2_READ_URL; bundle tidak memuat ktV2TreeSize/ktV2Root" >&2
+  echo "   WARNING: KT v2 log head could not be read from $KT_V2_READ_URL; the bundle has no ktV2TreeSize/ktV2Root" >&2
 fi
 
-echo "== 2/5  KT v2 (LevelDB konsisten: service dihentikan sementara) =="
+echo "== 2/5  KT v2 (consistent LevelDB: service stopped temporarily) =="
 if systemctl --user is-active --quiet nyx-kt-auditor-v2 2>/dev/null; then
   systemctl --user stop nyx-kt-auditor-v2 nyx-kt-query-v2
   restarted=1
@@ -78,7 +78,7 @@ if [[ -d "$STATE_DIR/kt/v2" ]]; then
 fi
 restart_kt
 
-echo "== 3/5  Env, kunci, sertifikat, unit =="
+echo "== 3/5  Env, keys, certificates, units =="
 copy() { [[ -f "$1" ]] && install -m 600 "$1" "$2" || true; }
 copy "$REPO_DIR/server/.env" "$STAGE/env/server.env"
 copy "$REPO_DIR/web/.env" "$STAGE/env/web.env"
@@ -114,13 +114,13 @@ fi
   fi
 } > "$STAGE/meta.txt"
 
-echo "== 4/5  Enkripsi =="
+echo "== 4/5  Encryption =="
 tar -C "$BACKUP_DIR" -czf "$BACKUP_DIR/nyx-backup-$TS.tar.gz" "nyx-backup-$TS"
 age -R "$RECIPIENT_FILE" -o "$ARCHIVE" "$BACKUP_DIR/nyx-backup-$TS.tar.gz"
 rm -rf "$STAGE" "$BACKUP_DIR/nyx-backup-$TS.tar.gz"
 sha256sum "$ARCHIVE" > "$ARCHIVE.sha256"
 
-echo "== 5/5  Unggah R2 + retensi =="
+echo "== 5/5  Upload R2 + retention =="
 if [[ "$UPLOAD" == "1" ]] && command -v rclone >/dev/null 2>&1 && [[ -n "${R2_ACCOUNT_ID:-}" && -n "${R2_ACCESS_KEY_ID:-}" && -n "${R2_SECRET_ACCESS_KEY:-}" ]]; then
   export RCLONE_CONFIG_NYXBACKUP_TYPE=s3
   export RCLONE_CONFIG_NYXBACKUP_PROVIDER=Cloudflare
@@ -131,13 +131,13 @@ if [[ "$UPLOAD" == "1" ]] && command -v rclone >/dev/null 2>&1 && [[ -n "${R2_AC
   if [[ -n "$BUCKET" ]]; then
     rclone copy --s3-no-check-bucket "$ARCHIVE" "nyxbackup:$BUCKET/nyx-backups/" --no-traverse
     rclone copy --s3-no-check-bucket "$ARCHIVE.sha256" "nyxbackup:$BUCKET/nyx-backups/" --no-traverse
-    echo "   diunggah ke r2:$BUCKET/nyx-backups/"
+    echo "   uploaded to r2:$BUCKET/nyx-backups/"
   else
-    echo "   R2_BUCKET_NAME kosong; unggahan dilewati" >&2
+    echo "   R2_BUCKET_NAME is empty; upload skipped" >&2
   fi
 else
-  echo "   unggahan dilewati (rclone/kredensial tidak tersedia atau NYX_BACKUP_UPLOAD=0)"
+  echo "   upload skipped (rclone/credentials unavailable or NYX_BACKUP_UPLOAD=0)"
 fi
 find "$BACKUP_DIR" -maxdepth 1 -name 'nyx-backup-*.tar.gz.age' -mtime "+$RETENTION_DAYS" -delete
 find "$BACKUP_DIR" -maxdepth 1 -name 'nyx-backup-*.tar.gz.age.sha256' -mtime "+$RETENTION_DAYS" -delete
-echo "selesai: $ARCHIVE"
+echo "done: $ARCHIVE"

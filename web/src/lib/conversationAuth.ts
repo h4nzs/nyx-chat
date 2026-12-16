@@ -1,48 +1,51 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { api, ApiError, authFetch, type ApiRequestOptions } from './api';
-import { ohttpFetch, ohttpServerAvailable } from './ohttpClient';
-import { deriveConversationToken, getMyDeliveryToken } from './groupPseudonyms';
-import { useConversationStore } from '@store/conversation';
+import { api, ApiError, authFetch, type ApiRequestOptions } from './api'
+import { ohttpFetch, ohttpServerAvailable } from './ohttpClient'
+import { deriveConversationToken, getMyDeliveryToken } from './groupPseudonyms'
+import { useConversationStore } from '@store/conversation'
 
 export const CONVERSATION_TOKEN_HEADERS = {
   token: 'X-Nyx-Conversation-Token',
   epoch: 'X-Nyx-Token-Epoch',
   time: 'X-Nyx-Token-Time',
-  proof: 'X-Nyx-Token-Proof',
-} as const;
+  proof: 'X-Nyx-Token-Proof'
+} as const
 
-const STATE_KEY_PREFIX = 'nyx_conversation_token_v1:';
-const PROOF_WINDOW_SECONDS = 60;
+const STATE_KEY_PREFIX = 'nyx_conversation_token_v1:'
+const PROOF_WINDOW_SECONDS = 60
 
 interface CredentialState {
-  token?: string;
-  epoch: number;
+  token?: string
+  epoch: number
 }
 
-const memoryCache = new Map<string, CredentialState>();
-const pending = new Map<string, Promise<CredentialState>>();
-const enrolledGroups = new Set<string>();
+const memoryCache = new Map<string, CredentialState>()
+const pending = new Map<string, Promise<CredentialState>>()
+const enrolledGroups = new Set<string>()
 
 function stateKey(conversationId: string): string {
-  return `${STATE_KEY_PREFIX}${conversationId}`;
+  return `${STATE_KEY_PREFIX}${conversationId}`
 }
 
 function bytesToBase64Url(bytes: Uint8Array): string {
-  let binary = '';
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  let binary = ''
+  for (const byte of bytes) binary += String.fromCharCode(byte)
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 }
 
 async function sha256Hex(bytes: Uint8Array): Promise<string> {
-  const source = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-  const digest = await crypto.subtle.digest('SHA-256', source);
-  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+  const source = bytes.buffer.slice(
+    bytes.byteOffset,
+    bytes.byteOffset + bytes.byteLength
+  ) as ArrayBuffer
+  const digest = await crypto.subtle.digest('SHA-256', source)
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('')
 }
 
 function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
-  return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+  return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer
 }
 
 async function hmacBase64Url(token: string, material: string): Promise<string> {
@@ -51,149 +54,156 @@ async function hmacBase64Url(token: string, material: string): Promise<string> {
     toArrayBuffer(new TextEncoder().encode(token)),
     { name: 'HMAC', hash: 'SHA-256' },
     false,
-    ['sign'],
-  );
-  const signature = await crypto.subtle.sign('HMAC', key, toArrayBuffer(new TextEncoder().encode(material)));
-  return bytesToBase64Url(new Uint8Array(signature));
+    ['sign']
+  )
+  const signature = await crypto.subtle.sign(
+    'HMAC',
+    key,
+    toArrayBuffer(new TextEncoder().encode(material))
+  )
+  return bytesToBase64Url(new Uint8Array(signature))
 }
 
 export async function conversationProof(
   token: string,
-  request: { method: string; path: string; body: string | null; timestamp: number },
+  request: { method: string; path: string; body: string | null; timestamp: number }
 ): Promise<string> {
-  const digest = await sha256Hex(new TextEncoder().encode(request.body ?? ''));
+  const digest = await sha256Hex(new TextEncoder().encode(request.body ?? ''))
   return hmacBase64Url(
     token,
-    [request.method.toUpperCase(), request.path, digest, String(request.timestamp)].join('\n'),
-  );
+    [request.method.toUpperCase(), request.path, digest, String(request.timestamp)].join('\n')
+  )
 }
 
 async function readState(conversationId: string): Promise<CredentialState | null> {
   try {
     const [{ getKvStore }, { decryptValueAtRest }] = await Promise.all([
       import('@lib/storage/appKv'),
-      import('@lib/keychainDb'),
-    ]);
-    const sealed = await (await getKvStore()).get<string>(stateKey(conversationId));
-    if (!sealed) return null;
-    const plain = await decryptValueAtRest(sealed);
-    if (!plain) return null;
-    const parsed = JSON.parse(plain) as { token?: unknown; epoch?: unknown };
-    if (typeof parsed.epoch !== 'number') return null;
+      import('@lib/keychainDb')
+    ])
+    const sealed = await (await getKvStore()).get<string>(stateKey(conversationId))
+    if (!sealed) return null
+    const plain = await decryptValueAtRest(sealed)
+    if (!plain) return null
+    const parsed = JSON.parse(plain) as { token?: unknown; epoch?: unknown }
+    if (typeof parsed.epoch !== 'number') return null
     return {
       epoch: parsed.epoch,
-      ...(typeof parsed.token === 'string' ? { token: parsed.token } : {}),
-    };
+      ...(typeof parsed.token === 'string' ? { token: parsed.token } : {})
+    }
   } catch {
-    return null;
+    return null
   }
 }
 
 async function writeState(conversationId: string, state: CredentialState): Promise<void> {
-  memoryCache.set(conversationId, state);
+  memoryCache.set(conversationId, state)
   try {
     const [{ getKvStore }, { encryptValueAtRest }] = await Promise.all([
       import('@lib/storage/appKv'),
-      import('@lib/keychainDb'),
-    ]);
-    await (await getKvStore()).put({
+      import('@lib/keychainDb')
+    ])
+    await (
+      await getKvStore()
+    ).put({
       key: stateKey(conversationId),
-      value: await encryptValueAtRest(JSON.stringify(state)),
-    });
-  } catch {
-  }
+      value: await encryptValueAtRest(JSON.stringify(state))
+    })
+  } catch {}
 }
 
 async function fetchEpoch(conversationId: string): Promise<number> {
   const { tokenEpoch } = await authFetch<{ tokenEpoch: number }>(
-    `/api/conversations/${encodeURIComponent(conversationId)}/membership-token`,
-  );
-  if (typeof tokenEpoch !== 'number') throw new Error('CONVERSATION_TOKEN_UNAVAILABLE');
-  return tokenEpoch;
+    `/api/conversations/${encodeURIComponent(conversationId)}/membership-token`
+  )
+  if (typeof tokenEpoch !== 'number') throw new Error('CONVERSATION_TOKEN_UNAVAILABLE')
+  return tokenEpoch
 }
 
 function conversationIsGroup(conversationId: string): boolean | null {
-  const conv = useConversationStore.getState().conversations.find((item) => item.id === conversationId);
-  if (!conv) return null;
-  return conv.isGroup === true;
+  const conv = useConversationStore
+    .getState()
+    .conversations.find((item) => item.id === conversationId)
+  if (!conv) return null
+  return conv.isGroup === true
 }
 
 async function enrollOwnToken(conversationId: string, token: string): Promise<number> {
   const response = await authFetch<{ tokenEpoch: number }>(
     `/api/conversations/${encodeURIComponent(conversationId)}/membership-token`,
-    { method: 'POST', body: JSON.stringify({ token }) },
-  );
-  if (typeof response.tokenEpoch !== 'number') throw new Error('CONVERSATION_TOKEN_UNAVAILABLE');
-  return response.tokenEpoch;
+    { method: 'POST', body: JSON.stringify({ token }) }
+  )
+  if (typeof response.tokenEpoch !== 'number') throw new Error('CONVERSATION_TOKEN_UNAVAILABLE')
+  return response.tokenEpoch
 }
 
 async function enrollGroupToken(conversationId: string, token: string): Promise<boolean> {
   try {
-    await enrollOwnToken(conversationId, token);
-    return true;
+    await enrollOwnToken(conversationId, token)
+    return true
   } catch (error) {
-    console.warn('[ConversationAuth] group token enrollment failed:', error);
-    return false;
+    console.warn('[ConversationAuth] group token enrollment failed:', error)
+    return false
   }
 }
 
 async function resolveCredential(conversationId: string): Promise<CredentialState> {
-  const cached = memoryCache.get(conversationId);
-  if (cached?.token) return cached;
+  const cached = memoryCache.get(conversationId)
+  if (cached?.token) return cached
 
-  const stored = await readState(conversationId);
-  const epochHint = cached?.epoch ?? stored?.epoch;
-  const isGroup = conversationIsGroup(conversationId);
-  if (isGroup === null) throw new Error('CONVERSATION_TOKEN_UNAVAILABLE');
+  const stored = await readState(conversationId)
+  const epochHint = cached?.epoch ?? stored?.epoch
+  const isGroup = conversationIsGroup(conversationId)
+  if (isGroup === null) throw new Error('CONVERSATION_TOKEN_UNAVAILABLE')
 
   if (isGroup) {
-    const token = getMyDeliveryToken(conversationId);
-    if (!token) throw new Error('CONVERSATION_TOKEN_UNAVAILABLE');
-    if (!enrolledGroups.has(conversationId) && await enrollGroupToken(conversationId, token)) {
-      enrolledGroups.add(conversationId);
+    const token = getMyDeliveryToken(conversationId)
+    if (!token) throw new Error('CONVERSATION_TOKEN_UNAVAILABLE')
+    if (!enrolledGroups.has(conversationId) && (await enrollGroupToken(conversationId, token))) {
+      enrolledGroups.add(conversationId)
     }
-    const epoch = epochHint ?? await fetchEpoch(conversationId);
-    await writeState(conversationId, { epoch });
-    return { token, epoch };
+    const epoch = epochHint ?? (await fetchEpoch(conversationId))
+    await writeState(conversationId, { epoch })
+    return { token, epoch }
   }
 
-  let token: string;
+  let token: string
   try {
-    token = await deriveConversationToken(conversationId);
+    token = await deriveConversationToken(conversationId)
   } catch (error) {
-    if (!stored?.token) throw error;
-    return { token: stored.token, epoch: epochHint ?? await fetchEpoch(conversationId) };
+    if (!stored?.token) throw error
+    return { token: stored.token, epoch: epochHint ?? (await fetchEpoch(conversationId)) }
   }
   if (stored?.token === token) {
-    return { token, epoch: epochHint ?? await fetchEpoch(conversationId) };
+    return { token, epoch: epochHint ?? (await fetchEpoch(conversationId)) }
   }
-  const epoch = await enrollOwnToken(conversationId, token);
-  const state: CredentialState = { token, epoch };
-  await writeState(conversationId, state);
-  return state;
+  const epoch = await enrollOwnToken(conversationId, token)
+  const state: CredentialState = { token, epoch }
+  await writeState(conversationId, state)
+  return state
 }
 
 async function credentialOnce(conversationId: string): Promise<CredentialState> {
-  let inflight = pending.get(conversationId);
+  let inflight = pending.get(conversationId)
   if (!inflight) {
-    inflight = resolveCredential(conversationId).finally(() => pending.delete(conversationId));
-    pending.set(conversationId, inflight);
+    inflight = resolveCredential(conversationId).finally(() => pending.delete(conversationId))
+    pending.set(conversationId, inflight)
   }
-  return inflight;
+  return inflight
 }
 
 function proofPath(path: string): string {
-  const query = path.indexOf('?');
-  return query === -1 ? path : path.slice(0, query);
+  const query = path.indexOf('?')
+  return query === -1 ? path : path.slice(0, query)
 }
 
 async function buildHeaders(
   credential: CredentialState,
   method: string,
   path: string,
-  body: string | null,
+  body: string | null
 ): Promise<Record<string, string>> {
-  const timestamp = Math.floor(Date.now() / 1000);
+  const timestamp = Math.floor(Date.now() / 1000)
   return {
     [CONVERSATION_TOKEN_HEADERS.token]: credential.token!,
     [CONVERSATION_TOKEN_HEADERS.epoch]: String(credential.epoch),
@@ -202,118 +212,127 @@ async function buildHeaders(
       method,
       path: proofPath(path),
       body,
-      timestamp,
-    }),
-  };
+      timestamp
+    })
+  }
 }
 
 export async function fetchConversationMetadata<T = unknown>(conversationId: string): Promise<T> {
   return conversationFetch<T>(
     conversationId,
-    `/api/conversations/${encodeURIComponent(conversationId)}/metadata`,
-  );
+    `/api/conversations/${encodeURIComponent(conversationId)}/metadata`
+  )
 }
 
 export interface ConversationFetchOptions extends ApiRequestOptions {
-  viaOhttp?: boolean;
+  viaOhttp?: boolean
 }
 
-async function ohttpJson<T>(path: string, method: string, headers: Record<string, string>, body: string | null): Promise<T> {
+async function ohttpJson<T>(
+  path: string,
+  method: string,
+  headers: Record<string, string>,
+  body: string | null
+): Promise<T> {
   const result = await ohttpFetch(path, {
     method,
     headers: Object.entries(headers),
     body: body ? new TextEncoder().encode(body) : undefined,
-    withToken: false,
-  });
-  const text = new TextDecoder().decode(result.body);
-  if (result.status >= 400) throw new ApiError(result.status, text || `HTTP ${result.status}`);
-  return (text ? JSON.parse(text) : null) as T;
+    withToken: false
+  })
+  const text = new TextDecoder().decode(result.body)
+  if (result.status >= 400) throw new ApiError(result.status, text || `HTTP ${result.status}`)
+  return (text ? JSON.parse(text) : null) as T
 }
 
 export async function conversationFetch<T = unknown>(
   conversationId: string,
   path: string,
-  options: ConversationFetchOptions = {},
+  options: ConversationFetchOptions = {}
 ): Promise<T> {
-  const { viaOhttp, ...requestOptions } = options;
-  const method = (requestOptions.method ?? 'GET').toUpperCase();
-  const body = typeof requestOptions.body === 'string' ? requestOptions.body : null;
-  let credential = await credentialOnce(conversationId);
-  let headers = await buildHeaders(credential, method, path, body);
+  const { viaOhttp, ...requestOptions } = options
+  const method = (requestOptions.method ?? 'GET').toUpperCase()
+  const body = typeof requestOptions.body === 'string' ? requestOptions.body : null
+  let credential = await credentialOnce(conversationId)
+  let headers = await buildHeaders(credential, method, path, body)
 
   try {
-    if (viaOhttp === true && await ohttpServerAvailable()) {
-      return await ohttpJson<T>(path, method, headers, body);
+    if (viaOhttp === true && (await ohttpServerAvailable())) {
+      return await ohttpJson<T>(path, method, headers, body)
     }
     return await api<T>(path, {
       ...requestOptions,
       method,
       headers: { ...(requestOptions.headers as Record<string, string> | undefined), ...headers },
-      anonymous: true,
-    });
+      anonymous: true
+    })
   } catch (error) {
-    if (!(error instanceof ApiError)) throw error;
-    const staleEpoch = error.status === 403 && String(error.message).includes('TOKEN_EPOCH_STALE');
-    const expiredToken = error.status === 403 && String(error.message).includes('TOKEN_EXPIRED');
-    const unknownToken = error.status === 401;
-    if (!staleEpoch && !unknownToken && !expiredToken) throw error;
+    if (!(error instanceof ApiError)) throw error
+    const staleEpoch = error.status === 403 && String(error.message).includes('TOKEN_EPOCH_STALE')
+    const expiredToken = error.status === 403 && String(error.message).includes('TOKEN_EXPIRED')
+    const unknownToken = error.status === 401
+    if (!staleEpoch && !unknownToken && !expiredToken) throw error
 
-    memoryCache.delete(conversationId);
-    const isGroup = conversationIsGroup(conversationId) === true;
-    if (isGroup && !staleEpoch) throw error;
+    memoryCache.delete(conversationId)
+    const isGroup = conversationIsGroup(conversationId) === true
+    if (isGroup && !staleEpoch) throw error
 
-    let token: string;
-    let epoch: number;
+    let token: string
+    let epoch: number
     if (isGroup) {
-      const groupToken = getMyDeliveryToken(conversationId);
-      if (!groupToken) throw error;
-      token = groupToken;
-      epoch = await fetchEpoch(conversationId);
+      const groupToken = getMyDeliveryToken(conversationId)
+      if (!groupToken) throw error
+      token = groupToken
+      epoch = await fetchEpoch(conversationId)
     } else {
-      token = await deriveConversationToken(conversationId);
-      epoch = unknownToken || expiredToken
-        ? await enrollOwnToken(conversationId, token)
-        : await fetchEpoch(conversationId);
+      token = await deriveConversationToken(conversationId)
+      epoch =
+        unknownToken || expiredToken
+          ? await enrollOwnToken(conversationId, token)
+          : await fetchEpoch(conversationId)
     }
-    credential = { token, epoch };
-    await writeState(conversationId, isGroup ? { epoch } : credential);
-    headers = await buildHeaders(credential, method, path, body);
-    if (viaOhttp === true && await ohttpServerAvailable()) {
-      return await ohttpJson<T>(path, method, headers, body);
+    credential = { token, epoch }
+    await writeState(conversationId, isGroup ? { epoch } : credential)
+    headers = await buildHeaders(credential, method, path, body)
+    if (viaOhttp === true && (await ohttpServerAvailable())) {
+      return await ohttpJson<T>(path, method, headers, body)
     }
     return api<T>(path, {
       ...requestOptions,
       method,
       headers: { ...(requestOptions.headers as Record<string, string> | undefined), ...headers },
-      anonymous: true,
-    });
+      anonymous: true
+    })
   }
 }
 
 export async function rememberConversationEpochs(
-  entries: Array<{ conversationId: string; epoch: number }>,
+  entries: Array<{ conversationId: string; epoch: number }>
 ): Promise<void> {
-  await Promise.all(entries.map(async ({ conversationId, epoch }) => {
-    if (!Number.isSafeInteger(epoch) || epoch < 0) return;
-    memoryCache.set(conversationId, { epoch });
-    try {
-      const [{ getKvStore }, { encryptValueAtRest }] = await Promise.all([
-        import('@lib/storage/appKv'),
-        import('@lib/keychainDb'),
-      ]);
-      await (await getKvStore()).put({
-        key: stateKey(conversationId),
-        value: await encryptValueAtRest(JSON.stringify({ epoch })),
-      });
-    } catch {
-    }
-  }));
+  await Promise.all(
+    entries.map(async ({ conversationId, epoch }) => {
+      if (!Number.isSafeInteger(epoch) || epoch < 0) return
+      memoryCache.set(conversationId, { epoch })
+      try {
+        const [{ getKvStore }, { encryptValueAtRest }] = await Promise.all([
+          import('@lib/storage/appKv'),
+          import('@lib/keychainDb')
+        ])
+        await (
+          await getKvStore()
+        ).put({
+          key: stateKey(conversationId),
+          value: await encryptValueAtRest(JSON.stringify({ epoch }))
+        })
+      } catch {}
+    })
+  )
 }
 
 export function resetConversationAuthForTests(): void {
-  memoryCache.clear();
-  pending.clear();
-  enrolledGroups.clear();
+  memoryCache.clear()
+  pending.clear()
+  enrolledGroups.clear()
 }
 
-export const CONVERSATION_PROOF_WINDOW_SECONDS = PROOF_WINDOW_SECONDS;
+export const CONVERSATION_PROOF_WINDOW_SECONDS = PROOF_WINDOW_SECONDS

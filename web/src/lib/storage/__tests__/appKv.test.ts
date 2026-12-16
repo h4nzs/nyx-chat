@@ -1,50 +1,56 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { KvStore } from '../types';
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { KvStore } from '../types'
 
-const sqliteRows = new Map<string, unknown>();
-let failOpen = false;
+const sqliteRows = new Map<string, unknown>()
+let failOpen = false
 
 const store: KvStore = {
-  get: async <T,>(key: string) => sqliteRows.get(key) as T | undefined,
-  put: async (item) => { sqliteRows.set(item.key, item.value); },
-  delete: async (key) => { sqliteRows.delete(key); },
-  deleteByPrefix: async (prefix) => {
-    for (const key of sqliteRows.keys()) if (key.startsWith(prefix)) sqliteRows.delete(key);
+  get: async <T>(key: string) => sqliteRows.get(key) as T | undefined,
+  put: async (item) => {
+    sqliteRows.set(item.key, item.value)
   },
-  clear: async () => { sqliteRows.clear(); },
-  keys: async () => Array.from(sqliteRows.keys()),
-};
+  delete: async (key) => {
+    sqliteRows.delete(key)
+  },
+  deleteByPrefix: async (prefix) => {
+    for (const key of sqliteRows.keys()) if (key.startsWith(prefix)) sqliteRows.delete(key)
+  },
+  clear: async () => {
+    sqliteRows.clear()
+  },
+  keys: async () => Array.from(sqliteRows.keys())
+}
 
 vi.mock('../sqliteMessages', () => ({
   openSqliteKvStore: async (): Promise<KvStore> => {
-    if (failOpen) throw new Error('OPFS tidak tersedia');
-    return store;
-  },
-}));
+    if (failOpen) throw new Error('OPFS not available')
+    return store
+  }
+}))
 
-const { getKvStore } = await import('../appKv');
+const { getKvStore } = await import('../appKv')
 
 describe('appKv', () => {
   beforeEach(() => {
-    sqliteRows.clear();
-    failOpen = false;
-  });
+    sqliteRows.clear()
+    failOpen = false
+  })
 
-  it('mendelegasikan seluruh operasi ke KvStore SQLite', async () => {
-    const kv = await getKvStore();
-    await kv.put({ key: 'nyx_panic_hash', value: 'sealed' });
-    await kv.put({ key: 'skipped:1', value: true });
+  it('delegates every operation to the SQLite KvStore', async () => {
+    const kv = await getKvStore()
+    await kv.put({ key: 'nyx_panic_hash', value: 'sealed' })
+    await kv.put({ key: 'skipped:1', value: true })
 
-    expect(await kv.get('nyx_panic_hash')).toBe('sealed');
-    await kv.deleteByPrefix('skipped:');
-    expect(await kv.keys()).toEqual(['nyx_panic_hash']);
-  });
+    expect(await kv.get('nyx_panic_hash')).toBe('sealed')
+    await kv.deleteByPrefix('skipped:')
+    expect(await kv.keys()).toEqual(['nyx_panic_hash'])
+  })
 
-  it('meneruskan kegagalan membuka SQLite ke pemanggil (tidak ada fallback)', async () => {
-    failOpen = true;
-    await expect(getKvStore()).rejects.toThrow('OPFS tidak tersedia');
-  });
-});
+  it('forwards the SQLite open failure to the caller (no fallback)', async () => {
+    failOpen = true
+    await expect(getKvStore()).rejects.toThrow('OPFS not available')
+  })
+})

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 /**
@@ -15,53 +15,55 @@
  * Run: `node scripts/check-actions-pins.mjs`
  */
 
-import { readFileSync, readdirSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { readFileSync, readdirSync } from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const repo = path.join(here, '..');
-const workflowsDir = path.join(repo, '.github', 'workflows');
+const here = path.dirname(fileURLToPath(import.meta.url))
+const repo = path.join(here, '..')
+const workflowsDir = path.join(repo, '.github', 'workflows')
 
-const FLOATING = new Set(['master', 'main', 'HEAD', 'latest', 'dev', 'develop', 'canary', 'next']);
-const SHA = /^[0-9a-f]{40}$/i;
+const FLOATING = new Set(['master', 'main', 'HEAD', 'latest', 'dev', 'develop', 'canary', 'next'])
+const SHA = /^[0-9a-f]{40}$/i
 
-const problems = [];
-let shaPinned = 0;
-let tagPinned = 0;
+const problems = []
+let shaPinned = 0
+let tagPinned = 0
 
 for (const file of readdirSync(workflowsDir)) {
-  if (!/\.ya?ml$/.test(file)) continue;
-  const lines = readFileSync(path.join(workflowsDir, file), 'utf8').split('\n');
+  if (!/\.ya?ml$/.test(file)) continue
+  const lines = readFileSync(path.join(workflowsDir, file), 'utf8').split('\n')
   lines.forEach((line, index) => {
-    const match = /^\s*-?\s*uses:\s*'?"?([^'"\s#]+)'?"?/.exec(line);
-    if (!match) return;
-    const ref = match[1];
-    if (ref.startsWith('./') || ref.startsWith('docker://')) return;
+    const match = /^\s*-?\s*uses:\s*'?"?([^'"\s#]+)'?"?/.exec(line)
+    if (!match) return
+    const ref = match[1]
+    if (ref.startsWith('./') || ref.startsWith('docker://')) return
 
-    const at = ref.lastIndexOf('@');
-    const where = `${file}:${index + 1}`;
+    const at = ref.lastIndexOf('@')
+    const where = `${file}:${index + 1}`
     if (at === -1) {
-      problems.push(`${where}: \`${ref}\` tanpa ref (pakai SHA atau tag)`);
-      return;
+      problems.push(`${where}: \`${ref}\` has no ref (use a SHA or a tag)`)
+      return
     }
-    const pin = ref.slice(at + 1);
+    const pin = ref.slice(at + 1)
     if (FLOATING.has(pin)) {
-      problems.push(`${where}: \`${ref}\` memakai ref bergerak — pin ke SHA (dan tulis tag-nya di komentar)`);
+      problems.push(
+        `${where}: \`${ref}\` uses a moving ref — pin to a SHA (and write its tag in a comment)`
+      )
     } else if (SHA.test(pin)) {
-      shaPinned += 1;
+      shaPinned += 1
     } else {
-      tagPinned += 1;
+      tagPinned += 1
     }
-  });
+  })
 }
 
 if (problems.length > 0) {
-  console.error('Gate pin action gagal:');
-  for (const problem of problems) console.error(`  - ${problem}`);
-  process.exit(1);
+  console.error('Action pin gate failed:')
+  for (const problem of problems) console.error(`  - ${problem}`)
+  process.exit(1)
 }
 
 console.log(
-  `Gate pin action lulus (${shaPinned} action di-pin ke SHA, ${tagPinned} ke tag — tag boleh bergerak, prioritaskan SHA untuk job yang memegang rahasia).`
-);
+  `Action pin gate passed (${shaPinned} actions pinned to a SHA, ${tagPinned} to a tag — tags can move, prefer SHA for jobs that hold secrets).`
+)

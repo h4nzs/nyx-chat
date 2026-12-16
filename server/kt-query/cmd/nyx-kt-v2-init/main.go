@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 package main
@@ -31,11 +31,11 @@ type options struct {
 
 func main() {
 	opts := options{}
-	flag.StringVar(&opts.configDir, "config-dir", defaultConfigDir, "direktori config + kunci (root-only)")
-	flag.StringVar(&opts.dbFile, "db", defaultDBFile, "lokasi LevelDB v2")
-	flag.StringVar(&opts.auditorName, "auditor-name", defaultAuditor, "nama auditor di `api.auditors`")
-	flag.StringVar(&opts.auditorKey, "auditor-key", "", "berkas seed auditor (default <config-dir>/auditor.key)")
-	flag.BoolVar(&opts.force, "force", false, "tulis ulang config/kunci yang sudah ada (MENGHAPUS identitas log lama)")
+	flag.StringVar(&opts.configDir, "config-dir", defaultConfigDir, "config + key directory (root-only)")
+	flag.StringVar(&opts.dbFile, "db", defaultDBFile, "v2 LevelDB location")
+	flag.StringVar(&opts.auditorName, "auditor-name", defaultAuditor, "auditor name in `api.auditors`")
+	flag.StringVar(&opts.auditorKey, "auditor-key", "", "auditor seed file (default <config-dir>/auditor.key)")
+	flag.BoolVar(&opts.force, "force", false, "rewrite existing config/keys (ERASES the old log identity)")
 	flag.Parse()
 
 	paths, err := initialize(opts)
@@ -45,7 +45,7 @@ func main() {
 	}
 	fmt.Printf("[kt-v2-init] config  : %s\n", paths.config)
 	fmt.Printf("[kt-v2-init] database: %s\n", paths.db)
-	fmt.Printf("[kt-v2-init] auditor : %s (kunci %s)\n", paths.auditorName, paths.auditorKey)
+	fmt.Printf("[kt-v2-init] auditor : %s (key %s)\n", paths.auditorName, paths.auditorKey)
 	fmt.Printf("[kt-v2-init] mode    : ThirdPartyAuditing (ML-DSA-65)\n")
 }
 
@@ -58,13 +58,13 @@ type paths struct {
 
 func initialize(opts options) (paths, error) {
 	if strings.TrimSpace(opts.configDir) == "" {
-		return paths{}, errors.New("config-dir kosong")
+		return paths{}, errors.New("config-dir is empty")
 	}
 	if strings.TrimSpace(opts.dbFile) == "" {
-		return paths{}, errors.New("db kosong")
+		return paths{}, errors.New("db is empty")
 	}
 	if strings.TrimSpace(opts.auditorName) == "" {
-		return paths{}, errors.New("auditor-name kosong")
+		return paths{}, errors.New("auditor-name is empty")
 	}
 
 	auditorKey := opts.auditorKey
@@ -76,15 +76,15 @@ func initialize(opts options) (paths, error) {
 
 	_, configErr := os.Stat(configPath)
 	if configErr == nil && !opts.force {
-		return out, fmt.Errorf("%s sudah ada — pakai -force hanya bila memang ingin mengganti identitas log", configPath)
+		return out, fmt.Errorf("%s already exists — use -force only if you really want to replace the log identity", configPath)
 	}
 	if configErr != nil && !errors.Is(configErr, os.ErrNotExist) {
-		return out, fmt.Errorf("periksa %s: %w", configPath, configErr)
+		return out, fmt.Errorf("check %s: %w", configPath, configErr)
 	}
 
 	for _, dir := range []string{opts.configDir, filepath.Dir(opts.dbFile)} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return out, fmt.Errorf("buat direktori %s: %w", dir, err)
+			return out, fmt.Errorf("create directory %s: %w", dir, err)
 		}
 	}
 
@@ -106,7 +106,7 @@ func initialize(opts options) (paths, error) {
 	}
 	auditorPrivate, err := mldsa.NewPrivateKey(mldsa.MLDSA65(), auditorSeed)
 	if err != nil {
-		return out, fmt.Errorf("kunci auditor ML-DSA: %w", err)
+		return out, fmt.Errorf("ML-DSA auditor key: %w", err)
 	}
 	auditorPublic := auditorPrivate.PublicKey().Bytes()
 
@@ -143,7 +143,7 @@ db:
 func randomSeed() ([]byte, error) {
 	seed := make([]byte, mldsa.PrivateKeySize)
 	if _, err := rand.Read(seed); err != nil {
-		return nil, fmt.Errorf("baca entropy: %w", err)
+		return nil, fmt.Errorf("read entropy: %w", err)
 	}
 	return seed, nil
 }
@@ -152,7 +152,7 @@ func writeFileAtomic(path string, data []byte) error {
 	dir := filepath.Dir(path)
 	temp, err := os.CreateTemp(dir, ".nyx-kt-v2-*")
 	if err != nil {
-		return fmt.Errorf("buat file sementara di %s: %w", dir, err)
+		return fmt.Errorf("create temporary file in %s: %w", dir, err)
 	}
 	tempName := temp.Name()
 	defer os.Remove(tempName)
@@ -162,17 +162,17 @@ func writeFileAtomic(path string, data []byte) error {
 	}
 	if _, err := temp.Write(data); err != nil {
 		temp.Close()
-		return fmt.Errorf("tulis %s: %w", tempName, err)
+		return fmt.Errorf("write %s: %w", tempName, err)
 	}
 	if err := temp.Sync(); err != nil {
 		temp.Close()
 		return fmt.Errorf("sync %s: %w", tempName, err)
 	}
 	if err := temp.Close(); err != nil {
-		return fmt.Errorf("tutup %s: %w", tempName, err)
+		return fmt.Errorf("close %s: %w", tempName, err)
 	}
 	if err := os.Rename(tempName, path); err != nil {
-		return fmt.Errorf("pasang %s: %w", path, err)
+		return fmt.Errorf("install %s: %w", path, err)
 	}
 	return nil
 }

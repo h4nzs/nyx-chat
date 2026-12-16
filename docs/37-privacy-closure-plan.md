@@ -52,7 +52,7 @@ Explicit exceptions (not worked out here):
 | Revocation | ✅ `POST /:id/epoch` (admin capability) + `DELETE /:id/membership`; kick rotates epoch, leave deletes row |
 | Credentials | ✅ deleted 2026-11-23 (route + verifier never had an issuer, so just fail-closed without owner); ❌ BRaccoon spike closed without implementation (§37.9) — 11.5 KB level 1 signature has crossed the 8 KiB limit |
 | Rough PCS | ✅ scheduled rotation (24 hours / 500 messages, admin online) + manual rotation that increments the epoch (`lib/groupEpochRotation.ts`); ❌ not PCS per-message — compromise one member keeps reading the current era until the next rotation |
-| at-rest | ✅ one format `ENC2:<keyId>:…` + AAD + key ring (`NYX_AT_REST_KEYRING`/`_FILE`) + custody env/file (`docs/43` §43.3.3, `docs/10` §10.17). No job re-seal: lookup uses active key. ❌ blind index (`HMAC(pepper, nilai)`) still cannot be rotated from server — one-way HMAC, plaintext not saved |
+| at-rest | ✅ one format `ENC2:<keyId>:…` + AAD + key ring (`NYX_AT_REST_KEYRING`/`_FILE`) + custody env/file (`docs/43` §43.3.3, `docs/10` §10.17). No job re-seal: lookup uses active key. ❌ blind index (`HMAC(pepper, value)`) still cannot be rotated from server — one-way HMAC, plaintext not saved |
 | KT read | ✅ v2 live on selfhost (`nyx-kt-query-v2` :8089 + `nyx-kt-auditor-v2` :8088), `KT_QUERY_URL` points v2 |
 | OHTTP | ✅ allowlist POST `sync` (+ 64 KB body limit on gateway) and token scope following method+path pairs; ❌ relay is still one process with API |
 | nginx | ❌ only in `~/nyx-selfhost/nginx/`, not in the repo (CF `set_real_ip_from` is correct there) |
@@ -157,14 +157,14 @@ token; Duplicate tokens were searched once and counted once in `unknown`.
   created the client and the server only stores the HMAC of its commitments.
 - **No** writing `userId`/`routingIdentity` on this path; log only
 loads `conversationId`, `epoch`, `result` (event-only metrics).
-- Rate limit per token-hash (Redis bucket) + batas **200 item per request**
+- Rate limit per token-hash (Redis bucket) + limit of **200 items per request**
 (`MAX_SYNC_TOKENS` in `server/src/utils/groupSync.ts`, forced also by
   zod scheme). The response above was truncated and reported as
   `truncated: true` — no pagination; tokens beyond the first 200 are synchronized
   on the next call. The 256 KB byte limit is **not** separately enforced:
   The content per item is encrypted metadata, and a limit of 200 items is maintained
   lookup cost + response size. Replay: monotonic cursor (`createdAt|id`),
-  TTL item 7 hari.
+  Item TTL 7 days.
 - OHTTP: allowlist `POST /api/groups/sync`; OHTTP token expands to POST
   **only this path**, body ≤ 64 KB.
 
@@ -217,7 +217,7 @@ which passed the review **and** real verifier.
   `newOpaqueToken()` (43-char base64url), not 64-hex.
 - Test: `tests/groupTokens.test.ts` (hash lookup, epoch, expiry, rotation
   move all member rows) + `tests/deliveryTokens.test.ts` (contract
-  skema/token/hard cut).
+  schema/token/hard cut).
 
 ### P1 — Endpoint sync + epoch + revocation
 
@@ -312,9 +312,9 @@ production host number (see `docs/35` §35.11 #3).
   drift; explicit selfhost path transformation in the script). `deploy.yml` install the relay unit if so
   `enabled`+ runs `--check` selfhost as a non-blocking alert.
 - ✅ Document alignment: `docs/26` §26.8.4 (implementation status),
-  `docs/28` R4 (ENC2 + batas rotasi blind index), `docs/34` header (cutover KT
+  `docs/28` R4 (ENC2 + blind-index rotation limit), `docs/34` header (cutover KT
 v2 = operational, not code flag), `docs/35` §35.11 (BRaccoon no-go + number
-  PIR ulang), `docs/10` §10.17–§10.18.
+  PIR again), `docs/10` §10.17–§10.18.
 - ❌ Not worked on (limit aware): PIR incremental sharding/epoch,
   relay↔API network separation (still one host by default), and batching
   message that completely hides the volume.

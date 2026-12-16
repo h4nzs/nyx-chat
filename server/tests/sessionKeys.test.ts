@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -17,15 +17,20 @@ function makeFakeDb() {
   return { fake: fake as unknown as PrismaTransactionClient, calls }
 }
 
-test('relaySessionKeys memetakan payload blind relay ke record DB', async () => {
+test('relaySessionKeys maps the blind relay payload to a DB record', async () => {
   const { fake, calls } = makeFakeDb()
   const encryptedKey = Buffer.from('session-key-bytes').toString('base64url')
   const initCipher = Buffer.from('init-cipher-bytes').toString('base64url')
 
-  const result = await relaySessionKeys('conv-1', 'sess-1', [
-    { deviceId: 'dev-1', encryptedKey, isInitiator: true, initiatorCiphertexts: initCipher },
-    { deviceId: 'dev-2', encryptedKey }
-  ], fake)
+  const result = await relaySessionKeys(
+    'conv-1',
+    'sess-1',
+    [
+      { deviceId: 'dev-1', encryptedKey, isInitiator: true, initiatorCiphertexts: initCipher },
+      { deviceId: 'dev-2', encryptedKey }
+    ],
+    fake
+  )
 
   assert.deepEqual(result, { sessionId: 'sess-1' })
   assert.equal(calls.length, 1)
@@ -44,7 +49,7 @@ test('relaySessionKeys memetakan payload blind relay ke record DB', async () => 
   assert.equal(r2.initiatorCiphertexts, null)
 })
 
-test('relaySessionKeys menolak daftar kosong', async () => {
+test('relaySessionKeys rejects an empty list', async () => {
   const { fake } = makeFakeDb()
   await assert.rejects(() => relaySessionKeys('conv-1', 'sess-1', [], fake))
 })

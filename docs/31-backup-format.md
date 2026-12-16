@@ -1,9 +1,9 @@
 # 31 — Format Backup Ber-frame (spesifikasi)
 
 > **Status: PHASE 1–5 COMPLETE, manual path + R2 reachable UI.** Byte form
-> arsip: `web/src/lib/backupFormat.ts`
+> archive: `web/src/lib/backupFormat.ts`
 > (13 crypto tests). Keychain payload association: `web/src/lib/backupPayload.ts`
-> (12 test kripto) — §31.6a. Transport `.nyxbak` manual + R2:
+> (12 crypto tests) — §31.6a. Transport `.nyxbak` manual + R2:
 > `web/src/lib/backupTransport.ts` and `/api/backup/*` (10 + 11 tests), plus
 > Create/Retrieve button in Settings (`BackupExportModal`) and deletion of cloud objects
 > during wipe — §31.6b.
@@ -38,9 +38,9 @@ nonce that can be injected into the test.
 
 ---
 
-## 31.2 Tata letak arsip
+## 31.2 Archive layout
 
-Header (32 byte, offset absolut):
+Header (32 byte, absolute offset):
 
 | Offset | Size | Fields | Value |
 |---|---|---|---|
@@ -57,7 +57,7 @@ Frames (sequentially, without inter-frame padding):
 |---|---|---|
 | 1 | `type` | `BackupFrameType` (1..7) |
 | 4 | `index` | u32 BE, **required** 0,1,2,… (parser checked) |
-| 24 | `nonce` | XChaCha20-Poly1305, acak per frame |
+| 24 | `nonce` | XChaCha20-Poly1305, random per frame |
 | 4 | `ciphertextLength` | u32 BE, ≥ 16 (tag) |
 | n | `ciphertext` | `payload ter-pad` + tag Poly1305 16 byte |
 
@@ -89,7 +89,7 @@ can be opened with the old assumptions (salt is still stored in the header, so c
 The original length is stored **inside** the plaintext, so without a key there is nothing
 can differentiate a 10 byte payload from a 1000 byte payload — both produce frames
 same size (tested). Non-zero padding after decryption = violation
-integrity (`Padding frame tidak nol`).
+integrity (`Frame padding is not zero`).
 
 ---
 
@@ -240,7 +240,7 @@ local. Locked by `web/src/lib/__tests__/nukeCloudBackup.test.ts` (sequence +
 
 | Method | Path | Role |
 |---|---|---|
-| `POST` | `/api/backup/presign` | URL PUT presigned; body `{ size, urlTtl? }`; `uploadLimiter` (20/jam) |
+| `POST` | `/api/backup/presign` | URL PUT presigned; body `{ size, urlTtl? }`; `uploadLimiter` (20/hour) |
 | `POST` | `/api/backup/download-url` | Presigned GET URL to restore; `generalLimiter` |
 | `DELETE` | `/api/backup` | Delete account backup object — called `executeLocalWipe` before `logout-all` (nuke flow section) |
 

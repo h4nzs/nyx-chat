@@ -22,7 +22,7 @@
 # gateway only adds a process that answers 502.
 
 [Unit]
-Description=NYX OHTTP relay (proses terpisah dari API)
+Description=NYX OHTTP relay (separate process from the API)
 Documentation=file://@NYX_REPO@/deploy/selfhost/README.md
 After=network-online.target
 StartLimitIntervalSec=0

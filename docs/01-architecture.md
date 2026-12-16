@@ -82,7 +82,7 @@ flowchart TB
     end
 
     CF[Cloudflare<br/>CDN / Turnstile / R2] --- NG
-    R2[(Cloudflare R2<br/>encrypted blobs + arsip snapshot KT)] <--> API2
+    R2[(Cloudflare R2<br/>encrypted blobs + KT snapshot archive)] <--> API2
 ```
 
 - **API is a blind relay.** All message content, profiles, and keys are encrypted client-side. The server never holds plaintext.

@@ -1,0 +1,33 @@
+{
+  "printWidth": 100,
+  "tabWidth": 2,
+  "useTabs": false,
+  "semi": false,
+  "singleQuote": true,
+  "trailingComma": "none",
+  "sortPackageJson": false,
+  "ignorePatterns": [
+    "**/node_modules/**",
+    "**/dist/**",
+    "**/coverage/**",
+    "**/dev-dist/**",
+    "**/vendor/**",
+    ".agents/**",
+    "graphify-out/**",
+    "**/locales/**",
+    "web/public/**",
+    "**/*.min.*",
+    "**/fixtures/**",
+    "**/testdata/**",
+    "**/*.md",
+    "**/*.yml",
+    "**/*.yaml",
+    "**/*.html",
+    "**/*.css",
+    "**/*.toml",
+    "**/*.sql",
+    "**/*.inc",
+    "server/babel.config.js",
+    "pnpm-lock.yaml"
+  ]
+}

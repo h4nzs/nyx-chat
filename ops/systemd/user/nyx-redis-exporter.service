@@ -8,7 +8,7 @@
 #
 # Loopback ONLY, for the exporter and for Redis.
 [Unit]
-Description=NYX redis_exporter (metrik Valkey loopback :9121)
+Description=NYX redis_exporter (Valkey metrics, loopback :9121)
 Documentation=file://@NYX_REPO@/deploy/selfhost/README.md
 After=valkey.service
 Wants=valkey.service

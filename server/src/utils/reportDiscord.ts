@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // The webhook payload carries no userId or device info: only the report id, kind and time.
@@ -22,15 +22,17 @@ export function buildDiscordReportPayload(input: {
 }): DiscordReportPayload {
   return {
     username: 'NYX Report Desk',
-    embeds: [{
-      title: input.kind === 'USER' ? '🚨 New user report' : '🐛 New bug report',
-      color: input.kind === 'USER' ? 16711680 : 15158332,
-      fields: [
-        { name: 'Report ID', value: `\`${input.reportId}\``, inline: true },
-        { name: 'Type', value: input.kind, inline: true },
-        { name: 'Time', value: input.timestamp.toISOString(), inline: false },
-      ],
-      timestamp: input.timestamp.toISOString(),
-    }],
+    embeds: [
+      {
+        title: input.kind === 'USER' ? '🚨 New user report' : '🐛 New bug report',
+        color: input.kind === 'USER' ? 16711680 : 15158332,
+        fields: [
+          { name: 'Report ID', value: `\`${input.reportId}\``, inline: true },
+          { name: 'Type', value: input.kind, inline: true },
+          { name: 'Time', value: input.timestamp.toISOString(), inline: false }
+        ],
+        timestamp: input.timestamp.toISOString()
+      }
+    ]
   }
 }

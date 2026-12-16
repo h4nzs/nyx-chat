@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 export const LIMITS = {
   RATE_LIMITS: {
     MESSAGES_PER_MINUTE: {
@@ -14,4 +17,4 @@ export const LIMITS = {
     FREE: 500 * 1024 * 1024, // 500 MB
     AVATAR: 5 * 1024 * 1024 // 5 MB
   }
-};
+}

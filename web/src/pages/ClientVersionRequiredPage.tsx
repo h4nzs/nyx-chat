@@ -1,29 +1,29 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import React from 'react';
-import { FiArrowUpCircle, FiRefreshCw, FiShieldOff, FiX } from 'react-icons/fi';
-import { useTranslation } from 'react-i18next';
+import React from 'react'
+import { FiArrowUpCircle, FiRefreshCw, FiShieldOff, FiX } from 'react-icons/fi'
+import { useTranslation } from 'react-i18next'
 
-import { CLIENT_VERSION_VALUE } from '@lib/clientVersion';
-import { useClientVersionGateStore } from '@store/clientVersionGate';
-import FullScreenDialog from '@components/ui/FullScreenDialog';
+import { CLIENT_VERSION_VALUE } from '@lib/clientVersion'
+import { useClientVersionGateStore } from '@store/clientVersionGate'
+import FullScreenDialog from '@components/ui/FullScreenDialog'
 
 export const ClientVersionRequiredPage: React.FC<{ onReload?: () => void }> = ({ onReload }) => {
-  const { t } = useTranslation('errors');
-  const rejection = useClientVersionGateStore((state) => state.rejection);
-  const dismissed = useClientVersionGateStore((state) => state.dismissed);
-  const dismiss = useClientVersionGateStore((state) => state.dismiss);
+  const { t } = useTranslation('errors')
+  const rejection = useClientVersionGateStore((state) => state.rejection)
+  const dismissed = useClientVersionGateStore((state) => state.dismissed)
+  const dismiss = useClientVersionGateStore((state) => state.dismiss)
 
-  if (!rejection) return null;
-  if (rejection.kind === 'version-required' && dismissed) return null;
+  if (!rejection) return null
+  if (rejection.kind === 'version-required' && dismissed) return null
 
-  const tooOld = rejection.kind === 'too-old';
-  const reload = onReload ?? (() => window.location.reload());
-  const minimum = rejection.minimumVersion ?? t('client_version_unknown_minimum');
-  const current = rejection.clientVersion ?? CLIENT_VERSION_VALUE;
-  const Icon = tooOld ? FiArrowUpCircle : FiShieldOff;
-  const title = tooOld ? t('client_version_too_old_title') : t('client_version_required_title');
+  const tooOld = rejection.kind === 'too-old'
+  const reload = onReload ?? (() => window.location.reload())
+  const minimum = rejection.minimumVersion ?? t('client_version_unknown_minimum')
+  const current = rejection.clientVersion ?? CLIENT_VERSION_VALUE
+  const Icon = tooOld ? FiArrowUpCircle : FiShieldOff
+  const title = tooOld ? t('client_version_too_old_title') : t('client_version_required_title')
 
   return (
     <FullScreenDialog
@@ -44,7 +44,10 @@ export const ClientVersionRequiredPage: React.FC<{ onReload?: () => void }> = ({
           <Icon className="w-8 h-8 text-accent" />
         </div>
 
-        <h1 id="client-version-title" className="font-display text-2xl font-bold mb-2 text-text-primary">
+        <h1
+          id="client-version-title"
+          className="font-display text-2xl font-bold mb-2 text-text-primary"
+        >
           {title}
         </h1>
 
@@ -92,7 +95,7 @@ export const ClientVersionRequiredPage: React.FC<{ onReload?: () => void }> = ({
         </p>
       </div>
     </FullScreenDialog>
-  );
-};
+  )
+}
 
-export default ClientVersionRequiredPage;
+export default ClientVersionRequiredPage

@@ -1,4 +1,4 @@
-# 32 — Key Transparency (KT): penulis log NYX
+# 32 — Key Transparency (KT): NYX log writer
 
 > **Status (2026-11-05): log v1 has been retired (`docs/38`); the only log is
 > v2 (ML-DSA-65).** Sections below are **v1 era design notes** — write path,
@@ -50,7 +50,7 @@ Facts verified directly in the server code (not assumptions):
 | `Update` is **test service** (not query service) | `cmd/kt-server/pb/key_transparency_test.proto`, registered at `main.go:281` |
 | Duplicate update → server returns `(nil, nil)` (silent success) | `cmd/kt-server/kt_update_handler.go` (`ErrDuplicateUpdate`) |
 | `consistency` **must attend** (can be blank) | live error: `invalid argument for field consistency: consistency cannot be nil` |
-| Backend default: LevelDB lokal | `db/leveldb.go` |
+| Backend default: local LevelDB | `db/leveldb.go` |
 
 Consequence: search key NYX = `0x75 || usernameHash(32 byte)`, and because
 `usernameHash` is a 64 MB Argon2id output (not a phone number), log **no
@@ -83,7 +83,7 @@ Code: `server/src/utils/keyTransparency.ts` (`encodeKtValue`/`decodeKtValue`,
 as unary gRPC via `node:http2`:
 
 - `:path = /kt_test.KeyTransparencyTestService/Update`
-- `content-type: application/grpc+proto`, framing 5 byte (flag + panjang BE)
+- `content-type: application/grpc+proto`, framing 5 bytes (flag + length BE)
 - status is read from **header and trailer** (`grpc-status`, `grpc-message`
   in-`decodeURIComponent`)
 
@@ -104,7 +104,7 @@ These findings come from live tests, not from documents.
 
 Protected properties:
 
-- **Idempotent** — in-memory dedupe (`searchKey, keyVersion, digest nilai`).
+- **Idempotent** — in-memory dedupe (`searchKey, keyVersion, value digest`).
   The digest value is also calculated so that **key changes are still written** even though
   the version is the same (two consecutive restores); this is tested explicitly.
 - **Fail-visible, non-blocking** — failure does NOT fail registration
@@ -166,7 +166,7 @@ Alert (`ops/prometheus/alerts.yml`):
 `NyxKeyTransparencyStalled` (there was an error within 1 hour **and** no success
 in 1 hour). Both do not fire on quiet instances.
 
-## 32.7 Residual (jujur)
+## 32.7 Residual (honest)
 
 1. ~~**Client verifier does not yet exist.**~~ **Already exists (2026-10-13)**: Spike-1 succeeded
    (`libsignal/rust/keytrans` → WASM, zero import) and client verifier + **18 tests**
@@ -199,7 +199,7 @@ in 1 hour). Both do not fire on quiet instances.
      stored ter-pepper identifier (§32.4b), so the client attaches
      identifier **raw** (Argon2id 32 bytes, base64url) in upload bundle;
 stored sealed `ENC1:` scoped per user (`web/src/lib/keyStorage.ts`).
-- **Ownership verified:** `identifierLookupCandidates(kiriman)` must be
+- **Ownership verified:** `identifierLookupCandidates(submitted)` must be
      contains the caller's `User.usernameHash`. Without this, anyone who logs in
      can write entries to other accounts' search keys (log = public space). It instead shows up
      as: `nyx_kt_writes_total{result="identifier_mismatch"}`.

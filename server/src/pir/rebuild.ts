@@ -1,11 +1,11 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { mkdir, rename, writeFile } from 'node:fs/promises';
-import path from 'node:path';
-import type { PirConfig, PirServer } from './config.js';
-import { loadPirSigningKey, type PirSigningKey } from './manifest.js';
-import type { PirRecordSource } from './snapshot.js';
+import { mkdir, rename, writeFile } from 'node:fs/promises'
+import path from 'node:path'
+import type { PirConfig, PirServer } from './config.js'
+import { loadPirSigningKey, type PirSigningKey } from './manifest.js'
+import type { PirRecordSource } from './snapshot.js'
 import {
   incCounter,
   observeHistogram,
@@ -14,51 +14,51 @@ import {
   PIR_LAST_REBUILD,
   PIR_REBUILD,
   PIR_REBUILD_SECONDS,
-  PIR_SHARDS,
-} from '../utils/metrics.js';
-import { buildPirShards, serializePirShard, type PirShardArtifact } from './shards.js';
+  PIR_SHARDS
+} from '../utils/metrics.js'
+import { buildPirShards, serializePirShard, type PirShardArtifact } from './shards.js'
 
-const REBUILD_TIMEOUT_MS = 60 * 60_000;
+const REBUILD_TIMEOUT_MS = 60 * 60_000
 
 export interface PirRebuildDeps {
-  collect: () => Promise<PirRecordSource[]>;
+  collect: () => Promise<PirRecordSource[]>
   // Per-server keys; defaults to PIR_SIGNING_KEYS.
-  signingKeys?: Map<string, PirSigningKey>;
-  fetchImpl?: typeof fetch;
-  now?: () => number;
+  signingKeys?: Map<string, PirSigningKey>
+  fetchImpl?: typeof fetch
+  now?: () => number
 }
 
 export interface PirRebuildResult {
-  epoch: number;
-  entries: number;
-  shards: number;
-  persisted: boolean;
+  epoch: number
+  entries: number
+  shards: number
+  persisted: boolean
 }
 
 async function loadSigningKeys(config: PirConfig): Promise<Map<string, PirSigningKey>> {
-  const keys = new Map<string, PirSigningKey>();
+  const keys = new Map<string, PirSigningKey>()
   for (const server of config.servers) {
-    const file = config.signingKeys.get(server.id);
+    const file = config.signingKeys.get(server.id)
     if (!file) {
-      throw new Error(`PIR: PIR_SIGNING_KEYS tidak memuat berkas kunci untuk server ${server.id}`);
+      throw new Error(`PIR: PIR_SIGNING_KEYS has no key file for server ${server.id}`)
     }
-    keys.set(server.id, await loadPirSigningKey(file));
+    keys.set(server.id, await loadPirSigningKey(file))
   }
-  return keys;
+  return keys
 }
 
 async function writeShardFiles(dir: string, artifacts: PirShardArtifact[]): Promise<void> {
-  await mkdir(dir, { recursive: true });
+  await mkdir(dir, { recursive: true })
   for (const artifact of artifacts) {
-    const { bin, json } = serializePirShard(artifact);
-    const base = path.join(dir, `shard-${artifact.manifest.shard}`);
+    const { bin, json } = serializePirShard(artifact)
+    const base = path.join(dir, `shard-${artifact.manifest.shard}`)
     for (const [target, data] of [
       [`${base}.bin`, bin],
-      [`${base}.json`, Buffer.from(json, 'utf8')],
+      [`${base}.json`, Buffer.from(json, 'utf8')]
     ] as const) {
-      const temp = `${target}.${process.pid}.${Date.now()}.tmp`;
-      await writeFile(temp, data, { mode: 0o600 });
-      await rename(temp, target);
+      const temp = `${target}.${process.pid}.${Date.now()}.tmp`
+      await writeFile(temp, data, { mode: 0o600 })
+      await rename(temp, target)
     }
   }
 }
@@ -67,97 +67,97 @@ async function pushShards(
   server: PirServer,
   artifacts: PirShardArtifact[],
   adminToken: string,
-  fetchImpl: typeof fetch,
+  fetchImpl: typeof fetch
 ): Promise<void> {
   for (const artifact of artifacts) {
-    const { bin, json } = serializePirShard(artifact);
-    const payload = JSON.parse(json) as { manifest: unknown; signature: string };
+    const { bin, json } = serializePirShard(artifact)
+    const payload = JSON.parse(json) as { manifest: unknown; signature: string }
     const body = JSON.stringify({
       manifest: payload.manifest,
       signature: payload.signature,
-      slots: Buffer.from(bin).toString('base64url'),
-    });
+      slots: Buffer.from(bin).toString('base64url')
+    })
     const response = await fetchImpl(`${server.url}/admin/rebuild`, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
-        'x-nyx-pir-internal': adminToken,
+        'x-nyx-pir-internal': adminToken
       },
       body,
-      signal: AbortSignal.timeout(REBUILD_TIMEOUT_MS),
-    });
+      signal: AbortSignal.timeout(REBUILD_TIMEOUT_MS)
+    })
     if (!response.ok) {
-      const detail = await response.text().catch(() => '');
+      const detail = await response.text().catch(() => '')
       throw new Error(
-        `PIR: server ${server.id} menolak shard ${artifact.manifest.shard} ` +
-          `HTTP ${response.status}${detail ? `: ${detail.slice(0, 200)}` : ''}`,
-      );
+        `PIR: server ${server.id} rejected shard ${artifact.manifest.shard} ` +
+          `HTTP ${response.status}${detail ? `: ${detail.slice(0, 200)}` : ''}`
+      )
     }
   }
 }
 
 export async function rebuildPirShards(
   config: PirConfig,
-  deps: PirRebuildDeps,
+  deps: PirRebuildDeps
 ): Promise<PirRebuildResult> {
-  const startedAt = Date.now();
+  const startedAt = Date.now()
   // True only when servers report different dbRoots; the desync alert is separate.
-  let mismatch = false;
+  let mismatch = false
   try {
     if (!config.adminToken) {
-      throw new Error('PIR: PIR_ADMIN_TOKEN kosong; rebuild tidak bisa dikirim ke sidecar');
+      throw new Error('PIR: PIR_ADMIN_TOKEN is empty; the rebuild cannot be sent to the sidecar')
     }
-    const fetchImpl = deps.fetchImpl ?? fetch;
-    const keys = deps.signingKeys ?? (await loadSigningKeys(config));
-    const sources = await deps.collect();
-    const epoch = (deps.now ?? Date.now)();
+    const fetchImpl = deps.fetchImpl ?? fetch
+    const keys = deps.signingKeys ?? (await loadSigningKeys(config))
+    const sources = await deps.collect()
+    const epoch = (deps.now ?? Date.now)()
 
-    let reference: string[] | null = null;
-    let shards = 0;
+    let reference: string[] | null = null
+    let shards = 0
     for (const server of config.servers) {
-      const signingKey = keys.get(server.id);
+      const signingKey = keys.get(server.id)
       if (!signingKey) {
-        throw new Error(`PIR: kunci penanda tangan server ${server.id} tidak tersedia`);
+        throw new Error(`PIR: signing key for server ${server.id} is unavailable`)
       }
       const artifacts = buildPirShards(sources, {
         recordBytes: config.recordBytes,
         epoch,
         operator: server.id,
-        signingKey,
-      });
-      const roots = artifacts.map((artifact) => artifact.manifest.dbRoot);
-      const expectedRoots = reference;
+        signingKey
+      })
+      const roots = artifacts.map((artifact) => artifact.manifest.dbRoot)
+      const expectedRoots = reference
       if (expectedRoots === null) {
-        reference = roots;
+        reference = roots
       } else if (
         roots.length !== expectedRoots.length ||
         roots.some((root, index) => root !== expectedRoots[index])
       ) {
-        mismatch = true;
-        throw new Error('PIR: dbRoot antar-server berbeda; build dibatalkan sebelum dikirim');
+        mismatch = true
+        throw new Error('PIR: dbRoot differs between servers; build cancelled before sending')
       }
-      shards = artifacts.length;
+      shards = artifacts.length
 
       if (config.shardDir) {
-        await writeShardFiles(path.join(path.resolve(config.shardDir), server.id), artifacts);
+        await writeShardFiles(path.join(path.resolve(config.shardDir), server.id), artifacts)
       }
-      await pushShards(server, artifacts, config.adminToken, fetchImpl);
+      await pushShards(server, artifacts, config.adminToken, fetchImpl)
     }
 
-    setGauge(PIR_LAST_REBUILD, Math.floor(epoch / 1000));
-    setGauge(PIR_ENTRIES, sources.length);
-    setGauge(PIR_SHARDS, shards);
-    incCounter(PIR_REBUILD, { result: 'ok' });
+    setGauge(PIR_LAST_REBUILD, Math.floor(epoch / 1000))
+    setGauge(PIR_ENTRIES, sources.length)
+    setGauge(PIR_SHARDS, shards)
+    incCounter(PIR_REBUILD, { result: 'ok' })
     return {
       epoch,
       entries: sources.length,
       shards,
-      persisted: Boolean(config.shardDir),
-    };
+      persisted: Boolean(config.shardDir)
+    }
   } catch (error) {
-    incCounter(PIR_REBUILD, { result: mismatch ? 'mismatch' : 'error' });
-    throw error;
+    incCounter(PIR_REBUILD, { result: mismatch ? 'mismatch' : 'error' })
+    throw error
   } finally {
-    observeHistogram(PIR_REBUILD_SECONDS, (Date.now() - startedAt) / 1000);
+    observeHistogram(PIR_REBUILD_SECONDS, (Date.now() - startedAt) / 1000)
   }
 }

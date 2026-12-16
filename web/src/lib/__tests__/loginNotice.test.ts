@@ -1,39 +1,39 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest'
 
-import { loginNoticeFromSearch } from '../loginNotice';
+import { loginNoticeFromSearch } from '../loginNotice'
 
 describe('loginNoticeFromSearch', () => {
-  it('revoked → pesan sesi dicabut tanpa detail', () => {
+  it('revoked → session revoked message without detail', () => {
     expect(loginNoticeFromSearch('?reason=revoked')).toEqual({
       key: 'auth:messages.session_revoked',
-      detail: null,
-    });
-  });
+      detail: null
+    })
+  })
 
-  it('kicked → pesan diputus karena login di tempat lain', () => {
+  it('kicked → disconnected because of a login elsewhere', () => {
     expect(loginNoticeFromSearch('?reason=kicked')).toEqual({
       key: 'auth:messages.session_kicked',
-      detail: null,
-    });
-  });
+      detail: null
+    })
+  })
 
-  it('banned → pesan blokir + detail alasan dari server', () => {
+  it('banned → block message + reason details from the server', () => {
     expect(loginNoticeFromSearch('?reason=banned&msg=Spam%20berulang')).toEqual({
       key: 'auth:messages.account_banned',
-      detail: 'Spam berulang',
-    });
+      detail: 'Spam berulang'
+    })
     expect(loginNoticeFromSearch('?reason=banned')).toEqual({
       key: 'auth:messages.account_banned',
-      detail: null,
-    });
-  });
+      detail: null
+    })
+  })
 
-  it('tanpa alasan / alasan tak dikenal → tidak ada banner', () => {
-    expect(loginNoticeFromSearch('')).toBeNull();
-    expect(loginNoticeFromSearch('?foo=bar')).toBeNull();
-    expect(loginNoticeFromSearch('?reason=expired')).toBeNull();
-  });
-});
+  it('no reason / unknown reason → no banner', () => {
+    expect(loginNoticeFromSearch('')).toBeNull()
+    expect(loginNoticeFromSearch('?foo=bar')).toBeNull()
+    expect(loginNoticeFromSearch('?reason=expired')).toBeNull()
+  })
+})

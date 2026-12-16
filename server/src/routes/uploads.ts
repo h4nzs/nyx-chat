@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { Router } from 'express'
 import { prisma } from '../lib/prisma.js'
 import { requireAuth } from '../middleware/auth.js'
@@ -7,9 +10,9 @@ import {
   burnerHostKey,
   burnerTerminatedKey,
   decodeBurnerHost,
-  isValidBurnerRoomId,
+  isValidBurnerRoomId
 } from '../utils/burnerRooms.js'
-import { getPresignedUploadUrl } from '../utils/r2.js' 
+import { getPresignedUploadUrl } from '../utils/r2.js'
 import { uploadLimiter } from '../middleware/rateLimiter.js'
 import {
   BURNER_ATTACHMENT_RETENTION_SECONDS,
@@ -19,12 +22,12 @@ import {
   objectKeyToken,
   resolveUploadPolicy,
   validateUploadSize,
-  type UploadFolder,
+  type UploadFolder
 } from '../utils/uploadLimits.js'
 import {
   registerTransientObject,
   registerUploadedObject,
-  type UploadLedgerDb,
+  type UploadLedgerDb
 } from '../utils/uploadsLedger.js'
 
 const router: Router = Router()
@@ -34,15 +37,16 @@ const storageConfigured = (): boolean =>
 
 function uploadSizeError(
   sizeCheck: { error?: 'FILE_SIZE_REQUIRED' | 'FILE_TOO_LARGE'; maxMB: number },
-  tooLarge: string,
+  tooLarge: string
 ): { error: string; code: string; maxMB: number } {
   return {
-    error: sizeCheck.error === 'FILE_SIZE_REQUIRED'
-      ? 'FILE_SIZE_REQUIRED: send fileSize (bytes) so the server can pin the upload size.'
-      : tooLarge,
+    error:
+      sizeCheck.error === 'FILE_SIZE_REQUIRED'
+        ? 'FILE_SIZE_REQUIRED: send fileSize (bytes) so the server can pin the upload size.'
+        : tooLarge,
     code: String(sizeCheck.error),
-    maxMB: sizeCheck.maxMB,
-  };
+    maxMB: sizeCheck.maxMB
+  }
 }
 
 router.post('/presigned', requireAuth, uploadLimiter, async (req, res, next) => {
@@ -64,12 +68,17 @@ router.post('/presigned', requireAuth, uploadLimiter, async (req, res, next) => 
       return res.status(400).json({ error: 'Missing required fields: fileType or folder' })
     }
 
-    const user = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { isVerified: true, deletionStartedAt: true } });
+    const user = await prisma.user.findUnique({
+      where: { id: req.user!.id },
+      select: { isVerified: true, deletionStartedAt: true }
+    })
     if (!user?.isVerified) {
-        return res.status(403).json({ error: 'SANDBOX_UPLOAD_RESTRICTION: Unverified users cannot upload files.' });
+      return res
+        .status(403)
+        .json({ error: 'SANDBOX_UPLOAD_RESTRICTION: Unverified users cannot upload files.' })
     }
     if (user.deletionStartedAt) {
-        return res.status(409).json({ error: 'ACCOUNT_DELETION_IN_PROGRESS' });
+      return res.status(409).json({ error: 'ACCOUNT_DELETION_IN_PROGRESS' })
     }
 
     const targetFolder: UploadFolder =
@@ -77,27 +86,35 @@ router.post('/presigned', requireAuth, uploadLimiter, async (req, res, next) => 
 
     // Ciphertext only: a named mime type would tell the server what the file is.
     if (fileType !== 'application/octet-stream') {
-      return res.status(400).json({ error: "Protocol violation: Only encrypted 'application/octet-stream' payloads are permitted." })
+      return res.status(400).json({
+        error:
+          "Protocol violation: Only encrypted 'application/octet-stream' payloads are permitted."
+      })
     }
 
     const policy = resolveUploadPolicy(
       targetFolder === 'avatars' || targetFolder === 'groups' ? targetFolder : 'attachments'
-    );
-    const sizeCheck = validateUploadSize(body.fileSize, policy);
+    )
+    const sizeCheck = validateUploadSize(body.fileSize, policy)
     if (!sizeCheck.ok) {
-      return res.status(400).json(
-        uploadSizeError(sizeCheck, `Payload too large. Maximum size for ${targetFolder} is ${sizeCheck.maxMB}MB.`)
-      );
+      return res
+        .status(400)
+        .json(
+          uploadSizeError(
+            sizeCheck,
+            `Payload too large. Maximum size for ${targetFolder} is ${sizeCheck.maxMB}MB.`
+          )
+        )
     }
 
-    const urlTtl = clampUploadUrlTtl(body.urlTtl);
+    const urlTtl = clampUploadUrlTtl(body.urlTtl)
 
-    let deleteAt: Date | undefined;
-    const fileRetention = clampFileRetentionSeconds(body.fileRetention);
+    let deleteAt: Date | undefined
+    const fileRetention = clampFileRetentionSeconds(body.fileRetention)
 
     if (fileRetention > 0) {
-      deleteAt = new Date();
-      deleteAt.setSeconds(deleteAt.getSeconds() + fileRetention);
+      deleteAt = new Date()
+      deleteAt.setSeconds(deleteAt.getSeconds() + fileRetention)
     }
 
     const key = buildObjectKey(targetFolder)
@@ -108,21 +125,27 @@ router.post('/presigned', requireAuth, uploadLimiter, async (req, res, next) => 
       ownerId: req.user!.id,
       objectKey: key,
       folder: targetFolder,
-      deleteAt,
+      deleteAt
     })
 
     // The deletion marker can flip after the check above; re-read it so purge
     // does not miss an object created in that window.
     const deletion = await prisma.user.findUnique({
       where: { id: req.user!.id },
-      select: { deletionStartedAt: true },
-    });
+      select: { deletionStartedAt: true }
+    })
     if (!deletion || deletion.deletionStartedAt) {
-      await prisma.uploadedObject.deleteMany({ where: { objectKey: key } });
-      return res.status(409).json({ error: 'ACCOUNT_DELETION_IN_PROGRESS' });
+      await prisma.uploadedObject.deleteMany({ where: { objectKey: key } })
+      return res.status(409).json({ error: 'ACCOUNT_DELETION_IN_PROGRESS' })
     }
 
-    const uploadUrl = await getPresignedUploadUrl(key, 'application/octet-stream', urlTtl, sizeCheck.size, deleteAt)
+    const uploadUrl = await getPresignedUploadUrl(
+      key,
+      'application/octet-stream',
+      urlTtl,
+      sizeCheck.size,
+      deleteAt
+    )
 
     res.json({
       uploadUrl,
@@ -170,30 +193,40 @@ router.post('/burner-presigned', uploadLimiter, async (req, res, next) => {
     }
 
     if (fileType !== 'application/octet-stream') {
-      return res.status(400).json({ error: "Protocol violation: Only encrypted 'application/octet-stream' payloads are permitted." })
+      return res.status(400).json({
+        error:
+          "Protocol violation: Only encrypted 'application/octet-stream' payloads are permitted."
+      })
     }
 
-    const sizeCheck = validateUploadSize(body.fileSize, resolveUploadPolicy('burner'));
+    const sizeCheck = validateUploadSize(body.fileSize, resolveUploadPolicy('burner'))
     if (!sizeCheck.ok) {
-      return res.status(400).json(
-        uploadSizeError(sizeCheck, `Payload too large. Maximum size is ${sizeCheck.maxMB}MB.`)
-      );
+      return res
+        .status(400)
+        .json(
+          uploadSizeError(sizeCheck, `Payload too large. Maximum size is ${sizeCheck.maxMB}MB.`)
+        )
     }
 
-    const requestedRetention = clampFileRetentionSeconds(body.fileRetention);
-    const fileRetention = requestedRetention > 0
-      ? requestedRetention
-      : BURNER_ATTACHMENT_RETENTION_SECONDS;
-    const deleteAt = new Date();
-    deleteAt.setSeconds(deleteAt.getSeconds() + fileRetention);
+    const requestedRetention = clampFileRetentionSeconds(body.fileRetention)
+    const fileRetention =
+      requestedRetention > 0 ? requestedRetention : BURNER_ATTACHMENT_RETENTION_SECONDS
+    const deleteAt = new Date()
+    deleteAt.setSeconds(deleteAt.getSeconds() + fileRetention)
 
     const key = buildObjectKey('burner')
     await registerTransientObject(prisma as unknown as UploadLedgerDb, {
       objectKey: key,
       folder: 'burner',
-      deleteAt,
+      deleteAt
     })
-    const uploadUrl = await getPresignedUploadUrl(key, 'application/octet-stream', clampUploadUrlTtl(300), sizeCheck.size, deleteAt)
+    const uploadUrl = await getPresignedUploadUrl(
+      key,
+      'application/octet-stream',
+      clampUploadUrlTtl(300),
+      sizeCheck.size,
+      deleteAt
+    )
 
     res.json({
       uploadUrl,

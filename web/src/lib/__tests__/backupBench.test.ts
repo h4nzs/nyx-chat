@@ -1,42 +1,42 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { beforeAll, describe, expect, it } from 'vitest';
-import sodium from 'libsodium-wrappers';
+import { beforeAll, describe, expect, it } from 'vitest'
+import sodium from 'libsodium-wrappers'
 
 import {
   BACKUP_BENCH_BUDGET,
   formatBackupBenchmark,
   generateBackupFixture,
   runBackupBenchmark,
-  type BenchSodium,
-} from '../backupBench';
+  type BenchSodium
+} from '../backupBench'
 
-const BENCH = process.env.NYX_BENCH === '1';
-const MESSAGE_COUNT = BENCH ? 10_000 : 200;
+const BENCH = process.env.NYX_BENCH === '1'
+const MESSAGE_COUNT = BENCH ? 10_000 : 200
 
 beforeAll(async () => {
-  await sodium.ready;
-});
+  await sodium.ready
+})
 
 describe('backupBench: fixture', () => {
-  it('deterministik dan berukuran sesuai permintaan', () => {
-    const a = generateBackupFixture({ messageCount: 5 });
-    const b = generateBackupFixture({ messageCount: 5 });
+  it('deterministic and sized as requested', () => {
+    const a = generateBackupFixture({ messageCount: 5 })
+    const b = generateBackupFixture({ messageCount: 5 })
 
-    expect(JSON.stringify(a.messages)).toEqual(JSON.stringify(b.messages));
-    expect(a.messages!).toHaveLength(5);
-    expect(a.messageKeys!).toHaveLength(5);
-    expect(a.contacts!).toHaveLength(5);
-    expect(a.conversations!).toHaveLength(20);
-    const firstKey = a.messageKeys![0] as { key: Uint8Array };
-    expect(ArrayBuffer.isView(firstKey.key)).toBe(true);
-    expect(firstKey.key).toHaveLength(32);
-  });
-});
+    expect(JSON.stringify(a.messages)).toEqual(JSON.stringify(b.messages))
+    expect(a.messages!).toHaveLength(5)
+    expect(a.messageKeys!).toHaveLength(5)
+    expect(a.contacts!).toHaveLength(5)
+    expect(a.conversations!).toHaveLength(20)
+    const firstKey = a.messageKeys![0] as { key: Uint8Array }
+    expect(ArrayBuffer.isView(firstKey.key)).toBe(true)
+    expect(firstKey.key).toHaveLength(32)
+  })
+})
 
-describe('backupBench: laporan', () => {
-  it('formatBackupBenchmark memuat jumlah pesan, ukuran arsip, dan integritas', () => {
+describe('backupBench: report', () => {
+  it('formatBackupBenchmark includes message count, archive size, and integrity', () => {
     const text = formatBackupBenchmark({
       messageCount: 10_000,
       totalRecords: 20_000,
@@ -44,33 +44,37 @@ describe('backupBench: laporan', () => {
       frameCount: 40,
       export: { ms: 1234, peakHeapBytes: 8 * 1024 * 1024, peakRssBytes: 64 * 1024 * 1024 },
       restore: { ms: 2345, peakHeapBytes: 9 * 1024 * 1024, peakRssBytes: 65 * 1024 * 1024 },
-      integrity: { restoredRecords: 20_000, matches: true },
-    });
+      integrity: { restoredRecords: 20_000, matches: true }
+    })
 
-    expect(text).toContain('10,000 pesan');
-    expect(text).toContain('20,000 catatan');
-    expect(text).toContain('4.00 MB');
-    expect(text).toContain('OK');
-  });
-});
+    expect(text).toContain('10,000 messages')
+    expect(text).toContain('20,000 records')
+    expect(text).toContain('4.00 MB')
+    expect(text).toContain('OK')
+  })
+})
 
 describe('backupBench: export/import', () => {
-  it(`roundtrip ${MESSAGE_COUNT} pesan (waktu + puncak memori)`, async () => {
-    const result = await runBackupBenchmark({
-      messageCount: MESSAGE_COUNT,
-      sodium: sodium as unknown as BenchSodium,
-      chunkBytes: 64 * 1024,
-    });
+  it(
+    `roundtrip ${MESSAGE_COUNT} messages (time + peak memory)`,
+    async () => {
+      const result = await runBackupBenchmark({
+        messageCount: MESSAGE_COUNT,
+        sodium: sodium as unknown as BenchSodium,
+        chunkBytes: 64 * 1024
+      })
 
-    console.log('\n' + formatBackupBenchmark(result));
+      console.log('\n' + formatBackupBenchmark(result))
 
-    expect(result.integrity.matches).toBe(true);
-    expect(result.integrity.restoredRecords).toBe(result.totalRecords);
-    expect(result.archiveBytes).toBeGreaterThan(0);
-    expect(result.frameCount).toBeGreaterThan(0);
+      expect(result.integrity.matches).toBe(true)
+      expect(result.integrity.restoredRecords).toBe(result.totalRecords)
+      expect(result.archiveBytes).toBeGreaterThan(0)
+      expect(result.frameCount).toBeGreaterThan(0)
 
-    expect(result.export.ms).toBeLessThanOrEqual(BACKUP_BENCH_BUDGET.exportMs);
-    expect(result.restore.ms).toBeLessThanOrEqual(BACKUP_BENCH_BUDGET.restoreMs);
-    expect(result.archiveBytes).toBeLessThanOrEqual(BACKUP_BENCH_BUDGET.archiveBytes);
-  }, BENCH ? 600_000 : 60_000);
-});
+      expect(result.export.ms).toBeLessThanOrEqual(BACKUP_BENCH_BUDGET.exportMs)
+      expect(result.restore.ms).toBeLessThanOrEqual(BACKUP_BENCH_BUDGET.restoreMs)
+      expect(result.archiveBytes).toBeLessThanOrEqual(BACKUP_BENCH_BUDGET.archiveBytes)
+    },
+    BENCH ? 600_000 : 60_000
+  )
+})

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -8,12 +8,12 @@ let failureKind: 'auth' | 'transient' | null = null
 
 vi.mock('@store/auth', () => ({
   useAuthStore: {
-    getState: () => ({ user: { id: 'u1' }, silentRefresh: silentRefreshMock }),
+    getState: () => ({ user: { id: 'u1' }, silentRefresh: silentRefreshMock })
   },
-  getLastRefreshFailureKind: () => failureKind,
+  getLastRefreshFailureKind: () => failureKind
 }))
 vi.mock('@utils/fingerprint', () => ({
-  getPersistentInstallationId: vi.fn(async () => 'iid-test'),
+  getPersistentInstallationId: vi.fn(async () => 'iid-test')
 }))
 vi.mock('react-hot-toast', () => ({ default: { error: vi.fn(), success: vi.fn() } }))
 
@@ -27,7 +27,7 @@ function jsonResponse(status: number, body: unknown): Response {
     status,
     statusText: String(status),
     text: async () => JSON.stringify(body),
-    json: async () => body,
+    json: async () => body
   } as unknown as Response
 }
 
@@ -42,8 +42,8 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe('authFetch: kegagalan refresh transien tidak boleh logout', () => {
-  it('transient → handler logout TIDAK dipanggil, error asli dilempar', async () => {
+describe('authFetch: a transient refresh failure must not log out', () => {
+  it('transient → the logout handler is NOT called, the original error is thrown', async () => {
     const onAuthFailure = vi.fn(async () => {})
     setAuthFailureHandler(onAuthFailure)
 
@@ -58,7 +58,7 @@ describe('authFetch: kegagalan refresh transien tidak boleh logout', () => {
     expect(onAuthFailure).not.toHaveBeenCalled()
   })
 
-  it('auth (401/403) → handler logout dipanggil sekali', async () => {
+  it('auth (401/403) → logout handler is called once', async () => {
     const onAuthFailure = vi.fn(async () => {})
     setAuthFailureHandler(onAuthFailure)
 
@@ -72,7 +72,7 @@ describe('authFetch: kegagalan refresh transien tidak boleh logout', () => {
     expect(onAuthFailure).toHaveBeenCalledTimes(1)
   })
 
-  it('refresh sukses → request asli diulang dan hasilnya dikembalikan', async () => {
+  it('refresh succeeds → the original request is retried and its result returned', async () => {
     const onAuthFailure = vi.fn(async () => {})
     setAuthFailureHandler(onAuthFailure)
 

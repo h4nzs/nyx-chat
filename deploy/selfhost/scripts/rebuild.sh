@@ -25,7 +25,7 @@ for arg in "$@"; do
     --sidecar) DO_SIDECAR=1 ;;
     --pir) DO_PIR=1 ;;
     --restart) DO_RESTART=1 ;;
-    *) echo "argumen tak dikenal: $arg" >&2; exit 2 ;;
+    *) echo "unknown argument: $arg" >&2; exit 2 ;;
   esac
 done
 
@@ -34,7 +34,7 @@ cd "$REPO"
 echo "== 1/6  @nyx/shared =="
 pnpm --filter @nyx/shared run build
 
-echo "== 2/6  server (tsc → dist/, termasuk dist/ohttp/relay.js) =="
+echo "== 2/6  server (tsc → dist/, including dist/ohttp/relay.js) =="
 pnpm --filter nyx-server run build
 
 echo "== 3/6  web (tsc -b && vite build → web/dist) =="
@@ -46,24 +46,24 @@ pnpm --filter marketing run build
 if [[ $DO_SIDECAR -eq 1 ]]; then
   echo "== 5/6  sidecar WebTransport (cargo build --release) =="
   (cd server/transport-sidecar && cargo build --release)
-  echo "   Catatan: sertifikat sidecar bisa berotasi saat kedaluwarsa — hash baru"
-  echo "   hanya perlu disalin ke web/.env (VITE_TRANSPORT_CERT_HASH) untuk DEV."
+  echo "   Note: the sidecar certificate can rotate on expiry — new hash"
+  echo "   only needs to be copied to web/.env (VITE_TRANSPORT_CERT_HASH) for DEV."
 else
-  echo "== 5/6  sidecar WebTransport: dilewati (tambahkan --sidecar bila perlu) =="
+  echo "== 5/6  WebTransport sidecar: skipped (add --sidecar if needed) =="
 fi
 
 if [[ $DO_PIR -eq 1 ]]; then
   echo "== 6/6  sidecar PIR (cargo build --release --locked) =="
   (cd server/pir-sidecar && cargo build --release --locked)
-  echo "   Catatan: shard PIR dimuat saat boot. Setelah user baru terdaftar:"
+  echo "   Note: PIR shards are loaded at boot. After a new user registers:"
   echo "     pnpm --filter nyx-server run pir:snapshot"
   echo "     systemctl --user restart nyx-pir@a nyx-pir@b"
 else
-  echo "== 6/6  sidecar PIR: dilewati (tambahkan --pir bila perlu) =="
+  echo "== 6/6  PIR sidecar: skipped (add --pir if needed) =="
 fi
 
 if [[ $DO_RESTART -eq 1 ]]; then
-  echo "== restart unit (tingkat user, tidak perlu sudo) =="
+  echo "== restart units (user level, no sudo needed) =="
   systemctl --user restart nyx-api nyx-nginx nyx-ohttp-relay
   TOCheck="nyx-api nyx-nginx nyx-ohttp-relay"
   if [[ $DO_SIDECAR -eq 1 ]]; then
@@ -79,7 +79,7 @@ if [[ $DO_RESTART -eq 1 ]]; then
 fi
 
 echo
-echo "Selesai. Kalau web/ berubah, cukup nginx yang perlu di-reload:"
-echo "  systemctl --user reload nyx-nginx          # statis, tanpa downtime"
-echo "  systemctl --user restart nyx-api nyx-ohttp-relay  # kalau server/ berubah (relay.js ikut)"
-echo "  systemctl --user restart nyx-pir@a nyx-pir@b   # hanya bila binary PIR dibangun ulang"
+echo "Done. If web/ changed, only nginx needs a reload:"
+echo "  systemctl --user reload nyx-nginx          # static, no downtime"
+echo "  systemctl --user restart nyx-api nyx-ohttp-relay  # if server/ changed (relay.js changes too)"
+echo "  systemctl --user restart nyx-pir@a nyx-pir@b   # only if the PIR binary was rebuilt"

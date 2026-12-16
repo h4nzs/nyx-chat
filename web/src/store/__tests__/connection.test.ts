@@ -1,16 +1,19 @@
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 const connectSocket = vi.fn()
 
 const authState: { accessToken: string | null; user: { id: string } | null } = {
   accessToken: 'tok',
-  user: { id: 'u1' },
+  user: { id: 'u1' }
 }
 
 vi.mock('@lib/transportClient', () => ({ connectSocket }))
 vi.mock('@lib/api', () => ({ authFetch: vi.fn() }))
 vi.mock('@store/auth', () => ({
-  useAuthStore: { getState: () => authState },
+  useAuthStore: { getState: () => authState }
 }))
 
 import { useConnectionStore, clearReconnectTimer } from '../connection'

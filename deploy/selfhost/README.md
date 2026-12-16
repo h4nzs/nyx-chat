@@ -3,7 +3,7 @@
 This deployment uses **systemd user units**. PM2 is not used.
 
 - Code + configuration: repo `nyx-chat` (this folder).
-- State runtime: `~/nyx-selfhost` (KT v2, Grafana, Prometheus, env, sertifikat).
+- State runtime: `~/nyx-selfhost` (KT v2, Grafana, Prometheus, env, certificates).
 - Secrets and data **don't** enter git.
 
 ## Prerequisites
@@ -75,11 +75,11 @@ journalctl --user -u nyx-ohttp-relay -n 5 --no-pager              # no trust pro
 Symptoms if false: all OHTTP users share one rate-limit bucket (429
 bulk when multiple clients verify contacts) and
 `nyx_ohttp_client_tag_total{status="tagged"}` barely went up despite traffic
-relay jalan.
+the relay runs.
 
 ## Backup
 
-RPO 24 jam, RTO 4 jam (lihat `docs/39-disaster-recovery-runbook.md`).
+RPO 24 hours, RTO 4 hours (see `docs/39-disaster-recovery-runbook.md`).
 
 Just once:
 
@@ -97,7 +97,7 @@ Run:
 
 ```bash
 bash deploy/selfhost/scripts/backup.sh
-systemctl --user enable --now nyx-backup.timer   # harian 03:30
+systemctl --user enable --now nyx-backup.timer   # daily 03:30
 ```
 
 Bundle contents: `pg_dump -Fc`, KT v2 (`db`, `snapshots`, `auditor-state.json`, config,

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 package main
@@ -33,11 +33,11 @@ type updateService struct {
 func (s *updateService) Update(ctx context.Context, req *tpb.UpdateRequest) (*tpb.UpdateResponse, error) {
 	if req == nil || len(req.SearchKey) == 0 {
 		queryMetrics.write(writeResultInvalid)
-		return nil, status.Error(codes.InvalidArgument, "search key wajib ada")
+		return nil, status.Error(codes.InvalidArgument, "search key is required")
 	}
 	if req.Consistency == nil {
 		queryMetrics.write(writeResultInvalid)
-		return nil, status.Error(codes.InvalidArgument, "consistency wajib ada")
+		return nil, status.Error(codes.InvalidArgument, "consistency is required")
 	}
 	if err := ctx.Err(); err != nil {
 		queryMetrics.write(writeResultCancelled)
@@ -65,7 +65,7 @@ func (s *updateService) Update(ctx context.Context, req *tpb.UpdateRequest) (*tp
 			return nil, status.Error(codes.InvalidArgument, err.Error())
 		}
 		queryMetrics.write(writeResultError)
-		log.Printf("[kt-query-v2] update gagal: %v", err)
+		log.Printf("[kt-query-v2] update failed: %v", err)
 		return nil, status.Error(codes.Internal, err.Error())
 	}
 
@@ -127,7 +127,7 @@ func (s *updateService) nextDistinguishedDelay(interval time.Duration) time.Dura
 
 func (s *updateService) runDistinguished(ctx context.Context, interval time.Duration) {
 	if interval <= 0 {
-		log.Printf("[kt-query-v2] kunci distinguished nonaktif (interval %s)", interval)
+		log.Printf("[kt-query-v2] distinguished key disabled (interval %s)", interval)
 		return
 	}
 	timer := time.NewTimer(s.nextDistinguishedDelay(interval))
@@ -139,7 +139,7 @@ func (s *updateService) runDistinguished(ctx context.Context, interval time.Dura
 			return
 		case <-timer.C:
 			if err := s.updateDistinguished(ctx); err != nil {
-				log.Printf("[kt-query-v2] gagal memperbarui kunci distinguished: %v", err)
+				log.Printf("[kt-query-v2] failed to update distinguished key: %v", err)
 			}
 			timer.Reset(interval)
 		}

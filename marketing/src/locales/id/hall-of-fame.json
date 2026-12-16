@@ -16,7 +16,7 @@
     "title": "Melaporkan Kerentanan",
     "warning": "DILARANG MEMBUAT ISSUE PUBLIK",
     "p1": "Dalam keadaan apa pun, Anda tidak boleh melaporkan celah keamanan kritis melalui GitHub Issues atau PR publik. Hal ini akan membahayakan seluruh pengguna NYX.",
-    "p2": "Harap laporkan setiap celah yang dicurigai langsung ke komando pusat di <strong>admin@nyx-app.my.id</strong>. Kami akan merespons dalam waktu 48 jam dan mulai membuat perbaikan di lingkungan yang tertutup (sandbox)."
+    "p2": "Harap laporkan setiap celah yang dicurigai langsung ke komando pusat di <strong>admin@nyx.example</strong>. Kami akan merespons dalam waktu 48 jam dan mulai membuat perbaikan di lingkungan yang tertutup (sandbox)."
   },
   "scope": {
     "badge": "ATURAN KETERLIBATAN",

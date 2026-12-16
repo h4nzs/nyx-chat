@@ -1,36 +1,38 @@
-// Copyright (c) 2026 [han]. All rights reserved.
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { test } from 'node:test';
-import assert from 'node:assert/strict';
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
 
 import {
   isReceiptCiphertext,
   MAX_RECEIPT_CIPHERTEXT,
   MAX_RECEIPT_IDS,
   RECEIPT_TTL_MS,
-  receiptExpiry,
-} from '../src/utils/receiptBatches.js';
+  receiptExpiry
+} from '../src/utils/receiptBatches.js'
 
 test('receipt ciphertext: base64url only, inside the size cap', () => {
-  assert.equal(isReceiptCiphertext('abcDEF012-_'), true);
-  assert.equal(isReceiptCiphertext(''), false, 'empty is not a batch');
-  assert.equal(isReceiptCiphertext('has space'), false);
-  assert.equal(isReceiptCiphertext('not+base64/url'), false);
-  assert.equal(isReceiptCiphertext('A'.repeat(MAX_RECEIPT_CIPHERTEXT)), true);
-  assert.equal(isReceiptCiphertext('A'.repeat(MAX_RECEIPT_CIPHERTEXT + 1)), false);
-  assert.equal(isReceiptCiphertext(42), false);
-  assert.equal(isReceiptCiphertext(null), false);
-});
+  assert.equal(isReceiptCiphertext('abcDEF012-_'), true)
+  assert.equal(isReceiptCiphertext(''), false, 'empty is not a batch')
+  assert.equal(isReceiptCiphertext('has space'), false)
+  assert.equal(isReceiptCiphertext('not+base64/url'), false)
+  assert.equal(isReceiptCiphertext('A'.repeat(MAX_RECEIPT_CIPHERTEXT)), true)
+  assert.equal(isReceiptCiphertext('A'.repeat(MAX_RECEIPT_CIPHERTEXT + 1)), false)
+  assert.equal(isReceiptCiphertext(42), false)
+  assert.equal(isReceiptCiphertext(null), false)
+})
 
 test('receipt expiry: 14 days from the bucketed creation time', () => {
-  const createdAt = new Date('2026-12-09T10:00:00.000Z');
-  assert.equal(receiptExpiry(createdAt).getTime(), createdAt.getTime() + RECEIPT_TTL_MS);
-  assert.equal(RECEIPT_TTL_MS, 14 * 24 * 60 * 60 * 1000);
-});
+  const createdAt = new Date('2026-12-09T10:00:00.000Z')
+  assert.equal(receiptExpiry(createdAt).getTime(), createdAt.getTime() + RECEIPT_TTL_MS)
+  assert.equal(RECEIPT_TTL_MS, 14 * 24 * 60 * 60 * 1000)
+})
 
 test('receipt batch cap matches the client chunk size (100 IDs)', () => {
-  assert.equal(MAX_RECEIPT_IDS, 100);
-  const json = JSON.stringify({ ids: Array.from({ length: MAX_RECEIPT_IDS }, () => 'x'.repeat(36)) });
-  assert.ok(json.length < MAX_RECEIPT_CIPHERTEXT);
-});
+  assert.equal(MAX_RECEIPT_IDS, 100)
+  const json = JSON.stringify({
+    ids: Array.from({ length: MAX_RECEIPT_IDS }, () => 'x'.repeat(36))
+  })
+  assert.ok(json.length < MAX_RECEIPT_CIPHERTEXT)
+})

@@ -1,4 +1,4 @@
-# Copyright (c) 2026 [han]. All rights reserved.
+# Copyright (c) 2026 Dehan Amada. All rights reserved.
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # Alert drill: unit tests for the rules in `alerts.yml`, run with
@@ -21,7 +21,7 @@ evaluation_interval: 30s
 
 tests:
 
-  - name: 'NyxMetricsExporterDown: menyala saat exporter mati 5 menit'
+  - name: 'NyxMetricsExporterDown: fires when the exporter is down for 5 minutes'
     interval: 30s
     input_series:
       - series: 'up{job="nyx-api"}'
@@ -35,10 +35,10 @@ tests:
               job: nyx-api
               alertname: NyxMetricsExporterDown
             exp_annotations:
-              summary: 'Exporter metrik nyx-api tidak bisa di-scrape'
-              description: 'Prometheus gagal scrape selama 5 menit. Cek proses pm2 nyx-api dan port loopback METRICS_PORT.'
+              summary: 'nyx-api metrics exporter cannot be scraped'
+              description: 'Prometheus has failed to scrape for 5 minutes. Check the nyx-api pm2 process and the loopback METRICS_PORT.'
 
-  - name: 'NyxMetricsExporterDown: tidak menyala saat scrape sehat'
+  - name: 'NyxMetricsExporterDown: does not fire when scrape sehat'
     interval: 30s
     input_series:
       - series: 'up{job="nyx-api"}'
@@ -48,7 +48,7 @@ tests:
         alertname: NyxMetricsExporterDown
         exp_alerts: []
 
-  - name: 'NyxMetricsIdentityLeakAttempt: menyala pada penolakan label identitas'
+  - name: 'NyxMetricsIdentityLeakAttempt: fires on identity label rejection'
     interval: 30s
     input_series:
       - series: 'nyx_metrics_rejected_total{reason="label_value"}'
@@ -62,10 +62,10 @@ tests:
               reason: label_value
               alertname: NyxMetricsIdentityLeakAttempt
             exp_annotations:
-              summary: 'Ada percobaan mencatat metrik dengan label identitas'
-              description: 'nyx_metrics_rejected_total naik (reason=label_value). Ada kode baru yang mencoba mengirim userId/usernameHash/IP/token ke metrik. Perbaiki pemanggilnya (server/src/utils/metrics.ts akan selalu menolak nilainya).'
+              summary: 'An attempt to record a metric with an identity label'
+              description: 'nyx_metrics_rejected_total increased (reason=label_value). New code tried to send a userId/usernameHash/IP/token into a metric. Fix the caller (server/src/utils/metrics.ts always rejects the value).'
 
-  - name: 'NyxMetricsIdentityLeakAttempt: tidak menyala saat penjaga tetap 0'
+  - name: 'NyxMetricsIdentityLeakAttempt: does not fire when the guard stays at 0'
     interval: 30s
     input_series:
       - series: 'nyx_metrics_rejected_total{reason="label_value"}'
@@ -78,7 +78,7 @@ tests:
   # Relay client tag: alarms only when the tag is missing SYSTEMICALLY (`no-token` =
   # empty OHTTP_INTERNAL_TOKEN, `untagged` = relay does not sign, `untrusted` =
   # different token per process).
-  - name: 'NyxOhttpClientTagMissing: menyala saat semua request tanpa token'
+  - name: 'NyxOhttpClientTagMissing: fires when every request has no token'
     interval: 30s
     input_series:
       - series: 'nyx_ohttp_client_tag_total{status="no-token"}'
@@ -91,10 +91,10 @@ tests:
               severity: warning
               alertname: NyxOhttpClientTagMissing
             exp_annotations:
-              summary: 'Tag klien relay OHTTP tidak dipakai (>50% request gateway)'
-              description: 'Lebih dari separuh request gateway OHTTP berstatus no-token/untagged/untrusted selama 10 menit. Set OHTTP_INTERNAL_TOKEN (>=32 karakter, nilai SAMA) di proses nyx-api dan nyx-ohttp-relay, lalu restart keduanya. Tanpa itu rate limit OHTTP tanpa akun (bukti KT) kembali berbagi satu bucket 127.0.0.1. Metrik: nyx_ohttp_client_tag_total{status}.'
+              summary: 'OHTTP relay client tag is not in use (>50% of gateway requests)'
+              description: 'More than half of OHTTP gateway requests were no-token/untagged/untrusted for 10 minutes. Set OHTTP_INTERNAL_TOKEN (>=32 characters, the SAME value) in the nyx-api and nyx-ohttp-relay processes, then restart both. Without it the anonymous OHTTP rate limit (KT proof) shares one 127.0.0.1 bucket again. Metric: nyx_ohttp_client_tag_total{status}.'
 
-  - name: 'NyxOhttpClientTagMissing: tidak menyala saat tag dipakai'
+  - name: 'NyxOhttpClientTagMissing: does not fire when the tag is in use'
     interval: 30s
     input_series:
       - series: 'nyx_ohttp_client_tag_total{status="tagged"}'
@@ -106,7 +106,7 @@ tests:
         alertname: NyxOhttpClientTagMissing
         exp_alerts: []
 
-  - name: 'NyxOhttpClientTagMissing: tidak menyala saat hanya sebagian kecil untagged'
+  - name: 'NyxOhttpClientTagMissing: does not fire when only a small share is untagged'
     interval: 30s
     input_series:
       - series: 'nyx_ohttp_client_tag_total{status="tagged"}'
@@ -118,7 +118,7 @@ tests:
         alertname: NyxOhttpClientTagMissing
         exp_alerts: []
 
-  - name: 'NyxSweeperStale: menyala saat run terakhir basi'
+  - name: 'NyxSweeperStale: fires when the last run is stale'
     interval: 30s
     input_series:
       - series: 'nyx_sweeper_last_run_timestamp_seconds{result="ok"}'
@@ -131,12 +131,12 @@ tests:
               severity: high
               alertname: NyxSweeperStale
             exp_annotations:
-              summary: 'Sweeper sistem belum jalan >26 jam'
-              description: "Cek pm2 nyx-api (cron in-process) dan log '[Cron]'."
+              summary: 'System sweeper has not run for >26 hours'
+              description: 'Check pm2 nyx-api (in-process cron) and the ''[Cron]'' log.'
 
   # Series ABSENT (fresh process, cron dead since boot). Before the fix,
   # `time() - max(...)` over an empty vector was empty, so the rule stayed quiet.
-  - name: 'NyxSweeperStale: menyala walau gauge sweeper belum pernah ada'
+  - name: 'NyxSweeperStale: fires even when the sweeper gauge has never existed'
     interval: 30s
     input_series:
       - series: 'up{job="nyx-api"}'
@@ -149,10 +149,10 @@ tests:
               severity: high
               alertname: NyxSweeperStale
             exp_annotations:
-              summary: 'Sweeper sistem belum jalan >26 jam'
-              description: "Cek pm2 nyx-api (cron in-process) dan log '[Cron]'."
+              summary: 'System sweeper has not run for >26 hours'
+              description: 'Check pm2 nyx-api (in-process cron) and the ''[Cron]'' log.'
 
-  - name: 'NyxSweeperStale: tidak menyala saat restart normal (sampel lama masih ada)'
+  - name: 'NyxSweeperStale: does not fire on a normal restart (old samples still exist)'
     interval: 30s
     input_series:
       # The sweeper just finished a round: the gauge is a fresh timestamp far above
@@ -164,7 +164,7 @@ tests:
         alertname: NyxSweeperStale
         exp_alerts: []
 
-  - name: 'NyxSweeperFailed: menyala saat ada putaran error'
+  - name: 'NyxSweeperFailed: fires when ada putaran error'
     interval: 30s
     input_series:
       - series: 'nyx_sweeper_duration_seconds_count{result="error"}'
@@ -178,10 +178,10 @@ tests:
               result: error
               alertname: NyxSweeperFailed
             exp_annotations:
-              summary: 'Putaran sweeper sistem gagal'
-              description: "Lihat log '[Cron] Gagal melakukan pembersihan database' — biasanya Postgres tak bisa dihubungi atau lock."
+              summary: 'System sweeper round failed'
+              description: 'See the ''[Cron] Database cleanup failed'' log line — usually Postgres is unreachable or locked.'
 
-  - name: 'NyxSweeperFailed: tidak menyala saat semua putaran sukses'
+  - name: 'NyxSweeperFailed: does not fire when every round succeeds'
     interval: 30s
     input_series:
       - series: 'nyx_sweeper_duration_seconds_count{result="error"}'
@@ -193,7 +193,7 @@ tests:
         alertname: NyxSweeperFailed
         exp_alerts: []
 
-  - name: 'NyxSweeperSlow: menyala saat p95 > 120s'
+  - name: 'NyxSweeperSlow: fires when p95 > 120s'
     interval: 30s
     input_series:
       - series: 'nyx_sweeper_duration_seconds_bucket{result="ok",le="300"}'
@@ -208,10 +208,10 @@ tests:
               severity: warning
               alertname: NyxSweeperSlow
             exp_annotations:
-              summary: 'Sweeper makin lambat (p95 > 120s)'
-              description: 'Biasanya indeks hilang atau tabel membengkak. Cek EXPLAIN pada query sweeper.'
+              summary: 'Sweeper is getting slower (p95 > 120s)'
+              description: 'Usually a missing index or a bloated table. Run EXPLAIN on the sweeper query.'
 
-  - name: 'NyxSweeperSlow: tidak menyala saat p95 rendah'
+  - name: 'NyxSweeperSlow: does not fire when p95 is low'
     interval: 30s
     input_series:
       - series: 'nyx_sweeper_duration_seconds_bucket{result="ok",le="5"}'
@@ -250,7 +250,7 @@ tests:
         alertname: NyxPayloadRetentionBreached
         exp_alerts: []
 
-  - name: 'NyxSecurityBlocksSpike: menyala saat blokir > 25 / 30 menit'
+  - name: 'NyxSecurityBlocksSpike: fires when blocks > 25 / 30 minutes'
     interval: 30s
     input_series:
       - series: 'nyx_security_blocks_total{op="relay",reason="STALE_DEVICE"}'
@@ -265,10 +265,10 @@ tests:
               reason: STALE_DEVICE
               alertname: NyxSecurityBlocksSpike
             exp_annotations:
-              summary: 'Blokir keamanan sesi/perangkat melonjak (STALE_DEVICE)'
-              description: 'Periksa apakah ini pola kloning sesi, atau klien yang perlu re-auth setelah deploy.'
+              summary: 'Session/device security blocks spiked (STALE_DEVICE)'
+              description: 'Check whether this is a session cloning pattern, or clients that need re-auth after a deploy.'
 
-  - name: 'NyxSecurityBlocksSpike: tidak menyala pada laju blokir normal'
+  - name: 'NyxSecurityBlocksSpike: does not fire at a normal block rate'
     interval: 30s
     input_series:
       - series: 'nyx_security_blocks_total{op="relay",reason="STALE_DEVICE"}'
@@ -279,7 +279,7 @@ tests:
         exp_alerts: []
 
 
-  - name: 'NyxHostDiskLow: menyala saat disk < 12%'
+  - name: 'NyxHostDiskLow: fires when disk < 12%'
     interval: 30s
     input_series:
       - series: 'node_filesystem_avail_bytes{mountpoint="/"}'
@@ -295,10 +295,10 @@ tests:
               mountpoint: '/'
               alertname: NyxHostDiskLow
             exp_annotations:
-              summary: 'Disk VPS < 12% tersisa'
-              description: 'Postgres + Redis AOF + log pm2 + (nanti) log KT. Bersihkan log lama atau besarkan volume.'
+              summary: 'VPS disk < 12% free'
+              description: 'Postgres + Redis AOF + pm2 logs + (later) the KT log. Clean old logs or grow the volume.'
 
-  - name: 'NyxHostMemoryPressure: menyala saat RAM > 90%'
+  - name: 'NyxHostMemoryPressure: fires when RAM > 90%'
     interval: 30s
     input_series:
       - series: 'node_memory_MemAvailable_bytes'
@@ -313,10 +313,10 @@ tests:
               severity: high
               alertname: NyxHostMemoryPressure
             exp_annotations:
-              summary: 'RAM VPS > 90% terpakai'
-              description: 'Cek proses terbesar (pm2, Postgres). Argon2id 64MB per login + fan-out grup adalah puncak yang wajar.'
+              summary: 'VPS RAM > 90% used'
+              description: 'Check the largest processes (pm2, Postgres). Argon2id 64MB per login + group fan-out is a normal peak.'
 
-  - name: 'NyxHostMemoryPressure: tidak menyala saat RAM lega'
+  - name: 'NyxHostMemoryPressure: does not fire when RAM lega'
     interval: 30s
     input_series:
       - series: 'node_memory_MemAvailable_bytes'
@@ -328,7 +328,7 @@ tests:
         alertname: NyxHostMemoryPressure
         exp_alerts: []
 
-  - name: 'NyxRedisEvictingRateLimits: menyala saat ada eviction'
+  - name: 'NyxRedisEvictingRateLimits: fires when ada eviction'
     interval: 30s
     input_series:
       - series: 'redis_evicted_keys_total'
@@ -341,10 +341,10 @@ tests:
               severity: high
               alertname: NyxRedisEvictingRateLimits
             exp_annotations:
-              summary: 'Redis meng-evict key (rate limit bisa hilang)'
-              description: 'Key rate-limit harus selamat: pisahkan namespace rate limit ke DB logis/prefix dengan policy noeviction (docs/10 §10.11).'
+              summary: 'Redis is evicting keys (rate limits can be lost)'
+              description: 'Rate-limit keys must survive: move the rate-limit namespace to its own logical DB/prefix with policy noeviction (docs/10 §10.11).'
 
-  - name: 'NyxRedisDown: menyala saat Redis tidak ter-scrape'
+  - name: 'NyxRedisDown: fires when Redis is not scraped'
     interval: 30s
     input_series:
       - series: 'up{job="redis"}'
@@ -358,10 +358,10 @@ tests:
               job: redis
               alertname: NyxRedisDown
             exp_annotations:
-              summary: 'Redis tidak bisa di-scrape'
-              description: 'Realtime (pub/sub, presence, rate limit) bergantung penuh pada Redis.'
+              summary: 'Redis cannot be scraped'
+              description: 'Realtime (pub/sub, presence, rate limit) depends fully on Redis.'
 
-  - name: 'NyxKeyTransparencyWriteFailing: menyala saat tulisan KT error'
+  - name: 'NyxKeyTransparencyWriteFailing: fires when tulisan KT error'
     interval: 30s
     input_series:
       - series: 'nyx_kt_writes_total{result="error"}'
@@ -375,10 +375,10 @@ tests:
               result: error
               alertname: NyxKeyTransparencyWriteFailing
             exp_annotations:
-              summary: 'Penulisan log Key Transparency gagal'
-              description: 'Cek proses KT v2 (leveldb) + KT_V2_SERVER_URL. Kegagalan tidak memblokir registrasi, jadi hanya terlihat dari sini (docs/32).'
+              summary: 'Key Transparency log write failed'
+              description: 'Check the KT v2 process (leveldb) + KT_V2_SERVER_URL. A failure does not block registration, so it only shows here (docs/32).'
 
-  - name: 'NyxKeyTransparencyWriteFailing: tidak menyala saat tulisan KT sukses'
+  - name: 'NyxKeyTransparencyWriteFailing: does not fire when the KT write succeeds'
     interval: 30s
     input_series:
       - series: 'nyx_kt_writes_total{result="ok"}'
@@ -388,7 +388,7 @@ tests:
         alertname: NyxKeyTransparencyWriteFailing
         exp_alerts: []
 
-  - name: 'NyxKeyTransparencyStalled: menyala saat error jalan tanpa sukses'
+  - name: 'NyxKeyTransparencyStalled: fires when errors continue with no success'
     interval: 30s
     input_series:
       - series: 'nyx_kt_writes_total{result="error"}'
@@ -403,12 +403,12 @@ tests:
               severity: high
               alertname: NyxKeyTransparencyStalled
             exp_annotations:
-              summary: 'Log KT gagal total selama 1 jam'
-              description: 'Semua percobaan tulis gagal tanpa satu pun sukses: kemungkinan binary KT mati atau endpoint salah. Kunci identitas baru tidak ter-audit.'
+              summary: 'KT log failed completely for 1 hour'
+              description: 'Every write attempt failed with no success at all: the KT binary is probably dead or the endpoint is wrong. New identity keys have no audit entry.'
 
   # The `last_success` gauge never existed (no successful write since boot); the old
   # rule stayed quiet here.
-  - name: 'NyxKeyTransparencyStalled: menyala meski last_success belum pernah ada'
+  - name: 'NyxKeyTransparencyStalled: fires even if last_success has never existed'
     interval: 30s
     input_series:
       - series: 'nyx_kt_writes_total{result="error"}'
@@ -421,10 +421,10 @@ tests:
               severity: high
               alertname: NyxKeyTransparencyStalled
             exp_annotations:
-              summary: 'Log KT gagal total selama 1 jam'
-              description: 'Semua percobaan tulis gagal tanpa satu pun sukses: kemungkinan binary KT mati atau endpoint salah. Kunci identitas baru tidak ter-audit.'
+              summary: 'KT log failed completely for 1 hour'
+              description: 'Every write attempt failed with no success at all: the KT binary is probably dead or the endpoint is wrong. New identity keys have no audit entry.'
 
-  - name: 'NyxKeyTransparencyStalled: tidak menyala saat ada tulisan sukses baru'
+  - name: 'NyxKeyTransparencyStalled: does not fire when there is a new successful write'
     interval: 30s
     input_series:
       - series: 'nyx_kt_writes_total{result="error"}'
@@ -439,7 +439,7 @@ tests:
   # Skipped writes (`result="invalid"`): one old device logging in once must not wake
   # anyone, while a steady stream must be visible. So the drill also covers "rare
   # invalid" (no fire) and "no invalid series at all" (no fire, no error).
-  - name: 'NyxKeyTransparencyInvalidWrites: menyala saat perangkat lama terus menulis'
+  - name: 'NyxKeyTransparencyInvalidWrites: fires when old devices keep writing'
     interval: 5m
     input_series:
       # Six hours of writes that are ALL invalid: ratio 100%, far above 5%.
@@ -453,10 +453,10 @@ tests:
               severity: warning
               alertname: NyxKeyTransparencyInvalidWrites
             exp_annotations:
-              summary: 'Perangkat tanpa kunci PQ terus menulis (dilewati) ke log KT'
-              description: 'Lebih dari 5% tulisan KT dalam 6 jam dilewati sebagai `invalid` (≥3 kejadian). Penyebab tersering: perangkat lama tanpa `signingKeyV2` (ML-DSA-65) — akun itu tidak punya entri log yang ter-update sampai perangkat merotasi kunci (docs/38 §38.3). Kalau angkanya tidak turun dalam 7 hari, lihat opsi keputusan di docs/10 §10.23. `bash scripts/kt-invalid-report.sh` memecah sebabnya (perangkat vs input cacat) tanpa identitas.'
+              summary: 'Devices without a PQ key keep writing (skipped) to the KT log'
+              description: 'More than 5% of KT writes in 6 hours were skipped as `invalid` (≥3 events). The usual cause: an old device without `signingKeyV2` (ML-DSA-65) — that account has no updated log entry until the device rotates keys (docs/38 §38.3). If the number does not drop within 7 days, see the decision options in docs/10 §10.23. `bash scripts/kt-invalid-report.sh` breaks down the cause (device vs malformed input) without identity.'
 
-  - name: 'NyxKeyTransparencyInvalidWrites: tidak menyala untuk satu perangkat lama yang login sesekali'
+  - name: 'NyxKeyTransparencyInvalidWrites: does not fire for one old device that logs in now and then'
     interval: 5m
     input_series:
       # One invalid event at the end of 6 h (absolute floor of 3 unmet) while valid
@@ -470,7 +470,7 @@ tests:
         alertname: NyxKeyTransparencyInvalidWrites
         exp_alerts: []
 
-  - name: 'NyxKeyTransparencyInvalidWrites: tidak menyala saat seri invalid belum pernah ada'
+  - name: 'NyxKeyTransparencyInvalidWrites: does not fire when the invalid series never existed'
     interval: 5m
     input_series:
       - series: 'nyx_kt_writes_total{result="ok"}'
@@ -480,7 +480,7 @@ tests:
         alertname: NyxKeyTransparencyInvalidWrites
         exp_alerts: []
 
-  - name: 'NyxKeyTransparencyInvalidSpike: menyala saat ada burst invalid'
+  - name: 'NyxKeyTransparencyInvalidSpike: fires when ada burst invalid'
     interval: 1m
     input_series:
       - series: 'nyx_kt_writes_total{result="invalid"}'
@@ -493,10 +493,10 @@ tests:
               severity: warning
               alertname: NyxKeyTransparencyInvalidSpike
             exp_annotations:
-              summary: 'Lonjakan tulisan KT yang dilewati (`invalid`)'
-              description: '≥5 tulisan KT dilewati dalam 15 menit. Bedakan dari NyxKeyTransparencyInvalidWrites: yang ini burst, jadi tersangka utamanya klien yang mengirim bundle tanpa kunci ML-DSA-65 atau input cacat (bukan perangkat lama yang login sekali). Cek `[KT] Entri log dilewati … invalid: <reason>` di journal nyx-api dan `bash scripts/kt-invalid-report.sh`.'
+              summary: 'Spike of skipped KT writes (`invalid`)'
+              description: '≥5 KT writes were skipped in 15 minutes. Distinguish it from NyxKeyTransparencyInvalidWrites: this one is a burst, so the main suspect is a client sending a bundle without an ML-DSA-65 key or malformed input (not an old device logging in once). Check `[KT] Log entry skipped … invalid: <reason>` in the nyx-api journal and `bash scripts/kt-invalid-report.sh`.'
 
-  - name: 'NyxKeyTransparencyInvalidSpike: tidak menyala untuk satu kejadian tunggal'
+  - name: 'NyxKeyTransparencyInvalidSpike: does not fire for a single event'
     interval: 1m
     input_series:
       - series: 'nyx_kt_writes_total{result="invalid"}'
@@ -506,7 +506,7 @@ tests:
         alertname: NyxKeyTransparencyInvalidSpike
         exp_alerts: []
 
-  - name: 'NyxKeyTransparencyInvalidSpike: tidak menyala saat seri invalid belum pernah ada'
+  - name: 'NyxKeyTransparencyInvalidSpike: does not fire when the invalid series never existed'
     interval: 1m
     input_series:
       - series: 'nyx_kt_writes_total{result="ok"}'
@@ -520,7 +520,7 @@ tests:
   # == 0`. The measured value is now the AGE of the newest R2 archive, and the last
   # two cases are explicit regressions for the false alarms of that counter version
   # (restart and the idempotent skip path).
-  - name: 'NyxKtSnapshotNotUploaded: menyala saat arsip terbaru di R2 > 36 jam'
+  - name: 'NyxKtSnapshotNotUploaded: fires when the latest R2 archive is > 36 hours old'
     interval: 30s
     input_series:
       # promtool's clock starts at 0, so a negative value means an old archive:
@@ -536,13 +536,13 @@ tests:
               severity: high
               alertname: NyxKtSnapshotNotUploaded
             exp_annotations:
-              summary: 'Arsip snapshot log KT di R2 tidak lebih baru dari 36 jam'
-              description: 'Umur arsip terbaru di R2 melewati 36 jam. Cek KT_SNAPSHOT_DIR di server NYX (cron 03:30 + log "[KtSnapshot]"), NYX_KT_V2_SNAPSHOT_DIR/NYX_KT_V2_SNAPSHOT_INTERVAL di nyx-kt-query-v2, dan kredensial R2. Log KT tanpa salinan segar di luar VPS = tidak ada pemulihan bila disk hilang (docs/10 §10.13).'
+              summary: 'KT log snapshot archive in R2 is not newer than 36 hours'
+              description: 'The newest archive in R2 is older than 36 hours. Check KT_SNAPSHOT_DIR on the NYX server (cron 03:30 + "[KtSnapshot]" log), NYX_KT_V2_SNAPSHOT_DIR/NYX_KT_V2_SNAPSHOT_INTERVAL on nyx-kt-query-v2, and the R2 credentials. A KT log with no fresh copy outside the VPS = no recovery if the disk is lost (docs/10 §10.13).'
 
   # Without `absent_over_time`, an instance that could never read R2 (bad credentials
   # from the start, empty bucket) has no series at all, and `time() - max(...)` over
   # an empty vector stays silent forever.
-  - name: 'NyxKtSnapshotNotUploaded: menyala saat gauge belum pernah ada (R2 tak terbaca)'
+  - name: 'NyxKtSnapshotNotUploaded: fires when the gauge has never existed (R2 unreadable)'
     interval: 30s
     input_series:
       - series: 'up{job="nyx-api"}'
@@ -555,10 +555,10 @@ tests:
               severity: high
               alertname: NyxKtSnapshotNotUploaded
             exp_annotations:
-              summary: 'Arsip snapshot log KT di R2 tidak lebih baru dari 36 jam'
-              description: 'Umur arsip terbaru di R2 melewati 36 jam. Cek KT_SNAPSHOT_DIR di server NYX (cron 03:30 + log "[KtSnapshot]"), NYX_KT_V2_SNAPSHOT_DIR/NYX_KT_V2_SNAPSHOT_INTERVAL di nyx-kt-query-v2, dan kredensial R2. Log KT tanpa salinan segar di luar VPS = tidak ada pemulihan bila disk hilang (docs/10 §10.13).'
+              summary: 'KT log snapshot archive in R2 is not newer than 36 hours'
+              description: 'The newest archive in R2 is older than 36 hours. Check KT_SNAPSHOT_DIR on the NYX server (cron 03:30 + "[KtSnapshot]" log), NYX_KT_V2_SNAPSHOT_DIR/NYX_KT_V2_SNAPSHOT_INTERVAL on nyx-kt-query-v2, and the R2 credentials. A KT log with no fresh copy outside the VPS = no recovery if the disk is lost (docs/10 §10.13).'
 
-  - name: 'NyxKtSnapshotNotUploaded: tidak menyala saat arsip R2 masih segar'
+  - name: 'NyxKtSnapshotNotUploaded: does not fire while the R2 archive is fresh'
     interval: 30s
     input_series:
       - series: 'nyx_kt_snapshot_remote_latest_timestamp_seconds'
@@ -568,7 +568,7 @@ tests:
         alertname: NyxKtSnapshotNotUploaded
         exp_alerts: []
 
-  - name: 'NyxKtSnapshotNotUploaded: tidak menyala saat counter unggahan datar (regresi restart/idempoten)'
+  - name: 'NyxKtSnapshotNotUploaded: does not fire when the upload counter is flat (restart/idempotent regression)'
     interval: 30s
     input_series:
       # The false-alarm scenario of the counter version: nyx-api just restarted, so the
@@ -583,7 +583,7 @@ tests:
         alertname: NyxKtSnapshotNotUploaded
         exp_alerts: []
 
-  - name: 'NyxKtSnapshotUploadFailing: menyala saat unggahan gagal'
+  - name: 'NyxKtSnapshotUploadFailing: fires when upload fails'
     interval: 30s
     input_series:
       - series: 'nyx_kt_snapshot_upload_total{result="error"}'
@@ -597,11 +597,11 @@ tests:
               result: error
               alertname: NyxKtSnapshotUploadFailing
             exp_annotations:
-              summary: 'Unggahan snapshot log KT gagal'
-              description: 'Kredensial R2, bucket, atau berkas arsip bermasalah. Arsip lokal tetap ada (dipangkas 7), tetapi riwayat panjang di R2 berhenti bertambah.'
+              summary: 'KT log snapshot upload failed'
+              description: 'The R2 credentials, bucket, or archive file have a problem. The local archive still exists (pruned to 7), but the long history in R2 stops growing.'
 
 
-  - name: 'NyxAbuseGuardDisabled: menyala saat guard registrasi OFF'
+  - name: 'NyxAbuseGuardDisabled: fires when the registration guard is OFF'
     interval: 30s
     input_series:
       - series: 'nyx_abuse_guard_enabled{guard="registration"}'
@@ -615,10 +615,10 @@ tests:
               guard: registration
               alertname: NyxAbuseGuardDisabled
             exp_annotations:
-              summary: 'Guard anti-abuse (registration) OFF di deployment ini'
-              description: 'Registrasi berjalan tanpa guard/attestation. Ini pilihan sah untuk dev, tapi di produksi berarti tidak ada batas burst per IP/instalasi/ASN. Set ABUSE_REGISTRATION_GUARD=on dan/atau ABUSE_REQUIRE_ATTESTATION=on lalu restart nyx-api; checklist lengkap di docs/10 §10.16.'
+              summary: 'Anti-abuse guard (registration) is OFF in this deployment'
+              description: 'Registration runs without guard/attestation. That is a valid choice for dev, but in production it means no burst limit per IP/install/ASN. Set ABUSE_REGISTRATION_GUARD=on and/or ABUSE_REQUIRE_ATTESTATION=on then restart nyx-api; the full checklist is in docs/10 §10.16.'
 
-  - name: 'NyxAbuseGuardDisabled: menyala saat hanya attestation yang OFF'
+  - name: 'NyxAbuseGuardDisabled: fires when only attestation is OFF'
     interval: 30s
     input_series:
       - series: 'nyx_abuse_guard_enabled{guard="registration"}'
@@ -634,10 +634,10 @@ tests:
               guard: attestation
               alertname: NyxAbuseGuardDisabled
             exp_annotations:
-              summary: 'Guard anti-abuse (attestation) OFF di deployment ini'
-              description: 'Registrasi berjalan tanpa guard/attestation. Ini pilihan sah untuk dev, tapi di produksi berarti tidak ada batas burst per IP/instalasi/ASN. Set ABUSE_REGISTRATION_GUARD=on dan/atau ABUSE_REQUIRE_ATTESTATION=on lalu restart nyx-api; checklist lengkap di docs/10 §10.16.'
+              summary: 'Anti-abuse guard (attestation) is OFF in this deployment'
+              description: 'Registration runs without guard/attestation. That is a valid choice for dev, but in production it means no burst limit per IP/install/ASN. Set ABUSE_REGISTRATION_GUARD=on and/or ABUSE_REQUIRE_ATTESTATION=on then restart nyx-api; the full checklist is in docs/10 §10.16.'
 
-  - name: 'NyxAbuseGuardDisabled: tidak menyala saat kedua guard menyala'
+  - name: 'NyxAbuseGuardDisabled: does not fire when both guards are on'
     interval: 30s
     input_series:
       - series: 'nyx_abuse_guard_enabled{guard="registration"}'
@@ -650,7 +650,7 @@ tests:
         exp_alerts: []
 
 
-  - name: 'NyxPrivacyPassDenied: menyala saat hampir semua sync ditolak'
+  - name: 'NyxPrivacyPassDenied: fires when almost all syncs are rejected'
     interval: 30s
     input_series:
       # 1 rejection per scrape (rate 1/30 s) and no passing sync, so ratio 1.
@@ -666,10 +666,10 @@ tests:
               severity: high
               alertname: NyxPrivacyPassDenied
             exp_annotations:
-              summary: 'Sync anonim ditolak Privacy Pass >20% selama 15 menit'
-              description: 'Gate PP_SYNC_REQUIRED menolak sync tanpa bukti sah. Periksa versi klien (harus memakai token acak + komitmen, docs/43 §43.4.1), stabilitas NYX_AT_REST_PEPPER antar worker/restart, dan nyx_privacy_pass_total{route="issue"} — klien yang gagal menerbitkan bukti tidak akan pernah lolos. Prosedur di docs/10 §10.22.'
+              summary: 'Anonymous sync denied by Privacy Pass >20% for 15 minutes'
+              description: 'The PP_SYNC_REQUIRED gate rejects sync without valid proof. Check the client version (must use a random token + commitment, docs/43 §43.4.1), NYX_AT_REST_PEPPER stability across workers/restarts, and nyx_privacy_pass_total{route="issue"} — a client that cannot issue proof will never pass. Procedure in docs/10 §10.22.'
 
-  - name: 'NyxPrivacyPassDenied: tidak menyala saat sebagian besar sync lolos'
+  - name: 'NyxPrivacyPassDenied: does not fire when most syncs pass'
     interval: 30s
     input_series:
       # 1 rejection per 50 syncs gives ratio 0.02, below the 0.2 threshold.
@@ -683,7 +683,7 @@ tests:
         exp_alerts: []
 
 
-  - name: 'NyxRelayDown: menyala saat proses relay tidak bisa di-scrape'
+  - name: 'NyxRelayDown: fires when the relay process cannot be scraped'
     interval: 30s
     input_series:
       - series: 'up{job="nyx-relay"}'
@@ -697,10 +697,10 @@ tests:
               job: nyx-relay
               alertname: NyxRelayDown
             exp_annotations:
-              summary: 'Relay WSS (nyx-relay) tidak bisa di-scrape (proses mati?)'
-              description: 'Prometheus gagal scrape proses relay selama 10 menit. Bila `WSS_GATEWAY=relay`, klien yang jatuh dari WebTransport ke WSS tidak punya jalur lagi (nginx /socket.io menunjuk port mati) — periksa `pm2 describe nyx-relay`, log pm2, RELAY_PORT, dan RELAY_METRICS_PORT (default 127.0.0.1:9466). Bila `WSS_GATEWAY=api`, gateway tetap dilayani API dan ini hanya kehilangan visibilitas.'
+              summary: 'WSS relay (nyx-relay) cannot be scraped (process dead?)'
+              description: 'Prometheus has failed to scrape the relay process for 10 minutes. With `WSS_GATEWAY=relay`, clients that fall back from WebTransport to WSS have no path left (nginx /socket.io points at a dead port) — check `pm2 describe nyx-relay`, the pm2 log, RELAY_PORT, and RELAY_METRICS_PORT (default 127.0.0.1:9466). With `WSS_GATEWAY=api`, the API still serves the gateway and this only loses visibility.'
 
-  - name: 'NyxRelayDown: tidak menyala saat relay hidup'
+  - name: 'NyxRelayDown: does not fire when the relay is up'
     interval: 30s
     input_series:
       - series: 'up{job="nyx-relay"}'
@@ -713,7 +713,7 @@ tests:
   # A host that does not run the relay (nginx -> API) writes no `nyx-relay.json`, so
   # no series exists. That is not a failure and must not fire; the missing-series case
   # for required roles belongs to NyxMetricsSourceSilent.
-  - name: 'NyxRelayDown: tidak menyala saat relay tidak di-scrape di host ini'
+  - name: 'NyxRelayDown: does not fire when the relay is not scraped on this host'
     interval: 30s
     input_series:
       - series: 'up{job="nyx-api"}'
@@ -727,7 +727,7 @@ tests:
   # stuck, failing round, and rejected head. Merging them would leave the operator
   # without an action.
 
-  - name: 'NyxKtAuditorDown: menyala saat auditor tidak bisa di-scrape'
+  - name: 'NyxKtAuditorDown: fires when the auditor cannot be scraped'
     interval: 30s
     input_series:
       - series: 'up{job="nyx-kt-auditor-v2"}'
@@ -741,10 +741,10 @@ tests:
               job: nyx-kt-auditor-v2
               alertname: NyxKtAuditorDown
             exp_annotations:
-              summary: 'Auditor log KT tidak bisa di-scrape (proses mati?)'
-              description: 'Prometheus gagal scrape auditor selama 10 menit. Cek unit nyx-kt-auditor-v2 (systemd) + journalctl -u nyx-kt-auditor-v2; cek juga NYX_KT_V2_AUDITOR_METRICS_ADDR.'
+              summary: 'KT log auditor cannot be scraped (process dead?)'
+              description: 'Prometheus has failed to scrape the auditor for 10 minutes. Check the nyx-kt-auditor-v2 unit (systemd) + journalctl -u nyx-kt-auditor-v2; also check NYX_KT_V2_AUDITOR_METRICS_ADDR.'
 
-  - name: 'NyxKtAuditorDown: tidak menyala saat exporter auditor hidup'
+  - name: 'NyxKtAuditorDown: does not fire when the auditor exporter is up'
     interval: 30s
     input_series:
       - series: 'up{job="nyx-kt-auditor-v2"}'
@@ -754,7 +754,7 @@ tests:
         alertname: NyxKtAuditorDown
         exp_alerts: []
 
-  - name: 'NyxKtAuditorRoundStalled: menyala saat putaran terakhir basi'
+  - name: 'NyxKtAuditorRoundStalled: fires when the last round is stale'
     interval: 30s
     input_series:
       - series: 'up{job="nyx-kt-auditor-v2"}'
@@ -769,13 +769,13 @@ tests:
               severity: high
               alertname: NyxKtAuditorRoundStalled
             exp_annotations:
-              summary: 'Auditor log KT hidup tetapi tidak ada putaran audit selesai >10 menit'
-              description: 'Prosesnya masih bisa di-scrape, jadi ini bukan kematian proses. Lihat journalctl -u nyx-kt-auditor-v2 (blokir gRPC tanpa timeout?) dan pastikan NYX_KT_V2_QUERY_URL + NYX_KT_V2_AUDITOR_ADDR menunjuk log yang benar.'
+              summary: 'KT log auditor is alive but no audit round finished for >10 minutes'
+              description: 'The process can still be scraped, so this is not a dead process. Check journalctl -u nyx-kt-auditor-v2 (gRPC blocked without a timeout?) and make sure NYX_KT_V2_QUERY_URL + NYX_KT_V2_AUDITOR_ADDR point at the right log.'
 
   # The timestamp series never existed (fresh process with no completed round).
   # Without `absent()`, `time() - max(...)` over an empty vector is empty and the rule
   # stays quiet exactly when it matters most.
-  - name: 'NyxKtAuditorRoundStalled: menyala walau timestamp putaran belum pernah ada'
+  - name: 'NyxKtAuditorRoundStalled: fires even when the round timestamp has never existed'
     interval: 30s
     input_series:
       - series: 'up{job="nyx-kt-auditor-v2"}'
@@ -788,10 +788,10 @@ tests:
               severity: high
               alertname: NyxKtAuditorRoundStalled
             exp_annotations:
-              summary: 'Auditor log KT hidup tetapi tidak ada putaran audit selesai >10 menit'
-              description: 'Prosesnya masih bisa di-scrape, jadi ini bukan kematian proses. Lihat journalctl -u nyx-kt-auditor-v2 (blokir gRPC tanpa timeout?) dan pastikan NYX_KT_V2_QUERY_URL + NYX_KT_V2_AUDITOR_ADDR menunjuk log yang benar.'
+              summary: 'KT log auditor is alive but no audit round finished for >10 minutes'
+              description: 'The process can still be scraped, so this is not a dead process. Check journalctl -u nyx-kt-auditor-v2 (gRPC blocked without a timeout?) and make sure NYX_KT_V2_QUERY_URL + NYX_KT_V2_AUDITOR_ADDR point at the right log.'
 
-  - name: 'NyxKtAuditorRoundStalled: tidak menyala saat putaran berjalan normal'
+  - name: 'NyxKtAuditorRoundStalled: does not fire when the round runs normally'
     interval: 30s
     input_series:
       - series: 'up{job="nyx-kt-auditor-v2"}'
@@ -803,7 +803,7 @@ tests:
         alertname: NyxKtAuditorRoundStalled
         exp_alerts: []
 
-  - name: 'NyxKtAuditorRoundFailing: menyala saat putaran gagal'
+  - name: 'NyxKtAuditorRoundFailing: fires when the round fails'
     interval: 30s
     input_series:
       - series: 'nyx_kt_auditor_rounds_total{result="error"}'
@@ -817,10 +817,10 @@ tests:
               result: error
               alertname: NyxKtAuditorRoundFailing
             exp_annotations:
-              summary: 'Putaran audit log KT gagal (tidak bisa diverifikasi)'
-              description: 'Auditor tidak bisa menyelesaikan putaran: cek nyx-kt-query-v2 hidup, NYX_KT_V2_QUERY_URL, dan NYX_KT_V2_AUDITOR_ADDR. Selama ini berlangsung, tidak ada bukti baru yang diperiksa.'
+              summary: 'KT log audit round failed (cannot be verified)'
+              description: 'The auditor cannot finish a round: check that nyx-kt-query-v2 is alive, plus NYX_KT_V2_QUERY_URL and NYX_KT_V2_AUDITOR_ADDR. While this lasts, no new proof is checked.'
 
-  - name: 'NyxKtAuditorRoundFailing: tidak menyala saat semua putaran bersih'
+  - name: 'NyxKtAuditorRoundFailing: does not fire when every round is clean'
     interval: 30s
     input_series:
       - series: 'nyx_kt_auditor_rounds_total{result="ok"}'
@@ -830,7 +830,7 @@ tests:
         alertname: NyxKtAuditorRoundFailing
         exp_alerts: []
 
-  - name: 'NyxKtAuditorProofInconsistent: menyala saat auditor menemukan riwayat tidak konsisten'
+  - name: 'NyxKtAuditorProofInconsistent: fires when the auditor finds an inconsistent history'
     interval: 30s
     input_series:
       - series: 'nyx_kt_auditor_rounds_total{result="inconsistent"}'
@@ -844,10 +844,10 @@ tests:
               result: inconsistent
               alertname: NyxKtAuditorProofInconsistent
             exp_annotations:
-              summary: 'Auditor menemukan riwayat log KT TIDAK KONSISTEN (tanda tangan dihentikan)'
-              description: 'Bukti dari layanan log tidak cocok dengan pandangan auditor (errInvalidProof). Auditor berhenti menandatangani — perilaku yang benar. Perlakukan sebagai insiden: periksa journalctl -u nyx-kt-auditor-v2 ("TIDAK KONSISTEN"), state auditor, dan apakah log dipulihkan dari snapshot/backup yang berbeda.'
+              summary: 'Auditor found an INCONSISTENT KT log history (signing stopped)'
+              description: 'Proof from the log service does not match the auditor view (errInvalidProof). The auditor stops signing — the correct behavior. Treat it as an incident: check journalctl -u nyx-kt-auditor-v2 ("INCONSISTENT"), the auditor state, and whether the log was restored from a different snapshot/backup.'
 
-  - name: 'NyxKtAuditorProofInconsistent: tidak menyala pada riwayat yang sah'
+  - name: 'NyxKtAuditorProofInconsistent: does not fire on a valid history'
     interval: 30s
     input_series:
       - series: 'nyx_kt_auditor_rounds_total{result="ok"}'
@@ -857,7 +857,7 @@ tests:
         alertname: NyxKtAuditorProofInconsistent
         exp_alerts: []
 
-  - name: 'NyxKtAuditorHeadRejected: menyala saat tree head ditolak layanan log'
+  - name: 'NyxKtAuditorHeadRejected: fires when the tree head is rejected by the log service'
     interval: 30s
     input_series:
       - series: 'nyx_kt_auditor_head_sends_total{result="error"}'
@@ -871,10 +871,10 @@ tests:
               result: error
               alertname: NyxKtAuditorHeadRejected
             exp_annotations:
-              summary: 'Tree head auditor ditolak/tidak sampai ke layanan log'
-              description: 'SetAuditorHead gagal: pastikan log berjalan mode 3 (api.auditors terisi, /config → mode=3), nama auditor di NYX_KT_V2_AUDITOR_NAME sama dengan yang di config, dan kunci publiknya cocok (nyx-kt-auditor-v2 -print-public-key).'
+              summary: 'Auditor tree head rejected/not delivered to the log service'
+              description: 'SetAuditorHead failed: make sure the log runs mode 3 (api.auditors filled, /config → mode=3), the auditor name in NYX_KT_V2_AUDITOR_NAME matches the config, and the public key matches (nyx-kt-auditor-v2 -print-public-key).'
 
-  - name: 'NyxKtAuditorHeadRejected: tidak menyala saat tree head diterima'
+  - name: 'NyxKtAuditorHeadRejected: does not fire when the tree head is accepted'
     interval: 30s
     input_series:
       - series: 'nyx_kt_auditor_head_sends_total{result="ok"}'
@@ -884,7 +884,7 @@ tests:
         alertname: NyxKtAuditorHeadRejected
         exp_alerts: []
 
-  - name: 'NyxKtAuditorHeadStale: menyala saat head terakhir >6 jam'
+  - name: 'NyxKtAuditorHeadStale: fires when the last head is >6 hours old'
     interval: 30s
     input_series:
       - series: 'up{job="nyx-kt-auditor-v2"}'
@@ -901,12 +901,12 @@ tests:
               severity: high
               alertname: NyxKtAuditorHeadStale
             exp_annotations:
-              summary: 'Tree head auditor belum diperbarui >6 jam'
-              description: 'Ada entri yang bisa ditandatangani (tree_size > 0) tetapi tidak ada tree head yang diterima log selama 6 jam. Cek journalctl -u nyx-kt-auditor-v2 (cari "tree head DIKIRIM") dan NYX_KT_V2_AUDITOR_SIGNATURE_INTERVAL. Klien menolak auditor head yang lebih tua dari 7 hari (docs/34 §34.5).'
+              summary: 'Auditor tree head has not been updated for >6 hours'
+              description: 'Entries can be signed (tree_size > 0) but the log accepted no tree head for 6 hours. Check journalctl -u nyx-kt-auditor-v2 (look for "tree head SENT") and NYX_KT_V2_AUDITOR_SIGNATURE_INTERVAL. Clients reject an auditor head older than 7 days (docs/34 §34.5).'
 
   # An empty deployment (no entry yet) must not alarm: with nothing to sign, a "stale"
   # head is not an auditor failure.
-  - name: 'NyxKtAuditorHeadStale: tidak menyala saat belum ada entri untuk ditandatangani'
+  - name: 'NyxKtAuditorHeadStale: does not fire while there is no entry to sign'
     interval: 30s
     input_series:
       - series: 'up{job="nyx-kt-auditor-v2"}'
@@ -918,7 +918,7 @@ tests:
         alertname: NyxKtAuditorHeadStale
         exp_alerts: []
 
-  - name: 'NyxKtAuditorHeadStale: tidak menyala saat head segar'
+  - name: 'NyxKtAuditorHeadStale: does not fire when head segar'
     interval: 30s
     input_series:
       - series: 'up{job="nyx-kt-auditor-v2"}'
@@ -935,7 +935,7 @@ tests:
   # Regression for a false alarm that always happens: a NEW process has never sent a
   # tree head (the first send waits for the signing cadence), so `absent(last_head)` is
   # 1. Without the uptime guard the rule fires 30 minutes after EVERY restart.
-  - name: 'NyxKtAuditorHeadStale: tidak menyala pada proses muda yang belum pernah kirim head'
+  - name: 'NyxKtAuditorHeadStale: does not fire on a young process that never sent a head'
     interval: 30s
     input_series:
       - series: 'up{job="nyx-kt-auditor-v2"}'
@@ -951,7 +951,7 @@ tests:
 
   # The other side: a process running longer than 2 h (twice the default cadence) that
   # still never sent a head is a real failure, not a warm-up.
-  - name: 'NyxKtAuditorHeadStale: menyala saat proses lama belum pernah kirim head'
+  - name: 'NyxKtAuditorHeadStale: fires when the old process has never sent a head'
     interval: 30s
     input_series:
       - series: 'up{job="nyx-kt-auditor-v2"}'
@@ -968,12 +968,12 @@ tests:
               severity: high
               alertname: NyxKtAuditorHeadStale
             exp_annotations:
-              summary: 'Tree head auditor belum diperbarui >6 jam'
-              description: 'Ada entri yang bisa ditandatangani (tree_size > 0) tetapi tidak ada tree head yang diterima log selama 6 jam. Cek journalctl -u nyx-kt-auditor-v2 (cari "tree head DIKIRIM") dan NYX_KT_V2_AUDITOR_SIGNATURE_INTERVAL. Klien menolak auditor head yang lebih tua dari 7 hari (docs/34 §34.5).'
+              summary: 'Auditor tree head has not been updated for >6 hours'
+              description: 'Entries can be signed (tree_size > 0) but the log accepted no tree head for 6 hours. Check journalctl -u nyx-kt-auditor-v2 (look for "tree head SENT") and NYX_KT_V2_AUDITOR_SIGNATURE_INTERVAL. Clients reject an auditor head older than 7 days (docs/34 §34.5).'
 
   # Pair of the uptime guard above: a crash-looping process always has a young uptime,
   # so `...HeadStale` cannot see it. Both restart shapes are tested apart.
-  - name: 'NyxKtAuditorRestarting: menyala saat up berulang kali turun'
+  - name: 'NyxKtAuditorRestarting: fires when up drops repeatedly'
     interval: 30s
     input_series:
       - series: 'up{job="nyx-kt-auditor-v2"}'
@@ -989,12 +989,12 @@ tests:
               severity: high
               alertname: NyxKtAuditorRestarting
             exp_annotations:
-              summary: 'Auditor log KT berulang kali restart dalam 1 jam terakhir'
-              description: 'Proses auditor start ulang ≥2 kali dalam 1 jam (lihat journalctl -u nyx-kt-auditor-v2 -n 200). Auditor yang start ulang terus tidak pernah sampai irama tanda tangan (NYX_KT_V2_AUDITOR_SIGNATURE_INTERVAL), jadi tidak ada tree head baru yang diterima log meski `up` terlihat sehat pada saat scrape — dan alert `…HeadStale` buta terhadapnya karena umur prosesnya selalu muda.'
+              summary: 'KT log auditor restarted repeatedly in the last hour'
+              description: 'The auditor process restarted ≥2 times in 1 hour (see journalctl -u nyx-kt-auditor-v2 -n 200). An auditor that keeps restarting never reaches the signing cadence (NYX_KT_V2_AUDITOR_SIGNATURE_INTERVAL), so the log accepts no new tree head even though `up` looks healthy at scrape time — and the `…HeadStale` alert is blind to it because the process age is always young.'
 
   # FAST restart (under one scrape interval): `up` never reads 0, and uptime drops
   # between scrapes, which is the only trace.
-  - name: 'NyxKtAuditorRestarting: menyala saat umur proses turun antar-scrape'
+  - name: 'NyxKtAuditorRestarting: fires when process uptime drops between scrapes'
     interval: 30s
     input_series:
       - series: 'up{job="nyx-kt-auditor-v2"}'
@@ -1010,12 +1010,12 @@ tests:
               severity: high
               alertname: NyxKtAuditorRestarting
             exp_annotations:
-              summary: 'Auditor log KT berulang kali restart dalam 1 jam terakhir'
-              description: 'Proses auditor start ulang ≥2 kali dalam 1 jam (lihat journalctl -u nyx-kt-auditor-v2 -n 200). Auditor yang start ulang terus tidak pernah sampai irama tanda tangan (NYX_KT_V2_AUDITOR_SIGNATURE_INTERVAL), jadi tidak ada tree head baru yang diterima log meski `up` terlihat sehat pada saat scrape — dan alert `…HeadStale` buta terhadapnya karena umur prosesnya selalu muda.'
+              summary: 'KT log auditor restarted repeatedly in the last hour'
+              description: 'The auditor process restarted ≥2 times in 1 hour (see journalctl -u nyx-kt-auditor-v2 -n 200). An auditor that keeps restarting never reaches the signing cadence (NYX_KT_V2_AUDITOR_SIGNATURE_INTERVAL), so the log accepts no new tree head even though `up` looks healthy at scrape time — and the `…HeadStale` alert is blind to it because the process age is always young.'
 
   # One restart per hour is a normal deploy, not a loop. The threshold deliberately
   # does not fire here, so operators keep trusting this alert.
-  - name: 'NyxKtAuditorRestarting: tidak menyala pada satu restart per jam'
+  - name: 'NyxKtAuditorRestarting: does not fire on one restart per hour'
     interval: 30s
     input_series:
       - series: 'up{job="nyx-kt-auditor-v2"}'
@@ -1027,7 +1027,7 @@ tests:
         alertname: NyxKtAuditorRestarting
         exp_alerts: []
 
-  - name: 'NyxKtAuditorRestarting: tidak menyala saat auditor sehat'
+  - name: 'NyxKtAuditorRestarting: does not fire when auditor sehat'
     interval: 30s
     input_series:
       - series: 'up{job="nyx-kt-auditor-v2"}'
@@ -1039,7 +1039,7 @@ tests:
         alertname: NyxKtAuditorRestarting
         exp_alerts: []
 
-  - name: 'NyxKtAuditorMetricsIdentityLeakAttempt: menyala pada penolakan label identitas'
+  - name: 'NyxKtAuditorMetricsIdentityLeakAttempt: fires on identity label rejection'
     interval: 30s
     input_series:
       - series: 'nyx_kt_auditor_metrics_rejected_total{reason="label_value"}'
@@ -1053,10 +1053,10 @@ tests:
               reason: label_value
               alertname: NyxKtAuditorMetricsIdentityLeakAttempt
             exp_annotations:
-              summary: 'Ada percobaan mencatat metrik auditor dengan label identitas'
-              description: 'nyx_kt_auditor_metrics_rejected_total naik (reason=label_value). Ada kode baru di cmd/nyx-kt-auditor-v2 yang mencoba mengirim nama/ID/IP ke metrik; pemanggilnya harus diperbaiki (metrics.go akan selalu menolak nilainya).'
+              summary: 'An attempt to record an auditor metric with an identity label'
+              description: 'nyx_kt_auditor_metrics_rejected_total increased (reason=label_value). New code in cmd/nyx-kt-auditor-v2 tried to send a name/ID/IP into a metric; fix the caller (metrics.go always rejects the value).'
 
-  - name: 'NyxKtAuditorMetricsIdentityLeakAttempt: tidak menyala saat penjaga tetap 0'
+  - name: 'NyxKtAuditorMetricsIdentityLeakAttempt: does not fire when the guard stays at 0'
     interval: 30s
     input_series:
       - series: 'nyx_kt_auditor_metrics_rejected_total{reason="label_value"}'
@@ -1071,7 +1071,7 @@ tests:
   # no error. The non-firing cases matter as much as the firing ones, because a false
   # alarm on a single deploy restart would teach operators to ignore the rule.
 
-  - name: 'NyxTransportSidecarDown: menyala saat sidecar tidak bisa di-scrape'
+  - name: 'NyxTransportSidecarDown: fires when the sidecar cannot be scraped'
     interval: 30s
     input_series:
       - series: 'up{job="nyx-sidecar"}'
@@ -1085,10 +1085,10 @@ tests:
               job: nyx-sidecar
               alertname: NyxTransportSidecarDown
             exp_annotations:
-              summary: 'Sidecar WebTransport tidak bisa di-scrape (proses mati?)'
-              description: 'Prometheus gagal scrape sidecar selama 10 menit. Aplikasi TIDAK ikut mati: klien otomatis jatuh ke WSS, jadi gejalanya hanya latensi. Cek `systemctl --user status nyx-sidecar` / pm2 nyx-sidecar, journalctl, dan TRANSPORT_METRICS_ADDR (default 127.0.0.1:9465).'
+              summary: 'WebTransport sidecar cannot be scraped (process dead?)'
+              description: 'Prometheus has failed to scrape the sidecar for 10 minutes. The application does NOT die with it: clients fall back to WSS automatically, so the only symptom is latency. Check `systemctl --user status nyx-sidecar` / pm2 nyx-sidecar, journalctl, and TRANSPORT_METRICS_ADDR (default 127.0.0.1:9465).'
 
-  - name: 'NyxTransportSidecarDown: tidak menyala saat exporter sidecar hidup'
+  - name: 'NyxTransportSidecarDown: does not fire when the sidecar exporter is up'
     interval: 30s
     input_series:
       - series: 'up{job="nyx-sidecar"}'
@@ -1098,7 +1098,7 @@ tests:
         alertname: NyxTransportSidecarDown
         exp_alerts: []
 
-  - name: 'NyxTransportSidecarRestarting: menyala saat up berulang kali turun'
+  - name: 'NyxTransportSidecarRestarting: fires when up drops repeatedly'
     interval: 30s
     input_series:
       - series: 'up{job="nyx-sidecar"}'
@@ -1113,13 +1113,13 @@ tests:
               severity: high
               alertname: NyxTransportSidecarRestarting
             exp_annotations:
-              summary: 'Sidecar WebTransport berulang kali restart dalam 1 jam terakhir'
-              description: 'Proses sidecar start ulang ≥2 kali dalam 1 jam. Setiap start ulang memutus semua sesi WebTransport aktif (klien mundur ke WSS sampai handshake berikutnya). Lihat journalctl -u nyx-sidecar dan cek TLS/cert hash atau batas memori (OOM killer).'
+              summary: 'WebTransport sidecar restarted repeatedly in the last hour'
+              description: 'The sidecar process restarted ≥2 times in 1 hour. Every restart drops all active WebTransport sessions (clients fall back to WSS until the next handshake). Check journalctl -u nyx-sidecar and the TLS/cert hash or the memory limit (OOM killer).'
 
   # FAST restart: `up` never reads 0, and the only trace is uptime dropping between
   # scrapes (`resets`). A sidecar restarted faster than the scrape interval still drops
   # every session.
-  - name: 'NyxTransportSidecarRestarting: menyala saat umur proses turun antar-scrape'
+  - name: 'NyxTransportSidecarRestarting: fires when process uptime drops between scrapes'
     interval: 30s
     input_series:
       - series: 'up{job="nyx-sidecar"}'
@@ -1134,10 +1134,10 @@ tests:
               severity: high
               alertname: NyxTransportSidecarRestarting
             exp_annotations:
-              summary: 'Sidecar WebTransport berulang kali restart dalam 1 jam terakhir'
-              description: 'Proses sidecar start ulang ≥2 kali dalam 1 jam. Setiap start ulang memutus semua sesi WebTransport aktif (klien mundur ke WSS sampai handshake berikutnya). Lihat journalctl -u nyx-sidecar dan cek TLS/cert hash atau batas memori (OOM killer).'
+              summary: 'WebTransport sidecar restarted repeatedly in the last hour'
+              description: 'The sidecar process restarted ≥2 times in 1 hour. Every restart drops all active WebTransport sessions (clients fall back to WSS until the next handshake). Check journalctl -u nyx-sidecar and the TLS/cert hash or the memory limit (OOM killer).'
 
-  - name: 'NyxTransportSidecarRestarting: tidak menyala pada satu restart per jam'
+  - name: 'NyxTransportSidecarRestarting: does not fire on one restart per hour'
     interval: 30s
     input_series:
       - series: 'up{job="nyx-sidecar"}'
@@ -1149,7 +1149,7 @@ tests:
         alertname: NyxTransportSidecarRestarting
         exp_alerts: []
 
-  - name: 'NyxTransportAuthFailuresSpike: menyala saat auth gagal berulang'
+  - name: 'NyxTransportAuthFailuresSpike: fires when auth fails repeatedly'
     interval: 30s
     input_series:
       - series: 'nyx_transport_auth_failures_total{reason="ticket_invalid"}'
@@ -1163,10 +1163,10 @@ tests:
               reason: ticket_invalid
               alertname: NyxTransportAuthFailuresSpike
             exp_annotations:
-              summary: 'Autentikasi WebTransport gagal berulang (ticket_invalid)'
-              description: 'Lebih dari 50 kegagalan auth dalam 15 menit. `ticket_invalid`/`bwh_invalid` biasanya berarti JWT_SECRET sidecar tidak sama dengan server (atau ticket kedaluwarsa karena jam mesin meleset), bukan serangan.'
+              summary: 'WebTransport authentication keeps failing (ticket_invalid)'
+              description: 'More than 50 auth failures in 15 minutes. `ticket_invalid`/`bwh_invalid` usually means the sidecar JWT_SECRET differs from the server (or the ticket expired because the machine clock is off), not an attack.'
 
-  - name: 'NyxTransportAuthFailuresSpike: tidak menyala pada laju gagal normal'
+  - name: 'NyxTransportAuthFailuresSpike: does not fire at a normal failure rate'
     interval: 30s
     input_series:
       # 1 failure per 30 s = 30 per 15 min, below the 50 threshold.
@@ -1179,7 +1179,7 @@ tests:
         alertname: NyxTransportAuthFailuresSpike
         exp_alerts: []
 
-  - name: 'NyxTransportMalformedFramesSpike: menyala saat frame tidak sah'
+  - name: 'NyxTransportMalformedFramesSpike: fires when frames are invalid'
     interval: 30s
     input_series:
       - series: 'nyx_transport_rejected_frames_total{reason="malformed"}'
@@ -1193,13 +1193,13 @@ tests:
               reason: malformed
               alertname: NyxTransportMalformedFramesSpike
             exp_annotations:
-              summary: 'Frame WebTransport dibuang karena tidak sah (malformed)'
-              description: 'Ada klien/probe yang mengirim frame tidak sesuai protokol (opcode & path harus sinkron dengan packages/shared/src/transport.ts). Kalau ini muncul tepat setelah deploy, curigai perubahan protokol yang tidak sinkron antara web dan sidecar.'
+              summary: 'WebTransport frame dropped as invalid (malformed)'
+              description: 'A client/probe sent a frame that breaks the protocol (opcode & path must match packages/shared/src/transport.ts). If this appears right after a deploy, suspect a protocol change that is out of sync between web and sidecar.'
 
   # CHAFF (opcode 0x00 from a healthy client) is NORMAL cover traffic and may be
   # busier than real traffic. Counting it would fire the rule on every healthy
   # deployment.
-  - name: 'NyxTransportMalformedFramesSpike: tidak menyala saat hanya chaff'
+  - name: 'NyxTransportMalformedFramesSpike: does not fire when there is only chaff'
     interval: 30s
     input_series:
       - series: 'nyx_transport_rejected_frames_total{reason="chaff"}'
@@ -1220,7 +1220,7 @@ tests:
   # The rule thresholds (0.25 s and the cross-path comparison) do not change; only the
   # distribution varies.
 
-  - name: 'NyxTransportIngressSlow: menyala saat p95 hop sidecar > 250 ms'
+  - name: 'NyxTransportIngressSlow: fires when p95 hop sidecar > 250 ms'
     interval: 30s
     input_series:
       - series: 'nyx_transport_ingress_seconds_bucket{le="0.25"}'
@@ -1239,10 +1239,10 @@ tests:
               severity: warning
               alertname: NyxTransportIngressSlow
             exp_annotations:
-              summary: 'Ingress WebTransport lambat (p95 > 250 ms)'
-              description: 'p95 hop sidecar (frame diterima → diteruskan ke Redis) melewati 250 ms padahal normalnya sub-milidetik. Jalur cepatnya masih HIDUP (alerts `…Down` diam), jadi ini satu-satunya peringatan sebelum klien mulai mundur ke WSS. Cek: beban event loop sidecar (chaff/traffic-cover yang membanjir), latensi Redis lokal, dan CPU host (1 core: satu proses yang menyerobot CPU cukup untuk ini).'
+              summary: 'WebTransport ingress is slow (p95 > 250 ms)'
+              description: 'The sidecar hop p95 (frame received → forwarded to Redis) passed 250 ms although it is normally sub-millisecond. The fast path is still ALIVE (the `…Down` alerts are quiet), so this is the only warning before clients start falling back to WSS. Check: sidecar event loop load (chaff/traffic-cover flooding), local Redis latency, and host CPU (1 core: one process stealing CPU is enough).'
 
-  - name: 'NyxTransportIngressSlow: tidak menyala saat hop sidecar sehat'
+  - name: 'NyxTransportIngressSlow: does not fire when hop sidecar sehat'
     interval: 30s
     input_series:
       - series: 'nyx_transport_ingress_seconds_bucket{le="0.001"}'
@@ -1258,7 +1258,7 @@ tests:
         alertname: NyxTransportIngressSlow
         exp_alerts: []
 
-  - name: 'NyxTransportSlowerThanWss: menyala saat jalur cepat kalah dari fallback'
+  - name: 'NyxTransportSlowerThanWss: fires when the fast path loses to the fallback'
     interval: 30s
     input_series:
       - series: 'nyx_transport_ingress_seconds_bucket{le="0.25"}'
@@ -1285,10 +1285,10 @@ tests:
               severity: warning
               alertname: NyxTransportSlowerThanWss
             exp_annotations:
-              summary: 'Jalur WebTransport lebih lambat daripada fallback WSS (p95)'
-              description: 'p95 ingress WebTransport melewati p95 ingress WSS selama 30 menit, padahal span WSS memuat pekerjaan lebih banyak (rate limit + pemeriksaan perangkat + publish). Artinya keunggulan jalur cepat sudah hilang, dan klien yang jatuh ke WSS tidak akan merasakan kerugian apa pun — sehingga tidak ada yang mengeluh sampai sidecar benar-benar mati. Cek CPU host, latensi Redis lokal, dan jumlah sesi WT aktif.'
+              summary: 'WebTransport path is slower than the WSS fallback (p95)'
+              description: 'WebTransport ingress p95 passed WSS ingress p95 for 30 minutes, although the WSS span holds more work (rate limit + device check + publish). The fast path has lost its advantage, and clients that fall back to WSS feel no loss — so nobody complains until the sidecar really dies. Check host CPU, local Redis latency, and the number of active WT sessions.'
 
-  - name: 'NyxTransportSlowerThanWss: tidak menyala saat jalur cepat benar-benar lebih cepat'
+  - name: 'NyxTransportSlowerThanWss: does not fire when the fast path is really faster'
     interval: 30s
     input_series:
       # Flipped from the previous case: fast path 0.0048 s, fallback 0.0096 s.
@@ -1317,7 +1317,7 @@ tests:
   # empty histogram is NaN, not 0, and `rate(..._count[15m])` is 0. Both latency rules
   # must stay quiet, or every new install and every sidecar restart before traffic
   # would raise a meaningless "fast path slow" alarm.
-  - name: 'NyxTransportIngressSlow: tidak menyala saat histogram masih kosong (nol observasi)'
+  - name: 'NyxTransportIngressSlow: does not fire while the histogram is empty (no observations)'
     interval: 30s
     input_series:
       - series: 'nyx_transport_ingress_seconds_bucket{le="0.001"}'
@@ -1336,7 +1336,7 @@ tests:
   # No WebTransport traffic yet, so any comparison is meaningless:
   # `histogram_quantile` over an empty vector returns empty. This is the new-install
   # state, and a false alarm here teaches operators to ignore the rule.
-  - name: 'NyxTransportSlowerThanWss: tidak menyala tanpa trafik WebTransport'
+  - name: 'NyxTransportSlowerThanWss: does not fire without WebTransport traffic'
     interval: 30s
     input_series:
       - series: 'nyx_wss_ingress_seconds_bucket{le="0.001"}'
@@ -1358,7 +1358,7 @@ tests:
   # The fast path STOPPED being used (not slow, not dead). Sessions were above 0, then
   # 0, the process lives, and WSS still serves: the only degradation that raises no
   # error anywhere. The three non-firing cases below each guard one condition.
-  - name: 'NyxTransportUnused: menyala saat sesi WT habis sementara WSS melayani'
+  - name: 'NyxTransportUnused: fires when WT sessions are exhausted while WSS serves'
     interval: 30s
     input_series:
       - series: 'nyx_transport_active_sessions'
@@ -1375,10 +1375,10 @@ tests:
               severity: warning
               alertname: NyxTransportUnused
             exp_annotations:
-              summary: 'Jalur WebTransport berhenti dipakai; fallback WSS yang melayani'
-              description: 'Sesi WebTransport pernah ada, lalu habis, sementara jalur WSS terus menerima trafik — dan prosesnya sendiri masih hidup. Keunggulan jalur cepat hilang tanpa satu pun error: klien sudah mundur ke WSS. Turun ke WSS bukan kegagalan (itu desainnya), jadi yang perlu dicari sebabnya: apakah handshake mulai gagal (lihat `nyx_transport_connections_total{result}`), auth menolak (panel auth gagal), atau WT tidak lagi terjangkau dari jaringan klien — dan perlu diingat CSP/`VITE_TRANSPORT_URL` memengaruhi ini.'
+              summary: 'WebTransport path is no longer used; the WSS fallback serves'
+              description: 'WebTransport sessions existed, then drained, while the WSS path keeps receiving traffic — and the process itself is still alive. The fast path advantage is gone with no error at all: clients already fell back to WSS. Falling back to WSS is not a failure (that is the design), so look for the cause: did the handshake start failing (see `nyx_transport_connections_total{result}`), does auth reject (auth failure panel), or is WT no longer reachable from client networks — and remember CSP/`VITE_TRANSPORT_URL` affect this.'
 
-  - name: 'NyxTransportUnused: tidak menyala pada instalasi yang memang belum memakai WT'
+  - name: 'NyxTransportUnused: does not fire on an install that never used WT'
     interval: 30s
     input_series:
       # Sessions always 0 since process start: not a degradation. Firing here would hit
@@ -1394,7 +1394,7 @@ tests:
         alertname: NyxTransportUnused
         exp_alerts: []
 
-  - name: 'NyxTransportUnused: tidak menyala saat sidecar sendiri mati'
+  - name: 'NyxTransportUnused: does not fire when the sidecar itself is down'
     interval: 30s
     input_series:
       - series: 'nyx_transport_active_sessions'
@@ -1408,7 +1408,7 @@ tests:
         alertname: NyxTransportUnused
         exp_alerts: []
 
-  - name: 'NyxTransportUnused: tidak menyala saat WSS juga tidak melayani apa pun'
+  - name: 'NyxTransportUnused: does not fire when WSS serves nothing either'
     interval: 30s
     input_series:
       # Sessions drained and no traffic on either path: the server is quiet, the fast
@@ -1432,7 +1432,7 @@ tests:
   #  2. The `distinguished` anchor gauge is rewritten on each successful round, so a
   #     restart must not fire "stale anchor".
 
-  - name: 'NyxKtQueryDown: menyala saat proses log tidak bisa di-scrape'
+  - name: 'NyxKtQueryDown: fires when the log process cannot be scraped'
     interval: 30s
     input_series:
       - series: 'up{job="nyx-kt-query-v2"}'
@@ -1446,10 +1446,10 @@ tests:
               job: nyx-kt-query-v2
               alertname: NyxKtQueryDown
             exp_annotations:
-              summary: 'Proses log Key Transparency (nyx-kt-query-v2) tidak bisa di-scrape'
-              description: 'Proses log mati/terputus. Registrasi & rotasi kunci TIDAK gagal (fail-open), tetapi tidak ada jejak audit baru — dan auditor akan mulai gagal membaca. Cek `systemctl status nyx-kt-query-v2`, journalctl -u nyx-kt-query-v2, leveldb, dan NYX_KT_V2_METRICS_ADDR (default 127.0.0.1:9468).'
+              summary: 'Key Transparency log process (nyx-kt-query-v2) cannot be scraped'
+              description: 'The log process is dead/disconnected. Registration & key rotation do NOT fail (fail-open), but there is no new audit trail — and the auditor will start failing to read. Check `systemctl status nyx-kt-query-v2`, journalctl -u nyx-kt-query-v2, leveldb, and NYX_KT_V2_METRICS_ADDR (default 127.0.0.1:9468).'
 
-  - name: 'NyxKtQueryDown: tidak menyala saat exporter proses log hidup'
+  - name: 'NyxKtQueryDown: does not fire when the log-process exporter is up'
     interval: 30s
     input_series:
       - series: 'up{job="nyx-kt-query-v2"}'
@@ -1459,7 +1459,7 @@ tests:
         alertname: NyxKtQueryDown
         exp_alerts: []
 
-  - name: 'NyxKtQueryWriteFailing: menyala saat penulisan log error'
+  - name: 'NyxKtQueryWriteFailing: fires when penulisan log error'
     interval: 30s
     input_series:
       - series: 'nyx_kt_query_writes_total{result="error"}'
@@ -1473,10 +1473,10 @@ tests:
               result: error
               alertname: NyxKtQueryWriteFailing
             exp_annotations:
-              summary: 'Penulisan ke log KT ditolak sisi log sendiri'
-              description: '`Update` gagal DI DALAM proses log (bukan di jaringan antara nyx-api dan log — itu NyxKeyTransparencyWriteFailing). Penyebab tersering: leveldb penuh/read-only, atau token penerbit tidak cocok dengan issuer key log. Selama ini berlangsung, kunci baru tidak punya entri audit.'
+              summary: 'KT log write rejected by the log itself'
+              description: '`Update` failed INSIDE the log process (not on the network between nyx-api and the log — that is NyxKeyTransparencyWriteFailing). The usual cause: leveldb full/read-only, or the issuer token does not match the log issuer key. While this lasts, new keys have no audit entry.'
 
-  - name: 'NyxKtQueryWriteFailing: tidak menyala saat counter error datar (label child pra-0)'
+  - name: 'NyxKtQueryWriteFailing: does not fire when counter error datar (label child pra-0)'
     interval: 30s
     input_series:
       # What a freshly started process exposes: child labels present with value 0.
@@ -1490,7 +1490,7 @@ tests:
         alertname: NyxKtQueryWriteFailing
         exp_alerts: []
 
-  - name: 'NyxKtQuerySnapshotStalled: menyala saat snapshot terakhir basi'
+  - name: 'NyxKtQuerySnapshotStalled: fires when the last snapshot is stale'
     interval: 30s
     input_series:
       - series: 'nyx_kt_query_snapshot_last_timestamp_seconds'
@@ -1503,12 +1503,12 @@ tests:
               severity: high
               alertname: NyxKtQuerySnapshotStalled
             exp_annotations:
-              summary: 'Snapshot lokal log KT tidak dibuat >48 jam'
-              description: '`nyx-kt-query-v2` belum menyelesaikan satu pun putaran snapshot dalam 48 jam (irama normal 24 jam). Cek NYX_KT_V2_SNAPSHOT_DIR / NYX_KT_V2_SNAPSHOT_INTERVAL, ruang disk, dan log proses (`snapshot`). Tanpa arsip lokal, `NyxKtSnapshotNotUploaded` di grup nyx-host juga akan menyusul — tetapi akar masalahnya di sini, bukan di kredensial R2.'
+              summary: 'Local KT log snapshot not written for >48 hours'
+              description: '`nyx-kt-query-v2` has not finished a single snapshot round in 48 hours (normal cadence 24 hours). Check NYX_KT_V2_SNAPSHOT_DIR / NYX_KT_V2_SNAPSHOT_INTERVAL, disk space, and the process log (`snapshot`). Without a local archive, `NyxKtSnapshotNotUploaded` in the nyx-host group follows — but the root cause is here, not in the R2 credentials.'
 
   # Without `absent_over_time`, a process that never snapshotted (cadence dead since
   # boot) has no series, `time() - max(...)` is empty, and the rule stays quiet.
-  - name: 'NyxKtQuerySnapshotStalled: menyala walau gauge snapshot belum pernah ada'
+  - name: 'NyxKtQuerySnapshotStalled: fires even when the snapshot gauge has never existed'
     interval: 30s
     input_series:
       - series: 'up{job="nyx-kt-query-v2"}'
@@ -1521,10 +1521,10 @@ tests:
               severity: high
               alertname: NyxKtQuerySnapshotStalled
             exp_annotations:
-              summary: 'Snapshot lokal log KT tidak dibuat >48 jam'
-              description: '`nyx-kt-query-v2` belum menyelesaikan satu pun putaran snapshot dalam 48 jam (irama normal 24 jam). Cek NYX_KT_V2_SNAPSHOT_DIR / NYX_KT_V2_SNAPSHOT_INTERVAL, ruang disk, dan log proses (`snapshot`). Tanpa arsip lokal, `NyxKtSnapshotNotUploaded` di grup nyx-host juga akan menyusul — tetapi akar masalahnya di sini, bukan di kredensial R2.'
+              summary: 'Local KT log snapshot not written for >48 hours'
+              description: '`nyx-kt-query-v2` has not finished a single snapshot round in 48 hours (normal cadence 24 hours). Check NYX_KT_V2_SNAPSHOT_DIR / NYX_KT_V2_SNAPSHOT_INTERVAL, disk space, and the process log (`snapshot`). Without a local archive, `NyxKtSnapshotNotUploaded` in the nyx-host group follows — but the root cause is here, not in the R2 credentials.'
 
-  - name: 'NyxKtQuerySnapshotStalled: tidak menyala saat snapshot segar'
+  - name: 'NyxKtQuerySnapshotStalled: does not fire when snapshot segar'
     interval: 30s
     input_series:
       - series: 'nyx_kt_query_snapshot_last_timestamp_seconds'
@@ -1534,7 +1534,7 @@ tests:
         alertname: NyxKtQuerySnapshotStalled
         exp_alerts: []
 
-  - name: 'NyxKtQueryDistinguishedStalled: menyala saat anchor berhenti berputar'
+  - name: 'NyxKtQueryDistinguishedStalled: fires when the anchor stops rotating'
     interval: 30s
     input_series:
       - series: 'nyx_kt_query_distinguished_timestamp_seconds'
@@ -1547,13 +1547,13 @@ tests:
               severity: high
               alertname: NyxKtQueryDistinguishedStalled
             exp_annotations:
-              summary: 'Anchor `distinguished` di log KT tidak berputar >30 menit'
-              description: 'Timestamp anchor `distinguished` tidak lagi maju (irama normal 1 menit, dari `api.distinguished` di config log). Gauge-nya ditulis ulang setiap putaran yang BERHASIL, jadi seri yang diam berarti loop-nya berhenti atau penulisannya gagal terus — cek journalctl -u nyx-kt-query-v2 (cari "kunci distinguished") dan `api.distinguished` di config. Catatan cakupan: seri ini tidak ada pada deployment yang sengaja mematikan anchor (`distinguished: 0`), dan aturan ini tidak menyala untuk kasus itu.'
+              summary: '`distinguished` anchor in the KT log has not rotated for >30 minutes'
+              description: 'The `distinguished` anchor timestamp stopped moving (normal cadence 1 minute, from `api.distinguished` in the log config). The gauge is rewritten on every SUCCESSFUL round, so a flat series means the loop stopped or the write keeps failing — check journalctl -u nyx-kt-query-v2 (look for "distinguished key") and `api.distinguished` in the config. Coverage note: this series does not exist on a deployment that turned the anchor off (`distinguished: 0`), and this rule stays quiet for that case.'
 
   # Restart regression: a rewritten anchor is about the eval time. If the gauge were set
   # only once at start, this case would fire after `for: 15m`, which is the false alarm
   # to avoid.
-  - name: 'NyxKtQueryDistinguishedStalled: tidak menyala saat anchor baru ditulis'
+  - name: 'NyxKtQueryDistinguishedStalled: does not fire when a new anchor is written'
     interval: 30s
     input_series:
       - series: 'nyx_kt_query_distinguished_timestamp_seconds'
@@ -1563,7 +1563,7 @@ tests:
         alertname: NyxKtQueryDistinguishedStalled
         exp_alerts: []
 
-  - name: 'NyxKtQueryMetricsIdentityLeakAttempt: menyala pada penolakan label identitas'
+  - name: 'NyxKtQueryMetricsIdentityLeakAttempt: fires on identity label rejection'
     interval: 30s
     input_series:
       - series: 'nyx_kt_query_metrics_rejected_total{reason="unknown_label_value"}'
@@ -1577,10 +1577,10 @@ tests:
               reason: unknown_label_value
               alertname: NyxKtQueryMetricsIdentityLeakAttempt
             exp_annotations:
-              summary: 'Ada percobaan mencatat metrik log KT dengan label identitas'
-              description: 'nyx_kt_query_metrics_rejected_total naik (reason=unknown_label_value). Kode baru di server/kt-query mencoba mengirim nilai berbentuk identitas ke metrik; pemanggilnya harus diperbaiki (metrics.go akan selalu menolaknya).'
+              summary: 'An attempt to record a KT log metric with an identity label'
+              description: 'nyx_kt_query_metrics_rejected_total increased (reason=unknown_label_value). New code in server/kt-query tried to send an identity-shaped value into a metric; fix the caller (metrics.go always rejects it).'
 
-  - name: 'NyxKtQueryMetricsIdentityLeakAttempt: tidak menyala saat penjaga tetap 0'
+  - name: 'NyxKtQueryMetricsIdentityLeakAttempt: does not fire when the guard stays at 0'
     interval: 30s
     input_series:
       - series: 'nyx_kt_query_metrics_rejected_total{reason="unknown_label_value"}'
@@ -1594,7 +1594,7 @@ tests:
   # `root_not_trusted` rejection (a real device cannot sign up), a high rejection ratio
   # (policy versus field), an expired root, and an MDS `nextUpdate` in the past. None of
   # them produces a server error, so both firing and quiet cases must be proven.
-  - name: 'NyxAttestationRootNotTrusted: menyala saat rantai berakhir di root tak dipercaya'
+  - name: 'NyxAttestationRootNotTrusted: fires when the chain ends at an untrusted root'
     interval: 30s
     input_series:
       - series: 'nyx_attestation_registration_total{result="rejected",reason="root_not_trusted"}'
@@ -1609,10 +1609,10 @@ tests:
               reason: root_not_trusted
               alertname: NyxAttestationRootNotTrusted
             exp_annotations:
-              summary: 'Pendaftaran ditolak: root attestation perangkat tidak dipercaya'
-              description: 'Ada rantai attestation yang berakhir di root di luar bundle operator (reason=root_not_trusted). Perangkat itu tidak bisa membuat akun baru. Salin kode penolakan dari body `403 ATTESTATION_REJECTED: <KODE>`, lalu segarkan bundle: `node scripts/attestation-roots.mjs refresh --out <ABUSE_ATTESTATION_ROOTS_FILE>` (tanpa restart) atau pin fingerprint vendor lewat ABUSE_ATTESTATION_ROOTS. Jangan longgarkan ABUSE_ATTESTATION_ALLOW_UNVERIFIED_CHAIN untuk menutupinya.'
+              summary: 'Registration rejected: device attestation root is not trusted'
+              description: 'An attestation chain ended at a root outside the operator bundle (reason=root_not_trusted). That device cannot create a new account. Copy the rejection code from the `403 ATTESTATION_REJECTED: <CODE>` body, then refresh the bundle: `node scripts/attestation-roots.mjs refresh --out <ABUSE_ATTESTATION_ROOTS_FILE>` (no restart needed) or pin the vendor fingerprint through ABUSE_ATTESTATION_ROOTS. Do not loosen ABUSE_ATTESTATION_ALLOW_UNVERIFIED_CHAIN to hide it.'
 
-  - name: 'NyxAttestationRootNotTrusted: tidak menyala untuk alasan lain'
+  - name: 'NyxAttestationRootNotTrusted: does not fire for another reason'
     interval: 30s
     input_series:
       - series: 'nyx_attestation_registration_total{result="rejected",reason="certificate_expired"}'
@@ -1624,7 +1624,7 @@ tests:
         alertname: NyxAttestationRootNotTrusted
         exp_alerts: []
 
-  - name: 'NyxAttestationRejectionRateHigh: menyala saat >50% pendaftaran ditolak'
+  - name: 'NyxAttestationRejectionRateHigh: fires when >50% of registrations are rejected'
     interval: 30s
     input_series:
       - series: 'nyx_attestation_registration_total{result="accepted",reason="none"}'
@@ -1639,10 +1639,10 @@ tests:
               severity: warning
               alertname: NyxAttestationRejectionRateHigh
             exp_annotations:
-              summary: 'Lebih dari separuh pendaftaran ditolak gerbang attestation'
-              description: 'Rasio penolakan terhadap (accepted+rejected) melewati 50% selama 30 menit dengan minimal 3 penolakan/jam. Kode di body `403 ATTESTATION_REJECTED: <KODE>` menentukan penyebabnya: `format_not_allowed`/`synced_authenticator`/`user_verification` = kebijakan lebih ketat dari perangkat pengguna; `root_not_trusted`/`certificate_expired` = bundle root ketinggalan. Rincian per alasan ada di seri metrik ini dengan label result=rejected.'
+              summary: 'More than half of registrations are rejected by the attestation gate'
+              description: 'The rejection ratio against (accepted+rejected) passed 50% for 30 minutes with at least 3 rejections/hour. The code in the `403 ATTESTATION_REJECTED: <CODE>` body gives the cause: `format_not_allowed`/`synced_authenticator`/`user_verification` = policy stricter than the user device; `root_not_trusted`/`certificate_expired` = root bundle out of date. Per-reason detail is in this metric series with label result=rejected.'
 
-  - name: 'NyxAttestationRejectionRateHigh: tidak menyala saat penolakan minoritas'
+  - name: 'NyxAttestationRejectionRateHigh: does not fire when penolakan minoritas'
     interval: 30s
     input_series:
       - series: 'nyx_attestation_registration_total{result="accepted",reason="none"}'
@@ -1654,7 +1654,7 @@ tests:
         alertname: NyxAttestationRejectionRateHigh
         exp_alerts: []
 
-  - name: 'NyxAttestationRejectionRateHigh: tidak menyala saat belum ada pendaftaran sama sekali'
+  - name: 'NyxAttestationRejectionRateHigh: does not fire while there is no registration at all'
     interval: 30s
     input_series:
       - series: 'nyx_attestation_registration_total{result="accepted",reason="none"}'
@@ -1664,7 +1664,7 @@ tests:
         alertname: NyxAttestationRejectionRateHigh
         exp_alerts: []
 
-  - name: 'NyxAttestationRootExpired: menyala saat bundle memuat root kedaluwarsa'
+  - name: 'NyxAttestationRootExpired: fires when the bundle contains an expired root'
     interval: 30s
     input_series:
       - series: 'nyx_attestation_roots_expired_certs'
@@ -1677,10 +1677,10 @@ tests:
               severity: high
               alertname: NyxAttestationRootExpired
             exp_annotations:
-              summary: 'Bundle root attestation memuat sertifikat kedaluwarsa'
-              description: 'nyx_attestation_roots_expired_certs > 0: ada anchor yang sudah lewat validTo dan tidak akan pernah bisa memverifikasi rantai baru. Segarkan bundle dengan `node scripts/attestation-roots.mjs refresh --out <ABUSE_ATTESTATION_ROOTS_FILE>` lalu restart nyx-api agar gauge dan peringatan boot ikut diperbarui.'
+              summary: 'Attestation root bundle contains an expired certificate'
+              description: 'nyx_attestation_roots_expired_certs > 0: an anchor passed validTo and can never verify a new chain again. Refresh the bundle with `node scripts/attestation-roots.mjs refresh --out <ABUSE_ATTESTATION_ROOTS_FILE>` then restart nyx-api so the gauge and the boot warning update too.'
 
-  - name: 'NyxAttestationRootExpired: tidak menyala saat semua root masih berlaku'
+  - name: 'NyxAttestationRootExpired: does not fire while every root is valid'
     interval: 30s
     input_series:
       - series: 'nyx_attestation_roots_expired_certs'
@@ -1690,7 +1690,7 @@ tests:
         alertname: NyxAttestationRootExpired
         exp_alerts: []
 
-  - name: 'NyxAttestationRootBundleStale: menyala saat nextUpdate MDS sudah lewat'
+  - name: 'NyxAttestationRootBundleStale: fires when the MDS nextUpdate has passed'
     interval: 30s
     input_series:
       - series: 'nyx_attestation_roots_next_update_timestamp_seconds'
@@ -1703,12 +1703,12 @@ tests:
               severity: warning
               alertname: NyxAttestationRootBundleStale
             exp_annotations:
-              summary: 'Bundle root attestation melewati nextUpdate MDS'
-              description: 'Metadata bundle menunjukkan tanggal nextUpdate FIDO MDS sudah lewat, jadi daftar root yang dianggap sah mungkin tidak lagi lengkap. Jalankan `node scripts/attestation-roots.mjs refresh --out <ABUSE_ATTESTATION_ROOTS_FILE>` (verifikasi JWS MDS ikut dijalankan) sebelum perangkat baru mulai ditolak dengan reason=root_not_trusted.'
+              summary: 'Attestation root bundle passed the MDS nextUpdate'
+              description: 'The bundle metadata shows the FIDO MDS nextUpdate date has passed, so the list of trusted roots may no longer be complete. Run `node scripts/attestation-roots.mjs refresh --out <ABUSE_ATTESTATION_ROOTS_FILE>` (JWS MDS verification runs too) before new devices start getting rejected with reason=root_not_trusted.'
 
   # Without metadata (operator uses a manual bundle or fingerprints only) the series is
   # absent. The rule must stay QUIET, not fire on a missing gauge.
-  - name: 'NyxAttestationRootBundleStale: tidak menyala saat metadata tidak ada'
+  - name: 'NyxAttestationRootBundleStale: does not fire when the metadata is absent'
     interval: 30s
     alert_rule_test:
       - eval_time: 90m
@@ -1716,7 +1716,7 @@ tests:
         exp_alerts: []
 
 
-  - name: 'NyxLinkHistoryConsumeFailing: menyala saat consume error'
+  - name: 'NyxLinkHistoryConsumeFailing: fires when consume error'
     interval: 30s
     input_series:
       - series: 'nyx_link_history_ops_total{op="consume",result="error"}'
@@ -1730,13 +1730,13 @@ tests:
               result: error
               alertname: NyxLinkHistoryConsumeFailing
             exp_annotations:
-              summary: 'Konsumsi arsip riwayat perangkat hasil link gagal'
-              description: "Endpoint POST /api/auth/link/history/consume mengembalikan error (bukan penolakan 4xx). Objek arsip sudah diimpor tetapi belum dihapus dari R2; periksa kredensial/bucket R2 dan Redis (state ter-seal) lewat log nyx-api. Arsip yatim dihapus lifecycle rule link-history/, tetapi pengguna yang gagal di sini tidak mendapat konfirmasi 'sekali pakai'."
+              summary: 'Consume of the linked-device history archive failed'
+              description: 'The POST /api/auth/link/history/consume endpoint returned an error (not a 4xx rejection). The archive object was imported but not deleted from R2; check the R2 credentials/bucket and Redis (sealed state) in the nyx-api log. Orphan archives are removed by the link-history/ lifecycle rule, but the user who failed here gets no ''single use'' confirmation.'
 
   # A valid consume still increments the `ok`/`missing` counters. The rule must stay
   # QUIET: without this case a wrong expression (for example a missing `result` filter)
   # would fire on every successful link.
-  - name: 'NyxLinkHistoryConsumeFailing: tidak menyala saat konsumsi sukses'
+  - name: 'NyxLinkHistoryConsumeFailing: does not fire when consumption succeeds'
     interval: 30s
     input_series:
       - series: 'nyx_link_history_ops_total{op="consume",result="ok"}'
@@ -1749,7 +1749,7 @@ tests:
         exp_alerts: []
 
 
-  - name: 'NyxPirTampered: menyala saat proxy menolak manifest'
+  - name: 'NyxPirTampered: fires when the proxy rejects the manifest'
     interval: 30s
     input_series:
       - series: 'nyx_pir_manifest_mismatch_total'
@@ -1762,12 +1762,12 @@ tests:
               severity: high
               alertname: NyxPirTampered
             exp_annotations:
-              summary: 'Manifest PIR ditolak proxy (tanda tangan/bentuk/shard)'
-              description: "Proxy /api/pir menerima manifest yang tidak cocok dengan kunci ter-pin, bukan manifest v2, atau shard-nya salah. Periksa PIR_MANIFEST_KEYS/PIR_SIGNING_KEYS di server dan shard yang dimuat sidecar; kenaikan berulang dengan konfigurasi yang benar berarti ada upaya pemalsuan (docs/10 §10.19)."
+              summary: 'PIR manifest rejected by the proxy (signature/shape/shard)'
+              description: 'The /api/pir proxy received a manifest that does not match the pinned keys, is not a v2 manifest, or has the wrong shard. Check PIR_MANIFEST_KEYS/PIR_SIGNING_KEYS on the server and the shards loaded by the sidecar; repeated increases with a correct config mean a forgery attempt (docs/10 §10.19).'
 
   # Healthy config means no rejected manifest. Without this case a rule that forgot
   # `> 0` would fire forever.
-  - name: 'NyxPirTampered: tidak menyala saat semua manifest sah'
+  - name: 'NyxPirTampered: does not fire when every manifest is valid'
     interval: 30s
     input_series:
       - series: 'nyx_pir_manifest_mismatch_total'
@@ -1777,7 +1777,7 @@ tests:
         alertname: NyxPirTampered
         exp_alerts: []
 
-  - name: 'NyxPirDesync: menyala saat rebuild dibatalkan karena dbRoot berbeda'
+  - name: 'NyxPirDesync: fires when rebuild is cancelled because dbRoot differs'
     interval: 30s
     input_series:
       - series: 'nyx_pir_rebuild_total{result="mismatch"}'
@@ -1791,11 +1791,11 @@ tests:
               result: mismatch
               alertname: NyxPirDesync
             exp_annotations:
-              summary: 'Build shard PIR A dan B tidak sinkron (dbRoot berbeda)'
-              description: "Rebuild PIR dibatalkan karena dbRoot antar-server berbeda; shard lama tetap melayani tetapi tidak ada user baru yang masuk. Periksa PIR_SIGNING_KEYS, PIR_RECORD_BYTES, dan versi builder di semua worker pm2 (docs/10 §10.19)."
+              summary: 'PIR shard build for A and B is out of sync (different dbRoot)'
+              description: 'The PIR rebuild was cancelled because dbRoot differs between servers; the old shards keep serving but no new user gets in. Check PIR_SIGNING_KEYS, PIR_RECORD_BYTES, and the builder version on every pm2 worker (docs/10 §10.19).'
 
   # Repeated successful rebuilds with no mismatch: healthy.
-  - name: 'NyxPirDesync: tidak menyala saat rebuild sukses'
+  - name: 'NyxPirDesync: does not fire when the rebuild succeeds'
     interval: 30s
     input_series:
       - series: 'nyx_pir_rebuild_total{result="ok"}'
@@ -1807,7 +1807,7 @@ tests:
         alertname: NyxPirDesync
         exp_alerts: []
 
-  - name: 'NyxPirSidecarDown: menyala saat query unavailable 10 menit'
+  - name: 'NyxPirSidecarDown: fires when queries are unavailable for 10 minutes'
     interval: 30s
     input_series:
       - series: 'nyx_pir_query_total{result="unavailable"}'
@@ -1821,12 +1821,12 @@ tests:
               result: unavailable
               alertname: NyxPirSidecarDown
             exp_annotations:
-              summary: 'Query PIR gagal karena sidecar tidak menjawab'
-              description: "Proxy /api/pir/:server/query menerima 5xx/timeout dari sidecar selama 10 menit. Cek `systemctl --user status nyx-pir@a nyx-pir@b` dan `curl -fsS http://127.0.0.1:9470/health`; tanpa sidecar, pencarian PIR mati (klien tidak punya fallback ke blind-index)."
+              summary: 'PIR query failed because the sidecar did not answer'
+              description: 'The /api/pir/:server/query proxy got a 5xx/timeout from the sidecar for 10 minutes. Check `systemctl --user status nyx-pir@a nyx-pir@b` and `curl -fsS http://127.0.0.1:9470/health`; without the sidecar, PIR search is dead (clients have no fallback to the blind index).'
 
   # `invalid`/`shard_unknown` are client errors, not a dead sidecar. The rule must stay
   # QUIET so a stale client cannot raise an operational alarm.
-  - name: 'NyxPirSidecarDown: tidak menyala saat query ok atau invalid'
+  - name: 'NyxPirSidecarDown: does not fire when the query is ok or invalid'
     interval: 30s
     input_series:
       - series: 'nyx_pir_query_total{result="ok"}'
@@ -1840,7 +1840,7 @@ tests:
 
   # promtool `time()` starts at 0, so the eval at 40m is 2400 s and a timestamp of 1 s
   # gives an age of 2399 s, above 1800 s.
-  - name: 'NyxPirRebuildStale: menyala saat shard lebih tua dari 30 menit'
+  - name: 'NyxPirRebuildStale: fires when the shard is older than 30 minutes'
     interval: 30s
     input_series:
       - series: 'nyx_pir_last_rebuild_timestamp_seconds'
@@ -1853,12 +1853,12 @@ tests:
               severity: warning
               alertname: NyxPirRebuildStale
             exp_annotations:
-              summary: 'Shard PIR tidak dibangun ulang lebih dari 30 menit'
-              description: "Rebuild harian 04:15 dan rebuild perubahan tiap 3 menit sama-sama tidak berhasil. Periksa log `[PIR]` (kunci job, Redis penanda, PIR_ADMIN_TOKEN) dan jalankan `pnpm --filter nyx-server run pir:snapshot` secara manual. Selama basi, akun baru tidak muncul di pencarian PIR."
+              summary: 'PIR shard has not been rebuilt for more than 30 minutes'
+              description: 'Both the 04:15 daily rebuild and the 3-minute change rebuild failed. Check the `[PIR]` log (job lock, Redis marker, PIR_ADMIN_TOKEN) and run `pnpm --filter nyx-server run pir:snapshot` by hand. While it is stale, new accounts do not appear in PIR search.'
 
   # 0 means no rebuild yet (fresh process). The `> 0` guard makes the rule QUIET instead
   # of firing for 30 minutes after every restart.
-  - name: 'NyxPirRebuildStale: tidak menyala saat belum pernah rebuild'
+  - name: 'NyxPirRebuildStale: does not fire when no rebuild has ever run'
     interval: 30s
     input_series:
       - series: 'nyx_pir_last_rebuild_timestamp_seconds'
@@ -1868,7 +1868,7 @@ tests:
         alertname: NyxPirRebuildStale
         exp_alerts: []
 
-  - name: 'NyxPirRebuildStale: tidak menyala saat shard baru dibangun'
+  - name: 'NyxPirRebuildStale: does not fire when a new shard is built'
     interval: 30s
     input_series:
       - series: 'nyx_pir_last_rebuild_timestamp_seconds'
@@ -1881,7 +1881,7 @@ tests:
 
   # Three jobs with no sample at all: three silent hosts or roles. `up == 0` cannot
   # catch this, because the `up` series is absent.
-  - name: 'NyxMetricsSourceSilent: menyala per job saat agent/host tidak mengirim apa pun'
+  - name: 'NyxMetricsSourceSilent: fires per job when the agent/host sends nothing'
     interval: 30s
     input_series:
       - series: 'up{job="nyx-api"}'
@@ -1895,24 +1895,24 @@ tests:
               job: nyx-sidecar
               alertname: NyxMetricsSourceSilent
             exp_annotations:
-              summary: 'Metrik nyx-sidecar tidak pernah sampai ke Prometheus pusat'
-              description: "Tidak ada seri `up` untuk job ini selama 10 menit. Di multi-host artinya host/agent-nya mati, bukan exporter-nya (exporter mati masih menghasilkan `up == 0` bila agent hidup). Cek `systemctl status nyx-prometheus-agent` di host peran itu, link WireGuard `wg0` ke 10.44.0.5, dan `remote_write` di /etc/prometheus/agent.yml. Alarm ini juga menyala bila file_sd target belum dibuat — itu memang kesalahan konfigurasi yang harus terlihat."
+              summary: 'Metrics for nyx-sidecar never reached the central Prometheus'
+              description: 'No `up` series for this job for 10 minutes. In a multi-host setup that means the host/agent is dead, not the exporter (a dead exporter still gives `up == 0` while the agent lives). Check `systemctl status nyx-prometheus-agent` on that role host, the WireGuard `wg0` link to 10.44.0.5, and `remote_write` in /etc/prometheus/agent.yml. This alarm also fires when the file_sd target was never written — that is a config error that should be visible.'
           - exp_labels:
               severity: critical
               job: nyx-kt-query-v2
               alertname: NyxMetricsSourceSilent
             exp_annotations:
-              summary: 'Metrik nyx-kt-query-v2 tidak pernah sampai ke Prometheus pusat'
-              description: "Tidak ada seri `up` untuk job ini selama 10 menit. Di multi-host artinya host/agent-nya mati, bukan exporter-nya (exporter mati masih menghasilkan `up == 0` bila agent hidup). Cek `systemctl status nyx-prometheus-agent` di host peran itu, link WireGuard `wg0` ke 10.44.0.5, dan `remote_write` di /etc/prometheus/agent.yml. Alarm ini juga menyala bila file_sd target belum dibuat — itu memang kesalahan konfigurasi yang harus terlihat."
+              summary: 'Metrics for nyx-kt-query-v2 never reached the central Prometheus'
+              description: 'No `up` series for this job for 10 minutes. In a multi-host setup that means the host/agent is dead, not the exporter (a dead exporter still gives `up == 0` while the agent lives). Check `systemctl status nyx-prometheus-agent` on that role host, the WireGuard `wg0` link to 10.44.0.5, and `remote_write` in /etc/prometheus/agent.yml. This alarm also fires when the file_sd target was never written — that is a config error that should be visible.'
           - exp_labels:
               severity: critical
               job: nyx-kt-auditor-v2
               alertname: NyxMetricsSourceSilent
             exp_annotations:
-              summary: 'Metrik nyx-kt-auditor-v2 tidak pernah sampai ke Prometheus pusat'
-              description: "Tidak ada seri `up` untuk job ini selama 10 menit. Di multi-host artinya host/agent-nya mati, bukan exporter-nya (exporter mati masih menghasilkan `up == 0` bila agent hidup). Cek `systemctl status nyx-prometheus-agent` di host peran itu, link WireGuard `wg0` ke 10.44.0.5, dan `remote_write` di /etc/prometheus/agent.yml. Alarm ini juga menyala bila file_sd target belum dibuat — itu memang kesalahan konfigurasi yang harus terlihat."
+              summary: 'Metrics for nyx-kt-auditor-v2 never reached the central Prometheus'
+              description: 'No `up` series for this job for 10 minutes. In a multi-host setup that means the host/agent is dead, not the exporter (a dead exporter still gives `up == 0` while the agent lives). Check `systemctl status nyx-prometheus-agent` on that role host, the WireGuard `wg0` link to 10.44.0.5, and `remote_write` in /etc/prometheus/agent.yml. This alarm also fires when the file_sd target was never written — that is a config error that should be visible.'
 
-  - name: 'NyxMetricsSourceSilent: tidak menyala saat keempat agent mengirim'
+  - name: 'NyxMetricsSourceSilent: does not fire when all four agents send'
     interval: 30s
     input_series:
       - series: 'up{job="nyx-api"}'
@@ -1930,7 +1930,7 @@ tests:
 
   # Exporter dead but agent alive: the `up` series exists with value 0, so
   # `NyxMetricsExporterDown` owns that case and this rule must not fire.
-  - name: 'NyxMetricsSourceSilent: tidak menyala saat exporter mati tetapi agent hidup'
+  - name: 'NyxMetricsSourceSilent: does not fire while the exporter is dead but the agent lives'
     interval: 30s
     input_series:
       - series: 'up{job="nyx-api"}'
@@ -1946,7 +1946,7 @@ tests:
         alertname: NyxMetricsSourceSilent
         exp_alerts: []
 
-  - name: 'NyxPostgresDown: menyala saat pg_up=0'
+  - name: 'NyxPostgresDown: fires when pg_up=0'
     interval: 30s
     input_series:
       - series: 'pg_up{job="postgres",host="core"}'
@@ -1961,10 +1961,10 @@ tests:
               host: core
               alertname: NyxPostgresDown
             exp_annotations:
-              summary: 'PostgreSQL core tidak bisa di-scrape'
-              description: "postgres_exporter melaporkan pg_up=0 selama 2 menit. Periksa `systemctl status nyx-patroni` dan apakah host masih hidup. Failover Patroni tidak akan menolong bila semua node mati; cek quorum etcd (`NyxEtcdNoLeader`)."
+              summary: 'PostgreSQL core cannot be scraped'
+              description: 'postgres_exporter reports pg_up=0 for 2 minutes. Check `systemctl status nyx-patroni` and whether the host is still alive. A Patroni failover will not help if every node is dead; check the etcd quorum (`NyxEtcdNoLeader`).'
 
-  - name: 'NyxPostgresDown: tidak menyala saat pg_up=1'
+  - name: 'NyxPostgresDown: does not fire when pg_up=1'
     interval: 30s
     input_series:
       - series: 'pg_up{job="postgres",host="core"}'
@@ -1974,7 +1974,7 @@ tests:
         alertname: NyxPostgresDown
         exp_alerts: []
 
-  - name: 'NyxPostgresReplicaLag: menyala di atas 30 detik'
+  - name: 'NyxPostgresReplicaLag: fires above 30 seconds'
     interval: 30s
     input_series:
       - series: 'pg_replication_lag{job="postgres",host="core-b"}'
@@ -1989,10 +1989,10 @@ tests:
               host: core-b
               alertname: NyxPostgresReplicaLag
             exp_annotations:
-              summary: 'Replica PostgreSQL core-b tertinggal > 30s'
-              description: "Lag replikasi melewati 30 detik selama 5 menit. Dengan synchronous_mode, ini berarti standby tidak menerapkan WAL tepat waktu; tulis bisa tertahan. Periksa jaringan WireGuard ke primary, `pg_stat_replication`, dan disk standby. Jangan mematikan synchronous_mode tanpa mencatat window kehilangan data."
+              summary: 'PostgreSQL replica core-b is behind > 30s'
+              description: 'Replication lag passed 30 seconds for 5 minutes. With synchronous_mode this means the standby does not apply WAL in time; writes can stall. Check the WireGuard network to the primary, `pg_stat_replication`, and the standby disk. Do not turn off synchronous_mode without recording a data-loss window.'
 
-  - name: 'NyxEtcdNoLeader: menyala saat tidak ada leader'
+  - name: 'NyxEtcdNoLeader: fires when there is no leader'
     interval: 30s
     input_series:
       - series: 'etcd_server_has_leader{job="etcd",host="core"}'
@@ -2007,10 +2007,10 @@ tests:
               host: core
               alertname: NyxEtcdNoLeader
             exp_annotations:
-              summary: 'etcd core tidak punya leader'
-              description: "Quorum etcd hilang atau sedang election. Patroni TIDAK bisa failover tanpa DCS. Periksa 3 anggota (core/core-b/kt), link WireGuard 2379/2380, dan `etcdctl endpoint health --cluster`. Jangan mempromosikan PostgreSQL manual saat quorum tidak pasti."
+              summary: 'etcd core has no leader'
+              description: 'Etcd quorum is lost or an election is running. Patroni can NOT failover without DCS. Check the 3 members (core/core-b/kt), the WireGuard link 2379/2380, and `etcdctl endpoint health --cluster`. Do not promote PostgreSQL by hand while the quorum is in doubt.'
 
-  - name: 'NyxPatroniNoPrimary: menyala saat semua patroni_master=0'
+  - name: 'NyxPatroniNoPrimary: fires when all patroni_master=0'
     interval: 30s
     input_series:
       - series: 'patroni_master{job="patroni",host="core"}'
@@ -2025,10 +2025,10 @@ tests:
               severity: critical
               alertname: NyxPatroniNoPrimary
             exp_annotations:
-              summary: "Tidak ada node Patroni yang menjabat primary"
-              description: "Semua `patroni_master` bernilai 0 selama 2 menit. Cek `patronictl -c /etc/patroni/patroni.yml list`; bila ada dua primary, fencing gagal dan itu lebih berbahaya daripada outage — hentikan salah satunya sebelum menulis."
+              summary: 'No Patroni node holds the primary role'
+              description: 'Every `patroni_master` is 0 for 2 minutes. Check `patronictl -c /etc/patroni/patroni.yml list`; if there are two primaries, fencing failed and that is more dangerous than an outage — stop one of them before writing.'
 
-  - name: 'NyxPatroniNoPrimary: tidak menyala saat ada primary'
+  - name: 'NyxPatroniNoPrimary: does not fire when ada primary'
     interval: 30s
     input_series:
       - series: 'patroni_master{job="patroni",host="core"}'
@@ -2040,7 +2040,7 @@ tests:
         alertname: NyxPatroniNoPrimary
         exp_alerts: []
 
-  - name: 'NyxPgBouncerSaturated: menyala saat klien menunggu > 20'
+  - name: 'NyxPgBouncerSaturated: fires when clients waiting > 20'
     interval: 30s
     input_series:
       - series: 'pgbouncer_pools_client_waiting_connections{job="pgbouncer",host="core"}'
@@ -2055,5 +2055,5 @@ tests:
               host: core
               alertname: NyxPgBouncerSaturated
             exp_annotations:
-              summary: 'PgBouncer core kehabisan koneksi server'
-              description: "Lebih dari 20 klien menunggu koneksi server selama 10 menit. Naikkan `default_pool_size` hanya setelah memeriksa `max_connections` PostgreSQL dan jumlah worker API; menaikkan pool tanpa anggaran koneksi akan membuat Postgres menolak koneksi."
+              summary: 'PgBouncer core ran out of server connections'
+              description: 'More than 20 clients waited for a server connection for 10 minutes. Raise `default_pool_size` only after checking PostgreSQL `max_connections` and the API worker count; raising the pool without a connection budget makes Postgres refuse connections.'

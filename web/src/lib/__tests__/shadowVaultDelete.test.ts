@@ -1,25 +1,35 @@
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const kvRows = new Map<string, Uint8Array>()
 
 const keyStore = {
   get: async (key: string) => kvRows.get(key),
-  put: async (key: string, value: Uint8Array) => { kvRows.set(key, value) },
-  delete: async (key: string) => { kvRows.delete(key) },
-  keys: async (prefix?: string) => [...kvRows.keys()].filter((key) => !prefix || key.startsWith(prefix)),
-  clear: async () => { kvRows.clear() },
+  put: async (key: string, value: Uint8Array) => {
+    kvRows.set(key, value)
+  },
+  delete: async (key: string) => {
+    kvRows.delete(key)
+  },
+  keys: async (prefix?: string) =>
+    [...kvRows.keys()].filter((key) => !prefix || key.startsWith(prefix)),
+  clear: async () => {
+    kvRows.clear()
+  }
 }
 
 const fakeMessages = new Map<string, { id: string; conversationId: string }>()
 const fakeConversations = new Map<string, { id: string }>()
 
 vi.mock('@lib/storage/sqliteMessages', async () => {
-  const { memoryMessageModule } = await import('./helpers/memoryMessageModule');
+  const { memoryMessageModule } = await import('./helpers/memoryMessageModule')
   return {
     ...memoryMessageModule(fakeMessages as never),
-    openSqliteKeyStore: async () => keyStore,
-  };
-});
+    openSqliteKeyStore: async () => keyStore
+  }
+})
 
 vi.mock('@lib/storage/appStorage', () => ({
   getAppRow: async (table: string, id: string) =>
@@ -37,7 +47,7 @@ vi.mock('@lib/storage/appStorage', () => ({
   },
   clearAppTable: async (table: string) => {
     if (table === 'conversations') fakeConversations.clear()
-  },
+  }
 }))
 
 const { shadowVault } = await import('@lib/shadowVaultDb')
@@ -49,7 +59,7 @@ beforeEach(() => {
 })
 
 describe('shadowVault.deleteConversation', () => {
-  it('menghapus pesan, state kripto, dan baris conversations (regresi: percakapan muncul lagi setelah reload)', async () => {
+  it('deletes messages, crypto state, and conversation rows (regression: the conversation reappears after reload)', async () => {
     fakeMessages.set('m1', { id: 'm1', conversationId: 'conv_1' })
     fakeMessages.set('m2', { id: 'm2', conversationId: 'conv_1' })
     fakeMessages.set('m3', { id: 'm3', conversationId: 'conv_2' })
@@ -85,7 +95,7 @@ describe('shadowVault.deleteConversation', () => {
     expect(fakeConversations.has('conv_2')).toBe(true)
   })
 
-  it('tidak melempar saat percakapan tidak dikenal', async () => {
+  it('does not throw for an unknown conversation', async () => {
     await expect(shadowVault.deleteConversation('ghost_conv')).resolves.toBeUndefined()
   })
 })

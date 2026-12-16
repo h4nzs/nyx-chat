@@ -111,9 +111,9 @@
   "tier": {
     "badge": "11 / NÍVEL DE CONFIANÇA",
     "title": "Antispam sem números de telefone.",
-    "p1": "Novas contas começam no <strong>Modo Sandbox</strong> com limites rígidos. Para se tornar <strong>VIP</strong>, prove que você é humano — com biometria <strong>WebAuthn</strong> ou um quebra-cabeça de <strong>Proof-of-Work BLAKE2b</strong> no cliente.",
+    "p1": "Novas contas começam no <strong>Modo Sandbox</strong> com limites rígidos. Para se tornar <strong>Verificado</strong>, prove que você é humano — com biometria <strong>WebAuthn</strong> ou um quebra-cabeça de <strong>Proof-of-Work BLAKE2b</strong> no cliente.",
     "visual_sandbox": "Sandbox",
-    "visual_vip": "VIP",
+    "visual_vip": "Verificado",
     "visual_webauthn": "WebAuthn · Biométrico",
     "visual_pow": "BLAKE2b · Proof-of-Work"
   },

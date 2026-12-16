@@ -1,107 +1,111 @@
-import { useEffect, useState } from 'react';
-import { useTranslation } from 'react-i18next';
-import type { ContactRecord, MinimalProfile, UserId } from '@nyx/shared';
-import { getParticipantUserId } from '@nyx/shared';
-import { useAuthStore } from '@store/auth';
-import { useConversationStore } from '@store/conversation';
-import { useVerificationStore } from '@store/verification';
-import { useProfileStore, hydrateProfileForPlainId } from '@store/profile';
-import { subscribeToContacts, getAllContacts } from '@lib/contactStore';
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import type { ContactRecord, MinimalProfile, UserId } from '@nyx/shared'
+import { getParticipantUserId } from '@nyx/shared'
+import { useAuthStore } from '@store/auth'
+import { useConversationStore } from '@store/conversation'
+import { useVerificationStore } from '@store/verification'
+import { useProfileStore, hydrateProfileForPlainId } from '@store/profile'
+import { subscribeToContacts, getAllContacts } from '@lib/contactStore'
 import {
   compareByTrustDescThenRecency,
   computeContactTrust,
-  type ContactTrustLevel,
-} from '@lib/contactTrust';
-import { toAbsoluteUrl } from '@utils/url';
-import DefaultAvatar from '@/components/ui/DefaultAvatar';
-import { FiCheck, FiShield, FiUserCheck } from 'react-icons/fi';
+  type ContactTrustLevel
+} from '@lib/contactTrust'
+import { toAbsoluteUrl } from '@utils/url'
+import DefaultAvatar from '@/components/ui/DefaultAvatar'
+import { FiCheck, FiShield, FiUserCheck } from 'react-icons/fi'
 
-export type PickableContact = ContactRecord & { trust: ContactTrustLevel };
+export type PickableContact = ContactRecord & { trust: ContactTrustLevel }
 
 export function usePickableContacts(): PickableContact[] {
-  const me = useAuthStore(s => s.user);
-  const [contacts, setContacts] = useState<PickableContact[]>([]);
+  const me = useAuthStore((s) => s.user)
+  const [contacts, setContacts] = useState<PickableContact[]>([])
 
   useEffect(() => {
-    let cancelled = false;
+    let cancelled = false
     const reload = async () => {
       try {
-        const all = await getAllContacts();
-        const { verifiedStatus } = useVerificationStore.getState();
-        const conversations = useConversationStore.getState().conversations;
-        const verifiedPeers = new Set<string>();
+        const all = await getAllContacts()
+        const { verifiedStatus } = useVerificationStore.getState()
+        const conversations = useConversationStore.getState().conversations
+        const verifiedPeers = new Set<string>()
         for (const conversation of conversations) {
-          if (conversation.isGroup || !verifiedStatus[conversation.id]) continue;
+          if (conversation.isGroup || !verifiedStatus[conversation.id]) continue
           const peer = conversation.participants.find(
-            participant => String(getParticipantUserId(participant)) !== String(me?.id),
-          );
-          if (peer) verifiedPeers.add(String(peer.id));
+            (participant) => String(getParticipantUserId(participant)) !== String(me?.id)
+          )
+          if (peer) verifiedPeers.add(String(peer.id))
         }
-        const blocked = new Set(useAuthStore.getState().blockedUserIds);
+        const blocked = new Set(useAuthStore.getState().blockedUserIds)
         const withTrust = all
-          .filter(contact => String(contact.userId) !== String(me?.id) && !blocked.has(contact.userId))
-          .map(contact => ({
+          .filter(
+            (contact) => String(contact.userId) !== String(me?.id) && !blocked.has(contact.userId)
+          )
+          .map((contact) => ({
             ...contact,
             trust: computeContactTrust({
               inContacts: true,
               isVerified: verifiedPeers.has(contact.userId),
-              blocked: blocked.has(contact.userId),
-            }),
+              blocked: blocked.has(contact.userId)
+            })
           }))
-          .sort(compareByTrustDescThenRecency);
-        if (!cancelled) setContacts(withTrust);
-      } catch {
-      }
-    };
-    void reload();
-    const unsubscribe = subscribeToContacts(() => void reload());
+          .sort(compareByTrustDescThenRecency)
+        if (!cancelled) setContacts(withTrust)
+      } catch {}
+    }
+    void reload()
+    const unsubscribe = subscribeToContacts(() => void reload())
     return () => {
-      cancelled = true;
-      unsubscribe();
-    };
-  }, [me?.id]);
+      cancelled = true
+      unsubscribe()
+    }
+  }, [me?.id])
 
-  return contacts;
+  return contacts
 }
 
 export function ContactRow({
   contact,
   isSelected,
   isExisting = false,
-  onSelect,
+  onSelect
 }: {
-  contact: PickableContact;
-  isSelected: boolean;
-  isExisting?: boolean;
-  onSelect: (profile: MinimalProfile) => void;
+  contact: PickableContact
+  isSelected: boolean
+  isExisting?: boolean
+  onSelect: (profile: MinimalProfile) => void
 }) {
-  const { t } = useTranslation(['common', 'modals']);
-  const uid = String(contact.userId);
-  const profile = useProfileStore(state => {
+  const { t } = useTranslation(['common', 'modals'])
+  const uid = String(contact.userId)
+  const profile = useProfileStore((state) => {
     const composite = contact.encryptedProfile
       ? `${uid}_${contact.encryptedProfile.substring(0, 32)}`
-      : uid;
-    return state.profiles[composite] ?? state.profiles[uid];
-  });
+      : uid
+    return state.profiles[composite] ?? state.profiles[uid]
+  })
 
   useEffect(() => {
-    if (profile) return;
+    if (profile) return
     if (contact.encryptedProfile) {
-      void useProfileStore.getState().decryptAndCache(contact.userId, contact.encryptedProfile);
+      void useProfileStore.getState().decryptAndCache(contact.userId, contact.encryptedProfile)
     } else {
-      void hydrateProfileForPlainId(contact.userId);
+      void hydrateProfileForPlainId(contact.userId)
     }
-  }, [contact.userId, contact.encryptedProfile, profile]);
+  }, [contact.userId, contact.encryptedProfile, profile])
 
-  const name = profile?.name || contact.alias || '';
-  const avatarUrl = profile?.avatarUrl || undefined;
+  const name = profile?.name || contact.alias || ''
+  const avatarUrl = profile?.avatarUrl || undefined
   const select = () =>
     onSelect({
       id: contact.userId as unknown as UserId,
       name,
       username: profile?.username || '',
-      avatarUrl: avatarUrl ?? null,
-    });
+      avatarUrl: avatarUrl ?? null
+    })
 
   return (
     <button
@@ -118,7 +122,11 @@ export function ContactRow({
     >
       <div className="relative">
         {avatarUrl ? (
-          <img width="40" height="40" loading="lazy" decoding="async"
+          <img
+            width="40"
+            height="40"
+            loading="lazy"
+            decoding="async"
             src={toAbsoluteUrl(avatarUrl)}
             className={`w-10 h-10 rounded-full object-cover transition-all ${isSelected ? 'grayscale-0' : 'grayscale opacity-80'}`}
             alt={name}
@@ -140,18 +148,26 @@ export function ContactRow({
         </div>
       </div>
       <div className="flex-1 min-w-0">
-        <h4 className={`text-sm font-bold truncate transition-colors ${isSelected ? 'text-accent' : 'text-text-primary'}`}>
+        <h4
+          className={`text-sm font-bold truncate transition-colors ${isSelected ? 'text-accent' : 'text-text-primary'}`}
+        >
           {name || t('common:defaults.anonymous', 'Anonymous')}
         </h4>
         {profile?.username && (
           <p className="text-xs text-text-secondary font-mono truncate">@{profile.username}</p>
         )}
         {isExisting && (
-          <p className="text-xs text-text-secondary mt-0.5">{t('modals:add_participant.already_member')}</p>
+          <p className="text-xs text-text-secondary mt-0.5">
+            {t('modals:add_participant.already_member')}
+          </p>
         )}
       </div>
       <span
-        title={contact.trust === 'verified' ? t('common:contact_trust_verified') : t('common:contact_trust_known')}
+        title={
+          contact.trust === 'verified'
+            ? t('common:contact_trust_verified')
+            : t('common:contact_trust_known')
+        }
         className={`flex items-center gap-1 text-2xs font-bold uppercase tracking-wide px-2 py-1 rounded-full shrink-0 ${
           contact.trust === 'verified'
             ? 'text-green-600 bg-green-500/10 dark:text-green-400'
@@ -168,5 +184,5 @@ export function ContactRow({
           : t('common:contact_trust_known')}
       </span>
     </button>
-  );
+  )
 }

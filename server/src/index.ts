@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { connectRedis } from './lib/redis.js'
 import { createServer } from 'http'
 
@@ -26,7 +29,7 @@ async function main() {
     ABUSE_GUARD_ENABLED,
     ATTESTATION_ROOTS_EXPIRED_CERTS,
     ATTESTATION_ROOTS_NEXT_UPDATE,
-    setGauge,
+    setGauge
   } = await import('./utils/metrics.js')
   const { abuseGuardStates, startupWarnings } = await import('./utils/startupSignals.js')
   for (const state of abuseGuardStates(process.env)) {
@@ -37,9 +40,8 @@ async function main() {
   }
 
   // Stale attestation roots only show up when a new device gets rejected.
-  const { attestationRootsWarnings, readAttestationRootsHealth } = await import(
-    './utils/attestationRootsHealth.js'
-  )
+  const { attestationRootsWarnings, readAttestationRootsHealth } =
+    await import('./utils/attestationRootsHealth.js')
   const rootsHealth = readAttestationRootsHealth(process.env)
   if (rootsHealth) {
     setGauge(ATTESTATION_ROOTS_EXPIRED_CERTS, rootsHealth.expired.length)
@@ -57,7 +59,7 @@ async function main() {
   if (attachWssInApi()) {
     attachWssGateway(httpServer)
   } else {
-    console.log('🔀 WSS_GATEWAY=relay — gateway socket.io dilayani proses nyx-relay.')
+    console.log('🔀 WSS_GATEWAY=relay — the socket.io gateway is served by the nyx-relay process.')
   }
   startMessageSweeper()
   startSystemSweeper()

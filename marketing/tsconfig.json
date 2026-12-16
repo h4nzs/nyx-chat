@@ -4,9 +4,7 @@
     "jsx": "react-jsx",
     "jsxImportSource": "react",
     "skipLibCheck": true,
-    "verbatimModuleSyntax": false // Matikan ini agar tidak error import type
+    "verbatimModuleSyntax": false // Off so `import type` does not error
   },
-  "include": [
-    "src/**/*"
-  ]
+  "include": ["src/**/*"]
 }
