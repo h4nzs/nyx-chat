@@ -154,9 +154,10 @@ async fn manifest(
 ) -> Result<Response, ApiError> {
     // Without `shard`: a summary, so the client knows shardCount first.
     let Some(shard_id) = query.shard else {
-        let shard_count = state.shards.shard_count().ok_or_else(|| {
-            ApiError::not_found("PIR_SHARD_UNKNOWN", "no shard loaded yet")
-        })?;
+        let shard_count = state
+            .shards
+            .shard_count()
+            .ok_or_else(|| ApiError::not_found("PIR_SHARD_UNKNOWN", "no shard loaded yet"))?;
         return Ok(Json(json!({
             "shardCount": shard_count,
             "epoch": state.shards.epoch(),
@@ -242,8 +243,9 @@ async fn rebuild(
         ));
     }
 
-    let parsed: RebuildBody = serde_json::from_slice(&body)
-        .map_err(|_| ApiError::bad_request("PIR_SHARD_INVALID", "rebuild body is not valid JSON"))?;
+    let parsed: RebuildBody = serde_json::from_slice(&body).map_err(|_| {
+        ApiError::bad_request("PIR_SHARD_INVALID", "rebuild body is not valid JSON")
+    })?;
     let file: ShardFile = serde_json::from_value(json!({
         "manifest": parsed.manifest,
         "signature": parsed.signature,
