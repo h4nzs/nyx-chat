@@ -1,11 +1,11 @@
 {
   "version": 1,
-  "generatedBy": "tools/dr-oracle (Go: cloudflare/circl + x/crypto; WITHOUT libsodium)",
-  "warning": "Keys here are generated deterministically from labels and are ONLY for tests. Do not use them in production.",
+  "generatedBy": "tools/dr-oracle (Go: cloudflare/circl + x/crypto; NO libsodium)",
+  "warning": "Keys here are generated deterministically from labels and are ONLY for tests. Do not use in production.",
   "x3dh": [
     {
       "name": "x3dh-plain",
-      "note": "without One-Time Pre-Key (5 secrets: dh1,dh2,dh3,ss_id,ss_spk)",
+      "note": "without a One-Time Pre-Key (5 secrets: dh1,dh2,dh3,ss_id,ss_spk)",
       "aliceSigningPublicKey": "4gPHbO7n2ZmOya6LVuOWvfSbyoPBV8hMVo2pVRDemx4",
       "aliceSigningPrivateKey": "9Gp3Ob7Vh05T1HqqP143abkhlNoMurUbeDPykgLI0wfiA8ds7ufZmY7JrotW45a99JvKg8FXyExWjalVEN6bHg",
       "bobSigningPublicKey": "vPKpBcGyW9YHANDcVa_vrgPiFF1Y3FYXaRr6gPVxlM8",
@@ -43,7 +43,7 @@
     },
     {
       "name": "x3dh-with-otpk",
-      "note": "with One-Time Pre-Key (7 secrets: + dh4, ss_otpk)",
+      "note": "with a One-Time Pre-Key (7 secrets: + dh4, ss_otpk)",
       "aliceSigningPublicKey": "HEl5Q-SlxlILtnfvHcauvPzodFv0bE9Fh_LR_xn14t4",
       "aliceSigningPrivateKey": "gY0aA8O0PfW5CapWsOJYMEuYMTvlRWsDZ2Qv5Rci5UwcSXlD5KXGUgu2d-8dxq68_Oh0W_RsT0WH8tH_GfXi3g",
       "bobSigningPublicKey": "6GX2OC-7q1UBa5YO2HeZ9iJij-XM0l4F0dVpM9CtwTs",
