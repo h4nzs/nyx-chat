@@ -41,6 +41,8 @@ test.describe('Transport fallback (WebTransport → WebSocket)', () => {
 
     const first = `fallback-1-${Date.now()}`
     await sendChatMessage(page, first)
+    // Firefox throttles background tabs; bring the receiver forward before waiting.
+    await pageB.bringToFront()
     await expectPeerReceivesMessage(pageB, first, 60000)
 
     await page.bringToFront()
