@@ -945,6 +945,10 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
         )
       }
     })
+    const updated = get().conversations.find((c) => c.id === id)
+    if (updated) {
+      import('@lib/shadowVaultDb').then((m) => m.shadowVault.saveConversation(updated))
+    }
   },
 
   updateParticipantDetails: (user) => {
