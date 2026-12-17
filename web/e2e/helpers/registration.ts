@@ -93,9 +93,8 @@ async function walkOnboarding(
 ): Promise<string> {
   let phrase = ''
   await page.goto('/register')
-  console.log(
-    '[engine]',
-    await page.evaluate(() =>
+  const engineInfo = await page
+    .evaluate(() =>
       JSON.stringify({
         userAgent: navigator.userAgent,
         crossOriginIsolated,
@@ -104,7 +103,8 @@ async function walkOnboarding(
         serviceWorker: 'serviceWorker' in navigator
       })
     )
-  )
+    .catch(() => null)
+  if (engineInfo) console.log('[engine]', engineInfo)
   const initButton = page.getByRole('button', { name: /Initialize Identity/i })
   for (let attempt = 1; ; attempt++) {
     try {
