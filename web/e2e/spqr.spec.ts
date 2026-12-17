@@ -79,12 +79,17 @@ test.describe('Ratchet v2 (braid SPQR)', () => {
       const conversation = conversations[0]
       if (!conversation) return { error: 'NO_CONVERSATION' as const, headers: [] }
 
-      const response = await fetch(`/api/messages/${conversation.id}?limit=50`, {
-        credentials: 'include'
-      })
-      if (!response.ok) return { error: `HTTP ${response.status}` as const, headers: [] }
-
-      const payload = (await response.json()) as unknown
+      // @ts-ignore — absolute Vite dev-server path (runtime-only)
+      const { conversationFetch } = await import('/src/lib/conversationAuth.ts')
+      let payload: unknown
+      try {
+        payload = await conversationFetch<unknown>(
+          conversation.id,
+          `/api/messages/${conversation.id}?limit=50`
+        )
+      } catch (error) {
+        return { error: String(error) as string, headers: [] }
+      }
       const list = Array.isArray(payload)
         ? payload
         : ((payload as { items?: unknown[] }).items ?? [])

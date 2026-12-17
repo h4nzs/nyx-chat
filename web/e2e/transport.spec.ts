@@ -6,7 +6,8 @@ import {
   supportsWebTransport,
   openDirectChatWith,
   sendChatMessage,
-  expectPeerReceivesMessage
+  expectPeerReceivesMessage,
+  acceptMessageRequestIfShown
 } from './helpers/registration'
 
 test.describe('Real-time Transport (WebTransport)', () => {
@@ -32,6 +33,7 @@ test.describe('Real-time Transport (WebTransport)', () => {
     const warmupMessage = `WT-warmup-${Date.now()}`
     await sendChatMessage(page, warmupMessage)
     await pageB.bringToFront()
+    await acceptMessageRequestIfShown(pageB)
     await expect(
       pageB.getByRole('complementary').getByText(warmupMessage, { exact: false }).first()
     ).toBeVisible({ timeout: 60000 })
@@ -95,6 +97,7 @@ test.describe('Real-time Transport (WebTransport)', () => {
         timeout: 10000
       })
       await pageB.bringToFront()
+      await acceptMessageRequestIfShown(pageB)
       await expect(inChat(pageB).locator(`text=${testMessage}`).first()).toBeVisible({
         timeout: 15000
       })

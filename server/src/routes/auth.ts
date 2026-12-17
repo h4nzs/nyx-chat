@@ -4,6 +4,7 @@ import { Router, Response, CookieOptions, Request } from 'express'
 import { prisma } from '../lib/prisma.js'
 import { hashPassword, verifyPassword } from '../utils/password.js'
 import { ApiError } from '../utils/errors.js'
+import { sanitizeForLog } from '../utils/logger.js'
 import {
   newJti,
   refreshExpiryDate,
@@ -661,7 +662,7 @@ router.post(
               // device identity is not proven: force the recovery flow instead of
               // silently rebinding.
               console.warn(
-                `[Security] Hardware/Anchor mismatch for device ${explicitDeviceId}. Forcing recovery flow.`
+                `[Security] Hardware/Anchor mismatch for device ${sanitizeForLog(explicitDeviceId)}. Forcing recovery flow.`
               )
               activeDeviceId = ''
             }
