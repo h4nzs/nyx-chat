@@ -52,6 +52,10 @@ const apiErrorText = (error: unknown): string =>
 import { prefetchAppChunks } from '@lib/prefetch'
 import { isPushSupported } from '@lib/pushSupport'
 
+let logoutInFlight: Promise<void> | null = null
+
+export const isLogoutInProgress = (): boolean => logoutInFlight !== null
+
 export const getDeviceName = () => {
   const ua = navigator.userAgent
   let browser = 'Web Browser'
@@ -832,88 +836,94 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
     },
 
     logout: async () => {
-      let pushEndpoint: string | null = null
-      logoutMark('start')
-      try {
-        if (isPushSupported()) {
-          const registration = await getReadyServiceWorker(1500)
-          if (registration) {
-            const subscription = await settleWithin(
-              registration.pushManager.getSubscription(),
-              'pushManager.getSubscription',
-              3000
-            )
-            pushEndpoint = subscription?.endpoint ?? null
-          }
-        }
-      } catch (e) {
-        console.warn('Push subscription cannot be read on logout:', e)
-      }
-      logoutMark(`push done (endpoint ${pushEndpoint ? 'present' : 'absent'})`)
-
-      try {
-        logoutMark('POST /api/auth/logout')
-        await settleWithin(
-          api('/api/auth/logout', {
-            method: 'POST',
-            ...(pushEndpoint ? { body: JSON.stringify({ endpoint: pushEndpoint }) } : {})
-          }),
-          'POST /api/auth/logout',
-          8000
-        )
-        logoutMark('POST done')
-        if (pushEndpoint) {
-          const registration = await getReadyServiceWorker(1500)
-          if (registration) {
-            await registration.pushManager
-              .getSubscription()
-              .then((subscription) => subscription?.unsubscribe())
-              .catch(() => {})
-          }
-        }
-      } catch (e) {
-        console.error('Logout error', e)
-      } finally {
-        clearAuthCookies()
-        clearPrivateKeyMaterial()
-
-        localStorage.removeItem('user')
-        set({ user: null, accessToken: null, hasRestoredKeys: false })
+      if (logoutInFlight) return logoutInFlight
+      logoutInFlight = (async () => {
+        let pushEndpoint: string | null = null
+        logoutMark('start')
         try {
-          disconnectSocket()
+          if (isPushSupported()) {
+            const registration = await getReadyServiceWorker(1500)
+            if (registration) {
+              const subscription = await settleWithin(
+                registration.pushManager.getSubscription(),
+                'pushManager.getSubscription',
+                3000
+              )
+              pushEndpoint = subscription?.endpoint ?? null
+            }
+          }
         } catch (e) {
-          console.warn('disconnectSocket on logout failed:', e)
+          console.warn('Push subscription cannot be read on logout:', e)
         }
-        useConversationStore.getState().reset()
-        useMessageStore.getState().reset()
-        logoutMark('sync state reset done')
+        logoutMark(`push done (endpoint ${pushEndpoint ? 'present' : 'absent'})`)
 
-        await settleWithin(
-          (async () => {
-            logoutMark('local cleanup start')
-            await clearKeys()
-            logoutMark('clearKeys done')
-            await clearKtIdentifier()
-            logoutMark('clearKtIdentifier done')
-            logoutMark('clearKtStates start')
-            const { clearKtStates } = await import('../lib/ktMonitoring')
-            await clearKtStates()
-            logoutMark('clearKtStates done')
-            const { clearPrivacyEvidence } = await import('../lib/privacyEvidence')
-            await clearPrivacyEvidence()
-            logoutMark('clearPrivacyEvidence done')
-            const { clearReconnectTimer } = await import('./connection')
-            clearReconnectTimer()
-            logoutMark('clearReconnectTimer done')
-            const { clearBlobCache } = await import('../utils/blobCache')
-            clearBlobCache()
-            logoutMark('clearBlobCache done')
-          })(),
-          'local session cleanup',
-          10000
-        )
-        logoutMark('done')
-      }
+        try {
+          logoutMark('POST /api/auth/logout')
+          await settleWithin(
+            api('/api/auth/logout', {
+              method: 'POST',
+              ...(pushEndpoint ? { body: JSON.stringify({ endpoint: pushEndpoint }) } : {})
+            }),
+            'POST /api/auth/logout',
+            8000
+          )
+          logoutMark('POST done')
+          if (pushEndpoint) {
+            const registration = await getReadyServiceWorker(1500)
+            if (registration) {
+              await registration.pushManager
+                .getSubscription()
+                .then((subscription) => subscription?.unsubscribe())
+                .catch(() => {})
+            }
+          }
+        } catch (e) {
+          console.error('Logout error', e)
+        } finally {
+          clearAuthCookies()
+          clearPrivateKeyMaterial()
+
+          localStorage.removeItem('user')
+          set({ user: null, accessToken: null, hasRestoredKeys: false })
+          try {
+            disconnectSocket()
+          } catch (e) {
+            console.warn('disconnectSocket on logout failed:', e)
+          }
+          useConversationStore.getState().reset()
+          useMessageStore.getState().reset()
+          logoutMark('sync state reset done')
+
+          await settleWithin(
+            (async () => {
+              logoutMark('local cleanup start')
+              await clearKeys()
+              logoutMark('clearKeys done')
+              await clearKtIdentifier()
+              logoutMark('clearKtIdentifier done')
+              logoutMark('clearKtStates start')
+              const { clearKtStates } = await import('../lib/ktMonitoring')
+              await clearKtStates()
+              logoutMark('clearKtStates done')
+              const { clearPrivacyEvidence } = await import('../lib/privacyEvidence')
+              await clearPrivacyEvidence()
+              logoutMark('clearPrivacyEvidence done')
+              const { clearReconnectTimer } = await import('./connection')
+              clearReconnectTimer()
+              logoutMark('clearReconnectTimer done')
+              const { clearBlobCache } = await import('../utils/blobCache')
+              clearBlobCache()
+              logoutMark('clearBlobCache done')
+            })(),
+            'local session cleanup',
+            10000
+          )
+          logoutMark('done')
+        }
+      })().finally(() => {
+        logoutInFlight = null
+      })
+      return logoutInFlight
     },
 
     emergencyLogout: async () => {

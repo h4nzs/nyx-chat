@@ -3,7 +3,7 @@
 import { transportClient } from './transportClient'
 import { useMessageStore } from '../store/message'
 import { useConversationStore } from '../store/conversation'
-import { useAuthStore } from '../store/auth'
+import { useAuthStore, isLogoutInProgress } from '../store/auth'
 import { captureAndLog } from '@utils/feedback'
 import { useConnectionStore } from '../store/connection'
 import { isForceLogoutForThisDevice } from './forceLogout'
@@ -317,6 +317,7 @@ export function initSocketListeners() {
     async (data: { jti?: string; deviceId?: string; reason?: string }) => {
       const auth = useAuthStore.getState()
       if (!auth.accessToken && !auth.user) return
+      if (isLogoutInProgress()) return
       if ((auth.loginGeneration ?? 0) > connectionLoginGeneration) return
       const localDeviceId =
         typeof localStorage !== 'undefined' ? localStorage.getItem('deviceId') : null
