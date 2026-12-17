@@ -914,6 +914,11 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
                 applyGroupProfileKeys(id, (dec as { members?: unknown }).members)
               )
               .catch(() => {})
+            if (get().activeId === id) {
+              import('@store/message').then(({ useMessageStore }) => {
+                void useMessageStore.getState().loadMessagesForConversation(id)
+              })
+            }
           } else {
             console.warn('Failed to decrypt metadata')
           }
@@ -945,6 +950,10 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
         )
       }
     })
+    const updated = get().conversations.find((c) => c.id === id)
+    if (updated) {
+      import('@lib/shadowVaultDb').then((m) => m.shadowVault.saveConversation(updated))
+    }
   },
 
   updateParticipantDetails: (user) => {

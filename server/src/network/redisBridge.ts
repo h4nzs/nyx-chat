@@ -27,6 +27,10 @@ export { checkRateLimit }
 
 export const pubClient: RedisClientType = createClient({ url: redisUrl })
 export const subClient: RedisClientType = pubClient.duplicate()
+// HAProxy closes idle Redis sockets (60s). A Redis client without an error
+// listener throws an unhandled 'error' event and crashes the API process.
+pubClient.on('error', (err) => console.error('❌ Redis publish client error:', err))
+subClient.on('error', (err) => console.error('❌ Redis subscribe client error:', err))
 
 export const realtimeCtx: RealtimeContext = {
   sendToUser,

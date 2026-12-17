@@ -127,7 +127,10 @@ mod tests {
 
         assert_eq!(kicked, vec![("u1:a:1".to_string(), "conn-a")]);
         assert_eq!(table.len(), 1);
-        assert!(table.remove("u1:a:1").is_none(), "old session already dropped");
+        assert!(
+            table.remove("u1:a:1").is_none(),
+            "old session already dropped"
+        );
         assert_eq!(table.remove("u1:b:2"), Some("conn-b"));
         assert!(table.is_empty());
     }
