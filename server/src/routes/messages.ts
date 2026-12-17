@@ -241,7 +241,8 @@ router.post(
     body: z
       .object({
         conversationId: z.string().min(1),
-        content: z.string().max(20000).optional().nullable(),
+        // PQ-v2 1:1 handshakes (X3DH initiator ciphertexts + ML-DSA signature) can exceed 20 KB.
+        content: z.string().max(65536).optional().nullable(),
         sessionId: z.string().optional().nullable(),
         tempId: z.union([z.string(), z.number()]).optional(),
         expiresIn: z.number().int().positive().max(MAX_MESSAGE_TTL_SECONDS).optional().nullable(),

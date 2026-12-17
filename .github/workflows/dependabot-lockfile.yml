@@ -11,7 +11,8 @@
 # open Dependabot branch, regenerates the lockfile (`--lockfile-only`: no build
 # script, node_modules untouched), pushes the branch, and dispatches CI on it (a push
 # with GITHUB_TOKEN does not trigger `pull_request` workflows).
-# Idempotent: when the lockfile is already in sync there is no commit and no push.
+# Generated lockfiles are resolved by taking main's copy and letting pnpm apply the
+# branch manifests, so a stale lockfile conflict does not block the sync.
 name: Dependabot lockfile
 
 on:
@@ -56,21 +57,39 @@ jobs:
           git config user.email 'nyx-lockfile-bot@users.noreply.github.com'
           for branch in $(gh pr list --state open --author 'app/dependabot' --limit 100 --json headRefName --jq '.[].headRefName'); do
             echo "== $branch"
-            git fetch origin "$branch"
+            git fetch origin "$branch" main
             git checkout -B "$branch" "origin/$branch"
+            before=$(git rev-parse HEAD)
+            merging=0
             if ! git merge --no-edit origin/main; then
-              echo "merge failed for $branch; skipping"
-              git merge --abort 2>/dev/null || true
-              continue
+              conflicts=$(git diff --name-only --diff-filter=U)
+              if [ "$conflicts" != "pnpm-lock.yaml" ]; then
+                echo "$branch: conflict outside pnpm-lock.yaml; skipping"
+                git merge --abort 2>/dev/null || true
+                continue
+              fi
+              # The lockfile is generated: take main's copy and let pnpm merge the
+              # branch's manifest changes into it instead of keeping a conflict.
+              git checkout origin/main -- pnpm-lock.yaml
+              git add pnpm-lock.yaml
+              merging=1
             fi
             pnpm install --lockfile-only --no-frozen-lockfile
-            if git diff --quiet -- pnpm-lock.yaml; then
-              echo "$branch: pnpm-lock.yaml already in sync"
+            lockfile_changed=0
+            if ! git diff --quiet -- pnpm-lock.yaml; then
+              git add pnpm-lock.yaml
+              lockfile_changed=1
+            fi
+            if [ "$merging" = 1 ]; then
+              git commit --no-edit
+            elif [ "$lockfile_changed" = 1 ]; then
+              git commit -m "chore(deps): sync pnpm-lock.yaml with Dependabot manifests"
+            fi
+            if [ "$(git rev-parse HEAD)" = "$before" ]; then
+              echo "$branch: already up to date and pnpm-lock.yaml in sync"
               continue
             fi
-            git add pnpm-lock.yaml
-            git commit -m "chore(deps): sync pnpm-lock.yaml with Dependabot manifests"
             git push origin "HEAD:$branch"
             gh workflow run ci.yml --ref "$branch"
-            echo "$branch: lockfile updated; CI dispatched"
+            echo "$branch: updated; CI dispatched"
           done
