@@ -19,6 +19,9 @@ updates:
           - "*" # Group all frontend updates into one PR
         exclude-patterns:
           - "libsodium-wrappers" # Never auto-update core crypto
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"] # majors need a migration PR
 
   # Dependencies of the backend (server)
   - package-ecosystem: "npm"
@@ -35,6 +38,9 @@ updates:
           - "libsodium-wrappers" # Never auto-update core crypto
           - "prisma" # Manually handle Prisma major updates
           - "@prisma/*"
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"] # majors need a migration PR
 
   - package-ecosystem: "npm"
     directory: "/marketing"
@@ -46,6 +52,9 @@ updates:
       frontend-updates:
         patterns:
           - "*" # Group all frontend updates into one PR
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"] # majors need a migration PR
 
   - package-ecosystem: "npm"
     directory: "/packages/shared"
@@ -59,6 +68,9 @@ updates:
           - "*" # Group all frontend updates into one PR
         exclude-patterns:
           - "libsodium-wrappers"
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"] # majors need a migration PR
 
   # GitHub Actions dependencies
   - package-ecosystem: "github-actions"
