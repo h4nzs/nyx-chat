@@ -73,6 +73,9 @@ overrides:
 # Dependabot #326 bumps the direct pin to 5.1.5 while @types/express still resolves
 # 5.1.3; two copies of the Router type break server declaration emit (TS2883).
   '@types/express-serve-static-core': '>=5.1.5'
+# Dependabot #326 produced pg 8.23.0 + 8.23.1; PrismaPg's instanceof Pool
+# check fails across the two copies and the pool object is sent as startup params.
+  pg: '>=8.23.1'
 # These pins are deliberately NOT moved from the old `resolutions`, because the
 # packages are no longer in the dependency tree and such a pin is only an empty
 # claim: basic-ftp, fast-xml-parser, tar, hono, @hono/node-server,
