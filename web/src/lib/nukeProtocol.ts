@@ -5,34 +5,52 @@ import { isPlainObject } from '@utils/typeGuards'
 import { closeDatabaseConnection } from './keychainDb'
 import { clientVersionHeaders } from './clientVersion'
 
+const settleWithin = async (task: Promise<unknown>, timeoutMs: number): Promise<void> => {
+  await Promise.race([
+    task.catch(() => undefined),
+    new Promise<void>((resolve) => setTimeout(resolve, timeoutMs))
+  ])
+}
+
 export const executeLocalWipe = async (redirectUrl: string = '/') => {
   try {
     console.warn('INITIATING NUCLEAR LOCAL WIPE...')
 
-    try {
-      const { deleteCloudBackup } = await import('./backupTransport')
-      await deleteCloudBackup()
-    } catch (_e) {}
+    // Revoke the server session, but never let a slow or unreachable server keep local
+    // secrets on disk: the local wipe must finish within a bounded time.
+    await settleWithin(
+      (async () => {
+        try {
+          const { deleteCloudBackup } = await import('./backupTransport')
+          await deleteCloudBackup()
+        } catch (_e) {}
 
-    try {
-      const csrfRes = await fetch('/api/csrf-token', {
-        credentials: 'include',
-        headers: clientVersionHeaders()
-      })
-      const csrfData = (await csrfRes.json().catch(() => null)) as { csrfToken?: string } | null
-      // HttpOnly cookies cannot be cleared by script, so the wipe asks the server first.
-      await fetch('/api/auth/logout-all', {
-        method: 'POST',
-        credentials: 'include',
-        headers: {
-          ...clientVersionHeaders(),
-          'CSRF-Token': csrfData?.csrfToken ?? '',
-          'x-nyx-installation-id': localStorage.getItem('nyx_installation_id') ?? ''
-        }
-      })
-    } catch (_e) {}
+        try {
+          const csrfRes = await fetch('/api/csrf-token', {
+            credentials: 'include',
+            headers: clientVersionHeaders(),
+            signal: AbortSignal.timeout(3000)
+          })
+          const csrfData = (await csrfRes.json().catch(() => null)) as {
+            csrfToken?: string
+          } | null
+          // HttpOnly cookies cannot be cleared by script, so the wipe asks the server first.
+          await fetch('/api/auth/logout-all', {
+            method: 'POST',
+            credentials: 'include',
+            headers: {
+              ...clientVersionHeaders(),
+              'CSRF-Token': csrfData?.csrfToken ?? '',
+              'x-nyx-installation-id': localStorage.getItem('nyx_installation_id') ?? ''
+            },
+            signal: AbortSignal.timeout(3000)
+          })
+        } catch (_e) {}
+      })(),
+      5000
+    )
 
-    await closeDatabaseConnection().catch(() => {})
+    await settleWithin(closeDatabaseConnection(), 2000)
 
     try {
       const { clearBlobCache } = await import('@utils/blobCache')
@@ -41,17 +59,17 @@ export const executeLocalWipe = async (redirectUrl: string = '/') => {
 
     try {
       const { clearSpqrStates } = await import('./spqrState')
-      await clearSpqrStates()
+      await settleWithin(clearSpqrStates(), 2000)
     } catch (_e) {}
 
     try {
       const { clearKtGossip } = await import('./ktGossip')
-      await clearKtGossip()
+      await settleWithin(clearKtGossip(), 2000)
     } catch (_e) {}
 
     try {
       const { wipeOPFS } = await import('./opfsStorage')
-      await wipeOPFS()
+      await settleWithin(wipeOPFS(), 2000)
     } catch (_e) {}
 
     try {

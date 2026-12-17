@@ -41,18 +41,19 @@ test.describe('Anonymous group sync (Privacy Pass)', () => {
     try {
       await registerUser(admin, 'PP Admin', `pp_admin_${run}`)
       await registerUser(member, 'PP Member', `pp_member_${run}`)
-      const [_adminId, memberId] = await Promise.all([currentUserId(admin), currentUserId(member)])
+      const [adminId, memberId] = await Promise.all([currentUserId(admin), currentUserId(member)])
 
       const adminToken = randomBytes(32).toString('base64url')
       const adminSecretHash = createHash('sha256').update(adminToken).digest('hex')
       const memberToken = randomBytes(32).toString('base64url')
+      const adminDeliveryToken = randomBytes(32).toString('base64url')
 
       const api = await apiFor(admin, 'e2e-pp-admin')
       const created = await api.post('/api/conversations', {
         userIds: [memberId],
         isGroup: true,
         adminSecretHash,
-        deliveryTokens: { [memberId]: memberToken }
+        deliveryTokens: { [adminId]: adminDeliveryToken, [memberId]: memberToken }
       })
       expect(created.status(), 'group create must return 201').toBe(201)
       const group = (await created.json()) as { id: string; authSecret: string }

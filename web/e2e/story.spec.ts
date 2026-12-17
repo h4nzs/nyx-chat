@@ -6,7 +6,12 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { test, expect, type Browser, type Page } from '@playwright/test'
 import { apiFor } from './helpers/api'
-import { registerUser, openDirectChatWith, sendChatMessage } from './helpers/registration'
+import {
+  acceptMessageRequestIfShown,
+  registerUser,
+  openDirectChatWith,
+  sendChatMessage
+} from './helpers/registration'
 
 const RUN = Date.now()
 
@@ -84,6 +89,7 @@ test.describe('Story', () => {
       await openDirectChatWith(pageA, `story_b_${run}`, 20000)
       await sendChatMessage(pageA, `prime-${run}`)
       await pageB.bringToFront()
+      await acceptMessageRequestIfShown(pageB)
       const chatFromA = pageB
         .locator('div')
         .filter({ hasText: `prime-${run}` })

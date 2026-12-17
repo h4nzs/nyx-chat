@@ -58,7 +58,7 @@ async function pingIndexNow() {
 
         if (response.status === 400) console.error('   Reason: Invalid JSON format.')
         if (response.status === 403)
-          console.error(`   Reason: File ${KEY}.txt not found at https://${site.host}/`)
+          console.error(`   Reason: IndexNow key file not found at https://${site.host}/`)
         if (response.status === 422) console.error('   Reason: Some URL does not match the host.')
         if (response.status === 429) console.error('   Reason: Too many requests (spam).')
       }

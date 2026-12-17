@@ -5,14 +5,14 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { decodeMessageContent, encodeMessageContent } from '../src/utils/messageContent.js'
 
-test('USER: base64url ciphertext round-trips without changing the string', () => {
-  const ciphertext = Buffer.from('hello nyx ciphertext').toString('base64url')
+test('USER: JSON ciphertext envelope round-trips as UTF-8', () => {
+  const ciphertext = JSON.stringify({ v: 2, ciphertext: 'abc_123-XYZ', chainId: 'xyz' })
   const stored = encodeMessageContent(ciphertext, 'USER')
   assert.ok(stored instanceof Uint8Array)
   assert.equal(decodeMessageContent(stored, 'USER'), ciphertext)
 })
 
-test('USER: long base64url with internal padding still round-trips', () => {
+test('USER: base64url payload round-trips unchanged', () => {
   for (const size of [1, 2, 3, 4, 17, 1024, 8192]) {
     const ciphertext = Buffer.from(crypto.getRandomValues(new Uint8Array(size))).toString(
       'base64url'
