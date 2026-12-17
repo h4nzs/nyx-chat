@@ -93,9 +93,8 @@ async function walkOnboarding(
 ): Promise<string> {
   let phrase = ''
   await page.goto('/register')
-  console.log(
-    '[engine]',
-    await page.evaluate(() =>
+  const engineInfo = await page
+    .evaluate(() =>
       JSON.stringify({
         userAgent: navigator.userAgent,
         crossOriginIsolated,
@@ -104,7 +103,8 @@ async function walkOnboarding(
         serviceWorker: 'serviceWorker' in navigator
       })
     )
-  )
+    .catch(() => null)
+  if (engineInfo) console.log('[engine]', engineInfo)
   const initButton = page.getByRole('button', { name: /Initialize Identity/i })
   for (let attempt = 1; ; attempt++) {
     try {
@@ -253,12 +253,34 @@ export async function sendChatMessage(page: Page, text: string): Promise<void> {
   await messageInput.press('Enter')
 }
 
+export async function acceptMessageRequestIfShown(page: Page, timeoutMs = 15000): Promise<void> {
+  const accept = page.getByRole('button', { name: /^Accept$/i }).first()
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    if (await accept.isVisible().catch(() => false)) {
+      await accept.click()
+      return
+    }
+    await page.waitForTimeout(250)
+  }
+}
+
 export async function expectPeerReceivesMessage(
   page: Page,
   text: string,
   timeoutMs = 15000
 ): Promise<void> {
   const preview = page.getByRole('complementary').getByText(text, { exact: false }).first()
+  const accept = page.getByRole('button', { name: /^Accept$/i }).first()
+  const settleDeadline = Date.now() + timeoutMs
+  while (Date.now() < settleDeadline) {
+    if (await preview.isVisible().catch(() => false)) break
+    if (await accept.isVisible().catch(() => false)) {
+      await accept.click().catch(() => undefined)
+      break
+    }
+    await page.waitForTimeout(250)
+  }
   try {
     await expect(preview).toBeVisible({ timeout: timeoutMs })
   } catch (error) {

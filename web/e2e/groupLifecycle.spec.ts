@@ -39,7 +39,7 @@ test.describe('Group lifecycle (API contract)', () => {
         await registerUser(pageC, 'Group Member C', `groupmemberc_${RUN}`)
       })
 
-      const [_idA, idB, idC] = await Promise.all([
+      const [idA, idB, idC] = await Promise.all([
         currentUserId(pageA),
         currentUserId(pageB),
         currentUserId(pageC)
@@ -49,6 +49,7 @@ test.describe('Group lifecycle (API contract)', () => {
 
       const adminToken = randomBytes(32).toString('base64url')
       const adminSecretHash = createHash('sha256').update(adminToken).digest('hex')
+      const tokenA = randomBytes(32).toString('base64url')
       const tokenB = randomBytes(32).toString('base64url')
       const tokenC = randomBytes(32).toString('base64url')
       const wrongGroupToken = randomBytes(32).toString('base64url')
@@ -59,7 +60,8 @@ test.describe('Group lifecycle (API contract)', () => {
       await test.step('group without adminSecretHash is rejected; with a hash it is accepted', async () => {
         const missing = await apiA.post('/api/conversations', {
           userIds: [idB],
-          isGroup: true
+          isGroup: true,
+          deliveryTokens: { [idA]: tokenA, [idB]: tokenB }
         })
         expect(missing.status(), 'group without adminSecretHash must return 400').toBe(400)
         expect(((await missing.json()) as { error: string }).error).toContain('adminSecretHash')
@@ -68,7 +70,7 @@ test.describe('Group lifecycle (API contract)', () => {
           userIds: [idB],
           isGroup: true,
           adminSecretHash,
-          deliveryTokens: { [idB]: tokenB }
+          deliveryTokens: { [idA]: tokenA, [idB]: tokenB }
         })
         expect(created.status(), 'group create must return 201').toBe(201)
         const body = (await created.json()) as {
@@ -216,7 +218,8 @@ test.describe('Group lifecycle (API contract)', () => {
 
         const leavers: Array<{ page: Page; installationId: string }> = [
           { page: pageB, installationId: 'e2e-group-b' },
-          { page: pageC, installationId: 'e2e-group-c' }
+          { page: pageC, installationId: 'e2e-group-c' },
+          { page: pageA, installationId: 'e2e-group-a' }
         ]
         for (const { page, installationId } of leavers) {
           const csrf = (
