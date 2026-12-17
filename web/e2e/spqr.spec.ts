@@ -83,10 +83,10 @@ test.describe('Ratchet v2 (braid SPQR)', () => {
       const { conversationFetch } = await import('/src/lib/conversationAuth.ts')
       let payload: unknown
       try {
-        payload = await conversationFetch<unknown>(
+        payload = (await conversationFetch(
           conversation.id,
           `/api/messages/${conversation.id}?limit=50`
-        )
+        )) as unknown
       } catch (error) {
         return { error: String(error) as string, headers: [] }
       }
