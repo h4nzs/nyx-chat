@@ -914,6 +914,11 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
                 applyGroupProfileKeys(id, (dec as { members?: unknown }).members)
               )
               .catch(() => {})
+            if (get().activeId === id) {
+              import('@store/message').then(({ useMessageStore }) => {
+                void useMessageStore.getState().loadMessagesForConversation(id)
+              })
+            }
           } else {
             console.warn('Failed to decrypt metadata')
           }

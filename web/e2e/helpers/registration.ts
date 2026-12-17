@@ -253,12 +253,34 @@ export async function sendChatMessage(page: Page, text: string): Promise<void> {
   await messageInput.press('Enter')
 }
 
+export async function acceptMessageRequestIfShown(page: Page, timeoutMs = 15000): Promise<void> {
+  const accept = page.getByRole('button', { name: /^Accept$/i }).first()
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    if (await accept.isVisible().catch(() => false)) {
+      await accept.click()
+      return
+    }
+    await page.waitForTimeout(250)
+  }
+}
+
 export async function expectPeerReceivesMessage(
   page: Page,
   text: string,
   timeoutMs = 15000
 ): Promise<void> {
   const preview = page.getByRole('complementary').getByText(text, { exact: false }).first()
+  const accept = page.getByRole('button', { name: /^Accept$/i }).first()
+  const settleDeadline = Date.now() + timeoutMs
+  while (Date.now() < settleDeadline) {
+    if (await preview.isVisible().catch(() => false)) break
+    if (await accept.isVisible().catch(() => false)) {
+      await accept.click().catch(() => undefined)
+      break
+    }
+    await page.waitForTimeout(250)
+  }
   try {
     await expect(preview).toBeVisible({ timeout: timeoutMs })
   } catch (error) {
