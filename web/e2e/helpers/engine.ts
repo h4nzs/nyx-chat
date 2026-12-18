@@ -9,7 +9,7 @@ import path from 'node:path'
 const persistent = process.env.NYX_PERSISTENT_CONTEXT === '1'
 
 const persistentTest = base.extend<{ context: BrowserContext }>({
-  context: async (_fixtures, use, testInfo) => {
+  context: async ({ browserName: _browserName }, use, testInfo) => {
     const userDataDir = mkdtempSync(path.join(tmpdir(), 'nyx-webkit-profile-'))
     const context = await webkit.launchPersistentContext(userDataDir, {
       headless: true,
