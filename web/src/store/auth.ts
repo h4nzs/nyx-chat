@@ -621,15 +621,7 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
           })
         })
 
-        set({
-          accessToken: res.accessToken,
-          user: res.user,
-          hasRestoredKeys: false,
-          isUnlocking: true,
-          blockedUserIds: [],
-          loginGeneration: get().loginGeneration + 1
-        })
-        localStorage.setItem('user', JSON.stringify(res.user))
+        set({ isUnlocking: true, loginGeneration: get().loginGeneration + 1 })
 
         try {
           if (res.deviceId) {
@@ -643,8 +635,6 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
           const hasKeysNow = await hasStoredKeys()
 
           if (!hasKeysNow) {
-            get().loadBlockedUsers()
-            connectSocket()
             throw new Error('IDENTITY_RECOVERY_REQUIRED')
           }
 
@@ -715,9 +705,6 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
         connectSocket()
       } catch (error: unknown) {
         console.error('Login error:', error)
-        if (error instanceof Error && error.message === 'IDENTITY_RECOVERY_REQUIRED') {
-          throw error
-        }
         set({ user: null, accessToken: null })
         throw error
       } finally {

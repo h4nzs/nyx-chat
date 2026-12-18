@@ -37,8 +37,8 @@
   },
   "sync_issues": {
     "title": "Mengapa pesan saya tidak sinkron?",
-    "desc": "NYX adalah <strong>Local-First</strong>. Pesan ada di perangkat Anda, bukan di cloud. Meskipun Anda dapat menautkan banyak perangkat ke akun Anda, <strong>hanya satu perangkat yang dapat aktif dalam satu waktu</strong>. Masuk di perangkat baru akan otomatis mengeluarkan sesi di perangkat sebelumnya.",
-    "future_text": "Kami sedang mengerjakan \"Protokol Sinkronisasi\" yang aman untuk masa depan, tetapi saat ini, riwayat tidak sinkron secara otomatis antar perangkat untuk menjamin privasi zero-knowledge."
+    "desc": "NYX adalah <strong>Local-First</strong>. Pesan ada di perangkat Anda, bukan di cloud. Satu akun dapat memiliki beberapa catatan perangkat, tetapi <strong>hanya satu perangkat yang masuk dan aktif dalam satu waktu</strong>. Masuk di perangkat baru akan mengeluarkan sesi di perangkat sebelumnya.",
+    "future_text": "Riwayat tidak sinkron secara otomatis antar perangkat. Untuk pindah ke perangkat baru, gunakan alur tautkan perangkat atau pulihkan cadangan .nyxbak."
   },
   "lost_phrase": {
     "title": "Bagaimana jika saya kehilangan Frasa Pemulihan?",

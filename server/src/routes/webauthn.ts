@@ -19,7 +19,12 @@ import { parseCredentialTransports, toBase64UrlCredentialId } from '../utils/web
 import { ensureUserShareId } from '../utils/userShareId.js'
 import { deviceActivityBucket } from '../utils/temporalBucket.js'
 import { deviceInstallationTag } from '../utils/atRestSecrets.js'
-import { indexDeviceFingerprint, issueTokens, setAuthCookies } from './auth.js'
+import {
+  indexDeviceFingerprint,
+  isDeviceBindingProven,
+  issueTokens,
+  setAuthCookies
+} from './auth.js'
 
 const router: Router = Router()
 
@@ -245,53 +250,34 @@ router.post('/webauthn/login/verify', async (req, res, next) => {
       const installationId = typeof _iid === 'string' ? _iid : undefined
 
       const latestDevice = safeUser.devices[0]
-      let activeDeviceId = latestDevice?.id
-      let encryptedPrivKeyStr = null
+      if (!latestDevice) throw new ApiError(403, 'IDENTITY_RECOVERY_REQUIRED')
+      if (!isDeviceBindingProven(latestDevice, fingerprint, installationId)) {
+        console.warn(
+          `[Security] Hardware/Anchor mismatch for device ${latestDevice.id} via WebAuthn. Forcing recovery flow.`
+        )
+        throw new ApiError(403, 'IDENTITY_RECOVERY_REQUIRED')
+      }
 
-      if (latestDevice) {
-        if (latestDevice.fingerprint && fingerprint && latestDevice.fingerprint !== fingerprint) {
-          if (
-            latestDevice.installationTag &&
-            installationId &&
-            latestDevice.installationTag === deviceInstallationTag(installationId)
-          ) {
-            await prisma.device.update({
-              where: { id: latestDevice.id },
-              data: { fingerprint, lastActiveAt: deviceActivityBucket() }
-            })
-          } else {
-            console.warn(
-              `[Security] Hardware/Anchor mismatch for device ${latestDevice.id} via WebAuthn. Forcing recovery flow.`
-            )
-            activeDeviceId = ''
-          }
-        } else {
-          await prisma.device.update({
-            where: { id: latestDevice.id },
-            data: {
-              lastActiveAt: deviceActivityBucket(),
-              fingerprint: fingerprint || latestDevice.fingerprint,
-              installationTag: installationId
-                ? deviceInstallationTag(installationId)
-                : latestDevice.installationTag
-            }
-          })
+      await prisma.device.update({
+        where: { id: latestDevice.id },
+        data: {
+          lastActiveAt: deviceActivityBucket(),
+          fingerprint: fingerprint || latestDevice.fingerprint,
+          installationTag: installationId
+            ? deviceInstallationTag(installationId)
+            : latestDevice.installationTag
         }
-      }
+      })
 
-      // No active device (mismatch/unknown): withhold the key so the client
-      // throws IDENTITY_RECOVERY_REQUIRED instead of silently staying bound.
-      if (activeDeviceId) {
-        encryptedPrivKeyStr = latestDevice?.encryptedPrivateKey
-          ? Buffer.from(latestDevice.encryptedPrivateKey).toString('utf8')
-          : null
-      }
-
-      let tokens: { access: string; refresh: string } | null = null
-      if (activeDeviceId) {
-        tokens = await issueTokens({ id: safeUser.id, role: safeUser.role }, activeDeviceId, req)
-        setAuthCookies(res, tokens)
-      }
+      const encryptedPrivKeyStr = latestDevice.encryptedPrivateKey
+        ? Buffer.from(latestDevice.encryptedPrivateKey).toString('utf8')
+        : null
+      const tokens = await issueTokens(
+        { id: safeUser.id, role: safeUser.role },
+        latestDevice.id,
+        req
+      )
+      setAuthCookies(res, tokens)
       res.clearCookie('webauthn_challenge')
 
       res.json({
@@ -304,7 +290,7 @@ router.post('/webauthn/login/verify', async (req, res, next) => {
           isVerified: safeUser.isVerified,
           role: safeUser.role
         },
-        accessToken: tokens?.access || undefined,
+        accessToken: tokens.access,
         encryptedPrivateKey: encryptedPrivKeyStr || undefined
       })
     } else {

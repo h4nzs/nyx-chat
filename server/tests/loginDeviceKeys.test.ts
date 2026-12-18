@@ -7,10 +7,10 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 
-const source = readFileSync(
-  path.join(path.dirname(fileURLToPath(import.meta.url)), '../src/routes/auth.ts'),
-  'utf8'
-)
+const here = path.dirname(fileURLToPath(import.meta.url))
+const source = readFileSync(path.join(here, '../src/routes/auth.ts'), 'utf8')
+const webauthnSource = readFileSync(path.join(here, '../src/routes/webauthn.ts'), 'utf8')
+const loginPageSource = readFileSync(path.join(here, '../../web/src/pages/Login.tsx'), 'utf8')
 
 test('login rejects changed identity keys for an existing device before writing', () => {
   const start = source.indexOf("router.post(\n  '/login',")
@@ -23,6 +23,24 @@ test('login rejects changed identity keys for an existing device before writing'
   const check = login.indexOf('DEVICE_KEY_MISMATCH')
   const update = login.indexOf('prisma.device.update(')
   assert.ok(check > 0 && update > check, 'the mismatch check runs before the device update')
+})
+
+test('webauthn login returns IDENTITY_RECOVERY_REQUIRED when no device binding matches', () => {
+  assert.match(
+    webauthnSource,
+    /if \(!latestDevice\) throw new ApiError\(403, 'IDENTITY_RECOVERY_REQUIRED'\)/
+  )
+  assert.match(
+    webauthnSource,
+    /if \(!isDeviceBindingProven\(latestDevice[\s\S]{0,200}throw new ApiError\(403, 'IDENTITY_RECOVERY_REQUIRED'\)/
+  )
+  const biometric = loginPageSource.slice(
+    loginPageSource.indexOf('async function handleBiometricLogin')
+  )
+  assert.match(
+    biometric,
+    /if \(err instanceof Error && err\.message === 'IDENTITY_RECOVERY_REQUIRED'\) \{\s*setShowRecoveryOptions\(true\)/
+  )
 })
 
 test('issueTokens returns the same familyId saved on the refresh row', () => {

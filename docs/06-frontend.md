@@ -18,7 +18,7 @@ React 19, Vite 8, TypeScript (strict + `noUncheckedIndexedAccess`), Zustand v5, 
 | `conversation.ts` | Conversation list, participants, metadata, sync |
 | `messageInput.ts` | Composer state: staged files, expiring, view-once, reply, edit, link preview |
 | `presence.ts` | Online users, typing indicators |
-| `connection.ts` | Transport status, my devices, reconnect scheduling |
+| `connection.ts` | Transport status, known device records, reconnect scheduling |
 | `profile.ts` | Decrypted profile cache (keyed `<userId>_<hash32>`) |
 | `keychain.ts` | Keychain revision counter (invalidates cached keys) |
 | `burner.ts` | Burner chat sessions |

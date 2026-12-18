@@ -56,6 +56,7 @@ router.post(
 
     const requested = await knownCallPeerIds(
       prisma as unknown as CallRelayUserDb,
+      auth.id,
       [...new Set(body.userIds ?? [])].filter((peerId) => peerId !== auth.id)
     )
     const peers: Record<string, string> = Object.fromEntries(

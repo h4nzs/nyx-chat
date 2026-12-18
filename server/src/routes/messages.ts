@@ -349,6 +349,7 @@ router.post(
               }
               return res.status(201).json(safe)
             }
+            await redisClient.del(dedupeKey).catch(() => {})
             const reclaimed = await claimRestSendSlot(dedupeKey)
             if (reclaimed === 'reserved') {
               dedupeReserved = true

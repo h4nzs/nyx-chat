@@ -1,15 +1,20 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import { sendJsonToUser, emitEventToUser, emitEventToUsers } from '../network/redisBridge.js'
-import { clearAuthCookies } from '../utils/sessionUtils.js'
+import { clearAuthCookies, revokeFamily } from '../utils/sessionUtils.js'
 import { redisClient } from '../lib/redis.js'
 import { TransportOpCode } from '@nyx/shared'
 import { identityTag } from '../utils/redisIdentity.js'
 import { Router } from 'express'
-import jwt from 'jsonwebtoken'
 import { verifyPassword } from '../utils/password.js'
 import { env } from '../config.js'
-import { deletedAccountExpiry, lockUsername } from '../utils/deletedAccount.js'
+import {
+  deleteUserWithTombstone,
+  revokeDeletedAccountAccess,
+  type AccountRevokeRedis,
+  type UserDeletionDb
+} from '../utils/accountDeletion.js'
+import { dayBucket } from '../utils/temporalBucket.js'
 import { prisma } from '../lib/prisma.js'
 import { requireAuth } from '../middleware/auth.js'
 import { searchIpLimiter, searchLimiter } from '../middleware/rateLimiter.js'
@@ -26,7 +31,7 @@ import {
   openAtRest
 } from '../utils/atRestSecrets.js'
 import { ensureUserShareId } from '../utils/userShareId.js'
-import { ACCESS_TOKEN_TTL_SECONDS } from '../utils/jwt.js'
+import { ACCESS_TOKEN_TTL_SECONDS, verifyTypedToken } from '../utils/jwt.js'
 import {
   purgeSealedUserRows,
   resolveRoutingUser,
@@ -36,6 +41,8 @@ import {
   type SealedOwnedRowsPrisma
 } from '../utils/routingIdentity.js'
 import { identityKey } from '../utils/redisIdentity.js'
+import { revokeUserTokens } from '../utils/authGate.js'
+import { invalidateActiveDeviceCache } from '../utils/redisResilience.js'
 import { markPirSnapshotDirty } from '../pir/dirty.js'
 import { evaluateSearchOprf, isSearchOprfEnabled } from '../utils/searchOprf.js'
 import { purgeUserCloudObjects, type UploadLedgerDb } from '../utils/uploadsLedger.js'
@@ -220,10 +227,15 @@ router.put(
       const dataToUpdate: {
         encryptedProfile?: string
         autoDestructDays?: number
+        lastActiveDay?: Date
         profileVersion?: { increment: number }
       } = {}
       if (encryptedProfile !== undefined) dataToUpdate.encryptedProfile = encryptedProfile
-      if (autoDestructDays !== undefined) dataToUpdate.autoDestructDays = autoDestructDays
+      if (autoDestructDays !== undefined) {
+        dataToUpdate.autoDestructDays = autoDestructDays
+        if (existingUser?.autoDestructDays !== autoDestructDays)
+          dataToUpdate.lastActiveDay = dayBucket()
+      }
       if (encryptedProfile !== undefined && encryptedProfile !== existingUser?.encryptedProfile) {
         dataToUpdate.profileVersion = { increment: 1 }
       }
@@ -362,10 +374,40 @@ router.delete('/me/devices/:deviceId', async (req, res, next) => {
       where: { deviceId: targetDeviceId }
     })
 
-    await revokeConversationTokens(prisma, authUser.id).catch((e: unknown) => {
-      console.error('[Users] failed to bump conversation token epochs:', e)
-      return 0
-    })
+    let currentDeviceId = typeof authUser.deviceId === 'string' ? authUser.deviceId : ''
+    if (currentDeviceId !== targetDeviceId) {
+      const stored = await redisClient
+        .get(identityKey('active_device', authUser.id))
+        .catch(() => null)
+      if (typeof stored === 'string') currentDeviceId = stored
+    }
+    const isCurrentDevice = currentDeviceId === targetDeviceId
+
+    if (isCurrentDevice) {
+      await revokeUserTokens(redisClient, authUser.id)
+
+      try {
+        await redisClient.del(identityKey('active_device', authUser.id))
+        await invalidateActiveDeviceCache(authUser.id, redisClient)
+      } catch (_re) {}
+
+      await revokeConversationTokens(prisma, authUser.id).catch((e: unknown) => {
+        console.error('[Users] failed to bump conversation token epochs:', e)
+        return 0
+      })
+
+      try {
+        await sendJsonToUser(
+          authUser.id,
+          TransportOpCode.KICK,
+          { deviceId: targetDeviceId },
+          false,
+          targetDeviceId
+        )
+      } catch (err) {
+        console.error('[Users] Failed to send KICK to device:', err)
+      }
+    }
 
     await Promise.all([
       redisClient.del(identityKey('cache:keys:bundle', authUser.id)),
@@ -373,18 +415,6 @@ router.delete('/me/devices/:deviceId', async (req, res, next) => {
     ]).catch((e: unknown) => {
       console.error('[Users] failed to invalidate key cache:', e)
     })
-
-    try {
-      await sendJsonToUser(
-        authUser.id,
-        TransportOpCode.KICK,
-        { deviceId: targetDeviceId },
-        false,
-        targetDeviceId
-      )
-    } catch (err) {
-      console.error('[Users] Failed to send KICK to device:', err)
-    }
 
     res.json({ message: 'Device access revoked successfully.' })
   } catch (e) {
@@ -444,17 +474,17 @@ router.delete(
 
         await purgeSealedUserRows(prisma as unknown as SealedOwnedRowsPrisma, userId)
 
-        const tombstoneExpiry = deletedAccountExpiry(env.deletedAccountRetentionDays)
-        await prisma.$transaction(async (tx) => {
-          await lockUsername(tx, user.usernameHash)
-          await tx.deletedAccount.upsert({
-            where: { usernameHash: user.usernameHash },
-            create: { usernameHash: user.usernameHash, expiresAt: tombstoneExpiry },
-            update: { deletedAt: new Date(), expiresAt: tombstoneExpiry }
-          })
-          await tx.user.delete({ where: { id: userId } })
+        await deleteUserWithTombstone(prisma as unknown as UserDeletionDb, {
+          userId,
+          usernameHash: user.usernameHash,
+          retentionDays: env.deletedAccountRetentionDays
         })
         accountDeleted = true
+        await revokeDeletedAccountAccess(
+          redisClient as unknown as AccountRevokeRedis,
+          prisma,
+          userId
+        )
       } finally {
         if (!accountDeleted) {
           await prisma.user
@@ -490,21 +520,60 @@ router.delete(
 
 router.post('/me/logout', async (req, res, next) => {
   try {
+    const authUser = req.user as AuthJwtPayload | undefined
+    if (!authUser) throw new ApiError(401, 'Authentication required.')
     const refreshToken = req.cookies?.rt
+    let deviceId = authUser.deviceId ?? null
     if (refreshToken) {
-      try {
-        const payload = jwt.verify(refreshToken, env.jwtSecret) as { jti: string }
-        if (payload.jti) {
-          await prisma.refreshToken.deleteMany({ where: { jti: payload.jti } })
+      const payload = verifyTypedToken(String(refreshToken), ['refresh'])
+      if (payload && typeof payload.jti === 'string') {
+        const stored = await prisma.refreshToken.findUnique({
+          where: { jti: payload.jti },
+          select: { familyId: true, deviceId: true, device: { select: { userId: true } } }
+        })
+        if (stored && stored.device?.userId === authUser.id) {
+          await revokeFamily(stored.familyId)
+          deviceId = stored.deviceId ?? deviceId
         }
-      } catch {}
+      }
     }
 
-    const accessJti = (req.user as AuthJwtPayload | undefined)?.jti
+    await revokeUserTokens(redisClient, authUser.id)
+
+    const accessJti = authUser.jti
     if (accessJti) {
       await redisClient
         .setEx(`revoked_jti:${accessJti}`, ACCESS_TOKEN_TTL_SECONDS, '1')
         .catch((error: unknown) => console.warn('[Auth] Failed to blacklist logout JTI:', error))
+    }
+
+    try {
+      await redisClient.del(identityKey('active_device', authUser.id))
+      await invalidateActiveDeviceCache(authUser.id, redisClient)
+    } catch (_re) {}
+
+    await revokeConversationTokens(prisma, authUser.id).catch((e: unknown) => {
+      console.error('[Users] failed to bump conversation token epochs:', e)
+      return 0
+    })
+
+    try {
+      const targetDeviceId = deviceId ?? undefined
+      await emitEventToUser(
+        authUser.id,
+        'force_logout',
+        { reason: 'logout', deviceId: targetDeviceId },
+        targetDeviceId
+      )
+      await sendJsonToUser(
+        authUser.id,
+        TransportOpCode.KICK,
+        { reason: 'LOGOUT', deviceId: targetDeviceId },
+        false,
+        targetDeviceId
+      )
+    } catch (err) {
+      console.error('[Users] Failed to send KICK/force_logout for logout:', err)
     }
 
     clearAuthCookies(res)

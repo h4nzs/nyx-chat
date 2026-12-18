@@ -158,6 +158,15 @@ test('C9 HTTP: retry with the same idempotencyKey does not create a second messa
       false,
       'the Redis key does not contain the raw membership id'
     )
+
+    // Simulate the stored message being deleted while the dedupe slot still has its id.
+    created.length = 0
+    const afterDelete = await send()
+    const afterDeleteBody = (await afterDelete.json()) as { id: string; content: string }
+    assert.equal(afterDelete.status, 201, 'retry after delete creates a fresh message')
+    assert.notEqual(afterDeleteBody.id, firstBody.id)
+    assert.equal(afterDeleteBody.content, CIPHERTEXT)
+    assert.equal(created.length, 1)
   } finally {
     server.closeAllConnections()
     await new Promise<void>((resolve, reject) =>

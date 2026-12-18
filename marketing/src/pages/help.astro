@@ -152,7 +152,7 @@ const toneClasses: Record<string, string> = {
               <h2 class="font-display text-2xl md:text-3xl font-bold tracking-tight">{t('help:sync_issues.title')}</h2>
             </div>
             <div class="card-neumorphic-flat text-text-secondary leading-relaxed">
-              <p class="mb-4" set:html={t('help:sync_issues.desc') !== 'help:sync_issues.desc' ? t('help:sync_issues.desc') : 'NYX is <strong>Local-First</strong>. Messages live on your device, not the cloud. If you use NYX on multiple devices (e.g. Phone + Laptop), they act as independent clients.'} />
+              <p class="mb-4" set:html={t('help:sync_issues.desc') !== 'help:sync_issues.desc' ? t('help:sync_issues.desc') : 'NYX is <strong>Local-First</strong>. Messages live on your device, not the cloud. An account can have several device records, but <strong>only one device is signed in and active at a time</strong>. Logging in on a new device signs out the previous one.'} />
               <p>{t('help:sync_issues.future_text')}</p>
             </div>
           </section>

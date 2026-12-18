@@ -4,6 +4,7 @@
 import crypto from 'crypto'
 import { CALL_RELAY_TOKEN_PATTERN } from '@nyx/shared'
 import { identityTag, openIdentity, sealIdentity } from './redisIdentity.js'
+import { tagCandidates } from './routingIdentity.js'
 
 export const CALL_RELAY_TOKEN_TTL_SECONDS = 12 * 60 * 60
 
@@ -94,10 +95,14 @@ export interface CallRelayUserDb {
   user: {
     findMany(args: unknown): Promise<Array<{ id: string }>>
   }
+  userHiddenConversation: {
+    findMany(args: unknown): Promise<Array<{ conversationId?: string; userId?: string | null }>>
+  }
 }
 
 export async function knownCallPeerIds(
   db: CallRelayUserDb,
+  callerId: string,
   ids: readonly string[]
 ): Promise<string[]> {
   if (ids.length === 0) return []
@@ -106,7 +111,41 @@ export async function knownCallPeerIds(
     select: { id: true }
   })
   const known = new Set(rows.map((row) => row.id))
-  return ids.filter((id) => known.has(id))
+  const requested = ids.filter((id) => known.has(id) && id !== callerId)
+  if (requested.length === 0) return []
+
+  const callerTags = await tagCandidates(callerId)
+  const memberships = await db.userHiddenConversation.findMany({
+    where: { userId: { in: callerTags } },
+    select: { conversationId: true }
+  })
+  const conversationIds = Array.from(
+    new Set(memberships.map((row) => row.conversationId).filter((id): id is string => !!id))
+  )
+  if (conversationIds.length === 0) return []
+
+  const peerTags = await Promise.all(
+    requested.map(async (id) => [id, await tagCandidates(id)] as const)
+  )
+  const tagToPeer = new Map<string, string>()
+  for (const [peerId, tags] of peerTags) {
+    for (const tag of tags) tagToPeer.set(tag, peerId)
+  }
+  if (tagToPeer.size === 0) return []
+
+  const peerRows = await db.userHiddenConversation.findMany({
+    where: {
+      conversationId: { in: conversationIds },
+      userId: { in: Array.from(tagToPeer.keys()) }
+    },
+    select: { userId: true }
+  })
+  const sharedPeers = new Set<string>()
+  for (const row of peerRows) {
+    const peerId = row.userId ? tagToPeer.get(row.userId) : undefined
+    if (peerId) sharedPeers.add(peerId)
+  }
+  return requested.filter((id) => sharedPeers.has(id))
 }
 
 export function buildCallRelayEnvelope(

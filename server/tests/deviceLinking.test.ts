@@ -51,6 +51,12 @@ function makeStore(
       const value = data.get(key) ?? null
       data.delete(key)
       return value
+    },
+    async compareAndSet(key, expected, value, ttlSeconds) {
+      if ((data.get(key) ?? null) !== expected) return false
+      data.set(key, value)
+      ttl.set(key, ttlSeconds)
+      return true
     }
   }
 }
@@ -188,6 +194,34 @@ test('a second approval must not create a second device', async () => {
     deviceId: 'dev-new'
   })
   assert.equal(await approvePendingLink(store, sealer, pendingId, 'user-1', 'dev-lain'), null)
+})
+
+test('concurrent approvals: only one wins the atomic claim', async () => {
+  const store = makeStore()
+  const pendingId = await createPendingLink(store, sealer, pending)
+
+  const results = await Promise.all([
+    approvePendingLink(store, sealer, pendingId, 'user-1', 'dev-a'),
+    approvePendingLink(store, sealer, pendingId, 'user-1', 'dev-b')
+  ])
+  const winners = results.filter((result) => result !== null)
+  assert.equal(winners.length, 1, 'one link approval creates one device')
+  assert.equal(await getLinkState(store, pendingId), 'approved')
+})
+
+test('concurrent completes: only one takes the approved link', async () => {
+  const store = makeStore()
+  const pendingId = await createPendingLink(store, sealer, pending)
+  await approvePendingLink(store, sealer, pendingId, 'user-1', 'dev-new')
+
+  const results = await Promise.all([
+    takeApprovedLink(store, sealer, pendingId),
+    takeApprovedLink(store, sealer, pendingId)
+  ])
+  const taken = results.filter((result) => result !== null)
+  assert.equal(taken.length, 1, 'one approved link completes once')
+  assert.equal(store.data.has(linkStateKey(pendingId)), false)
+  assert.equal(store.data.has(pendingLinkKey(pendingId)), false)
 })
 
 test('complete after approval returns deviceId and clears all state', async () => {

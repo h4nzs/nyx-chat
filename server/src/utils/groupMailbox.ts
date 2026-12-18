@@ -191,8 +191,3 @@ export async function pullMailboxItems(
     truncated: truncated || hasMore || accepted.length < pageRows.length
   }
 }
-
-export async function purgeExpiredMailbox(db: MailboxDb, now: Date = new Date()): Promise<number> {
-  const result = await db.groupMailboxItem.deleteMany({ where: { expiresAt: { lte: now } } })
-  return result.count
-}

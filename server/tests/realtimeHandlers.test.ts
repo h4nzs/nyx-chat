@@ -190,7 +190,9 @@ test('T2 OFFLINE-KEY: fulfilled_key is persisted as a SYSTEM message (offline re
             id: 'membership-row',
             tokenEpoch: 0,
             expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
-          })
+          }),
+          findMany: async (args: { where?: { userId?: { in?: string[] } } }) =>
+            (args.where?.userId?.in ?? []).map((userId) => ({ userId }))
         }
       }
       return target[prop]
@@ -249,6 +251,60 @@ test('T2 OFFLINE-KEY: fulfilled_key is persisted as a SYSTEM message (offline re
     'the target identity key is kept for recipient filtering'
   )
   assert.ok(persisted['expiresAt'] instanceof Date, '7d TTL is set')
+})
+
+test('group:fulfilled_key rejects a requester who is not in the conversation', async () => {
+  const { ctx, calls } = makeCtx()
+  const createdMessages: unknown[] = []
+  const base = await prismaWithParticipants(['u-sender'])
+  ;(ctx as { prisma: unknown }).prisma = new Proxy(base as unknown as Record<string, unknown>, {
+    get(target, prop: string) {
+      if (prop === 'conversation') {
+        return {
+          findUnique: async () => ({
+            id: 'c1',
+            groupState: { adminSecretHash: null, groupEpoch: 0 }
+          }),
+          update: async () => ({ messageSeq: 1 })
+        }
+      }
+      if (prop === 'userHiddenConversation') {
+        return {
+          findFirst: async () => ({
+            id: 'membership-row',
+            tokenEpoch: 0,
+            expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
+          }),
+          findMany: async () => []
+        }
+      }
+      if (prop === 'message') {
+        return {
+          create: async (args: unknown) => {
+            createdMessages.push(args)
+            return { id: 'm-sys' }
+          }
+        }
+      }
+      return target[prop]
+    }
+  })
+
+  await handleKeySync(ctx, 'u-sender', 'd1', {
+    event: 'group:fulfilled_key',
+    msgId: '',
+    data: {
+      requesterId: 'u-outsider',
+      conversationId: 'c1',
+      encryptedKey: 'sealed-envelope-b64',
+      targetDeviceId: 'dev-out',
+      senderDeviceKey: 'dev-sender-key',
+      senderPseudonym: 'BBBBBBBBBBBBBBBBBBBBBB'
+    }
+  })
+
+  assert.equal(calls.sendJsonToUser.length, 0, 'outsider receives no key event')
+  assert.equal(createdMessages.length, 0, 'no SYSTEM message is persisted')
 })
 
 test('T1: group unsend without deleteSecret is rejected (deleteSecret-only for groups)', async () => {
@@ -453,4 +509,51 @@ test('T3a singular: the sender does not receipt their own message (senderId === 
   })
 
   assert.equal(upsertCalls.length, 0, 'self-read (sender = same pseudonym) must be skipped')
+})
+
+test('message:deleted notifies only conversation participants and matches conversationId', async () => {
+  const base = makeCtx()
+  const participants = await prismaWithParticipants(['u1', 'u2'])
+  const deletes: string[] = []
+  const prisma = new Proxy(participants as unknown as Record<string, unknown>, {
+    get(target, prop: string) {
+      if (prop === 'message') {
+        return {
+          findUnique: async () => ({ id: 'm1', conversationId: 'c1', senderId: 'u1' }),
+          delete: async ({ where }: { where: { id: string } }) => {
+            deletes.push(where.id)
+            return {}
+          }
+        }
+      }
+      return target[prop]
+    }
+  }) as unknown as RealtimeContext['prisma']
+  base.ctx.prisma = prisma
+
+  await handleKeySync(base.ctx, 'u1', 'd1', {
+    event: 'message:deleted',
+    msgId: '',
+    data: { conversationId: 'c1', id: 'm1', targetRecipients: ['u2', 'u-stranger'] }
+  })
+
+  const notified = base.calls.sendJsonToUser.filter(
+    (call) => (call[2] as { event?: string } | undefined)?.event === 'message:deleted'
+  )
+  assert.deepEqual(
+    notified.map((call) => call[0]),
+    ['u2'],
+    'a non-participant target must not receive the event'
+  )
+  assert.equal(deletes.length, 1)
+
+  const wrong = makeCtx()
+  wrong.ctx.prisma = prisma
+  await handleKeySync(wrong.ctx, 'u1', 'd1', {
+    event: 'message:deleted',
+    msgId: '',
+    data: { conversationId: 'other-conversation', id: 'm1', targetRecipients: ['u2'] }
+  })
+  assert.equal(deletes.length, 1, 'a conversation mismatch must not delete the message')
+  assert.equal(wrong.calls.sendJsonToUser.length, 0)
 })

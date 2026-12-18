@@ -39,7 +39,8 @@ export async function relaySessionKeys(
   }))
 
   await db.sessionKey.createMany({
-    data: keyRecords
+    data: keyRecords,
+    skipDuplicates: true
   })
 
   return { sessionId }

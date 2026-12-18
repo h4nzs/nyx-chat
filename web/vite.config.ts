@@ -234,11 +234,7 @@ export default defineConfig(({ mode }) => {
               if (id.includes('wavesurfer.js')) {
                 return 'feature-audio'
               }
-              if (
-                id.includes('react-sketch-canvas') ||
-                id.includes('react-advanced-cropper') ||
-                id.includes('browser-image-compression')
-              ) {
+              if (id.includes('react-sketch-canvas') || id.includes('react-advanced-cropper')) {
                 return 'feature-editor'
               }
               if (id.includes('emoji-picker-react')) {

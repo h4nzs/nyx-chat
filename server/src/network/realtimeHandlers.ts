@@ -302,7 +302,7 @@ export async function handleKeySync(
 
         const groupWriteAuth = await authorizeGroupSystemWrite(
           ctx.prisma as unknown as GroupRealtimeAuthDb,
-          { userId, conversationId, adminCapabilityToken }
+          { userId, conversationId, adminCapabilityToken, requireAdmin: adminToken === true }
         ).catch(() => ({ ok: false as const, reason: 'unauthorized' as const }))
         if (!groupWriteAuth.ok) {
           console.warn(
@@ -312,6 +312,21 @@ export async function handleKeySync(
             sanitizeForLog(userId)
           )
           return
+        }
+
+        if (requesterId !== userId) {
+          const requesterIsParticipant = await isConversationParticipant(
+            ctx.prisma as unknown as Parameters<typeof isConversationParticipant>[0],
+            conversationId,
+            requesterId
+          ).catch(() => false)
+          if (!requesterIsParticipant) {
+            console.warn(
+              '[Security] group:fulfilled_key denied (requester not in conversation) by',
+              sanitizeForLog(userId)
+            )
+            return
+          }
         }
 
         const emitPayload: Record<string, unknown> = {
@@ -777,22 +792,36 @@ export async function handleKeySync(
         // The sealed senderId must be opened before authorization can compare it.
         const openedSenderId = await openSenderId(message?.senderId)
         if (!message || openedSenderId !== userId) return
+        if (message.conversationId !== conversationId) return
 
         await ctx.prisma.message.delete({ where: { id: messageId } })
 
-        const recipients =
+        const requested =
           Array.isArray(targetRecipients) && targetRecipients.length > 0
             ? targetRecipients
             : openedSenderId
               ? [openedSenderId]
               : []
+        const participants = new Set(
+          await filterConversationParticipants(
+            ctx.prisma as unknown as ConversationParticipantDb,
+            conversationId,
+            requested
+          ).catch(() => [] as string[])
+        )
+        const recipients = Array.from(
+          new Set(
+            requested.filter(
+              (targetId): targetId is string =>
+                typeof targetId === 'string' && targetId !== userId && participants.has(targetId)
+            )
+          )
+        )
         for (const targetId of recipients) {
-          if (typeof targetId === 'string' && targetId !== userId) {
-            await emitEventToUser(ctx, targetId, 'message:deleted', {
-              conversationId,
-              id: messageId
-            })
-          }
+          await emitEventToUser(ctx, targetId, 'message:deleted', {
+            conversationId,
+            id: messageId
+          })
         }
         break
       }

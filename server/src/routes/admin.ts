@@ -106,8 +106,10 @@ router.get('/reports', requireAuth, requireAdmin, async (req, res) => {
 })
 
 router.post('/ban', requireAuth, requireAdmin, async (req, res) => {
-  const { userId, reason } = req.body
-  if (!userId) return res.status(400).json({ error: 'User ID required' })
+  const { userId, reason } = req.body ?? {}
+  if (typeof userId !== 'string' || !userId.trim()) {
+    return res.status(400).json({ error: 'User ID required' })
+  }
   const banReason = toBanReason(reason)
 
   try {
@@ -134,8 +136,10 @@ router.post('/ban', requireAuth, requireAdmin, async (req, res) => {
 })
 
 router.post('/unban', requireAuth, requireAdmin, async (req, res) => {
-  const { userId } = req.body
-  if (!userId) return res.status(400).json({ error: 'User ID required' })
+  const { userId } = req.body ?? {}
+  if (typeof userId !== 'string' || !userId.trim()) {
+    return res.status(400).json({ error: 'User ID required' })
+  }
 
   try {
     await prisma.user.update({

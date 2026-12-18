@@ -5,7 +5,6 @@
 import cron from 'node-cron'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { env } from '../config.js'
 import { deleteR2Files, listR2Objects, putR2Object } from '../utils/r2.js'
 import { runWithJobLock } from '../utils/jobLock.js'
 import {
@@ -213,6 +212,3 @@ export const startKtSnapshotUploader = () => {
     })
   )
 }
-
-export const ktSnapshotConfigured = (): boolean =>
-  Boolean(process.env.KT_SNAPSHOT_DIR ?? '') && Boolean(env.r2BucketName)

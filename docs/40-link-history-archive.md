@@ -72,7 +72,7 @@ const getVaultKey = async () => {
 (`masterSeed`) only for structure columns (`seq`, `expiresAt`, `autoDelete`,
 `reactions`, `receipt`, and state ratchet/group).
 
-Consequence: the linked device has a **new identity private key**, so
+Consequence: the new device has a **new identity private key**, so
 copying the lines `messages`/`conversations` as is produces a history that
 appears **blank** (decryption failed per line), with no obvious errors.
 

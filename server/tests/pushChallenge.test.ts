@@ -24,11 +24,13 @@ function makeStore(): { store: PushChallengeStore; values: Map<string, string>; 
         values.set(key, value)
         ttls.push(options.EX)
       },
-      async get(key) {
-        return values.get(key) ?? null
-      },
-      async del(key) {
-        values.delete(key)
+      async eval(_script, { keys, arguments: args }) {
+        const key = keys[0]!
+        if (values.get(key) === args[0]) {
+          values.delete(key)
+          return 1
+        }
+        return 0
       }
     }
   }
@@ -79,6 +81,17 @@ test('a match burns the challenge, so a replay is rejected', async () => {
   assert.equal(await consumePushChallenge(store, { ...BINDING, challenge: challenge ?? '' }), false)
 })
 
+test('a concurrent replay consumes the challenge only once', async () => {
+  const { store } = makeStore()
+  const challenge = await createPushChallenge(store, BINDING)
+
+  const results = await Promise.all([
+    consumePushChallenge(store, { ...BINDING, challenge: challenge ?? '' }),
+    consumePushChallenge(store, { ...BINDING, challenge: challenge ?? '' })
+  ])
+  assert.equal(results.filter(Boolean).length, 1, 'one challenge = one verification')
+})
+
 test('without a challenge in Redis nothing verifies', async () => {
   const { store } = makeStore()
   assert.equal(await consumePushChallenge(store, { ...BINDING, challenge: 'a'.repeat(64) }), false)
@@ -89,10 +102,7 @@ test('a Redis failure fails closed on both sides', async () => {
     async set() {
       throw new Error('redis down')
     },
-    async get() {
-      throw new Error('redis down')
-    },
-    async del() {
+    async eval() {
       throw new Error('redis down')
     }
   }

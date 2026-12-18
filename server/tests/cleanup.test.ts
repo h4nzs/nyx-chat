@@ -32,12 +32,18 @@ interface Recorder {
   markedUserIds: string[]
   deletedUserIds: string[]
   purgeCalls: string[]
+  tombstones: Array<{ usernameHash: string; expiresAt: Date }>
 }
 
 interface FakeOptions {
   refreshTokens?: number
   sessionKeys?: number
-  users?: Array<{ id: string; lastActiveDay: Date; autoDestructDays: number | null }>
+  users?: Array<{
+    id: string
+    usernameHash: string
+    lastActiveDay: Date
+    autoDestructDays: number | null
+  }>
   stories?: number
   storyMedia?: Array<{ mediaObjectKey: string | null }>
   mailboxItems?: number
@@ -51,9 +57,14 @@ interface FakeOptions {
 }
 
 function makeDb(options: FakeOptions = {}): { db: CleanupDb; rec: Recorder } {
-  const rec: Recorder = { markedUserIds: [], deletedUserIds: [], purgeCalls: [] }
+  const rec: Recorder = {
+    markedUserIds: [],
+    deletedUserIds: [],
+    purgeCalls: [],
+    tombstones: []
+  }
 
-  const db: CleanupDb = {
+  const db = {
     refreshToken: {
       async deleteMany(args) {
         if (options.failStep === 'refresh_token') throw new Error('refresh token table missing')
@@ -104,6 +115,10 @@ function makeDb(options: FakeOptions = {}): { db: CleanupDb; rec: Recorder } {
       async deleteMany(args) {
         rec.deletedAccountWhere = args.where as Where
         return { count: options.deletedAccounts ?? 0 }
+      },
+      async upsert(args) {
+        rec.tombstones.push(args.create)
+        return {}
       }
     },
     pushSubscription: {
@@ -143,7 +158,17 @@ function makeDb(options: FakeOptions = {}): { db: CleanupDb; rec: Recorder } {
     }
   }
 
-  return { db, rec }
+  const dbWithTx = Object.assign(db, {
+    async $transaction(fn: (tx: unknown) => Promise<unknown>) {
+      return fn({
+        $queryRaw: async () => 1,
+        deletedAccount: db.deletedAccount,
+        user: db.user
+      })
+    }
+  })
+
+  return { db: dbWithTx as unknown as CleanupDb, rec }
 }
 
 const NOW = new Date('2026-10-14T00:00:00.000Z')
@@ -269,6 +294,7 @@ test('runCleanup: without media, the story step does not call R2', async () => {
 test('runCleanup: the dead man switch deletes the R2 object BEFORE the sealed row', async () => {
   const due = {
     id: 'user-due',
+    usernameHash: 'hash-due',
     lastActiveDay: new Date('2026-09-01T00:00:00.000Z'),
     autoDestructDays: 30
   }
@@ -294,7 +320,12 @@ test('runCleanup: the dead man switch deletes the R2 object BEFORE the sealed ro
 
 test('runCleanup: an R2 failure holds the account deletion for retry', async () => {
   const users = [
-    { id: 'user-r2-fail', lastActiveDay: new Date('2026-08-01T00:00:00.000Z'), autoDestructDays: 7 }
+    {
+      id: 'user-r2-fail',
+      usernameHash: 'hash-r2-fail',
+      lastActiveDay: new Date('2026-08-01T00:00:00.000Z'),
+      autoDestructDays: 7
+    }
   ]
   const { db, rec } = makeDb({ users })
   let purged = false
@@ -317,16 +348,19 @@ test('runCleanup: an R2 failure holds the account deletion for retry', async () 
 test('runCleanup: the dead man switch only handles past-due accounts', async () => {
   const due = {
     id: 'user-due',
+    usernameHash: 'hash-due',
     lastActiveDay: new Date('2026-09-01T00:00:00.000Z'),
     autoDestructDays: 30
   }
   const notDue = {
     id: 'user-fresh',
+    usernameHash: 'hash-fresh',
     lastActiveDay: new Date('2026-10-13T00:00:00.000Z'),
     autoDestructDays: 30
   }
   const noSwitch = {
     id: 'user-keep',
+    usernameHash: 'hash-keep',
     lastActiveDay: new Date('2020-01-01T00:00:00.000Z'),
     autoDestructDays: null
   }
@@ -349,8 +383,18 @@ test('runCleanup: the dead man switch only handles past-due accounts', async () 
 
 test("runCleanup: one account's purge failure does not hold other accounts and does not leak ids", async () => {
   const users = [
-    { id: 'user-broken', lastActiveDay: new Date('2026-08-01T00:00:00.000Z'), autoDestructDays: 7 },
-    { id: 'user-ok', lastActiveDay: new Date('2026-08-01T00:00:00.000Z'), autoDestructDays: 7 }
+    {
+      id: 'user-broken',
+      usernameHash: 'hash-broken',
+      lastActiveDay: new Date('2026-08-01T00:00:00.000Z'),
+      autoDestructDays: 7
+    },
+    {
+      id: 'user-ok',
+      usernameHash: 'hash-ok',
+      lastActiveDay: new Date('2026-08-01T00:00:00.000Z'),
+      autoDestructDays: 7
+    }
   ]
   const { db, rec } = makeDb({ users })
   const report = await runCleanup(db, {
@@ -365,6 +409,30 @@ test("runCleanup: one account's purge failure does not hold other accounts and d
   assert.equal(report.errors.length, 1)
   assert.match(report.errors[0]!, /^account: sealed row broken$/)
   assert.ok(!report.errors.join(' ').includes('user-broken'))
+})
+
+test('runCleanup: dormant deletion writes the username tombstone and revokes access', async () => {
+  const due = {
+    id: 'user-due',
+    usernameHash: 'hash-due',
+    lastActiveDay: new Date('2026-09-01T00:00:00.000Z'),
+    autoDestructDays: 30
+  }
+  const { db, rec } = makeDb({ users: [due] })
+  const revoked: string[] = []
+  const report = await runCleanup(db, {
+    now: NOW,
+    deletedAccountRetentionDays: 14,
+    revokeAccess: async (id) => {
+      revoked.push(id)
+    }
+  })
+
+  assert.equal(report.accounts, 1)
+  assert.equal(rec.tombstones.length, 1)
+  assert.equal(rec.tombstones[0]!.usernameHash, 'hash-due')
+  assert.equal(rec.tombstones[0]!.expiresAt.getTime(), NOW.getTime() + 14 * 24 * 60 * 60 * 1000)
+  assert.deepEqual(revoked, ['user-due'])
 })
 
 test("runCleanup: one step's failure does not stop the next step", async () => {

@@ -37,8 +37,8 @@
   },
   "sync_issues": {
     "title": "Por que minhas mensagens não estão sincronizando?",
-    "desc": "O NYX é <strong>Local-First</strong>. As mensagens vivem no seu dispositivo, não na nuvem. Se você usar o NYX em vários dispositivos (ex: Celular + Laptop), eles agirão como clientes independentes.",
-    "future_text": "Estamos trabalhando em um \"Protocolo de Sincronização\" seguro para o futuro, mas atualmente, o histórico não sincroniza automaticamente entre dispositivos para garantir a privacidade zero-knowledge."
+    "desc": "O NYX é <strong>Local-First</strong>. As mensagens vivem no seu dispositivo, não na nuvem. Uma conta pode ter vários registros de dispositivo, mas <strong>apenas um dispositivo está conectado e ativo por vez</strong>. Entrar em um novo dispositivo encerra a sessão do anterior.",
+    "future_text": "O histórico não sincroniza automaticamente entre dispositivos. Para mudar para um novo dispositivo, use o fluxo de vincular dispositivo ou restaure um backup .nyxbak."
   },
   "lost_phrase": {
     "title": "E se eu perder minha Frase de Recuperação?",

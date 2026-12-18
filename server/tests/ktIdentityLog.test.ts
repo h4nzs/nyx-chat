@@ -8,10 +8,11 @@ import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 
 import {
+  KT_DEDUPE_TTL_MS,
   KT_KEY_VERSION_RECOVERY,
   KT_KEY_VERSION_REGISTRATION,
   KT_KEY_VERSION_ROTATION,
-  clearKtDedupeForTests
+  type KtDedupeStore
 } from '../src/utils/keyTransparency.js'
 import { identityKeysChanged, publishIdentityKeyChange } from '../src/utils/ktIdentityLog.js'
 import { pepperedIdentifier } from '../src/utils/atRestSecrets.js'
@@ -38,6 +39,21 @@ function fakeTransport() {
         state.values.push(request)
         return new Uint8Array(0)
       }
+    }
+  }
+}
+
+function memoryDedupe(): KtDedupeStore {
+  const writes = new Map<string, number>()
+  return {
+    async reserve(key, now) {
+      const last = writes.get(key)
+      if (last !== undefined && now - last < KT_DEDUPE_TTL_MS) return false
+      writes.set(key, now)
+      return true
+    },
+    async release(key) {
+      writes.delete(key)
     }
   }
 }
@@ -90,7 +106,6 @@ test('keyVersion labels: three distinct flows, not the same number everywhere', 
 
 test("rotation: another account's identifier rejected + fail-visible (identifier_mismatch)", async () => {
   resetMetricsForTests()
-  clearKtDedupeForTests()
   const { state, transport } = fakeTransport()
 
   const result = await publishIdentityKeyChange(
@@ -114,7 +129,6 @@ test("rotation: another account's identifier rejected + fail-visible (identifier
 
 test('rotation: matching identifier → rotated keyVersion entry, public material only', async () => {
   resetMetricsForTests()
-  clearKtDedupeForTests()
   const { state, transport } = fakeTransport()
 
   const result = await publishIdentityKeyChange(
@@ -126,6 +140,7 @@ test('rotation: matching identifier → rotated keyVersion entry, public materia
     },
     {
       transport,
+      dedupe: memoryDedupe(),
       lookupStoredIdentifier: async () => pepperedIdentifier(USERNAME_HASH_B64)
     }
   )
@@ -144,7 +159,6 @@ test('rotation: matching identifier → rotated keyVersion entry, public materia
 
 test('rotation: no identifier (old client) skipped with a distinguishable reason', async () => {
   resetMetricsForTests()
-  clearKtDedupeForTests()
   const { state, transport } = fakeTransport()
 
   const result = await publishIdentityKeyChange(
@@ -160,7 +174,6 @@ test('rotation: no identifier (old client) skipped with a distinguishable reason
 
 test('rotation: required keys incomplete → invalid (does not write a wrong value)', async () => {
   resetMetricsForTests()
-  clearKtDedupeForTests()
   const { state, transport } = fakeTransport()
 
   const result = await publishIdentityKeyChange(
@@ -180,7 +193,6 @@ test('rotation: required keys incomplete → invalid (does not write a wrong val
 })
 
 test('rotation: no KT_V2_SERVER_URL and no transport → no-op (not an error)', async () => {
-  clearKtDedupeForTests()
   const savedV2 = process.env.KT_V2_SERVER_URL
   delete process.env.KT_V2_SERVER_URL
   try {
@@ -198,7 +210,6 @@ test('rotation: no KT_V2_SERVER_URL and no transport → no-op (not an error)', 
 
 test('rotation: missing/wrong ML-DSA-65 key → invalid, not a v1 value', async () => {
   resetMetricsForTests()
-  clearKtDedupeForTests()
   const { state, transport } = fakeTransport()
   const lookupStoredIdentifier = async () => pepperedIdentifier(USERNAME_HASH_B64)
 
@@ -264,7 +275,6 @@ test(
   'live: rotation entries reach the KT binary (opt-in NYX_KT_LIVE_WRITE=1)',
   { skip: !KT_LIVE_WRITE },
   async () => {
-    clearKtDedupeForTests()
     const hash = new Uint8Array(32)
     for (let i = 0; i < hash.length; i++) hash[i] = (i * 13 + (Date.now() % 251)) & 0xff
     const usernameHash = Buffer.from(hash).toString('base64url')
@@ -277,7 +287,10 @@ test(
         pqIdentityKey: rotated,
         signingKeyV2: SIGNING_KEY_V2
       },
-      { lookupStoredIdentifier: async () => pepperedIdentifier(usernameHash) }
+      {
+        dedupe: memoryDedupe(),
+        lookupStoredIdentifier: async () => pepperedIdentifier(usernameHash)
+      }
     )
 
     assert.equal(result.ok, true, `rotation write failed: ${result.reason ?? 'unknown'}`)

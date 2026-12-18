@@ -44,6 +44,7 @@ export async function authorizeGroupSystemWrite(
     conversationId: string
     adminCapabilityToken?: unknown
     targetRecipients?: unknown
+    requireAdmin?: boolean
   }
 ): Promise<GroupSystemWriteDecision> {
   const conversation = await db.conversation.findUnique({
@@ -63,6 +64,7 @@ export async function authorizeGroupSystemWrite(
   const token = typeof input.adminCapabilityToken === 'string' ? input.adminCapabilityToken : ''
   const isAdmin = isAdminTokenValid(conversation.groupState.adminSecretHash ?? null, token)
 
+  if (input.requireAdmin && !isAdmin) return { ok: false, reason: 'unauthorized' }
   if (!isMember && !isAdmin) return { ok: false, reason: 'unauthorized' }
 
   const rawTargets = Array.isArray(input.targetRecipients)

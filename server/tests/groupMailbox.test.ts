@@ -10,7 +10,6 @@ import {
   parseMailboxCursor,
   postMailboxItems,
   pullMailboxItems,
-  purgeExpiredMailbox,
   validateMailboxItems,
   type MailboxDb,
   type MailboxRow
@@ -302,36 +301,4 @@ test('pull: byte limit truncates the page (truncated=true)', async () => {
   assert.ok(page.items.length < rows.length, 'the page is truncated below the item count')
   assert.equal(page.truncated, true)
   assert.ok(page.items.reduce((sum, item) => sum + item.payload.length, 0) <= 262_144)
-})
-
-test('GC: deletes only expired items', async () => {
-  const now = new Date('2026-10-24T12:00:00Z')
-  const { db, rows } = makeDb([
-    {
-      id: 'fresh',
-      conversationId: 'conv-1',
-      epoch: 0,
-      kind: 'META',
-      tag: null,
-      payload: PAYLOAD,
-      createdAt: now,
-      expiresAt: new Date(now.getTime() + 60_000)
-    },
-    {
-      id: 'stale',
-      conversationId: 'conv-1',
-      epoch: 0,
-      kind: 'META',
-      tag: null,
-      payload: PAYLOAD,
-      createdAt: now,
-      expiresAt: new Date(now.getTime() - 1)
-    }
-  ])
-
-  assert.equal(await purgeExpiredMailbox(db, now), 1)
-  assert.deepEqual(
-    rows.map((row) => row.id),
-    ['fresh']
-  )
 })

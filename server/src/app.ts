@@ -20,6 +20,7 @@ import {
 } from './utils/uploadsLedger.js'
 import { authorizeAdminCleanup } from './utils/adminCleanupAuth.js'
 import { runCleanup } from './jobs/cleanup.js'
+import { revokeDeletedAccountAccess, type AccountRevokeRedis } from './utils/accountDeletion.js'
 import { ADMIN_CLEANUP, incCounter } from './utils/metrics.js'
 import { authCookieOptions } from './utils/sessionUtils.js'
 import {
@@ -282,6 +283,9 @@ app.post('/api/admin/cleanup', adminCleanupLimiter, async (req, res) => {
       purgeObjects: (userId) => purgeUserCloudObjects(ledgerDb, userId),
       deleteObjects: (keys) => deleteObjectsAndForget(ledgerDb, keys),
       purgeUser: (userId) => purgeSealedUserRows(prisma, userId),
+      revokeAccess: (userId) =>
+        revokeDeletedAccountAccess(redisClient as unknown as AccountRevokeRedis, prisma, userId),
+      deletedAccountRetentionDays: env.deletedAccountRetentionDays,
       log: (message) => console.log(message)
     })
     // Partial failure answers 500, not a success banner over half-finished work.

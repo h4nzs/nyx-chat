@@ -50,7 +50,9 @@ import { consumeRecoveryNonce } from '../utils/recoveryNonce.js'
 import { ensureUserShareId } from '../utils/userShareId.js'
 import {
   LINK_TOKEN_PATTERN,
-  approvePendingLink,
+  claimPendingApproval,
+  finishPendingApproval,
+  releasePendingApproval,
   consumeLinkToken,
   createPendingLink,
   denyPendingLink,
@@ -66,6 +68,7 @@ import { identityKey, identityTag } from '../utils/redisIdentity.js'
 import { enforceRegistrationBurst, mayWaiveAttestation } from '../utils/registrationGuard.js'
 import { isUsernameTombstoned, lockUsername } from '../utils/deletedAccount.js'
 import { planDeviceLogoutKick } from '../utils/logoutKick.js'
+import { revokeUserTokens } from '../utils/authGate.js'
 import { revokeConversationTokens } from '../utils/routingIdentity.js'
 import { ATTESTATION_REGISTRATION, OHTTP_OPS, incCounter } from '../utils/metrics.js'
 import { OHTTP_TOKEN_TTL_SEC, signOhttpToken } from '../utils/ohttpToken.js'
@@ -99,6 +102,21 @@ import { sendJsonToUser } from '../network/redisBridge.js'
 export function indexDeviceFingerprint(raw?: string | string[]): string | undefined {
   const value = typeof raw === 'string' ? raw.trim() : ''
   return value ? pepperedIdentifier(value) : undefined
+}
+
+export function isDeviceBindingProven(
+  device: { fingerprint?: string | null; installationTag?: string | null },
+  fingerprint: string | undefined,
+  installationId: string | undefined
+): boolean {
+  const anchorMatches =
+    !!device.installationTag &&
+    !!installationId &&
+    device.installationTag === deviceInstallationTag(installationId)
+  if (anchorMatches) return true
+  if (device.fingerprint) return !!fingerprint && device.fingerprint === fingerprint
+  if (device.installationTag) return false
+  return true
 }
 
 function getGenericDeviceName(userAgent?: string | string[]): string {
@@ -608,6 +626,12 @@ router.post(
         }
 
         if (device) {
+          if (!isDeviceBindingProven(device, fingerprint, installationId)) {
+            console.warn(
+              `[Security] Device binding mismatch for device ${sanitizeForLog(device.id)} at login. Forcing recovery flow.`
+            )
+            throw new ApiError(403, 'IDENTITY_RECOVERY_REQUIRED')
+          }
           device = await prisma.device.update({
             where: { id: device.id },
             data: {
@@ -625,6 +649,9 @@ router.post(
             }
           })
         } else {
+          if (user.devices.length > 0) {
+            throw new ApiError(403, 'IDENTITY_RECOVERY_REQUIRED')
+          }
           device = await prisma.device.create({
             data: {
               userId: user.id,
@@ -664,52 +691,32 @@ router.post(
         if (explicitDeviceId) {
           const device = user.devices.find((d) => d.id === explicitDeviceId)
 
-          if (device && device.fingerprint && fingerprint && device.fingerprint !== fingerprint) {
-            if (
-              device.installationTag &&
-              installationId &&
-              device.installationTag === deviceInstallationTag(installationId)
-            ) {
-              await prisma.device.update({
-                where: { id: device.id },
-                data: { fingerprint, lastActiveAt: deviceActivityBucket() }
-              })
-              activeDeviceId = device.id
-            } else {
-              // A changed fingerprint with no matching installation tag means the
-              // device identity is not proven: force the recovery flow instead of
-              // silently rebinding.
-              console.warn(
-                `[Security] Hardware/Anchor mismatch for device ${sanitizeForLog(explicitDeviceId)}. Forcing recovery flow.`
-              )
-              activeDeviceId = ''
-            }
-          } else {
-            if (!device) throw new ApiError(404, 'Specified device not found.')
-            activeDeviceId = device.id
-            activeEncryptedPrivateKey = device.encryptedPrivateKey
-              ? Buffer.from(device.encryptedPrivateKey).toString('utf8')
-              : ''
-
-            await prisma.device.update({
-              where: { id: device.id },
-              data: {
-                lastActiveAt: deviceActivityBucket(),
-                fingerprint: fingerprint || device.fingerprint,
-                installationTag: installationId
-                  ? deviceInstallationTag(installationId)
-                  : device.installationTag
-              }
-            })
+          if (!device) throw new ApiError(404, 'Specified device not found.')
+          if (!isDeviceBindingProven(device, fingerprint, installationId)) {
+            console.warn(
+              `[Security] Hardware/Anchor mismatch for device ${sanitizeForLog(explicitDeviceId)}. Forcing recovery flow.`
+            )
+            throw new ApiError(403, 'IDENTITY_RECOVERY_REQUIRED')
           }
+          activeDeviceId = device.id
+          activeEncryptedPrivateKey = device.encryptedPrivateKey
+            ? Buffer.from(device.encryptedPrivateKey).toString('utf8')
+            : ''
+
+          await prisma.device.update({
+            where: { id: device.id },
+            data: {
+              lastActiveAt: deviceActivityBucket(),
+              fingerprint: fingerprint || device.fingerprint,
+              installationTag: installationId
+                ? deviceInstallationTag(installationId)
+                : device.installationTag
+            }
+          })
         }
 
         if (!activeDeviceId) {
-          if (user.devices.length === 0)
-            throw new ApiError(404, 'No device found. Please recover your account.')
-
-          activeDeviceId = ''
-          activeEncryptedPrivateKey = ''
+          throw new ApiError(403, 'IDENTITY_RECOVERY_REQUIRED')
         }
       }
 
@@ -877,6 +884,15 @@ router.post('/refresh', async (req, res, next) => {
         await redisClient.setEx(activeDeviceKey, 86400 * 30, basis.deviceId)
       }
     } catch (_e) {}
+
+    try {
+      await prisma.user.updateMany({
+        where: { id: user.id, lastActiveDay: { lt: dayBucket() } },
+        data: { lastActiveDay: dayBucket() }
+      })
+    } catch (activeErr) {
+      console.warn('[Auth] Failed to update lastActiveDay on refresh:', activeErr)
+    }
 
     setAuthCookies(res, { access, refresh })
     res.json({ ok: true, accessToken: access })
@@ -1079,7 +1095,19 @@ const linkStore: LinkingStore = {
     if (keys.length === 0) return 0
     return redisClient.del(keys)
   },
-  getDel: (key) => redisClient.getDel(key)
+  getDel: (key) => redisClient.getDel(key),
+  compareAndSet: async (key, expected, value, ttlSeconds) => {
+    const result = await redisClient.eval(
+      `local current = redis.call('GET', KEYS[1])
+if current == ARGV[1] then
+  redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[3])
+  return 1
+end
+return 0`,
+      { keys: [key], arguments: [expected, value, String(ttlSeconds)] }
+    )
+    return Number(result) === 1
+  }
 }
 
 const linkSealer: LinkingSealer = { seal: sealAtRest, open: openAtRest }
@@ -1201,32 +1229,38 @@ router.post(
         throw new ApiError(409, 'Link request has already been handled.')
       }
 
-      const device = await prisma.device.create({
-        data: {
-          userId: pending.userId,
-          pqPublicKey: Buffer.from(pending.pqPublicKey, 'base64url'),
-          signingKeyV2: Buffer.from(pending.signingKeyV2, 'base64url'),
-          encryptedPrivateKey: Buffer.from(pending.encryptedPrivateKey, 'utf8'),
-          nameSealed: await sealAtRest(pending.deviceName || 'Linked Device'),
-          fingerprint: pending.fingerprint || null,
-          installationTag: pending.installationTag || null
-        }
-      })
-
-      const approved = await approvePendingLink(
-        linkStore,
-        linkSealer,
-        pendingId,
-        req.user.id,
-        device.id
-      )
-      if (!approved) {
-        await prisma.device.delete({ where: { id: device.id } }).catch(() => {})
+      const claimed = await claimPendingApproval(linkStore, linkSealer, pendingId, req.user.id)
+      if (!claimed) {
         throw new ApiError(409, 'Link request has already been handled.')
       }
 
+      let deviceId = ''
+      try {
+        const device = await prisma.device.create({
+          data: {
+            userId: pending.userId,
+            pqPublicKey: Buffer.from(pending.pqPublicKey, 'base64url'),
+            signingKeyV2: Buffer.from(pending.signingKeyV2, 'base64url'),
+            encryptedPrivateKey: Buffer.from(pending.encryptedPrivateKey, 'utf8'),
+            nameSealed: await sealAtRest(pending.deviceName || 'Linked Device'),
+            fingerprint: pending.fingerprint || null,
+            installationTag: pending.installationTag || null
+          }
+        })
+        deviceId = device.id
+
+        const approved = await finishPendingApproval(linkStore, pendingId, deviceId)
+        if (!approved) {
+          await prisma.device.delete({ where: { id: deviceId } }).catch(() => {})
+          throw new ApiError(409, 'Link request has already been handled.')
+        }
+      } catch (e) {
+        await releasePendingApproval(linkStore, pendingId).catch(() => {})
+        throw e
+      }
+
       if (expectHistory) {
-        await markHistoryIntent(linkStore, device.id)
+        await markHistoryIntent(linkStore, deviceId)
       }
 
       void markPirSnapshotDirty('device-link')
@@ -1248,7 +1282,7 @@ router.post(
         console.warn('[Link] Failed to publish a KT entry for the new device:', ktError)
       }
 
-      res.json({ ok: true, deviceId: device.id })
+      res.json({ ok: true, deviceId })
     } catch (e) {
       next(e)
     }
@@ -1316,6 +1350,7 @@ router.post(
 router.post('/logout-all', requireAuth, async (req, res, next) => {
   try {
     if (!req.user) throw new ApiError(401, 'Unauthorized')
+    await revokeUserTokens(redisClient, req.user.id)
     const userDevices = await prisma.device.findMany({
       where: { userId: req.user.id },
       select: { id: true }
@@ -1387,7 +1422,7 @@ router.post('/ohttp-token', authLimiter, requireAuth, (req, res) => {
   res.json({ token, expiresInSeconds: OHTTP_TOKEN_TTL_SEC })
 })
 
-router.post('/logout', async (req, res) => {
+router.post('/logout', async (req, res, next) => {
   const { endpoint } = req.body ?? {}
   if (endpoint) {
     try {
@@ -1397,40 +1432,50 @@ router.post('/logout', async (req, res) => {
     } catch (_e) {}
   }
   try {
-    const payload = verifyTypedToken(String(req.cookies?.rt || ''), ['refresh'])
-    let loggedOutDeviceId: string | null = null
-    if (
-      payload &&
-      typeof payload === 'object' &&
-      'jti' in payload &&
-      typeof payload.jti === 'string'
-    ) {
+    const refreshPayload = verifyTypedToken(String(req.cookies?.rt || ''), ['refresh'])
+    const accessPayload = verifyTypedToken(String(req.cookies?.at || ''), ['access'])
+    const payload =
+      refreshPayload && typeof refreshPayload.sub === 'string' && refreshPayload.sub
+        ? refreshPayload
+        : null
+    const accessUserId =
+      typeof accessPayload?.id === 'string' && accessPayload.id ? accessPayload.id : null
+    const userId =
+      (payload && typeof payload.sub === 'string' && payload.sub) || accessUserId || null
+    const loggedOutDeviceId = payload?.deviceId
+      ? String(payload.deviceId)
+      : accessPayload?.deviceId
+        ? String(accessPayload.deviceId)
+        : null
+
+    if (payload && typeof payload.jti === 'string') {
       const stored = await prisma.refreshToken.findUnique({ where: { jti: payload.jti } })
 
       if (stored) {
         await revokeFamily(stored.familyId)
-        loggedOutDeviceId = stored.deviceId
       } else {
         await prisma.refreshToken.updateMany({
           where: { jti: payload.jti },
           data: { revokedAt: new Date() }
         })
       }
+    }
 
-      if (payload.sub) {
-        try {
-          await redisClient.del(identityKey('active_device', payload.sub))
-          await invalidateActiveDeviceCache(payload.sub, redisClient)
-        } catch (_re) {}
+    if (userId) {
+      await revokeUserTokens(redisClient, userId)
 
-        await revokeConversationTokens(prisma, payload.sub).catch((e: unknown) => {
-          console.error('[logout] failed to bump conversation token epochs:', e)
-          return 0
-        })
-      }
+      try {
+        await redisClient.del(identityKey('active_device', userId))
+        await invalidateActiveDeviceCache(userId, redisClient)
+      } catch (_re) {}
+
+      await revokeConversationTokens(prisma, userId).catch((e: unknown) => {
+        console.error('[logout] failed to bump conversation token epochs:', e)
+        return 0
+      })
 
       const kick = planDeviceLogoutKick({
-        userId: payload.sub,
+        userId,
         deviceId: loggedOutDeviceId,
         reason: 'logout'
       })
@@ -1455,9 +1500,11 @@ router.post('/logout', async (req, res) => {
         }
       }
     }
-  } catch (_e) {}
-  clearAuthCookies(res)
-  res.json({ ok: true })
+    clearAuthCookies(res)
+    res.json({ ok: true })
+  } catch (e) {
+    next(e)
+  }
 })
 
 router.get('/pow/challenge', requireAuth, async (req, res, next) => {

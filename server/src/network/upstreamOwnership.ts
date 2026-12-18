@@ -3,6 +3,7 @@
 import { randomUUID } from 'node:crypto'
 import type { RedisClientType } from 'redis'
 import { identityKey } from '../utils/redisIdentity.js'
+import { incCounter, RELAY_OPS } from '../utils/metrics.js'
 
 export const UPSTREAM_OWNER_TTL_MS = 30_000
 export const WORKER_ALIVE_TTL_MS = 6_000
@@ -52,7 +53,10 @@ export async function claimUpstreamFrame(
     })
     return Number(result) === 1
   } catch {
-    return true
+    // A claim failure must drop the frame, not run it on every worker.
+    incCounter(RELAY_OPS, { op: 'claim', result: 'error' })
+    console.warn('[UpstreamOwnership] Claim script failed — dropping frame')
+    return false
   }
 }
 

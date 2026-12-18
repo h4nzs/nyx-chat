@@ -156,7 +156,7 @@ test.describe('Encrypted receipt batches (docs/44 A)', () => {
         expect(((await response.json()) as { batches: unknown[] }).batches).toHaveLength(2)
       })
 
-      await test.step('a second device with the shared token reads the same batches', async () => {
+      await test.step('another client with the shared token reads the same batches', async () => {
         const response = await getReceipts(pageD, tokenB)
         expect(response.status(), 'token-only read from another context should be 200').toBe(200)
         expect(((await response.json()) as { batches: unknown[] }).batches).toHaveLength(2)

@@ -4,7 +4,6 @@
 // Sealing hides the endpoint but does not prove anyone can receive there.
 
 import { createHash, randomBytes } from 'node:crypto'
-import { safeEqualStrings } from './validate.js'
 
 export const PUSH_CHALLENGE_TTL_SECONDS = 5 * 60
 
@@ -12,9 +11,17 @@ export const PUSH_CHALLENGE_BYTES = 32
 
 export interface PushChallengeStore {
   set(key: string, value: string, options: { EX: number }): Promise<unknown>
-  get(key: string): Promise<string | null>
-  del(key: string): Promise<unknown>
+  eval(script: string, options: { keys: string[]; arguments: string[] }): Promise<unknown>
 }
+
+const CONSUME_CHALLENGE_SCRIPT = `
+local stored = redis.call('GET', KEYS[1])
+if stored == ARGV[1] then
+  redis.call('DEL', KEYS[1])
+  return 1
+end
+return 0
+`
 
 export function pushChallengeKey(deviceId: string, endpointSealed: string): string {
   const tag = createHash('sha256').update(`${deviceId}\n${endpointSealed}`).digest('hex')
@@ -44,10 +51,11 @@ export async function consumePushChallenge(
   if (!opts.deviceId || !opts.endpointSealed || !opts.challenge) return false
   const key = pushChallengeKey(opts.deviceId, opts.endpointSealed)
   try {
-    const stored = await store.get(key)
-    if (!stored || !safeEqualStrings(stored, opts.challenge)) return false
-    await store.del(key)
-    return true
+    const result = await store.eval(CONSUME_CHALLENGE_SCRIPT, {
+      keys: [key],
+      arguments: [opts.challenge]
+    })
+    return Number(result) === 1
   } catch {
     return false
   }

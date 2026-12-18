@@ -232,6 +232,10 @@ export default function Login() {
         }
       }
     } catch (err: unknown) {
+      if (err instanceof Error && err.message === 'IDENTITY_RECOVERY_REQUIRED') {
+        setShowRecoveryOptions(true)
+        return
+      }
       console.error('Biometric login error:', err)
 
       if (

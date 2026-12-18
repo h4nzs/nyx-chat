@@ -10,6 +10,7 @@ import {
   KT_KEY_VERSION_ROTATION,
   publishKeyTransparencyEntry,
   type KtCommitResult,
+  type KtDedupeStore,
   type KtTransport
 } from './keyTransparency.js'
 
@@ -27,6 +28,7 @@ export interface IdentityKeyChangeDeps {
   lookupStoredIdentifier?: KtStoredIdentifierLookup
   transport?: KtTransport
   now?: number
+  dedupe?: KtDedupeStore
 }
 
 const defaultLookup: KtStoredIdentifierLookup = async (userId) => {
@@ -90,7 +92,7 @@ export async function publishIdentityKeyChange(
       keyVersion: input.keyVersion ?? KT_KEY_VERSION_ROTATION,
       updatedAtDay: Math.floor(dayBucket().getTime() / 86_400_000)
     },
-    { transport: deps.transport, now: deps.now }
+    { transport: deps.transport, now: deps.now, dedupe: deps.dedupe }
   )
 }
 

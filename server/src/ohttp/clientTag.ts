@@ -15,10 +15,6 @@ export function setOhttpInternalToken(token: string | undefined): void {
   internalToken = token && token.length > 0 ? token : undefined
 }
 
-export function getOhttpInternalToken(): string | undefined {
-  return internalToken
-}
-
 function tokenMatches(presented: string): boolean {
   if (!internalToken) return false
   const a = Buffer.from(presented, 'utf8')

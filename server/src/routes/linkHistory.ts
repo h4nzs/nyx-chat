@@ -42,7 +42,19 @@ const linkStore: LinkingStore = {
     if (keys.length === 0) return 0
     return redisClient.del(keys)
   },
-  getDel: (key) => redisClient.getDel(key)
+  getDel: (key) => redisClient.getDel(key),
+  compareAndSet: async (key, expected, value, ttlSeconds) => {
+    const result = await redisClient.eval(
+      `local current = redis.call('GET', KEYS[1])
+if current == ARGV[1] then
+  redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[3])
+  return 1
+end
+return 0`,
+      { keys: [key], arguments: [expected, value, String(ttlSeconds)] }
+    )
+    return Number(result) === 1
+  }
 }
 
 const linkSealer: LinkingSealer = { seal: sealAtRest, open: openAtRest }

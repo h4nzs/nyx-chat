@@ -3,6 +3,9 @@
 
 import cron from 'node-cron'
 import { prisma } from '../lib/prisma.js'
+import { redisClient } from '../lib/redis.js'
+import { env } from '../config.js'
+import { revokeDeletedAccountAccess, type AccountRevokeRedis } from '../utils/accountDeletion.js'
 import { purgeSealedUserRows } from '../utils/routingIdentity.js'
 import {
   deleteObjectsAndForget,
@@ -31,6 +34,9 @@ export async function sweepOnce(now: Date = new Date()): Promise<{ result: 'ok' 
       purgeObjects: (userId) => purgeUserCloudObjects(ledgerDb, userId),
       deleteObjects: (keys) => deleteObjectsAndForget(ledgerDb, keys),
       purgeUser: (userId) => purgeSealedUserRows(prisma, userId),
+      revokeAccess: (userId) =>
+        revokeDeletedAccountAccess(redisClient as unknown as AccountRevokeRedis, prisma, userId),
+      deletedAccountRetentionDays: env.deletedAccountRetentionDays,
       log: (message) => console.log(message)
     })
 

@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto'
 import { encodeKtValueV2, ML_DSA_65_PUBLIC_KEY_BYTES, XWING_PUBLIC_KEY_BYTES } from '@nyx/shared'
 
 import { incCounter, setGauge, KT_WRITES, KT_LAST_SUCCESS } from './metrics.js'
+import { redisClient } from '../lib/redis.js'
 
 export const KT_USERNAME_HASH_PREFIX = 0x75
 
@@ -316,10 +317,23 @@ export function buildKtLogEntry(input: KtLogEntryInput): KtLogEntry {
   return { searchKey, value, keyVersion: input.keyVersion, entryTag: ktEntryTag(searchKey) }
 }
 
-const recentWrites = new Map<string, number>()
+export interface KtDedupeStore {
+  reserve(key: string, now: number): Promise<boolean>
+  release(key: string): Promise<void>
+}
 
-export function clearKtDedupeForTests(): void {
-  recentWrites.clear()
+const redisDedupeStore: KtDedupeStore = {
+  async reserve(key) {
+    try {
+      return (await redisClient.set(key, '1', { NX: true, PX: KT_DEDUPE_TTL_MS })) === 'OK'
+    } catch (error) {
+      console.warn('[KT] Dedupe store unavailable — writing without dedupe:', error)
+      return true
+    }
+  },
+  async release(key) {
+    await redisClient.del(key).catch(() => {})
+  }
 }
 
 export interface KtTargetResult {
@@ -334,6 +348,7 @@ export type KtCommitResult = KtTargetResult
 export interface KtWriteOptions {
   transport?: KtTransport
   now?: number
+  dedupe?: KtDedupeStore
 }
 
 function resolveTransport(options: KtWriteOptions): KtTransport | null {
@@ -347,11 +362,11 @@ function resolveTransport(options: KtWriteOptions): KtTransport | null {
 async function writeEntry(
   transport: KtTransport,
   entry: KtLogEntry,
-  now: number
+  now: number,
+  dedupe: KtDedupeStore
 ): Promise<KtTargetResult> {
-  const dedupeKey = `${entry.entryTag}:${entry.keyVersion}:${ktValueDigest(entry.value)}`
-  const last = recentWrites.get(dedupeKey)
-  if (last !== undefined && now - last < KT_DEDUPE_TTL_MS) {
+  const dedupeKey = `nyx:kt:dedupe:${entry.entryTag}:${entry.keyVersion}:${ktValueDigest(entry.value)}`
+  if (!(await dedupe.reserve(dedupeKey, now))) {
     return { ok: true, skipped: 'DUPLICATE' }
   }
 
@@ -365,17 +380,11 @@ async function writeEntry(
     )
     const summary = summarizeKtUpdateResponse(responseBytes)
 
-    recentWrites.set(dedupeKey, now)
-    if (recentWrites.size > 10_000) {
-      for (const [key, timestamp] of recentWrites) {
-        if (now - timestamp >= KT_DEDUPE_TTL_MS) recentWrites.delete(key)
-      }
-    }
-
     incCounter(KT_WRITES, { result: 'ok' })
     setGauge(KT_LAST_SUCCESS, Math.floor(now / 1000))
     return { ok: true, treeSize: summary.treeSize }
   } catch (error) {
+    await dedupe.release(dedupeKey)
     const reason = error instanceof Error ? error.message : 'UNKNOWN'
     incCounter(KT_WRITES, { result: 'error' })
     console.error(
@@ -391,7 +400,7 @@ export async function commitKeyTransparencyEntry(
 ): Promise<KtTargetResult> {
   const transport = resolveTransport(options)
   if (!transport) return { ok: false, skipped: 'DISABLED' }
-  return writeEntry(transport, entry, options.now ?? Date.now())
+  return writeEntry(transport, entry, options.now ?? Date.now(), options.dedupe ?? redisDedupeStore)
 }
 
 export async function publishKeyTransparencyEntry(

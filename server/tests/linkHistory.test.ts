@@ -61,6 +61,12 @@ function makeStore(): LinkingStore & { data: Map<string, string>; ttl: Map<strin
       const value = data.get(key) ?? null
       data.delete(key)
       return value
+    },
+    async compareAndSet(key, expected, value, seconds) {
+      if ((data.get(key) ?? null) !== expected) return false
+      data.set(key, value)
+      ttl.set(key, seconds)
+      return true
     }
   }
 }

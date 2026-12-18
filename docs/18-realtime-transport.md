@@ -84,7 +84,7 @@ flowchart LR
 | `web/src/workers/transport.worker.ts` | WebTransport QUIC + chaff + framing |
 | `web/src/lib/socketListeners.ts` | main-thread event → store mapping, offline sync |
 | `web/src/lib/webrtc.ts` | call signaling, peer connections |
-| `web/src/store/connection.ts` | reconnect scheduler, device list |
+| `web/src/store/connection.ts` | reconnect scheduler, known device records |
 | `web/src/store/presence.ts`, `callStore.ts` | presence / call state |
 | `web/src/sw.ts` | service worker, push handling |
 | `server/transport-sidecar/src/main.rs` | QUIC termination, session map, kick |

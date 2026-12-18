@@ -9,9 +9,9 @@ import { dirname, join } from 'node:path'
 import { KT_VALUE_V2_BYTES, parseKtValueBytes } from '@nyx/shared'
 
 import {
+  KT_DEDUPE_TTL_MS,
   KT_USERNAME_HASH_PREFIX,
   buildKtLogEntry,
-  clearKtDedupeForTests,
   commitKeyTransparencyEntry,
   decodeProtoFields,
   encodeKtUpdateRequest,
@@ -20,7 +20,8 @@ import {
   ktSearchKey,
   parseGrpcFrames,
   publishKeyTransparencyEntry,
-  summarizeKtUpdateResponse
+  summarizeKtUpdateResponse,
+  type KtDedupeStore
 } from '../src/utils/keyTransparency.js'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -69,6 +70,21 @@ function validInput(overrides: Partial<Parameters<typeof buildKtLogEntry>[0]> = 
     keyVersion: 1,
     updatedAtDay: 20_100,
     ...overrides
+  }
+}
+
+function memoryDedupe(): KtDedupeStore {
+  const writes = new Map<string, number>()
+  return {
+    async reserve(key, now) {
+      const last = writes.get(key)
+      if (last !== undefined && now - last < KT_DEDUPE_TTL_MS) return false
+      writes.set(key, now)
+      return true
+    },
+    async release(key) {
+      writes.delete(key)
+    }
   }
 }
 
@@ -194,7 +210,7 @@ test('buildKtLogEntry: a bundle without an ML-DSA-65 key is rejected, not writte
 test('writer: idempotent, does not throw, and fail-visible', async () => {
   const previousKtUrl = process.env.KT_V2_SERVER_URL
   delete process.env.KT_V2_SERVER_URL
-  clearKtDedupeForTests()
+  const dedupe = memoryDedupe()
 
   const entry = buildKtLogEntry(validInput())
 
@@ -207,11 +223,19 @@ test('writer: idempotent, does not throw, and fail-visible', async () => {
       return buildUpdateResponse(5n, 96)
     }
   }
-  const first = await commitKeyTransparencyEntry(entry, { transport: okTransport, now: 1_000 })
+  const first = await commitKeyTransparencyEntry(entry, {
+    transport: okTransport,
+    now: 1_000,
+    dedupe
+  })
   assert.equal(first.ok, true)
   assert.equal(first.treeSize, 5n)
 
-  const second = await commitKeyTransparencyEntry(entry, { transport: okTransport, now: 2_000 })
+  const second = await commitKeyTransparencyEntry(entry, {
+    transport: okTransport,
+    now: 2_000,
+    dedupe
+  })
   assert.equal(second.skipped, 'DUPLICATE')
   assert.equal(calls, 1)
 
@@ -220,14 +244,16 @@ test('writer: idempotent, does not throw, and fail-visible', async () => {
   )
   const afterRotation = await commitKeyTransparencyEntry(rotated, {
     transport: okTransport,
-    now: 3_000
+    now: 3_000,
+    dedupe
   })
   assert.equal(afterRotation.ok, true)
   assert.equal(calls, 2, 'a changed value must not be deduped away')
 
   const third = await commitKeyTransparencyEntry(entry, {
     transport: okTransport,
-    now: 2_000 + 11 * 60 * 1000
+    now: 2_000 + 11 * 60 * 1000,
+    dedupe
   })
   assert.equal(third.ok, true)
   assert.equal(calls, 3)
@@ -238,13 +264,39 @@ test('writer: idempotent, does not throw, and fail-visible', async () => {
         throw new Error('KT_UPDATE_TIMEOUT')
       }
     },
-    now: 9_000_000
+    now: 9_000_000,
+    dedupe
   })
   assert.equal(failing.ok, false)
   assert.equal(failing.reason, 'KT_UPDATE_TIMEOUT')
 
-  clearKtDedupeForTests()
   if (previousKtUrl !== undefined) process.env.KT_V2_SERVER_URL = previousKtUrl
+})
+
+test('writer: two workers share one dedupe reservation', async () => {
+  const dedupe = memoryDedupe()
+  const entry = buildKtLogEntry(
+    validInput({
+      usernameHash: Buffer.from(Uint8Array.from({ length: 32 }, (_, i) => i + 1)).toString(
+        'base64url'
+      )
+    })
+  )
+  let calls = 0
+  const transport = {
+    async update() {
+      calls += 1
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      return buildUpdateResponse(1n, 96)
+    }
+  }
+
+  const results = await Promise.all([
+    commitKeyTransparencyEntry(entry, { transport, now: 50, dedupe }),
+    commitKeyTransparencyEntry(entry, { transport, now: 50, dedupe })
+  ])
+  assert.equal(calls, 1, 'only one worker writes the shared log entry')
+  assert.equal(results.filter((result) => result.skipped === 'DUPLICATE').length, 1)
 })
 
 test('publishKeyTransparencyEntry: invalid shapes are not written to the log', async () => {
@@ -255,16 +307,20 @@ test('publishKeyTransparencyEntry: invalid shapes are not written to the log', a
       return new Uint8Array(0)
     }
   }
+  const dedupe = memoryDedupe()
 
   const bad = await publishKeyTransparencyEntry(
     validInput({ usernameHash: Buffer.from(new Uint8Array(16)).toString('base64url') }),
-    { transport }
+    { transport, dedupe }
   )
   assert.equal(bad.ok, false)
   assert.equal(bad.reason, 'KT_USERNAME_HASH_LENGTH_INVALID')
   assert.equal(calls, 0, 'no write when the entry is invalid')
 
-  const good = await publishKeyTransparencyEntry(validInput({ keyVersion: 4 }), { transport })
+  const good = await publishKeyTransparencyEntry(validInput({ keyVersion: 4 }), {
+    transport,
+    dedupe
+  })
   assert.equal(good.ok, true)
   assert.equal(calls, 1)
 })
@@ -287,18 +343,18 @@ test('recovery path: peppered shapes are skipped with a distinguishable reason',
     updatedAtDay: 20_100
   }
 
+  const dedupe = memoryDedupe()
   const skipped = await publishKeyTransparencyEntry(
     { usernameHash: peppered, ...entry },
-    { transport }
+    { transport, dedupe }
   )
   assert.equal(skipped.ok, false)
   assert.equal(skipped.reason, 'KT_USERNAME_HASH_LENGTH_INVALID')
   assert.equal(calls, 0, 'peppered shapes must not be written to the log')
 
-  clearKtDedupeForTests()
   const published = await publishKeyTransparencyEntry(
     { usernameHash: USERNAME_HASH_B64, ...entry },
-    { transport }
+    { transport, dedupe }
   )
   assert.equal(published.ok, true, `KT write failed: ${published.reason ?? 'unknown'}`)
   assert.equal(calls, 1)
@@ -407,12 +463,12 @@ test(
   'live: a real write to the KT v2 log (opt-in NYX_KT_LIVE_WRITE=1)',
   { skip: !KT_LIVE_WRITE },
   async () => {
-    clearKtDedupeForTests()
     const usernameHash = new Uint8Array(32)
     for (let i = 0; i < 32; i++) usernameHash[i] = (i * 7 + (Date.now() % 251)) & 0xff
 
     const result = await publishKeyTransparencyEntry(
-      validInput({ usernameHash: Buffer.from(usernameHash).toString('base64url') })
+      validInput({ usernameHash: Buffer.from(usernameHash).toString('base64url') }),
+      { dedupe: memoryDedupe() }
     )
 
     assert.equal(result.ok, true, `KT write failed: ${result.reason ?? 'unknown'}`)

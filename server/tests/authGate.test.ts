@@ -9,11 +9,15 @@ import path from 'node:path'
 
 import {
   evaluateTokenGate,
+  revokeUserTokens,
   SUSPENDED_ERROR,
+  TOKEN_REVOCATION_TTL_SECONDS,
   type TokenGateDb,
   type TokenGateRedis
 } from '../src/utils/authGate.js'
 import { identityKey } from '../src/utils/redisIdentity.js'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
 
 type FakeRedis = TokenGateRedis & { store: Map<string, string>; getThrows?: boolean }
 
@@ -74,8 +78,38 @@ test('an access token issued before recovery is rejected through the watermark',
   assert.equal(fresh.ok, true, 'a token issued in the recovery second does not die')
 })
 
+test('a token issued before revokeUserTokens is rejected through the watermark', async () => {
+  const redis = fakeRedis()
+  await revokeUserTokens(redis, 'u1', 1_700_000_100)
+
+  assert.equal(TOKEN_REVOCATION_TTL_SECONDS, 16 * 60)
+  assert.equal(redis.store.get(identityKey('tokens_revoked_after', 'u1')), '1700000100')
+
+  const old = await evaluateTokenGate({ id: 'u1', iat: 1_700_000_099 }, { redis, db: fakeDb(null) })
+  assert.equal(old.ok, false)
+  assert.equal(old.ok === false && old.status, 401)
+
+  const fresh = await evaluateTokenGate(
+    { id: 'u1', iat: 1_700_000_100 },
+    { redis, db: fakeDb(null) }
+  )
+  assert.equal(fresh.ok, true)
+})
+
+test('wiring: logout, logout-all, session revocation and device removal set the watermark', () => {
+  const auth = readFileSync(path.join(here, '../src/routes/auth.ts'), 'utf8')
+  const sessions = readFileSync(path.join(here, '../src/routes/sessions.ts'), 'utf8')
+  const users = readFileSync(path.join(here, '../src/routes/users.ts'), 'utf8')
+
+  const logoutAll = auth.slice(auth.indexOf("router.post('/logout-all'"))
+  assert.match(logoutAll, /revokeUserTokens\(redisClient/)
+  const logout = auth.slice(auth.indexOf("router.post('/logout'"))
+  assert.match(logout, /revokeUserTokens\(redisClient/)
+  assert.match(sessions, /revokeUserTokens\(redisClient/)
+  assert.match(users, /revokeUserTokens\(redisClient/)
+})
+
 test('recovery wiring: the old bundle cache and PIR snapshot are dropped', () => {
-  const here = path.dirname(fileURLToPath(import.meta.url))
   const src = readFileSync(path.join(here, '../src/routes/auth.ts'), 'utf8')
   const start = src.search(/router\.post\(\s*'\/recover'/)
   const end = src.search(/router\.post\(\s*'\/link\/claim'/)

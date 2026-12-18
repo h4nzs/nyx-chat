@@ -37,8 +37,8 @@
   },
   "sync_issues": {
     "title": "Why are my messages not syncing?",
-    "desc": "NYX is <strong>Local-First</strong>. Messages live on your device, not the cloud. While you can link multiple devices to your account, <strong>only one device can be active at a time</strong>. Logging in on a new device will sign out the previous one.",
-    "future_text": "We are working on a secure \"Sync Protocol\" for the future, but currently, history does not automatically sync between devices to ensure zero-knowledge privacy."
+    "desc": "NYX is <strong>Local-First</strong>. Messages live on your device, not the cloud. An account can have several device records, but <strong>only one device is signed in and active at a time</strong>. Logging in on a new device signs out the previous one.",
+    "future_text": "History does not sync automatically between devices. To move to a new device, use the device link flow or restore a .nyxbak backup."
   },
   "lost_phrase": {
     "title": "What if I lose my Recovery Phrase?",

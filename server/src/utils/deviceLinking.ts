@@ -19,6 +19,7 @@ export interface LinkingStore {
   del(...keys: string[]): Promise<unknown>
   // GETDEL: a QR token must be read and burned in one atomic step.
   getDel(key: string): Promise<string | null>
+  compareAndSet(key: string, expected: string, value: string, ttlSeconds: number): Promise<boolean>
 }
 
 export interface LinkingSealer {
@@ -53,6 +54,7 @@ export interface ApprovedDeviceLink {
 export type LinkState = 'pending' | 'approved' | 'expired'
 
 const STATE_APPROVED_PREFIX = 'approved:'
+const STATE_APPROVING = 'approving'
 
 function parseObject(raw: string | null): Record<string, unknown> | null {
   if (!raw) return null
@@ -174,12 +176,56 @@ export async function approvePendingLink(
   const pending = await readPendingLink(store, sealer, pendingId)
   if (!pending || pending.userId !== approverUserId) return null
   if ((await getLinkState(store, pendingId)) !== 'pending') return null
-  await store.setEx(
+  const claimed = await store.compareAndSet(
     linkStateKey(pendingId),
-    LINK_PENDING_TTL_SECONDS,
-    `${STATE_APPROVED_PREFIX}${deviceId}`
+    'pending',
+    `${STATE_APPROVED_PREFIX}${deviceId}`,
+    LINK_PENDING_TTL_SECONDS
   )
+  if (!claimed) return null
   return { pending, deviceId }
+}
+
+export async function claimPendingApproval(
+  store: LinkingStore,
+  sealer: LinkingSealer,
+  pendingId: string,
+  approverUserId: string
+): Promise<PendingDeviceLink | null> {
+  const pending = await readPendingLink(store, sealer, pendingId)
+  if (!pending || pending.userId !== approverUserId) return null
+  const claimed = await store.compareAndSet(
+    linkStateKey(pendingId),
+    'pending',
+    STATE_APPROVING,
+    LINK_PENDING_TTL_SECONDS
+  )
+  return claimed ? pending : null
+}
+
+export async function finishPendingApproval(
+  store: LinkingStore,
+  pendingId: string,
+  deviceId: string
+): Promise<boolean> {
+  return store.compareAndSet(
+    linkStateKey(pendingId),
+    STATE_APPROVING,
+    `${STATE_APPROVED_PREFIX}${deviceId}`,
+    LINK_PENDING_TTL_SECONDS
+  )
+}
+
+export async function releasePendingApproval(
+  store: LinkingStore,
+  pendingId: string
+): Promise<void> {
+  await store.compareAndSet(
+    linkStateKey(pendingId),
+    STATE_APPROVING,
+    'pending',
+    LINK_PENDING_TTL_SECONDS
+  )
 }
 
 export async function denyPendingLink(store: LinkingStore, pendingId: string): Promise<void> {
@@ -193,9 +239,11 @@ export async function takeApprovedLink(
 ): Promise<ApprovedDeviceLink | null> {
   const state = await store.get(linkStateKey(pendingId))
   if (!state || !state.startsWith(STATE_APPROVED_PREFIX)) return null
-  const deviceId = state.slice(STATE_APPROVED_PREFIX.length)
+  const consumed = await store.getDel(linkStateKey(pendingId))
+  if (!consumed || !consumed.startsWith(STATE_APPROVED_PREFIX)) return null
+  const deviceId = consumed.slice(STATE_APPROVED_PREFIX.length)
   const pending = await readPendingLink(store, sealer, pendingId)
-  await store.del(pendingLinkKey(pendingId), linkStateKey(pendingId))
+  await store.del(pendingLinkKey(pendingId))
   if (!pending || !deviceId) return null
   return { pending, deviceId }
 }

@@ -455,10 +455,19 @@ router.delete(
 
       const row = await groupDb.userHiddenConversation.findUnique({
         where: { tokenHash },
-        select: { id: true, conversationId: true }
+        select: { id: true, conversationId: true, tokenEpoch: true, expiresAt: true }
       })
       if (!row || row.conversationId !== conversationId) {
         return res.status(404).json({ error: 'TOKEN_UNKNOWN' })
+      }
+
+      const conversation = await groupDb.conversation.findUnique({
+        where: { id: row.conversationId },
+        select: { id: true, groupState: { select: { groupEpoch: true } } }
+      })
+      if (!conversation) return res.status(404).json({ error: 'TOKEN_UNKNOWN' })
+      if (evaluateMemberToken(row, conversation.groupState?.groupEpoch ?? 0) === 'stale') {
+        return res.status(410).json({ error: 'TOKEN_STALE' })
       }
 
       await groupDb.userHiddenConversation.delete({ where: { id: row.id } })

@@ -30,6 +30,21 @@ export const SUSPENDED_ERROR = 'ACCESS DENIED: Your account has been suspended.'
 
 const BAN_CACHE_TTL_SECONDS = 900
 
+// 15-minute access token plus one minute clock allowance.
+export const TOKEN_REVOCATION_TTL_SECONDS = 16 * 60
+
+export async function revokeUserTokens(
+  redis: Pick<TokenGateRedis, 'setEx'>,
+  userId: string,
+  nowSeconds: number = Math.floor(Date.now() / 1000)
+): Promise<void> {
+  await redis.setEx(
+    identityKey('tokens_revoked_after', userId),
+    TOKEN_REVOCATION_TTL_SECONDS,
+    String(nowSeconds)
+  )
+}
+
 export async function isUserBanned(
   deps: { redis: TokenGateRedis; db: TokenGateDb },
   userId: string

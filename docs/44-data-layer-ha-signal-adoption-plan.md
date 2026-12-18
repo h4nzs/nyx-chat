@@ -164,7 +164,7 @@ Non-goals:
   unnecessary. Revisit only if retention grows or measured size approaches
   ~300–500 GB.
 - Copying Signal's per-device message queue. NYX needs a conversation timeline
-  for catch-up and multi-device pagination; the queue model would be a regression.
+  for catch-up and history pagination; the queue model would be a regression.
 
 ---
 
@@ -1299,7 +1299,7 @@ uses the account. Consequences:
   attributes content to an account; `readerTag` appears in no unauthenticated
   client payload, URL or log line. The authenticated presence GET returns the
   member tag map so the client can map opaque presence events to local users.
-- E2E: send and fetch after rotation, fetch after kick fails, a second device reads
+- E2E: send and fetch after rotation, fetch after kick fails, another client reads
   with the shared token.
 - Load: token-only auth at 1x and 5x with the existing k6 profile. 1x (500 VU)
   passes; 5x needs a host/load-generator pair with headroom — the 4-core local
@@ -1326,7 +1326,7 @@ uses the account. Consequences:
 | View-once open via token REST (`message:viewed` / deletion) | `server/src/routes/messages.ts`, `web/src/components/Lightbox.tsx` | done; account socket event deleted, 3 route tests |
 | Metadata read via token only, no JWT bootstrap fallback | `server/src/routes/conversations.ts`, `web/src/lib/conversationAuth.ts` | done |
 | Token headers never enter a log line (no request logger prints headers; the old unused redactor was deleted) | `server/src/utils/logger.ts` | done |
-| E2E rotation/kick/second-device + token-only k6 harness with a token pool | `web/e2e/receipts.spec.ts`, `scripts/load/`, `server/scripts/load-test-user.ts` | done; E2E passed 2026-12-11 (rotation, kick, second device); k6 1x passed, 5x blocked by host capacity |
+| E2E rotation/kick/second-client + token-only k6 harness with a token pool | `web/e2e/receipts.spec.ts`, `scripts/load/`, `server/scripts/load-test-user.ts` | done; E2E passed 2026-12-11 (rotation, kick, second client); k6 1x passed, 5x blocked by host capacity |
 
 Load evidence (2026-12-11, local 4-core/7.6 GB): 1x = 500 VU, send p95
 54.26 ms, fetch p95 35.03 ms, 0% errors. 5x in one conversation = 2,500 VU,
@@ -1338,7 +1338,7 @@ not token auth; re-run on a separate load generator and a host with headroom
 before calling the 5x latency gate met.
 
 Residual: the relay still sees IP and timing unless the request rides OHTTP (I).
-A linked device still shows device↔account at link time. Every in-conversation
+A newly linked device still shows device↔account at link time. Every in-conversation
 path, including metadata refresh, is token-only; a missing group metadata blob
 fails closed rather than falling back to the account. Presence/typing no longer
 use the account socket; their remaining residual is the polling cadence and IP
@@ -1686,9 +1686,9 @@ conv:{conversationId}:ack       HASH readerTag -> highest acknowledged seq
 
 ### 44.22.4 Limits this accepts
 
-- **An offline device past the floor loses history.** The ack is the member's
-  declaration "I have persisted up to N", not a per-device truth; a second device
-  that stays offline while the first device acknowledges finds a gap. This is the
+- **An offline replacement device past the floor loses history.** The ack is the
+  member's declaration "I have persisted up to N", not a per-device truth; a device
+  that stays offline while the active device acknowledges finds a gap. This is the
   same class of loss Signal accepts for a device that is off past its queue
   lifetime, and it is why H moves new-device bootstrap to link history and
   `.nyxbak` (§44.16.4).

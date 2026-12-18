@@ -1,8 +1,6 @@
 {
-  "failed_to_load_linked_devices": "Falha ao carregar dispositivos vinculados",
   "failed_to_revoke_device": "Falha ao revogar dispositivo",
   "please_start_a_chat_with_yourself_saved_": "Por favor, inicie um chat consigo mesmo ('Mensagens Salvas') primeiro para usar como canal de sincronização.",
-  "failed_to_broadcast_history_sync": "Falha ao transmitir sincronização do histórico.",
   "push_notifications_not_supported": "Notificações push não suportadas",
   "notification_permission_denied": "Permissão de notificação negada",
   "failed_to_disable_notifications": "Falha ao desativar notificações",

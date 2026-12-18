@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import { MEMBERSHIP_ROW_GRACE_MS } from '../utils/groupTokens.js'
+import { deleteUserWithTombstone, type UserDeletionDb } from '../utils/accountDeletion.js'
 
 // No identity of any kind: the step name only feeds reports.
 export type CleanupStep =
@@ -48,9 +49,14 @@ export interface CleanupDb {
     deleteMany(args?: unknown): Promise<{ count: number }>
   }
   user: {
-    findMany(
-      args?: unknown
-    ): Promise<Array<{ id: string; lastActiveDay: Date; autoDestructDays: number | null }>>
+    findMany(args?: unknown): Promise<
+      Array<{
+        id: string
+        usernameHash: string
+        lastActiveDay: Date
+        autoDestructDays: number | null
+      }>
+    >
     updateMany(args?: unknown): Promise<{ count: number }>
     deleteMany(args?: unknown): Promise<{ count: number }>
   }
@@ -84,6 +90,8 @@ export interface CleanupOptions {
   purgeUser?: (userId: string) => Promise<void>
   purgeObjects?: (userId: string) => Promise<unknown>
   deleteObjects?: (keys: string[]) => Promise<unknown>
+  revokeAccess?: (userId: string) => Promise<void>
+  deletedAccountRetentionDays?: number
   log?: (message: string) => void
 }
 
@@ -104,6 +112,7 @@ export async function runCleanup(
   const now = options.now ?? new Date()
   const purgeUser = options.purgeUser ?? (async () => {})
   const log = options.log ?? (() => {})
+  const tombstoneRetentionDays = options.deletedAccountRetentionDays ?? 30
 
   const report: CleanupReport = {
     refreshTokens: 0,
@@ -155,7 +164,7 @@ export async function runCleanup(
   await step('account', async () => {
     const candidates = await db.user.findMany({
       where: { autoDestructDays: { not: null } },
-      select: { id: true, lastActiveDay: true, autoDestructDays: true }
+      select: { id: true, usernameHash: true, lastActiveDay: true, autoDestructDays: true }
     })
     for (const user of candidates) {
       if (!isDeadManSwitchDue(user, now)) continue
@@ -167,8 +176,20 @@ export async function runCleanup(
 
         if (options.purgeObjects) await options.purgeObjects(user.id)
         await purgeUser(user.id)
-        await db.user.deleteMany({ where: { id: user.id } })
+        await deleteUserWithTombstone(db as unknown as UserDeletionDb, {
+          userId: user.id,
+          usernameHash: user.usernameHash,
+          retentionDays: tombstoneRetentionDays,
+          now
+        })
         report.accounts += 1
+        if (options.revokeAccess) {
+          await options.revokeAccess(user.id).catch((error: unknown) => {
+            const message = error instanceof Error ? error.message : String(error)
+            report.errors.push(`account_revoke: ${message}`)
+            log(`[Cleanup] failed to revoke dormant account access: ${message}`)
+          })
+        }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
         report.errors.push(`account: ${message}`)

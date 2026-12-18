@@ -5,12 +5,26 @@ import assert from 'node:assert/strict'
 import { relaySessionKeys, type PrismaTransactionClient } from '../src/utils/sessionKeys.js'
 
 function makeFakeDb() {
-  const calls: { data: Array<Record<string, unknown>> }[] = []
+  const calls: { data: Array<Record<string, unknown>>; skipDuplicates?: boolean }[] = []
+  const seen = new Set<string>()
   const fake = {
     sessionKey: {
-      createMany: async (args: { data: Array<Record<string, unknown>> }) => {
+      createMany: async (args: {
+        data: Array<Record<string, unknown>>
+        skipDuplicates?: boolean
+      }) => {
         calls.push(args)
-        return { count: args.data.length }
+        let count = 0
+        for (const row of args.data) {
+          const key = `${String(row.conversationId)}:${String(row.sessionId)}:${String(row.deviceId)}`
+          if (seen.has(key)) {
+            if (!args.skipDuplicates) throw Object.assign(new Error('duplicate'), { code: 'P2002' })
+            continue
+          }
+          seen.add(key)
+          count += 1
+        }
+        return { count }
       }
     }
   }
@@ -52,4 +66,20 @@ test('relaySessionKeys maps the blind relay payload to a DB record', async () =>
 test('relaySessionKeys rejects an empty list', async () => {
   const { fake } = makeFakeDb()
   await assert.rejects(() => relaySessionKeys('conv-1', 'sess-1', [], fake))
+})
+
+test('relaySessionKeys retry with the same sessionId succeeds (skipDuplicates)', async () => {
+  const { fake, calls } = makeFakeDb()
+  const encryptedKey = Buffer.from('session-key-bytes').toString('base64url')
+
+  assert.deepEqual(
+    await relaySessionKeys('conv-1', 'sess-1', [{ deviceId: 'dev-1', encryptedKey }], fake),
+    { sessionId: 'sess-1' }
+  )
+  assert.deepEqual(
+    await relaySessionKeys('conv-1', 'sess-1', [{ deviceId: 'dev-1', encryptedKey }], fake),
+    { sessionId: 'sess-1' }
+  )
+  assert.equal(calls.length, 2)
+  assert.equal(calls[0]!.skipDuplicates, true)
 })

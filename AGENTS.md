@@ -2,6 +2,10 @@
 
 NYX: zero-knowledge post-quantum messenger. pnpm monorepo: `web` (React 19 + Vite 8), `server` (Express 5 + Prisma 7 + Redis bridge), `marketing` (Astro), `packages/shared` (`@nyx/shared`), `server/transport-sidecar` (Rust WebTransport).
 
+## Single active device (invariant)
+
+NYX is **one active session per account**, not multi-device. An account can hold several `Device` rows (identity history: a known or new device is recognised), but only one device is signed in and active at a time. A new login or device link revokes the previous session (`issueTokens`, `redisBridge.isActiveDeviceAllowed`, sidecar one-session-per-user). The `/link` flow is **device replacement**: the new device gets a fresh identity and the old session is signed out. Do not add multi-device features (device-list fan-out, per-device sync, linked-device history sync); `MULTI_DEVICE` was removed from `SERVER_CAPABILITIES` on purpose.
+
 ## Language
 
 - Every word in the repository is English: docs, comments, commit/PR text, configs, test names, log and error strings. Chat replies follow the user's language.

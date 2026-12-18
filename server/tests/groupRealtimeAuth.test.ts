@@ -114,6 +114,27 @@ test('a wrong admin token grants no access', async () => {
   assert.deepEqual(decision, { ok: false, reason: 'unauthorized' })
 })
 
+test('requireAdmin: an ordinary member cannot write admin-only events', async () => {
+  const db = await makeDb({ members: ['u-member'], adminToken: 'admin-token' })
+  const decision = await authorizeGroupSystemWrite(db, {
+    userId: 'u-member',
+    conversationId: 'c1',
+    requireAdmin: true
+  })
+  assert.deepEqual(decision, { ok: false, reason: 'unauthorized' })
+})
+
+test('requireAdmin: a valid admin capability token is allowed', async () => {
+  const db = await makeDb({ members: ['u-member'], adminToken: 'admin-token' })
+  const decision = await authorizeGroupSystemWrite(db, {
+    userId: 'u-admin',
+    conversationId: 'c1',
+    adminCapabilityToken: 'admin-token',
+    requireAdmin: true
+  })
+  assert.equal(decision.ok, true)
+})
+
 test('N-03: an expired membership row past grace → not a member', async () => {
   const db = await makeDb({
     members: ['u-old'],

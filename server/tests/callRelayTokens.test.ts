@@ -17,6 +17,7 @@ import {
   relayCallSignal,
   resolveCallRelayToken
 } from '../src/utils/callRelayTokens.js'
+import { tagCandidates } from '../src/utils/routingIdentity.js'
 
 class FakeRedis {
   store = new Map<string, string>()
@@ -166,28 +167,41 @@ test("relay succeeds: the peer only sees a token, never anyone's userId", async 
   assert.equal(await currentCallRelayToken(redis, USER), decision!.envelope.from)
 })
 
-test('knownCallPeerIds: unknown ids never get a relay address, one batched query', async () => {
+test('knownCallPeerIds: only known users who share a conversation get a relay address', async () => {
+  process.env.NYX_AT_REST_PEPPER ??= 'call-relay-test-pepper'
+  const STRANGER = 'user-99999999-8888-7777-6666-555555555555'
+  const peerTag = (await tagCandidates(PEER))[0]!
   const seen: unknown[] = []
   const db = {
     user: {
       async findMany(args: unknown) {
         seen.push(args)
         const ids = (args as { where: { id: { in: string[] } } }).where.id.in
-        return ids.filter((id) => id === PEER).map((id) => ({ id }))
+        return ids.filter((id) => id === PEER || id === STRANGER).map((id) => ({ id }))
+      }
+    },
+    userHiddenConversation: {
+      async findMany(args: unknown) {
+        const where = (args as { where: { conversationId?: { in: string[] } } }).where
+        if (where.conversationId) {
+          return where.conversationId.in.includes('conv-1') ? [{ userId: peerTag }] : []
+        }
+        return [{ conversationId: 'conv-1' }]
       }
     }
   }
 
-  assert.deepEqual(await knownCallPeerIds(db, [PEER, 'ghost-user-id']), [PEER])
+  assert.deepEqual(await knownCallPeerIds(db, USER, [PEER, STRANGER, 'ghost-user-id']), [PEER])
   assert.equal(seen.length, 1, 'all ids are validated in ONE query, not per id')
   assert.deepEqual((seen[0] as { where: { id: { in: string[] } } }).where.id.in, [
     PEER,
+    STRANGER,
     'ghost-user-id'
   ])
 
   // Empty input must not touch the database at all.
   seen.length = 0
-  assert.deepEqual(await knownCallPeerIds(db, []), [])
+  assert.deepEqual(await knownCallPeerIds(db, USER, []), [])
   assert.equal(seen.length, 0)
 })
 

@@ -125,10 +125,10 @@ test('release claim: only the owner may release', async () => {
   )
 })
 
-test('frame claim: Redis error → fail-open (the frame is still processed)', async () => {
+test('frame claim: Redis error → fail-closed (the frame is dropped)', async () => {
   const { redis, state } = fakeRedis()
   state.fail = true
-  assert.equal(await claimUpstreamFrame(redis, 'device-1', 'worker-a'), true)
+  assert.equal(await claimUpstreamFrame(redis, 'device-1', 'worker-a'), false)
   await releaseUpstreamOwner(redis, 'device-1', 'worker-a')
 })
 
