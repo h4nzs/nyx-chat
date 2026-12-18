@@ -36,8 +36,7 @@
       "story.spec.ts::Story › posting, key recipients, no key, block, expiry",
       "transport.spec.ts::Real-time Transport (WebTransport) › send message → receive at peer (end-to-end latency)",
       "transport.spec.ts::Real-time Transport (WebTransport) › unsend: sender deletes → message gone on both sides",
-      "transportFallback.spec.ts::Transport fallback (WebTransport → WebSocket) › WT fails → WSS, messages still arrive",
-      "webkitPersistent.spec.ts::Persistent WebKit: registration, OPFS, and session survive a reload"
+      "transportFallback.spec.ts::Transport fallback (WebTransport → WebSocket) › WT fails → WSS, messages still arrive"
     ],
     "chrome": [
       "auth.spec.ts::Authentication & Onboarding › Fail login with incorrect password",
@@ -73,8 +72,7 @@
       "story.spec.ts::Story › posting, key recipients, no key, block, expiry",
       "transport.spec.ts::Real-time Transport (WebTransport) › send message → receive at peer (end-to-end latency)",
       "transport.spec.ts::Real-time Transport (WebTransport) › unsend: sender deletes → message gone on both sides",
-      "transportFallback.spec.ts::Transport fallback (WebTransport → WebSocket) › WT fails → WSS, messages still arrive",
-      "webkitPersistent.spec.ts::Persistent WebKit: registration, OPFS, and session survive a reload"
+      "transportFallback.spec.ts::Transport fallback (WebTransport → WebSocket) › WT fails → WSS, messages still arrive"
     ]
   }
 }

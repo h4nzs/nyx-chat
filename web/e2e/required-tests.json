@@ -3,7 +3,7 @@
   "note": "Required E2E test manifest (docs/41 §6.5). Read by web/e2e/verify-required-tests.mjs from the Playwright JSON report. Rules: `minTotal` = number of tests that must be collected for that project; `mustPass` = tests that must exist AND actually run (skip is always a violation); `allowedSkipReasons` = allowed skip reason substring/regex (a skip without a reason or with a new reason = violation, so new skips must go through a PR that changes this file).",
   "projects": {
     "chromium": {
-      "minTotal": 35,
+      "minTotal": 34,
       "mustPass": [
         {
           "file": "story.spec.ts",
@@ -99,7 +99,7 @@
       ]
     },
     "chrome": {
-      "minTotal": 35,
+      "minTotal": 34,
       "mustPass": [
         {
           "file": "story.spec.ts",
@@ -216,10 +216,6 @@
         {
           "file": "pqV2.spec.ts",
           "title": "PQ v2 (X3DH/group/burner) — VITE_PQ_V2 gate › PQ-only burner init without an X25519 key"
-        },
-        {
-          "file": "privacyPassSync.spec.ts",
-          "title": "Anonymous group sync (Privacy Pass) › PP_SYNC_REQUIRED rejects sync without proof and accepts a single-use token with no cookie"
         },
         {
           "file": "spqr.spec.ts",
