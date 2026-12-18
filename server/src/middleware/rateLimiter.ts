@@ -135,15 +135,12 @@ export const ktProofLimiter = redisLimiter({
   message: { error: 'KT_PROOF_RATE_LIMITED: Too many proof requests. Please wait a minute.' }
 })
 
-export const adminCleanupLimiter = rateLimit({
+export const adminCleanupLimiter = redisLimiter({
+  prefix: 'rl:admin-cleanup:',
   windowMs: 60 * 60 * 1000,
   max: 5,
-  standardHeaders: true,
-  legacyHeaders: false,
   skip: skipRules,
-  keyGenerator: secureKeyGenerator,
-  validate: { trustProxy: false },
-  handler: (req: Request, res: Response, _next: NextFunction) => {
+  handler: (_req: Request, res: Response, _next: NextFunction) => {
     incCounter(ADMIN_CLEANUP, { result: 'rate_limited' })
     res.status(429).json({ error: 'Too many cleanup attempts. Try again later.' })
   }

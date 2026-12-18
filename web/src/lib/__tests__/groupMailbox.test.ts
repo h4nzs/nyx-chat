@@ -199,6 +199,25 @@ describe('processGroupMailbox', () => {
     }) as string
   }
 
+  it('ignores an untagged envelope (tag rule is strict)', async () => {
+    apiMock.mockResolvedValue({
+      epoch: 3,
+      items: [
+        {
+          id: 'item-untagged',
+          kind: 'KEY_ENVELOPE',
+          payload: envelopePayload('MY_DEVICE_KEY'),
+          createdAt: '2026-10-24T00:00:00.000Z'
+        }
+      ],
+      nextCursor: null,
+      truncated: false
+    })
+
+    expect(await processGroupMailbox('conv-1')).toBe(0)
+    expect(storeReceivedSessionKey).not.toHaveBeenCalled()
+  })
+
   it('only processes tagged envelopes addressed to me and forwards them to the store', async () => {
     const myTag = await deriveMailboxTag('MY_TOKEN')
     apiMock.mockResolvedValue({
@@ -304,6 +323,63 @@ describe('processGroupMailbox', () => {
 
     const secondBody = JSON.parse(apiMock.mock.calls[1]![1].body as string)
     expect(secondBody).toEqual({ token: 'GROUP_TOKEN', cursor: 'CURSOR-1' })
+  })
+
+  it('retries a failed key envelope without advancing the cursor past it', async () => {
+    const myTag = await deriveMailboxTag('MY_TOKEN')
+    apiMock.mockResolvedValue({
+      epoch: 3,
+      items: [
+        {
+          id: 'item-a',
+          kind: 'KEY_ENVELOPE',
+          tag: myTag,
+          payload: encodeMailboxPayload({
+            k: 'sealed-a',
+            t: 'MY_DEVICE_KEY',
+            sp: 'sender-a',
+            sd: 'dev-a'
+          }),
+          createdAt: '2026-10-24T00:00:00.000Z'
+        },
+        {
+          id: 'item-b',
+          kind: 'KEY_ENVELOPE',
+          tag: myTag,
+          payload: encodeMailboxPayload({
+            k: 'sealed-b',
+            t: 'MY_DEVICE_KEY',
+            sp: 'sender-b',
+            sd: 'dev-b'
+          }),
+          createdAt: '2026-10-24T00:00:01.000Z'
+        }
+      ],
+      nextCursor: 'CURSOR-AFTER-B',
+      truncated: false
+    })
+    storeReceivedSessionKey
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error('vault locked'))
+      .mockResolvedValueOnce(undefined)
+
+    expect(await processGroupMailbox('conv-1')).toBe(1)
+    expect(JSON.parse(apiMock.mock.calls[0]![1].body as string)).toEqual({ token: 'GROUP_TOKEN' })
+
+    expect(await processGroupMailbox('conv-1')).toBe(1)
+    expect(JSON.parse(apiMock.mock.calls[1]![1].body as string)).toEqual({ token: 'GROUP_TOKEN' })
+    expect(storeReceivedSessionKey).toHaveBeenCalledTimes(3)
+    expect(
+      storeReceivedSessionKey.mock.calls.map(
+        (call) => (call[0] as { encryptedKey: string }).encryptedKey
+      )
+    ).toEqual(['sealed-a', 'sealed-b', 'sealed-b'])
+
+    expect(await processGroupMailbox('conv-1')).toBe(0)
+    expect(JSON.parse(apiMock.mock.calls[2]![1].body as string)).toEqual({
+      token: 'GROUP_TOKEN',
+      cursor: 'CURSOR-AFTER-B'
+    })
   })
 
   it('without a group token or member token it does not call the server', async () => {

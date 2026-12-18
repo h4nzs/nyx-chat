@@ -214,7 +214,7 @@ describe('contactStore CRUD', () => {
     expect(await openLocalNumber(row.updatedAt)).toBe(Date.now())
   })
 
-  it('[docs/30 WS-F] old rows (plaintext updatedAt) are still read as a fallback contact time', async () => {
+  it('[docs/30 WS-F] a plaintext updatedAt row is not trusted as a contact time', async () => {
     const legacyAt = 1_700_000_000_000
     rows.set(`${CONTACTS_PREFIX}peer-legacy`, {
       userId: 'peer-legacy',
@@ -226,8 +226,8 @@ describe('contactStore CRUD', () => {
       updatedAt: legacyAt
     })
     const rec = await getContact('peer-legacy')
-    expect(rec?.firstSeenAt).toBe(legacyAt)
-    expect(rec?.lastSeenAt).toBe(legacyAt)
+    expect(rec?.firstSeenAt).toBe(0)
+    expect(rec?.lastSeenAt).toBe(0)
   })
 
   it('guest_/burner_/system do NOT enter the store', async () => {

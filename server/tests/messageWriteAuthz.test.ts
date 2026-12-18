@@ -60,7 +60,12 @@ test('[Fix B] block, first-contact push and the fail-closed limiter cover every 
 
   assert.match(
     send,
-    /conversation\.groupState == null && senderUserId[\s\S]{0,200}blockedPairExists\(/,
+    /conversation\.groupState == null && senderUserId[\s\S]{0,900}userHiddenConversation\.findMany\(/,
+    '1:1 block check must read conversation members from the membership table'
+  )
+  assert.match(
+    send,
+    /conversation\.groupState == null && senderUserId[\s\S]{0,900}blockedPairExists\(/,
     '1:1 blocked pair must refuse the send'
   )
   assert.match(send, /filterDeliveryRecipients\(/, 'one pass drops blocked and held recipients')
@@ -108,6 +113,19 @@ test('[Fix B] block, first-contact push and the fail-closed limiter cover every 
   )
   assert.match(conversations, /newChatPairKey\(/, 'every account is limited per pair')
   assert.match(conversations, /NEW_CHAT_PAIR_DAILY_LIMIT/, 'the pair limit is a named constant')
+
+  const addStart = conversations.indexOf("'/:id/participants'")
+  const removeStart = conversations.indexOf("'/:id/participants/:userId'", addStart)
+  assert.ok(addStart > 0 && removeStart > addStart)
+  const addParticipants = conversations.slice(addStart, removeStart)
+  const addGate = addParticipants.indexOf('authorizeMemberMutation(')
+  const addBlock = addParticipants.indexOf('blockedPairExists(')
+  const addWrite = addParticipants.indexOf('upsertMemberships(')
+  assert.ok(
+    addGate > 0 && addBlock > addGate && addWrite > addBlock,
+    'adding participants checks blocks after the member gate and before writes'
+  )
+  assert.match(addParticipants, /CONTACT_UNAVAILABLE/, 'blocked invite answers CONTACT_UNAVAILABLE')
 })
 
 test('[Fix B4] a 1:1 first contact is held until the recipient accepts', () => {

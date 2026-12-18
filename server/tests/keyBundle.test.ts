@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 
 import {
+  parseCachedDeviceTemplates,
   parseOtpkMode,
   requireBundleDevice,
   toBase64Url,
@@ -205,6 +206,29 @@ test('[docs/35 Fase 4] wiring keys.ts: read mode returns WITHOUT consuming an OT
   assert.ok(guard > 0, 'the read branch is explicit')
   assert.ok(removal > guard, 'the read branch comes BEFORE any claim')
   assert.match(source, /toPreKeyBundle\(deviceTemplate, null\)/, 'read mode sends no oneTimePreKey')
+})
+
+test('parseCachedDeviceTemplates: only a non-empty array of device templates is valid', () => {
+  assert.deepEqual(parseCachedDeviceTemplates(JSON.stringify([TEMPLATE])), [TEMPLATE])
+  assert.equal(
+    parseCachedDeviceTemplates(JSON.stringify(TEMPLATE)),
+    null,
+    'single object is old shape'
+  )
+  assert.equal(parseCachedDeviceTemplates('[]'), null)
+  assert.equal(parseCachedDeviceTemplates('not-json'), null)
+  assert.equal(parseCachedDeviceTemplates(JSON.stringify([{ id: 1 }])), null)
+})
+
+test('wiring keys.ts: pre-key bundle cache stores every device template as an array', () => {
+  const source = readFileSync(
+    path.join(path.dirname(fileURLToPath(import.meta.url)), '../src/routes/keys.ts'),
+    'utf8'
+  )
+  assert.match(source, /parseCachedDeviceTemplates\(cached\)/, 'cache reads parse the array')
+  assert.match(source, /JSON\.stringify\(templates\)/, 'cache writes store the whole array')
+  assert.doesNotMatch(source, /JSON\.stringify\(template\)/, 'no single-device cache writes')
+  assert.match(source, /deviceTemplate = templates\[0\]!/, 'single route uses the newest device')
 })
 
 test('toPublicDeviceBundle uses deviceId and no signed pre-key', () => {

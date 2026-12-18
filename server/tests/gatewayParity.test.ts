@@ -283,3 +283,22 @@ test('the gateway forwards msgId to the handler (ACK parity with the WT path)', 
     'the gateway must forward msgId (2nd arg) to handleKeySync'
   )
 })
+
+test('gateway checks active device + ban on connect, inbound handlers, and downstream delivery', () => {
+  assert.match(gatewaySource, /isUserBanned\(/, 'gateway checks the ban verdict')
+  const connectStart = gatewaySource.indexOf('io.use(')
+  const connectEnd = gatewaySource.indexOf("io.on('connection'")
+  assert.ok(connectStart >= 0 && connectEnd > connectStart)
+  const connectGate = gatewaySource.slice(connectStart, connectEnd)
+  assert.match(connectGate, /evaluateTokenGate\(/)
+  assert.match(connectGate, /wssSessionAllowed\(/, 'connect checks active device + ban')
+  assert.ok(
+    (gatewaySource.match(/await wssSessionAllowed\(/g) ?? []).length >= 4,
+    'connect, both inbound handlers and downstream check access'
+  )
+  const downstreamStart = gatewaySource.indexOf("subscribe('nyx:downstream'")
+  assert.ok(downstreamStart > 0)
+  const downstream = gatewaySource.slice(downstreamStart)
+  assert.match(downstream, /await wssSessionAllowed\(/, 'delivery rechecks access')
+  assert.match(downstream, /sock\.disconnect\(true\)/, 'revoked sockets are closed')
+})

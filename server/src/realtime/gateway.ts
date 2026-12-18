@@ -6,7 +6,7 @@ import type { Server as HttpServer } from 'http'
 import { redisClient } from '../lib/redis.js'
 import { prisma } from '../lib/prisma.js'
 import { verifyAuth } from '../middleware/auth.js'
-import { evaluateTokenGate, type TokenGateDb } from '../utils/authGate.js'
+import { evaluateTokenGate, isUserBanned, type TokenGateDb } from '../utils/authGate.js'
 import { isAllowedOrigin as isOriginAllowed } from '../utils/allowedOrigin.js'
 import { env } from '../config.js'
 import { identityTag } from '../utils/redisIdentity.js'
@@ -140,6 +140,15 @@ export function removeSocketFromRegistry(
 let ioRef: Server | null = null
 let downstreamSubRef: typeof redisClient | null = null
 
+async function wssSessionAllowed(userId: string, deviceId: string): Promise<boolean> {
+  if (!(await isActiveDeviceAllowed(userId, deviceId))) return false
+  const ban = await isUserBanned(
+    { redis: redisClient, db: prisma as unknown as TokenGateDb },
+    userId
+  )
+  return !ban.banned
+}
+
 export const WSS_KEYS_SYNC_EVENTS = [
   'session:request_key',
   'session:fulfill_response',
@@ -265,9 +274,14 @@ export function attachWssGateway(httpServer: HttpServer): void {
     }
 
     void evaluateTokenGate(payload, { redis: redisClient, db: prisma as unknown as TokenGateDb })
-      .then((gate) => {
+      .then(async (gate) => {
         if (!gate.ok) {
           console.warn(`[WS-Gateway] Connection rejected: ${gate.error}`)
+          socket.disconnect(true)
+          return next(new Error('unauthorized'))
+        }
+        if (!(await wssSessionAllowed(payload.id, payload.deviceId || socket.id))) {
+          console.warn('[WS-Gateway] Connection rejected: inactive device or banned account')
           socket.disconnect(true)
           return next(new Error('unauthorized'))
         }
@@ -305,7 +319,10 @@ export function attachWssGateway(httpServer: HttpServer): void {
 
     const guardedOn = makeGuardedOn(socket, createHandlerFailureReporter(socket, userId))
     const webRtcHandler = async (payload: unknown) => {
-      if (!(await isActiveDeviceAllowed(userId, deviceId))) return
+      if (!(await wssSessionAllowed(userId, deviceId))) {
+        socket.disconnect(true)
+        return
+      }
       await handleWebRtcRelay(
         wsCtx,
         userId,
@@ -316,7 +333,10 @@ export function attachWssGateway(httpServer: HttpServer): void {
     }
 
     const keySyncHandler = (event: string) => async (data: unknown, msgId?: unknown) => {
-      if (!(await isActiveDeviceAllowed(userId, deviceId))) return
+      if (!(await wssSessionAllowed(userId, deviceId))) {
+        socket.disconnect(true)
+        return
+      }
       await handleKeySync(wsCtx, userId, deviceId, {
         event,
         msgId: typeof msgId === 'string' ? msgId : '',
@@ -344,31 +364,39 @@ export function attachWssGateway(httpServer: HttpServer): void {
     .connect()
     .then(() =>
       downstreamSub.subscribe('nyx:downstream', (message: string) => {
-        try {
-          const env = JSON.parse(message) as {
-            user_id: string
-            user_ids?: string[]
-            device_id?: string | null
-            op_code: number
-            payload: string
-          }
-          const { user_id, user_ids, device_id, op_code, payload } = env
-          const json = JSON.parse(Buffer.from(payload, 'base64').toString('utf-8')) as Record<
-            string,
-            unknown
-          >
+        void (async () => {
+          try {
+            const env = JSON.parse(message) as {
+              user_id: string
+              user_ids?: string[]
+              device_id?: string | null
+              op_code: number
+              payload: string
+            }
+            const { user_id, user_ids, device_id, op_code, payload } = env
+            const json = JSON.parse(Buffer.from(payload, 'base64').toString('utf-8')) as Record<
+              string,
+              unknown
+            >
 
-          const route = wssDownstreamRoute(op_code, json)
-          const recipients = downstreamRecipients(user_id, user_ids)
-          const seenSockets = new Set<string>()
-          for (const sock of collectTargetsForUsers(sockets, recipients, device_id)) {
-            if (seenSockets.has(sock.id)) continue
-            seenSockets.add(sock.id)
-            sock.emit(route.event, route.payload)
+            const route = wssDownstreamRoute(op_code, json)
+            const recipients = downstreamRecipients(user_id, user_ids)
+            const seenSockets = new Set<string>()
+            for (const sock of collectTargetsForUsers(sockets, recipients, device_id)) {
+              if (seenSockets.has(sock.id)) continue
+              seenSockets.add(sock.id)
+              const sockUser = sock.data.user as AuthPayload | undefined
+              if (!sockUser) continue
+              if (!(await wssSessionAllowed(sockUser.id, sockUser.deviceId || sock.id))) {
+                sock.disconnect(true)
+                continue
+              }
+              sock.emit(route.event, route.payload)
+            }
+          } catch (err) {
+            console.error('[WS-Gateway] Failed to process downstream message:', err)
           }
-        } catch (err) {
-          console.error('[WS-Gateway] Failed to process downstream message:', err)
-        }
+        })()
       })
     )
     .catch((err) => console.error('[WS-Gateway] Failed to subscribe to nyx:downstream:', err))

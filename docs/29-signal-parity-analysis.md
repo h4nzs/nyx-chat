@@ -438,9 +438,8 @@ confirm; old pins are not overwritten. Proof: `peerIdentityTrust.test.ts`
 
 ### 7.3 Local structure metadata is still plaintext — **MEDIUM, COMPLETE**
 
-See §5.5. All four columns are closed (`localAtRest.ts`, `localOrderKey.ts`, migration
-unlock `migrateAtRestSealing`), then `sentAt`/`pqDrSessionsV2.lastActivity`
-following. Rest of the plaintext: primary key, index bucket column, `offlineQueue.timestamp`.
+See §5.5. All four columns are closed (`localAtRest.ts`, `localOrderKey.ts`), then
+`sentAt`/`pqDrSessionsV2.lastActivity` following. Rest of the plaintext: primary key, index bucket column, `offlineQueue.timestamp`.
 
 ### 7.4 ESLint not running at all — **MEDIUM, COMPLETE 2026-10-15**
 

@@ -10,6 +10,7 @@ import {
   type RealtimeContext
 } from '../src/network/realtimeHandlers.js'
 import { broadcastToUsers, pubClient } from '../src/network/redisBridge.js'
+import { routingCandidates } from '../src/utils/routingIdentity.js'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
@@ -293,6 +294,72 @@ test('handleKeySync: forwards session:request_key to the target via emitEventToU
   )
   assert.ok(call, 'must forward session:request_key to the target')
   assert.equal(call![0], 't1')
+})
+
+async function prismaWithParticipants(members: string[]) {
+  const candidateToUser = new Map<string, string>()
+  for (const userId of members) {
+    for (const candidate of await routingCandidates(userId)) candidateToUser.set(candidate, userId)
+  }
+  return new Proxy(
+    {},
+    {
+      get(_target, prop: string) {
+        if (prop === 'userHiddenConversation') {
+          return {
+            findMany: async (args: { where?: { userId?: { in?: string[] } } }) =>
+              (args.where?.userId?.in ?? [])
+                .filter((candidate) => candidateToUser.has(candidate))
+                .map((candidate) => ({ userId: candidate }))
+          }
+        }
+        if (prop === 'receiptBatch') return { findMany: async () => [] }
+        if (prop === 'sessionKey') return { findMany: async () => [] }
+        if (prop === 'device') return { findFirst: async () => ({ userId: 'u2' }) }
+        if (prop === 'user') {
+          return {
+            findUnique: async () => ({
+              id: 'u1',
+              devices: [{ pqPublicKey: Buffer.from('pq') }]
+            })
+          }
+        }
+        return {}
+      }
+    }
+  ) as unknown as RealtimeContext['prisma']
+}
+
+test('group:request_key relays only when requester and target are participants', async () => {
+  const allowed = makeCtx()
+  allowed.ctx.prisma = await prismaWithParticipants(['u1', 'u2'])
+  await handleKeySync(allowed.ctx, 'u1', 'd1', {
+    event: 'group:request_key',
+    msgId: '',
+    data: { conversationId: 'c1', targetSenderId: 'u2' }
+  })
+  const relay = allowed.calls.sendJsonToUser.find(
+    (call) =>
+      call[0] === 'u2' &&
+      (call[2] as { event?: string } | undefined)?.event === 'group:fulfill_key_request'
+  )
+  assert.ok(relay, 'participants receive the key request')
+
+  const denied = makeCtx()
+  denied.ctx.prisma = await prismaWithParticipants(['u1'])
+  await handleKeySync(denied.ctx, 'u1', 'd1', {
+    event: 'group:request_key',
+    msgId: '',
+    data: { conversationId: 'c1', targetSenderId: 'u2' }
+  })
+  const leaked = denied.calls.sendJsonToUser.find((call) => call[0] === 'u2')
+  assert.equal(leaked, undefined, 'non-participant target receives nothing')
+  const failed = denied.calls.sendJsonToUser.find(
+    (call) =>
+      call[0] === 'u1' &&
+      (call[2] as { event?: string } | undefined)?.event === 'group:key_request_failed'
+  )
+  assert.ok(failed, 'requester is told the request failed')
 })
 
 test('wiring: message push uses one batch lookup, not one per recipient', () => {

@@ -72,8 +72,8 @@ describe('encryptValueAtRest — fail-closed (audit D7)', () => {
     expect(await encryptValueAtRest(already)).toBe(already)
   })
 
-  it('OLD plaintext rows are still readable (read compatibility, not write)', async () => {
-    expect(await decryptValueAtRest('1700000000')).toBe('1700000000')
+  it('an unsealed plaintext value is rejected (no legacy reader)', async () => {
+    expect(await decryptValueAtRest('1700000000')).toBeNull()
   })
 })
 

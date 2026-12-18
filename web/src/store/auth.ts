@@ -16,7 +16,6 @@ import {
   type RegistrationAttestation
 } from '@lib/registerAttestation'
 import { disconnectSocket, connectSocket } from '@lib/transportClient'
-import { clearAuthCookies } from '@lib/tokenStorage'
 import { useModalStore } from './modal'
 import { useConversationStore } from './conversation'
 import { useMessageStore } from './message'
@@ -528,7 +527,6 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
 
         clearPrivateKeyMaterial()
         set({ user: null, accessToken: null, blockedUserIds: [] })
-        clearAuthCookies()
         localStorage.removeItem('user')
       } finally {
         set({ isBootstrapping: false })
@@ -880,7 +878,6 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
         } catch (e) {
           console.error('Logout error', e)
         } finally {
-          clearAuthCookies()
           clearPrivateKeyMaterial()
 
           localStorage.removeItem('user')
@@ -942,7 +939,6 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
       } catch (e) {
         console.error('Emergency logout error', e)
       } finally {
-        clearAuthCookies()
         clearPrivateKeyMaterial()
 
         await executeLocalWipe('/login')

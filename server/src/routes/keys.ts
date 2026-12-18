@@ -25,6 +25,7 @@ import {
   toEncryptedPrivateKeyPatch
 } from '../utils/encryptedKeysSync.js'
 import {
+  parseCachedDeviceTemplates,
   parseOtpkMode,
   requireBundleDevice,
   toDeviceTemplate,
@@ -298,7 +299,8 @@ router.get(
       try {
         const cached = await redisClient.get(cacheKey)
         if (cached) {
-          deviceTemplate = JSON.parse(cached)
+          const templates = parseCachedDeviceTemplates(cached)
+          if (templates) deviceTemplate = templates[0]!
         }
       } catch (cacheError) {
         console.error('[Cache] Redis get error in prekey-bundle:', cacheError)
@@ -308,14 +310,14 @@ router.get(
         const devices = await prisma.device.findMany({
           where: { userId: String(userId) },
           include: { preKeyBundle: true },
-          orderBy: [{ lastActiveAt: 'desc' }, { createdAt: 'desc' }],
-          take: 1
+          orderBy: [{ lastActiveAt: 'desc' }, { createdAt: 'desc' }]
         })
-
-        deviceTemplate = toDeviceTemplate(requireBundleDevice(devices))
+        requireBundleDevice(devices)
+        const templates = devices.map((device) => toDeviceTemplate(device))
+        deviceTemplate = templates[0]!
 
         try {
-          await redisClient.set(cacheKey, JSON.stringify(deviceTemplate), { EX: 3600 })
+          await redisClient.set(cacheKey, JSON.stringify(templates), { EX: 3600 })
         } catch (cacheError) {
           console.error('[Cache] Redis set error in prekey-bundle:', cacheError)
         }
@@ -446,9 +448,9 @@ router.post(
         for (let i = 0; i < userIds.length; i++) {
           const uid = userIds[i]
           const cached = cacheResults[i]
-          if (cached) {
-            const template = JSON.parse(cached)
-            responseMap.set(uid, [template])
+          const templates = cached ? parseCachedDeviceTemplates(cached) : null
+          if (templates) {
+            responseMap.set(uid, templates as unknown as Record<string, unknown>[])
           } else {
             missingUserIds.push(uid)
           }
@@ -465,23 +467,22 @@ router.post(
           orderBy: [{ lastActiveAt: 'desc' }, { createdAt: 'desc' }]
         })
 
-        const cacheWrites: Array<Promise<unknown>> = []
+        const userTemplates = new Map<string, IDeviceTemplate[]>()
         for (const device of devices) {
-          const template = toDeviceTemplate(device) as unknown as Record<string, unknown>
-
-          if (!responseMap.get(device.userId)?.length) {
-            cacheWrites.push(
-              redisClient.set(
-                identityKey('cache:keys:bundle', device.userId),
-                JSON.stringify(template),
-                { EX: 3600 }
-              )
-            )
-          }
-
-          const arr = responseMap.get(device.userId) || []
+          const template = toDeviceTemplate(device)
+          const arr = userTemplates.get(device.userId) ?? []
           arr.push(template)
-          responseMap.set(device.userId, arr)
+          userTemplates.set(device.userId, arr)
+        }
+
+        const cacheWrites: Array<Promise<unknown>> = []
+        for (const [uid, templates] of userTemplates.entries()) {
+          responseMap.set(uid, templates as unknown as Record<string, unknown>[])
+          cacheWrites.push(
+            redisClient.set(identityKey('cache:keys:bundle', uid), JSON.stringify(templates), {
+              EX: 3600
+            })
+          )
         }
         await Promise.all(cacheWrites)
       }

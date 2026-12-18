@@ -12,6 +12,31 @@ vi.mock('@lib/storage/sqliteMessages', () => ({
   openSqliteKeyStore: async () => keyStore
 }))
 
+vi.mock('@store/auth', () => ({
+  useAuthStore: {
+    getState: () => ({ getMasterSeedIfUnlocked: () => new Uint8Array(32).fill(3) })
+  }
+}))
+
+vi.mock('@lib/crypto-worker-proxy', () => ({
+  worker_encrypt_session_key: async (bytes: Uint8Array) => bytes.slice().reverse(),
+  worker_decrypt_session_key: async (bytes: Uint8Array) => bytes.slice().reverse()
+}))
+
+vi.mock('@lib/sodiumInitializer', () => ({
+  getSodium: async () => ({
+    to_base64: (bytes: Uint8Array) =>
+      Buffer.from(bytes)
+        .toString('base64')
+        .replace(/\+/g, '-')
+        .replace(/\//g, '_')
+        .replace(/=+$/g, ''),
+    from_base64: (value: string) =>
+      new Uint8Array(Buffer.from(value.replace(/-/g, '+').replace(/_/g, '/'), 'base64')),
+    base64_variants: { URLSAFE_NO_PADDING: 1 }
+  })
+}))
+
 const {
   addSessionKey,
   getSessionKey,
@@ -24,10 +49,9 @@ const {
   getRatchetSession,
   getArchivedRatchetSessions,
   deleteRatchetSession,
-  storeSkippedKey,
-  getSkippedKey,
   getGroupSkippedKey,
-  deleteGroupSkippedKey
+  deleteGroupSkippedKey,
+  encryptValueAtRest
 } = await import('../keychainDb')
 
 function memoryKv(): KvStore {
@@ -112,19 +136,8 @@ describe('keychain di KeyStore SQLite', () => {
     expect(await getArchivedRatchetSessions('r1')).toEqual([])
   })
 
-  it('skipped key: cap 200 per conversation, the oldest is dropped', async () => {
-    for (let index = 0; index < 205; index += 1) {
-      await storeSkippedKey(`sk1_dev_${index}`, bytes(index % 256))
-    }
-
-    expect(await getSkippedKey('sk1_dev_204')).toEqual(bytes(204 % 256))
-    expect(await getSkippedKey('sk1_dev_0')).toBeNull()
-    expect(await getSkippedKey('sk1_dev_4')).toBeNull()
-    expect(await getSkippedKey('sk1_dev_5')).not.toBeNull()
-  })
-
   it('group skipped key: exact, fallback without keyId, suffix scan, and delete', async () => {
-    await keyStore!.put('gskip:c1_sender_dev1_7', utf8('mk-exact'))
+    await keyStore!.put('gskip:c1_sender_dev1_7', utf8(await encryptValueAtRest('mk-exact')))
 
     expect(await getGroupSkippedKey('c1', 'sender', 'dev1', 7)).toBe('mk-exact')
     expect(await getGroupSkippedKey('c1', 'sender', 'dev1', 7, 'k9')).toBe('mk-exact')

@@ -106,7 +106,8 @@ export async function maybeRotateGroupEpoch(
   }
 
   let token = local?.pendingToken
-  let epoch = status.epoch + 1
+  // On resume the server already incremented the epoch when it issued the pending token.
+  let epoch = token ? (local?.epoch ?? status.epoch + 1) : status.epoch + 1
   if (!token) {
     try {
       const rotated = await authFetch<{ token: string; epoch: number }>(

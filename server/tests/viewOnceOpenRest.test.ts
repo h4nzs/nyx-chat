@@ -5,6 +5,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import express from 'express'
 
 import { prisma } from '../src/lib/prisma.js'
@@ -184,4 +186,20 @@ test('token open: a group message fails closed when the recipient set is gone', 
     assert.equal(response.status, 403)
     assert.equal(deletes(), 0)
   })
+})
+
+test('history read fails closed when opened-state Redis read fails', () => {
+  const source = readFileSync(
+    fileURLToPath(new URL('../src/routes/messages.ts', import.meta.url)),
+    'utf8'
+  )
+  const start = source.indexOf('const viewOnceIds =')
+  assert.ok(start > 0)
+  const block = source.slice(start, start + 1200)
+  assert.doesNotMatch(block, /\.catch\(\(\) => new Set<string>\(\)\)/)
+  assert.match(
+    block,
+    /openedViewOnce = new Set\(viewOnceIds\)/,
+    'failure hides every view-once row'
+  )
 })

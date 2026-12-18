@@ -8,8 +8,7 @@ import type {
   PqDrSessionRecord,
   PreKeyRow
 } from './storage/types'
-import { clearAppTable, listAppRows, putAppRows } from './storage/appStorage'
-import type { StoryId } from '@nyx/shared'
+import { clearAppTable } from './storage/appStorage'
 import { base64UrlToBytes, bytesToBase64Url } from './base64url'
 import { pickChainState } from './groupEra'
 import { asConversationId, asUserId } from '@nyx/shared'
@@ -20,7 +19,6 @@ const KEY_PREFIX = {
   session: 'sess:',
   group: 'gkey:',
   ratchet: 'ratchet:',
-  skipped: 'skip:',
   groupSkipped: 'gskip:',
   preKey: 'pre:',
   identity: 'id:',
@@ -152,7 +150,7 @@ export async function encryptValueAtRest(value: string): Promise<string> {
 }
 
 export async function decryptValueAtRest(value: string): Promise<string | null> {
-  if (!value.startsWith(AT_REST_PREFIX)) return value
+  if (!value.startsWith(AT_REST_PREFIX)) return null
   try {
     const masterSeed = await getMasterSeedOrUndefined()
     if (!masterSeed) return null
@@ -719,32 +717,6 @@ export async function getArchivedRatchetSessions(conversationId: string): Promis
   return states
 }
 
-export async function storeSkippedKey(headerKey: string, encryptedKey: Uint8Array): Promise<void> {
-  return enqueueWrite(async () => {
-    const convId = headerKey.split('_').slice(0, 2).join('_')
-    const MAX_SKIPPED_DR = 200
-    const keys = await sqliteKeys()
-    const prefix = `${KEY_PREFIX.skipped}${convId}_`
-    const names = await keys.keys(prefix)
-    if (names.length >= MAX_SKIPPED_DR) {
-      const oldest = names
-        .sort((a, b) => skippedOrder(a) - skippedOrder(b))
-        .slice(0, names.length - MAX_SKIPPED_DR + 1)
-      for (const name of oldest) await keys.delete(name)
-    }
-    await keys.put(`${KEY_PREFIX.skipped}${headerKey}`, encryptedKey)
-  })
-}
-
-export async function getSkippedKey(headerKey: string): Promise<Uint8Array | null> {
-  const keys = await sqliteKeys()
-  return (await keys.get(`${KEY_PREFIX.skipped}${headerKey}`)) ?? null
-}
-
-export async function deleteSkippedKey(_headerKey: string): Promise<void> {
-  return Promise.resolve()
-}
-
 export async function deleteRatchetSession(conversationId: string): Promise<void> {
   return enqueueWrite(async () => {
     const keys = await sqliteKeys()
@@ -887,81 +859,6 @@ export async function clearAllKeys(): Promise<void> {
       clearAppTable('conversations'),
       clearAppTable('profileCache')
     ])
-  })
-}
-
-export async function migrateKeychainAtRestEncryption(): Promise<void> {
-  return enqueueWrite(async () => {
-    const masterSeed = await getMasterSeedOrUndefined()
-    if (!masterSeed) return
-
-    const keys = await sqliteKeys()
-
-    for (const name of await keyNames(keys, KEY_PREFIX.groupSender)) {
-      const row = decodeJson<GroupSenderRow>(await keys.get(name))
-      if (!row?.state) continue
-      const state = row.state as unknown as Record<string, unknown>
-      const rawCk = state.CK
-      const rawInitialCk = state.initialCK
-      const needsCk = typeof rawCk === 'string' && !rawCk.startsWith(AT_REST_PREFIX)
-      const needsInitialCk =
-        typeof rawInitialCk === 'string' && !rawInitialCk.startsWith(AT_REST_PREFIX)
-      if (!needsCk && !needsInitialCk) continue
-      await keys.put(
-        name,
-        encodeJson({
-          ...row,
-          state: {
-            ...state,
-            CK: needsCk ? await encryptValueAtRest(rawCk as string) : state.CK,
-            initialCK: needsInitialCk
-              ? await encryptValueAtRest(rawInitialCk as string)
-              : state.initialCK
-          }
-        })
-      )
-    }
-
-    for (const name of await keyNames(keys, KEY_PREFIX.groupReceiver)) {
-      const row = decodeJson<GroupReceiverRow>(await keys.get(name))
-      if (!row?.state) continue
-      const state = row.state as unknown as Record<string, unknown>
-      const rawCk = state.CK
-      const needsCk = typeof rawCk === 'string' && !rawCk.startsWith(AT_REST_PREFIX)
-      const skipped = (state.skippedKeys ?? {}) as Record<string, string>
-      const needsSkipped = Object.values(skipped).some(
-        (value) => typeof value === 'string' && !value.startsWith(AT_REST_PREFIX)
-      )
-      if (!needsCk && !needsSkipped) continue
-      await keys.put(
-        name,
-        encodeJson({
-          ...row,
-          state: {
-            ...state,
-            CK: needsCk ? await encryptValueAtRest(rawCk as string) : state.CK,
-            skippedKeys: needsSkipped ? await encryptSkippedKeysAtRest(skipped) : state.skippedKeys
-          }
-        })
-      )
-    }
-
-    for (const name of await keyNames(keys, KEY_PREFIX.groupSkipped)) {
-      const stored = await keys.get(name)
-      if (!stored) continue
-      const raw = TEXT_DECODER.decode(stored)
-      if (raw.startsWith(AT_REST_PREFIX)) continue
-      await keys.put(name, Uint8Array.from(TEXT_ENCODER.encode(await encryptValueAtRest(raw))))
-    }
-
-    const storyRecords = await listAppRows<{ storyId: StoryId; key: string }>('storyKeys')
-    const sealedStoryKeys: Array<{ storyId: StoryId; key: string }> = []
-    for (const r of storyRecords) {
-      if (!r.key.startsWith(AT_REST_PREFIX)) {
-        sealedStoryKeys.push({ storyId: r.storyId, key: await encryptValueAtRest(r.key) })
-      }
-    }
-    if (sealedStoryKeys.length > 0) await putAppRows('storyKeys', sealedStoryKeys)
   })
 }
 

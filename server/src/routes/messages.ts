@@ -29,6 +29,7 @@ import { verifyObjectKeyToken } from '../utils/uploadLimits.js'
 import { env } from '../config.js'
 import {
   filterConversationMembers,
+  resolveRoutingUser,
   upsertMemberships,
   type ConversationMembershipLookup,
   type MembershipBatchPrisma
@@ -182,11 +183,18 @@ router.get('/:conversationId', async (req, res, next) => {
     )
 
     const viewOnceIds = mergedMessages.filter((msg) => msg.isViewOnce === true).map((msg) => msg.id)
-    const openedViewOnce = await openedViewOnceIds(redisClient, {
-      conversationId,
-      readerTag: reader.readerTag,
-      messageIds: viewOnceIds
-    }).catch(() => new Set<string>())
+    let openedViewOnce: Set<string>
+    try {
+      openedViewOnce = await openedViewOnceIds(redisClient, {
+        conversationId,
+        readerTag: reader.readerTag,
+        messageIds: viewOnceIds
+      })
+    } catch (error) {
+      // Fail closed: if the opened set is unavailable, hide every view-once row.
+      console.warn('[ViewOnce] opened-state read failed; hiding view-once content', error)
+      openedViewOnce = new Set(viewOnceIds)
+    }
 
     const safeMessages = await Promise.all(
       mergedMessages.map(async (msg) => {
@@ -387,13 +395,22 @@ router.post(
 
       // A 1:1 conversation is one shared timeline: the row cannot be withheld from
       // one side, so a block has to refuse the send instead of dropping it.
-      if (conversation.groupState == null && senderUserId && Array.isArray(requestedRecipients)) {
+      if (conversation.groupState == null && senderUserId) {
+        const memberRows = await prisma.userHiddenConversation.findMany({
+          where: { conversationId },
+          select: { userId: true }
+        })
+        const memberIds = (
+          await Promise.all(memberRows.map((row) => resolveRoutingUser(row.userId)))
+        ).filter((id): id is string => typeof id === 'string' && id.length > 0)
+        const blockCandidates = Array.from(
+          new Set([
+            ...memberIds,
+            ...(Array.isArray(requestedRecipients) ? requestedRecipients : [])
+          ])
+        )
         if (
-          await blockedPairExists(
-            prisma as unknown as BlockedUserDb,
-            senderUserId,
-            requestedRecipients
-          )
+          await blockedPairExists(prisma as unknown as BlockedUserDb, senderUserId, blockCandidates)
         ) {
           return res.status(403).json({ error: 'SEND_REJECTED' })
         }

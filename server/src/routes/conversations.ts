@@ -413,6 +413,12 @@ router.post(
     if (!memberGate.ok) return res.status(memberGate.status).json({ error: memberGate.error })
 
     if (
+      await blockedPairExists(prisma as unknown as BlockedUserDb, req.user!.id, requestedUserIds)
+    ) {
+      return res.status(403).json({ error: 'CONTACT_UNAVAILABLE' })
+    }
+
+    if (
       !(await consumeRestChatRateLimit(
         redisClient,
         hashGroupToken(extractHeader(req.headers['x-group-token'])),
@@ -570,10 +576,6 @@ router.delete('/:id', async (req, res, next) => {
   } catch (error) {
     next(error)
   }
-})
-
-router.post('/:id/pin', async (req, res) => {
-  res.json({ isPinned: true })
 })
 
 router.post('/:id/key-rotation', async (req, res, next) => {

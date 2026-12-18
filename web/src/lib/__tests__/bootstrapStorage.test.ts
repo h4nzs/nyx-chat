@@ -44,4 +44,14 @@ describe('storage bootstrap before the vault opens', () => {
     await expect(checkPanicPassword('panic-pass-123')).resolves.toBe(true)
     await expect(checkPanicPassword('wrong-pass-123')).resolves.toBe(false)
   })
+
+  it('a bare hash record is rejected', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      await keyVault.put({ key: 'nyx_panic_hash', value: 'deadbeef' })
+      await expect(checkPanicPassword('panic-pass-123')).resolves.toBe(false)
+    } finally {
+      err.mockRestore()
+    }
+  })
 })

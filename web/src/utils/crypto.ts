@@ -81,8 +81,6 @@ import {
   getLastOtpkId,
   storeRatchetSession,
   getRatchetSession,
-  storeSkippedKey,
-  getSkippedKey,
   storeMessageKey,
   getMessageKey,
   getGroupSenderState,
@@ -486,29 +484,6 @@ export async function retrieveRatchetStateSecurely(
     return JSON.parse(new TextDecoder().decode(stateBytes))
   } catch (error) {
     console.error(`Failed to decrypt ratchet state for ${conversationId}:`, error)
-    return null
-  }
-}
-
-export async function storeSkippedMessageKeySecurely(headerKey: string, mkString: string) {
-  const masterSeed = await getMasterSeedOrThrow()
-  const { worker_encrypt_session_key } = await getWorkerProxy()
-  const mkBytes = new TextEncoder().encode(mkString)
-  const encryptedMk = await worker_encrypt_session_key(mkBytes, masterSeed)
-  await storeSkippedKey(headerKey, encryptedMk)
-}
-
-export async function retrieveSkippedMessageKeySecurely(headerKey: string): Promise<string | null> {
-  const encryptedMk = await getSkippedKey(headerKey)
-  if (!encryptedMk) return null
-
-  try {
-    const masterSeed = await getMasterSeedOrThrow()
-    const { worker_decrypt_session_key } = await getWorkerProxy()
-    const mkBytes = await worker_decrypt_session_key(encryptedMk, masterSeed)
-    return new TextDecoder().decode(mkBytes)
-  } catch (error) {
-    console.error(`Failed to decrypt skipped key ${headerKey}:`, error)
     return null
   }
 }

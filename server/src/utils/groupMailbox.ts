@@ -79,6 +79,8 @@ export function validateMailboxItems(
   for (const item of items) {
     if (!MAILBOX_KINDS.includes(item.kind as MailboxKind))
       return { ok: false, reason: 'unknown_kind' }
+    // Every kind except COVER is addressed to one member and must carry its tag.
+    if (item.kind !== 'COVER' && item.tag === undefined) return { ok: false, reason: 'bad_tag' }
     if (item.tag !== undefined && !TAG_RE.test(item.tag)) return { ok: false, reason: 'bad_tag' }
     if (!/^[A-Za-z0-9_-]+$/.test(item.payload))
       return { ok: false, reason: 'payload_not_base64url' }

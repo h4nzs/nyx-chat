@@ -1,13 +1,8 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import type {
-  ConversationRecord,
-  DecryptedMessageRecord,
-  PqDrSessionRecord,
-  ProfileCacheRecord
-} from './storage/types'
-import { deleteAppRow, getAppRow, listAppRows, putAppRow, putAppRows } from './storage/appStorage'
+import type { ConversationRecord, DecryptedMessageRecord, PqDrSessionRecord } from './storage/types'
+import { deleteAppRow, getAppRow, listAppRows, putAppRow } from './storage/appStorage'
 import type { Message, Conversation } from '@store/conversation'
 import { getSodium } from '@lib/sodiumInitializer'
 import { asMessageId, asConversationId, asUserId } from '@nyx/shared'
@@ -33,7 +28,6 @@ import {
   readSqliteMessagesByIds
 } from './storage/sqliteMessages'
 import {
-  AT_REST_PREFIX,
   deleteGroupStates,
   deletePqDrSessionRow,
   deletePqDrSessionRows,
@@ -204,144 +198,6 @@ class NyxShadowVaultProxy {
     } catch (e) {
       console.error('Import DB failed:', e)
     }
-  }
-
-  private static isSealed(value: unknown): boolean {
-    return typeof value === 'string' && value.startsWith(AT_REST_PREFIX)
-  }
-
-  async migrateAtRestSealing(): Promise<number> {
-    let updated = 0
-    try {
-      const rows = await readAllSqliteMessages()
-      const sealedRows: DecryptedMessageRecord[] = []
-      for (const row of rows) {
-        const sealed = await this.sealLegacyStructFields(row)
-        if (sealed) sealedRows.push(sealed)
-      }
-      await writeMessageRows(sealedRows)
-      updated += sealedRows.length
-
-      const convs = await listAppRows<ConversationRecord>('conversations')
-      const sealedConvs: typeof convs = []
-      for (const conv of convs) {
-        if (typeof conv.isGroup !== 'boolean') continue
-        const sealed = await sealLocalFlag(conv.isGroup)
-        if (!sealed) continue
-        sealedConvs.push({ ...conv, isGroup: sealed })
-      }
-      if (sealedConvs.length > 0) await putAppRows('conversations', sealedConvs)
-      updated += sealedConvs.length
-
-      const profiles = await listAppRows<ProfileCacheRecord>('profileCache')
-      const sealedProfiles = []
-      for (const profile of profiles) {
-        if (typeof profile.updatedAt !== 'number') continue
-        const sealed = await sealLocalNumber(profile.updatedAt)
-        if (!sealed) continue
-        sealedProfiles.push({ ...profile, updatedAt: sealed })
-      }
-      if (sealedProfiles.length > 0) await putAppRows('profileCache', sealedProfiles)
-      updated += sealedProfiles.length
-
-      const sessions = await listPqDrSessionRows()
-      let sealedSessionCount = 0
-      for (const session of sessions) {
-        if (typeof session.lastActivity !== 'number') continue
-        const sealed = await sealLocalNumber(session.lastActivity)
-        if (!sealed) continue
-        await putPqDrSessionRow({ ...session, lastActivity: sealed })
-        sealedSessionCount += 1
-      }
-      updated += sealedSessionCount
-    } catch (e) {
-      if (e instanceof Error && e.name === 'AtRestSealUnavailableError') {
-        console.debug('[ShadowVault] At-rest sealing skipped: vault locked')
-      } else {
-        console.error('[ShadowVault] At-rest sealing migration failed:', e)
-      }
-    }
-    return updated
-  }
-
-  private async sealLegacyStructFields(
-    row: DecryptedMessageRecord
-  ): Promise<DecryptedMessageRecord | null> {
-    const ordered = await ensureOrderFields(row)
-    const next: DecryptedMessageRecord = { ...ordered }
-    let changed =
-      (ordered.orderBucketMs ?? null) !== (row.orderBucketMs ?? null) ||
-      (ordered.createdAtSealed ?? null) !== (row.createdAtSealed ?? null) ||
-      (ordered.createdAt ?? null) !== (row.createdAt ?? null)
-
-    if (typeof next.senderId === 'string' && !NyxShadowVaultProxy.isSealed(next.senderId)) {
-      const sealed = await sealLocalText(next.senderId)
-      if (sealed) {
-        next.senderId = sealed
-        changed = true
-      }
-    }
-
-    if (
-      typeof next.repliedToId === 'string' &&
-      next.repliedToId.length > 0 &&
-      !NyxShadowVaultProxy.isSealed(next.repliedToId)
-    ) {
-      const sealed = await sealLocalText(next.repliedToId)
-      if (sealed) {
-        next.repliedToId = sealed
-        changed = true
-      }
-    }
-
-    for (const key of ['isViewOnce', 'isDeletedLocal'] as const) {
-      if (typeof next[key] === 'boolean') {
-        const sealed = await sealLocalFlag(next[key])
-        if (sealed) {
-          next[key] = sealed
-          changed = true
-        }
-      }
-    }
-
-    if (typeof next.expiresAt === 'number' && Number.isFinite(next.expiresAt)) {
-      const sealed = await sealLocalNumber(next.expiresAt)
-      if (sealed) {
-        next.expiresAt = sealed
-        changed = true
-      }
-    } else if (
-      typeof next.expiresAt === 'string' &&
-      next.expiresAt.length > 0 &&
-      !NyxShadowVaultProxy.isSealed(next.expiresAt)
-    ) {
-      const ms = Date.parse(next.expiresAt)
-      if (Number.isFinite(ms)) {
-        const sealed = await sealLocalNumber(ms)
-        if (sealed) {
-          next.expiresAt = sealed
-          changed = true
-        }
-      }
-    }
-
-    if (typeof next.seq === 'number' && next.seq > 0) {
-      const sealed = await sealLocalNumber(next.seq)
-      if (sealed) {
-        next.seq = sealed
-        changed = true
-      }
-    }
-
-    if (typeof next.sentAt === 'number' && Number.isFinite(next.sentAt)) {
-      const sealed = await sealLocalNumber(next.sentAt)
-      if (sealed) {
-        next.sentAt = sealed
-        changed = true
-      }
-    }
-
-    return changed ? next : null
   }
 
   async normalizeOrderIndex(): Promise<number> {
@@ -562,7 +418,7 @@ class NyxShadowVaultProxy {
     const isDeletedLocal = (await openLocalFlag(r.isDeletedLocal)) === true
     const isViewOnce = (await openLocalFlag(r.isViewOnce)) === true
     const autoDelete = (await openLocalFlag(r.autoDelete)) === true
-    const senderIdText = (await openLocalText(r.senderId)) ?? r.senderId
+    const senderIdText = (await openLocalText(r.senderId)) ?? ''
     const repliedToIdText = r.repliedToId ? await openLocalText(r.repliedToId) : null
     const expiresAtMs = await readLocalExpiresAt(r.expiresAt)
 

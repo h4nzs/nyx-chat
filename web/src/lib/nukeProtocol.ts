@@ -4,6 +4,7 @@
 import { isPlainObject } from '@utils/typeGuards'
 import { closeDatabaseConnection } from './keychainDb'
 import { clientVersionHeaders } from './clientVersion'
+import { getApiBaseUrl } from './api'
 
 const settleWithin = async (task: Promise<unknown>, timeoutMs: number): Promise<void> => {
   await Promise.race([
@@ -26,7 +27,7 @@ export const executeLocalWipe = async (redirectUrl: string = '/') => {
         } catch (_e) {}
 
         try {
-          const csrfRes = await fetch('/api/csrf-token', {
+          const csrfRes = await fetch(`${getApiBaseUrl()}/api/csrf-token`, {
             credentials: 'include',
             headers: clientVersionHeaders(),
             signal: AbortSignal.timeout(3000)
@@ -35,7 +36,7 @@ export const executeLocalWipe = async (redirectUrl: string = '/') => {
             csrfToken?: string
           } | null
           // HttpOnly cookies cannot be cleared by script, so the wipe asks the server first.
-          await fetch('/api/auth/logout-all', {
+          await fetch(`${getApiBaseUrl()}/api/auth/logout-all`, {
             method: 'POST',
             credentials: 'include',
             headers: {
@@ -115,19 +116,6 @@ export const executeLocalWipe = async (redirectUrl: string = '/') => {
 
     localStorage.clear()
     sessionStorage.clear()
-
-    try {
-      const cookieNames = document.cookie
-        .split(';')
-        .map((c) => c.split('=')[0]?.trim())
-        .filter(Boolean)
-      for (const name of cookieNames) {
-        for (const domain of ['', 'nyx.example', '.nyx.example']) {
-          const domainPart = domain ? `; domain=${domain}` : ''
-          document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/${domainPart}`
-        }
-      }
-    } catch (_e) {}
 
     const uniqueDbs = Array.from(new Set(databases))
     for (const dbName of uniqueDbs) {

@@ -1,5 +1,7 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
+
+import { consumeRefreshToken, type RefreshConsumeDb } from '../utils/refreshConsume.js'
 import { Router, Response, CookieOptions, Request } from 'express'
 import { prisma } from '../lib/prisma.js'
 import { hashPassword, verifyPassword } from '../utils/password.js'
@@ -148,6 +150,7 @@ export async function issueTokens(
   const access = signAccessToken({ id: user.id, role: user.role, deviceId, jti: accessJti })
   const refreshJti = newJti()
   const refresh = signRefreshToken({ sub: user.id, jti: refreshJti, deviceId })
+  const tokenFamilyId = familyId || crypto.randomUUID()
 
   // GUEST (burner) rows are ephemeral and do not exist in User/Device, so their
   // refresh token is never persisted: the FK would reject it. An empty deviceId
@@ -158,8 +161,6 @@ export async function issueTokens(
         device: { userId: user.id }
       }
     })
-
-    const tokenFamilyId = familyId || crypto.randomUUID()
 
     await prisma.refreshToken.create({
       data: { jti: refreshJti, deviceId, familyId: tokenFamilyId, expiresAt: refreshExpiryDate() }
@@ -197,7 +198,7 @@ export async function issueTokens(
     }
   }
 
-  return { access, refresh, familyId: familyId || crypto.randomUUID() }
+  return { access, refresh, familyId: tokenFamilyId }
 }
 
 async function verifyTurnstileToken(token: string): Promise<boolean> {
@@ -568,6 +569,8 @@ router.post(
       let identityChanged = false
 
       if (pqPublicKey && signingKeyV2 && encryptedPrivateKey) {
+        const submittedPq = Buffer.from(pqPublicKey, 'base64url')
+        const submittedSigning = Buffer.from(signingKeyV2, 'base64url')
         let device = null
 
         if (explicitDeviceId) {
@@ -580,7 +583,7 @@ router.post(
           device = await prisma.device.findFirst({
             where: {
               userId: user.id,
-              pqPublicKey: Buffer.from(pqPublicKey, 'base64url')
+              pqPublicKey: submittedPq
             }
           })
         }
@@ -588,6 +591,21 @@ router.post(
         const previousIdentity = device
           ? { pqPublicKey: device.pqPublicKey, signingKeyV2: device.signingKeyV2 }
           : null
+
+        // A password alone must not replace an existing device's identity keys;
+        // rotation needs proof from the old key (recovery flow).
+        if (
+          device &&
+          identityKeysChanged(previousIdentity, {
+            pqIdentityKey: submittedPq,
+            signingKeyV2: submittedSigning
+          })
+        ) {
+          throw new ApiError(
+            409,
+            'DEVICE_KEY_MISMATCH: device identity keys cannot be replaced at login.'
+          )
+        }
 
         if (device) {
           device = await prisma.device.update({
@@ -598,8 +616,8 @@ router.post(
               installationTag: installationId
                 ? deviceInstallationTag(installationId)
                 : device.installationTag,
-              pqPublicKey: Buffer.from(pqPublicKey, 'base64url'),
-              signingKeyV2: Buffer.from(signingKeyV2, 'base64url'),
+              pqPublicKey: submittedPq,
+              signingKeyV2: submittedSigning,
               encryptedPrivateKey: Buffer.from(encryptedPrivateKey, 'utf8'),
               nameSealed: await sealAtRest(
                 deviceName || getGenericDeviceName(req.headers['user-agent'])
@@ -610,8 +628,8 @@ router.post(
           device = await prisma.device.create({
             data: {
               userId: user.id,
-              pqPublicKey: Buffer.from(pqPublicKey, 'base64url'),
-              signingKeyV2: Buffer.from(signingKeyV2, 'base64url'),
+              pqPublicKey: submittedPq,
+              signingKeyV2: submittedSigning,
               encryptedPrivateKey: Buffer.from(encryptedPrivateKey, 'utf8'),
               nameSealed: await sealAtRest(
                 deviceName || getGenericDeviceName(req.headers['user-agent'])
@@ -627,8 +645,8 @@ router.post(
           : ''
 
         identityChanged = identityKeysChanged(previousIdentity, {
-          pqIdentityKey: Buffer.from(pqPublicKey, 'base64url'),
-          signingKeyV2: Buffer.from(signingKeyV2, 'base64url')
+          pqIdentityKey: submittedPq,
+          signingKeyV2: submittedSigning
         })
         if (!previousIdentity || identityChanged) {
           void markPirSnapshotDirty('login-device')
@@ -638,8 +656,8 @@ router.post(
           void publishIdentityKeyChange({
             userId: user.id,
             usernameHash,
-            pqIdentityKey: Buffer.from(pqPublicKey, 'base64url'),
-            signingKeyV2: Buffer.from(signingKeyV2, 'base64url')
+            pqIdentityKey: submittedPq,
+            signingKeyV2: submittedSigning
           })
         }
       } else {
@@ -835,21 +853,19 @@ router.post('/refresh', async (req, res, next) => {
     })
     const refresh = signRefreshToken({ sub: user.id, jti: newJtiValue, deviceId: basis.deviceId })
 
-    await prisma.$transaction([
-      prisma.refreshToken.update({
-        where: { jti: basis.jti },
-        data: { revokedAt: new Date() }
-      }),
-      prisma.refreshToken.create({
-        data: {
-          jti: newJtiValue,
-          familyId: basis.familyId,
-          deviceId: basis.deviceId,
-          expiresAt: refreshExpiryDate(),
-          replacedById: basis.id
-        }
+    const consumed = await prisma.$transaction((tx: unknown) =>
+      consumeRefreshToken(tx as RefreshConsumeDb, {
+        oldJti: basis.jti,
+        oldId: basis.id,
+        newJti: newJtiValue,
+        familyId: basis.familyId,
+        deviceId: basis.deviceId,
+        expiresAt: refreshExpiryDate()
       })
-    ])
+    )
+    if (!consumed) {
+      throw new ApiError(409, 'Refresh token was already used. Retry the request.')
+    }
 
     try {
       const activeDeviceKey = identityKey('active_device', user.id)
@@ -876,7 +892,11 @@ router.get('/recover/challenge', authLimiter, async (req, res, next) => {
       throw new ApiError(400, 'Identifier is required.')
     const sodium = await getSodium()
     const nonce = sodium.to_hex(sodium.randombytes_buf(32))
-    await redisClient.setEx(`recover_nonce:${pepperedIdentifier(identifier)}`, 300, nonce)
+    await redisClient.setEx(
+      `recover_nonce:${identifierLookupCandidates(identifier)[0]}`,
+      300,
+      nonce
+    )
     res.json({ nonce })
   } catch (e) {
     next(e)
@@ -929,6 +949,7 @@ router.post(
       })
       if (!user || user.devices.length === 0)
         throw new ApiError(404, 'User not found or invalid keys.')
+      if (user.bannedAt) throw new ApiError(403, 'ACCESS DENIED: Your account has been suspended.')
 
       const { getSodium } = await import('../lib/sodium.js')
       const sodium = await getSodium()

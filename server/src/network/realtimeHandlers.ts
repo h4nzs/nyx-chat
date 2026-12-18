@@ -237,6 +237,23 @@ export async function handleKeySync(
           return
         }
 
+        const participantDb = ctx.prisma as unknown as ConversationParticipantDb
+        const [requesterIsParticipant, fulfillerIsParticipant] = await Promise.all([
+          isConversationParticipant(participantDb, conversationId, userId).catch(() => false),
+          isConversationParticipant(participantDb, conversationId, fulfillerId).catch(() => false)
+        ])
+        if (!requesterIsParticipant || !fulfillerIsParticipant) {
+          console.warn(
+            '[Security] group:request_key denied — requester/target is not a participant:',
+            sanitizeForLog(userId)
+          )
+          await emitEventToUser(ctx, userId, 'group:key_request_failed', {
+            conversationId,
+            reason: 'Not a conversation participant'
+          })
+          return
+        }
+
         if (fulfillerId) {
           const me = await ctx.prisma.user.findUnique({
             where: { id: userId },

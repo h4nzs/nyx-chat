@@ -75,6 +75,22 @@ export function toPreKeyBundle(
   return bundle
 }
 
+export function parseCachedDeviceTemplates(raw: string): IDeviceTemplate[] | null {
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed) || parsed.length === 0) return null
+    const templates = parsed.filter(
+      (item): item is IDeviceTemplate =>
+        typeof item === 'object' &&
+        item !== null &&
+        typeof (item as { id?: unknown }).id === 'string'
+    )
+    return templates.length === parsed.length ? templates : null
+  } catch {
+    return null
+  }
+}
+
 export function requireBundleDevice<T extends { signingKeyV2: unknown; pqPublicKey: unknown }>(
   devices: T[]
 ): T {

@@ -893,8 +893,7 @@ when the test has fake SQLite, the fallback `testFallback.ts` should be removed.
 **P1a — dual-write messages removed (2026-11-21).** `shadowVault` now uses one
 backend for messages: `writeMessageRows`, `deleteMessageRow`,
 `deleteConversationMessageRows`, `exportDatabase`, `importDatabase`,
-`normalizeOrderIndex`, `migrateAtRestSealing`, and cleanup are all expired
-writing to SQLite in production. Dexie is only used if `openSqlite*` fails in
+`normalizeOrderIndex`, and cleanup are all expired writing to SQLite in production. Dexie is only used if `openSqlite*` fails in
 `MODE=test`; no more `bulkPut` SQLite + Dexie for the same row.
 Getter `shadowVault.messages` persists as a test/compatibility read fallback,
 not a production write line.
@@ -918,15 +917,10 @@ wipe, and the table just disappeared along with `db.ts` in B3. Proof: 22 tests i
 files keychain/shadowVault (including `shadowVaultDelete` which now checks prefix
 `ratchet:`/`gs:`/`gr:`/`gskip:` in `db.kvStore`), web suite 150 files/1168 tests, `tsc --noEmit` 0, oxlint 0 error.
 
-**P2 — at-rest migration no longer writes Dexie (2026-11-21).**
-The block `db.contacts` in `migrateAtRestSealing` (`shadowVaultDb.ts`) is removed:
-`conversations`/`profileCache` is past `appStorage` (KvStore SQLite), and
-`ContactRow.updatedAt` does not need to be migrated because the contacts are saved as
-one record in KvStore and `saveContactRecord` seals `updatedAt` when writing
-(no Dexie hydration → old line in Dexie not read which production code
-anyway). The `shadowVaultOrderIndex` test locks a new invariant: the migration result `2`
-(messages + conversations), Dexie's contact line is left as is as a keeper
-that the migration should not write Dexie again, and the second round of `0`.
+**P2 — at-rest unlock migration removed (2026-11-21).**
+No migration runs on unlock: `conversations`/`profileCache` live in `appStorage`
+(KvStore SQLite), and `ContactRow.updatedAt` is sealed by `saveContactRecord` when
+writing.
 
 **B3 completed 2026-11-22 (P6/P7):** `db.ts` removed. The last remaining — benchmarks
 `devicePipelineBench` which still measures IndexedDB/Dexie — revoked 11-2026-29

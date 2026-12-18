@@ -2178,11 +2178,9 @@ ordering.
 
 **Repair** follows existing `seq`/`expiresAt` pattern (seal in place,
 without changing the wire format): writer seals (`upsertMessages`, `savePqDrSession`),
-migration unlock closes the old line (`sealLegacyStructFields` + new loop in
-`migrateAtRestSealing`), readers open (`openLocalNumber`) — including
-`getPqDrSession`, which now selects the most recent session via the **open** value,
-not string reduction. The old lines in the form of plaintext numbers are still readable, so
-Existing user devices do not need to be reset.
+readers open (`openLocalNumber`) — including `getPqDrSession`, which now selects the
+most recent session via the **open** value, not string reduction. Plaintext rows are not
+read.
 
 **Proof (not assumption).** New raw row scanner in
 `web/src/lib/__tests__/dexieMigration.test.ts` (`findActivityLeaks`) sweeps
@@ -3000,10 +2998,7 @@ second reference implementation. `cargo test` enters CI (job `e2e-chrome`).
 
 **WS-F — last plaintext time column.** `ContactRow.updatedAt`
 and `ProfileCacheRecord.updatedAt` (activity pattern in IndexedDB) are now sealed
-(`ENC1:`) at the write point and in the existing unlock migration rail
-(`migrateAtRestSealing`, idempotent; locked vault never delete
-plaintext). The contact reader uses `openLocalNumber`, so the old line remains
-readable.
+(`ENC1:`) at the write point. The contact reader uses `openLocalNumber`.
 
 Plus the observability artifact that `docs/30` §30.11(1) promises but doesn't yet exist:
 `ops/grafana/dashboards/nyx-overview.json` (18 panels; query = existing metrics

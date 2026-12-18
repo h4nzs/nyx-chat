@@ -80,6 +80,30 @@ const sortConversations = (list: Conversation[], currentUserId: string | undefin
     return String(a.id).localeCompare(String(b.id))
   })
 
+// A pin is local to this user on this device. Keep it when server data replaces the list.
+const preserveMyPin = (
+  participants: Participant[],
+  existing: Conversation | undefined,
+  meId: string | undefined
+): Participant[] => {
+  if (!meId) return participants
+  const wasPinned = existing?.participants?.find((p) => p.id === meId)?.isPinned
+  if (!wasPinned) return participants
+  if (participants.some((p) => p.id === meId)) {
+    return participants.map((p) => (p.id === meId && !p.isPinned ? { ...p, isPinned: true } : p))
+  }
+  return [
+    ...participants,
+    {
+      id: asUserId(meId),
+      name: '',
+      username: '',
+      role: 'MEMBER' as const,
+      isPinned: true
+    } as Participant
+  ]
+}
+
 const PREVIEW_SCAN_LIMIT = 30
 
 const pendingPreviews = new Map<string, Message>()
@@ -790,7 +814,11 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
             : conversation.encryptedMetadata,
           decryptedMetadata: decryptedMetadata || existing.decryptedMetadata,
           isGroup: conversation.isGroup,
-          participants: conversation.participants,
+          participants: preserveMyPin(
+            conversation.participants,
+            existing,
+            useAuthStore.getState().user?.id
+          ),
           lastMessage: incomingLast || keepLast,
           updatedAt: conversation.updatedAt,
           unreadCount: conversation.unreadCount ?? existing.unreadCount
@@ -926,6 +954,12 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
           console.warn('Failed to decrypt updated metadata', e)
         }
       }
+    }
+
+    const meId = useAuthStore.getState().user?.id
+    const existingForPin = get().conversations.find((c) => c.id === id)
+    if (data.participants) {
+      data.participants = preserveMyPin(data.participants, existingForPin, meId)
     }
 
     set((state) => {
@@ -1348,71 +1382,40 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
   },
 
   togglePinConversation: async (conversationId) => {
-    const meId = useAuthStore.getState().user?.id
+    const me = useAuthStore.getState().user
+    const meId = me?.id
+    if (!meId) return
+    const existing = get().conversations.find((c) => c.id === conversationId)
+    if (!existing) return
+
+    const self = existing.participants.find((p) => p.id === meId)
+    const nextPinned = !self?.isPinned
+    const participants = self
+      ? existing.participants.map((p) => (p.id === meId ? { ...p, isPinned: nextPinned } : p))
+      : [
+          ...existing.participants,
+          {
+            id: asUserId(meId),
+            name: me.name || '',
+            username: me.username || '',
+            role: 'MEMBER' as const,
+            isPinned: nextPinned
+          } as Participant
+        ]
+
+    const updatedConversation = { ...existing, participants }
+    set((state) => ({
+      conversations: sortConversations(
+        state.conversations.map((c) => (c.id === conversationId ? updatedConversation : c)),
+        meId
+      )
+    }))
+    // The pin is saved with the local conversation copy and survives reloads.
     try {
-      set((state) => {
-        const updatedConversations = state.conversations.map((conversation) => {
-          if (conversation.id === conversationId) {
-            const updatedParticipants = conversation.participants.map((participant) => {
-              if (participant.id === meId) {
-                return { ...participant, isPinned: !participant.isPinned }
-              }
-              return participant
-            })
-            return { ...conversation, participants: updatedParticipants }
-          }
-          return conversation
-        })
-        return { conversations: sortConversations(updatedConversations, meId) }
-      })
-
-      const response = await authFetch<{ isPinned: boolean }>(
-        `/api/conversations/${conversationId}/pin`,
-        {
-          method: 'POST'
-        }
-      )
-
-      set((state) => {
-        const updatedConversations = state.conversations.map((conversation) => {
-          if (conversation.id === conversationId) {
-            const updatedParticipants = conversation.participants.map((participant) => {
-              if (participant.id === meId) {
-                return { ...participant, isPinned: response.isPinned }
-              }
-              return participant
-            })
-            return { ...conversation, participants: updatedParticipants }
-          }
-          return conversation
-        })
-        return { conversations: sortConversations(updatedConversations, meId) }
-      })
-    } catch (error: unknown) {
-      console.error('Failed to toggle pinned conversation', error)
-      toast.error(
-        getToastErrorMessage(
-          error,
-          'errors:failed_to_toggle_pinned_conversation',
-          'Failed to toggle pinned conversation.'
-        )
-      )
-
-      set((state) => {
-        const updatedConversations = state.conversations.map((conversation) => {
-          if (conversation.id === conversationId) {
-            const updatedParticipants = conversation.participants.map((participant) => {
-              if (participant.id === meId) {
-                return { ...participant, isPinned: !participant.isPinned }
-              }
-              return participant
-            })
-            return { ...conversation, participants: updatedParticipants }
-          }
-          return conversation
-        })
-        return { conversations: sortConversations(updatedConversations, meId) }
-      })
+      const { shadowVault } = await import('@lib/shadowVaultDb')
+      await shadowVault.saveConversation(updatedConversation)
+    } catch (error) {
+      console.warn('Failed to save pinned conversation:', error)
     }
   }
 }))

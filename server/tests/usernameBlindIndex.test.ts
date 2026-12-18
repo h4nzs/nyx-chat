@@ -117,8 +117,8 @@ test('D6 wiring: register stores peppered, login/recovery/search use candidates'
 
   assert.match(
     auth,
-    /recover_nonce:\$\{pepperedIdentifier\(identifier\)\}/,
-    'the recovery nonce is keyed by the peppered index'
+    /recover_nonce:\$\{identifierLookupCandidates\(identifier\)\[0\]\}/,
+    'the recovery nonce is keyed like the lookup candidates'
   )
   assert.match(auth, /consumeRecoveryNonce\(/, 'verify uses atomic nonce consumption')
   assert.match(

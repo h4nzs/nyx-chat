@@ -40,6 +40,13 @@ vi.mock('@lib/storage/sqliteMessages', async () => {
   return memoryMessageModule(rows as never)
 })
 
+vi.mock('@lib/keychainDb', () => ({
+  AT_REST_PREFIX: 'ENC1:',
+  encryptValueAtRest: async (value: string) => `ENC1:${value}`,
+  decryptValueAtRest: async (value: string) =>
+    typeof value === 'string' && value.startsWith('ENC1:') ? value.slice(5) : null
+}))
+
 vi.mock('@lib/sodiumInitializer', () => ({
   getSodium: vi.fn(async () => ({
     to_hex: () => 'token',
@@ -114,13 +121,13 @@ describe('messageSearch + indeks in-memory', () => {
     await search('deleted')
     expect(useMessageSearchStore.getState().searchResults.map((m) => m.id)).toEqual(['m1'])
 
-    rows.set('m1', message('m1', null, { isDeletedLocal: true }))
+    rows.set('m1', message('m1', null, { isDeletedLocal: 'ENC1:true' }))
     await search('deleted')
     expect(useMessageSearchStore.getState().searchResults).toEqual([])
   })
 
   it('view-once messages are not indexed (as before)', async () => {
-    rows.set('m1', message('m1', 'view once', { isViewOnce: true }))
+    rows.set('m1', message('m1', 'view once', { isViewOnce: 'ENC1:true' }))
     rows.set('m2', message('m2', 'view once too'))
     await search('view')
     expect(useMessageSearchStore.getState().searchResults.map((m) => m.id)).toEqual(['m2'])

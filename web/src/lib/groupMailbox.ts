@@ -188,6 +188,16 @@ export async function pullGroupMailbox(
 
 const cursors = new Map<string, string>()
 const processed = new Set<string>()
+const PROCESSED_MAX = 2000
+
+function markProcessed(id: string): void {
+  if (processed.has(id)) return
+  if (processed.size >= PROCESSED_MAX) {
+    const oldest = processed.values().next().value
+    if (oldest !== undefined) processed.delete(oldest)
+  }
+  processed.add(id)
+}
 
 const MAX_PAGES_PER_TICK = 5
 
@@ -213,12 +223,18 @@ export async function processGroupMailbox(conversationId: string): Promise<numbe
     const cursor = cursors.get(conversationId)
     const page = await pullGroupMailbox(conversationId, cursor ? { cursor } : {})
     if (!page) return handled
+    let retryNeeded = false
 
     for (const item of page.items) {
       if (processed.has(item.id)) continue
-      processed.add(item.id)
-      if (item.kind !== 'KEY_ENVELOPE') continue
-      if (item.tag && item.tag !== myTag) continue
+      if (item.kind !== 'KEY_ENVELOPE') {
+        markProcessed(item.id)
+        continue
+      }
+      if (item.tag !== myTag) {
+        markProcessed(item.id)
+        continue
+      }
 
       const envelope = decodeMailboxPayload<{
         k?: string
@@ -227,8 +243,14 @@ export async function processGroupMailbox(conversationId: string): Promise<numbe
         sd?: string
         ss2?: string
       }>(item.payload)
-      if (!envelope?.k || !envelope.sp) continue
-      if (envelope.t && envelope.t !== (await getMyDeviceIdentityKey())) continue
+      if (!envelope?.k || !envelope.sp) {
+        markProcessed(item.id)
+        continue
+      }
+      if (envelope.t && envelope.t !== (await getMyDeviceIdentityKey())) {
+        markProcessed(item.id)
+        continue
+      }
 
       try {
         const { storeReceivedSessionKey } = await import('@utils/crypto')
@@ -240,12 +262,16 @@ export async function processGroupMailbox(conversationId: string): Promise<numbe
           senderDeviceKey: envelope.sd,
           senderSigningKeyV2: envelope.ss2
         })
+        markProcessed(item.id)
         handled += 1
       } catch (error) {
         console.warn('[Mailbox] Key envelope failed to process:', error)
+        retryNeeded = true
+        break
       }
     }
 
+    if (retryNeeded) break
     if (page.nextCursor) cursors.set(conversationId, page.nextCursor)
     if (!page.truncated) break
   }

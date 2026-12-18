@@ -24,9 +24,9 @@ describe('sealLocalNumber / openLocalNumber', () => {
     expect(await openLocalNumber(sealed)).toBe(42)
   })
 
-  it('old plaintext rows stay readable (a user device cannot be reset)', async () => {
-    expect(await openLocalNumber(7)).toBe(7)
-    expect(await openLocalNumber('7')).toBe(7)
+  it('plaintext values are rejected (only ENC1 envelopes are read)', async () => {
+    expect(await openLocalNumber(7)).toBeNull()
+    expect(await openLocalNumber('7')).toBeNull()
   })
 
   it('invalid value → null (not NaN)', async () => {

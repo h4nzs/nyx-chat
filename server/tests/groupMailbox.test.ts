@@ -94,12 +94,28 @@ test('validation: closed kind set, 43-char tag, base64url payload ≤ 8 KB', () 
     validateMailboxItems([{ kind: 'KEY_ENVELOPE', tag: 'short', payload: PAYLOAD }]),
     { ok: false, reason: 'bad_tag' }
   )
-  assert.deepEqual(validateMailboxItems([{ kind: 'KEY_ENVELOPE', payload: 'not+base64url' }]), {
+  assert.deepEqual(
+    validateMailboxItems([{ kind: 'KEY_ENVELOPE', tag: TAG, payload: 'not+base64url' }]),
+    {
+      ok: false,
+      reason: 'payload_not_base64url'
+    }
+  )
+  assert.deepEqual(validateMailboxItems([{ kind: 'KEY_ENVELOPE', payload: PAYLOAD }]), {
     ok: false,
-    reason: 'payload_not_base64url'
+    reason: 'bad_tag'
   })
+  assert.deepEqual(validateMailboxItems([{ kind: 'KEY_REQUEST', payload: PAYLOAD }]), {
+    ok: false,
+    reason: 'bad_tag'
+  })
+  assert.deepEqual(validateMailboxItems([{ kind: 'META', payload: PAYLOAD }]), {
+    ok: false,
+    reason: 'bad_tag'
+  })
+  assert.equal(validateMailboxItems([{ kind: 'COVER', payload: PAYLOAD }]).ok, true)
   const tooBig = 'A'.repeat(Math.ceil(((MAILBOX_MAX_PAYLOAD_BYTES + 10) * 4) / 3))
-  assert.deepEqual(validateMailboxItems([{ kind: 'META', payload: tooBig }]), {
+  assert.deepEqual(validateMailboxItems([{ kind: 'META', tag: TAG, payload: tooBig }]), {
     ok: false,
     reason: 'payload_too_large'
   })

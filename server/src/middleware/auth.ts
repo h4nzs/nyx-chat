@@ -44,6 +44,13 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
         .json(gate.reason ? { error: gate.error, reason: gate.reason } : { error: gate.error })
     }
 
+    if (payload.deviceId && !isOhttpScopedPayload(payload as unknown as { scope?: unknown })) {
+      const { isActiveDeviceAllowed } = await import('../network/redisBridge.js')
+      if (!(await isActiveDeviceAllowed(payload.id, payload.deviceId))) {
+        return res.status(401).json({ error: 'This device session is no longer active.' })
+      }
+    }
+
     req.user = payload
     if (payload.deviceId) {
       req.deviceId = payload.deviceId

@@ -4,7 +4,6 @@
 import { isPlainObject } from '@utils/typeGuards'
 import { getKvStore } from './storage/appKv'
 import { keyVault } from './storage/idbKv'
-import { sha256 } from 'hash-wasm'
 import { getSodium } from './sodiumInitializer'
 
 function hashesEqual(a: string, b: string): boolean {
@@ -54,29 +53,9 @@ const setPanicRecord = (value: string) => keyVault.put({ key: STORAGE_KEYS.PANIC
 
 const delPanicRecord = () => keyVault.delete(STORAGE_KEYS.PANIC_HASH)
 
-const delLegacyPanicRecord = async () => {
-  try {
-    await del(STORAGE_KEYS.PANIC_HASH)
-  } catch {}
-}
-
-const migrateLegacyPanicRecord = async () => {
-  if (await getPanicRecord()) return
-  let legacy: string | undefined
-  try {
-    legacy = await get<string>(STORAGE_KEYS.PANIC_HASH)
-  } catch {
-    return
-  }
-  if (!legacy) return
-  await setPanicRecord(legacy)
-  await delLegacyPanicRecord()
-}
-
 export const setPanicPassword = async (password: string) => {
   if (!password) {
     await delPanicRecord()
-    await delLegacyPanicRecord()
     return
   }
 
@@ -107,23 +86,13 @@ export const setPanicPassword = async (password: string) => {
   }
 
   await setPanicRecord(JSON.stringify(record))
-  await delLegacyPanicRecord()
 }
 
 export const checkPanicPassword = async (password: string): Promise<boolean> => {
-  let storedRecordStr = await getPanicRecord()
-  if (!storedRecordStr) {
-    await migrateLegacyPanicRecord()
-    storedRecordStr = await getPanicRecord()
-  }
+  const storedRecordStr = await getPanicRecord()
   if (!storedRecordStr) return false
 
   try {
-    if (!storedRecordStr.startsWith('{')) {
-      const hash = await sha256(password)
-      return hashesEqual(hash, storedRecordStr)
-    }
-
     const _parsedRec = JSON.parse(storedRecordStr)
     if (!isPlainObject(_parsedRec)) return false
     const record = _parsedRec as {
@@ -279,13 +248,6 @@ export const saveDeviceAutoUnlockKey = async (key: string) => {
   try {
     const obfKey = obfuscate(key)
     sessionStorage.setItem(consumeScopedKey(STORAGE_KEYS.DEVICE_AUTO_UNLOCK_KEY), obfKey)
-
-    import('./keychainDb')
-      .then((m) => m.migrateKeychainAtRestEncryption())
-      .then(() => import('./shadowVaultDb'))
-      .then((m) => m.shadowVault.migrateAtRestSealing())
-      .then(() => migrateLegacyPanicRecord())
-      .catch((e) => console.warn('[KeyStorage] At-rest migration failed:', e))
   } catch {
     console.error('Failed to save device auto unlock key')
     throw new Error('Storage failure')

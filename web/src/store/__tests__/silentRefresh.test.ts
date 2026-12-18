@@ -24,7 +24,6 @@ vi.mock('@lib/refreshRetry', () => ({
 }))
 
 vi.mock('@lib/transportClient', () => ({ disconnectSocket: vi.fn(), connectSocket: vi.fn() }))
-vi.mock('@lib/tokenStorage', () => ({ clearAuthCookies: vi.fn() }))
 vi.mock('../modal', () => ({ useModalStore: { getState: () => ({}) } }))
 vi.mock('../conversation', () => ({ useConversationStore: { getState: () => ({}) } }))
 vi.mock('../message', () => ({ useMessageStore: { getState: () => ({}) } }))

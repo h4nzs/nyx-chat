@@ -31,7 +31,6 @@ type Row = {
 const messageRows = new Map<string, Row>()
 
 const conversationRows = new Map<string, Record<string, unknown>>()
-const contactRows = new Map<string, Record<string, unknown>>()
 const profileRows = new Map<string, Record<string, unknown>>()
 
 vi.mock('@lib/storage/appStorage', () => ({
@@ -99,8 +98,7 @@ vi.mock('../localAtRest', () => ({
       ? 'ENC1:' + Buffer.from(String(value), 'utf8').toString('base64')
       : null
   ),
-  openLocalNumber: vi.fn(async (raw: number | string | null | undefined) => {
-    if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null
+  openLocalNumber: vi.fn(async (raw: unknown) => {
     if (typeof raw !== 'string' || !raw.startsWith('ENC1:')) return null
     const payload = Buffer.from(raw.slice(5), 'base64').toString('utf8')
     if (payload.length === 0) return null
@@ -113,8 +111,7 @@ vi.mock('../localAtRest', () => ({
       : null
   ),
   openLocalText: vi.fn(async (raw: unknown) => {
-    if (typeof raw !== 'string' || raw.length === 0) return null
-    if (!raw.startsWith('ENC1:')) return raw
+    if (typeof raw !== 'string' || !raw.startsWith('ENC1:')) return null
     const payload = Buffer.from(raw.slice(5), 'base64').toString('utf8')
     return payload.length > 0 ? payload : null
   }),
@@ -124,56 +121,40 @@ vi.mock('../localAtRest', () => ({
       : null
   ),
   openLocalFlag: vi.fn(async (raw: unknown) => {
-    if (typeof raw === 'boolean') return raw
-    if (typeof raw !== 'string' || raw.length === 0) return null
-    const payload = raw.startsWith('ENC1:')
-      ? Buffer.from(raw.slice(5), 'base64').toString('utf8')
-      : raw
+    if (typeof raw !== 'string' || !raw.startsWith('ENC1:')) return null
+    const payload = Buffer.from(raw.slice(5), 'base64').toString('utf8')
     if (payload === 'true') return true
     if (payload === 'false') return false
     return null
   }),
   readLocalExpiresAt: async (raw: string | number | null | undefined) => {
-    if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null
-    if (typeof raw !== 'string' || raw.length === 0) return null
-    if (raw.startsWith('ENC1:')) {
-      const parsed = Number(Buffer.from(raw.slice(5), 'base64').toString('utf8'))
-      return Number.isFinite(parsed) ? parsed : null
-    }
-    const ms = Date.parse(raw)
-    return Number.isFinite(ms) ? ms : null
+    if (typeof raw !== 'string' || !raw.startsWith('ENC1:')) return null
+    const parsed = Number(Buffer.from(raw.slice(5), 'base64').toString('utf8'))
+    return Number.isFinite(parsed) ? parsed : null
   },
   isExpiredMessageRow: async (
     row: { expiresAt?: string | number | null; autoDelete?: boolean | string | null },
     now: number
   ) => {
     const flag = row.autoDelete
-    let auto = flag === true
-    if (typeof flag === 'string') {
-      auto =
-        flag === 'true' ||
-        (flag.startsWith('ENC1:') &&
-          Buffer.from(flag.slice(5), 'base64').toString('utf8') === 'true')
-    }
+    const auto =
+      typeof flag === 'string' &&
+      flag.startsWith('ENC1:') &&
+      Buffer.from(flag.slice(5), 'base64').toString('utf8') === 'true'
     if (!auto) return false
     const raw = row.expiresAt
-    let ms: number | null = null
-    if (typeof raw === 'number') ms = raw
-    else if (typeof raw === 'string') {
-      if (raw.startsWith('ENC1:')) {
-        const parsed = Number(Buffer.from(raw.slice(5), 'base64').toString('utf8'))
-        ms = Number.isFinite(parsed) ? parsed : null
-      } else {
-        const parsed = Date.parse(raw)
-        ms = Number.isFinite(parsed) ? parsed : null
-      }
-    }
-    return ms !== null && ms <= now
+    if (typeof raw !== 'string' || !raw.startsWith('ENC1:')) return false
+    const parsed = Number(Buffer.from(raw.slice(5), 'base64').toString('utf8'))
+    return Number.isFinite(parsed) && parsed <= now
   }
 }))
 
 const { shadowVault } = await import('../shadowVaultDb')
 const { sealOrderFields } = await import('../localOrderKey')
+
+const sealedText = (value: string) => 'ENC1:' + Buffer.from(value, 'utf8').toString('base64')
+const sealedFlag = (value: boolean) => sealedText(value ? 'true' : 'false')
+const sealedNumber = (value: number) => sealedText(String(value))
 
 async function sealedRow(
   id: string,
@@ -270,7 +251,7 @@ describe('[step 3] structure columns are sealed in place', () => {
     expect(page[0]!.sender?.id).toBe('u_sender')
   })
 
-  it('old plaintext rows (not yet rewritten) are still readable', async () => {
+  it('a plaintext senderId is not trusted (no fallback)', async () => {
     messageRows.set('legacy', {
       id: 'legacy',
       conversationId: 'c1',
@@ -278,14 +259,15 @@ describe('[step 3] structure columns are sealed in place', () => {
       createdAt: new Date(B0).toISOString(),
       orderBucketMs: B0,
       senderId: 'u_legacy',
-      isDeletedLocal: true,
-      isViewOnce: false,
-      repliedToId: 'msg_parent'
+      isDeletedLocal: sealedFlag(true),
+      isViewOnce: sealedFlag(false),
+      repliedToId: sealedText('msg_parent')
     })
 
     const page = await shadowVault.getMessagesByConversation('c1', 10)
     expect(page.map((m) => m.id)).toEqual(['legacy'])
-    expect(page[0]!.senderId).toBe('u_legacy')
+    expect(page[0]!.senderId).toBe('')
+    expect(page[0]!.sender?.id).toBe('')
     expect(page[0]!.isDeletedLocal).toBe(true)
     expect(page[0]!.isViewOnce).toBe(false)
     expect(page[0]!.repliedToId).toBe('msg_parent')
@@ -334,98 +316,7 @@ describe('[step 3] structure columns are sealed in place', () => {
     expect(messageRows.get('plain')!.expiresAt ?? null).toBeNull()
   })
 
-  it('migrateAtRestSealing seals legacy row structure columns (idempotent)', async () => {
-    const expiry = new Date(Date.now() + 30 * MIN).toISOString()
-    messageRows.set('legacy1', {
-      id: 'legacy1',
-      conversationId: 'c1',
-      content: null,
-      createdAt: new Date(B0 + MIN).toISOString(),
-      senderId: 'u_legacy',
-      isDeletedLocal: true,
-      isViewOnce: false,
-      repliedToId: 'msg_parent',
-      expiresAt: expiry,
-      seq: 7
-    })
-    conversationRows.set('c1', { id: 'c1', isGroup: true, participants: 'VAULT:W10=' })
-    contactRows.set('peer1', { userId: 'peer1', data: 'VAULT:W10=', updatedAt: 1_700_000_000_000 })
-
-    await expect(shadowVault.migrateAtRestSealing()).resolves.toBe(2)
-
-    const raw = messageRows.get('legacy1')!
-    const sealed = (v: unknown) => typeof v === 'string' && v.startsWith('ENC1:')
-    expect(sealed(raw.senderId)).toBe(true)
-    expect(sealed(raw.repliedToId)).toBe(true)
-    expect(sealed(raw.isDeletedLocal)).toBe(true)
-    expect(sealed(raw.isViewOnce)).toBe(true)
-    expect(sealed(raw.expiresAt)).toBe(true)
-    expect(sealed(raw.seq)).toBe(true)
-    expect(raw.orderBucketMs).toBe(B0)
-    expect(raw.createdAt).toBeNull()
-    expect(sealed(conversationRows.get('c1')!.isGroup)).toBe(true)
-    expect(contactRows.get('peer1')!.updatedAt).toBe(1_700_000_000_000)
-
-    await expect(shadowVault.migrateAtRestSealing()).resolves.toBe(0)
-
-    const page = await shadowVault.getMessagesByConversation('c1', 10)
-    expect(page[0]!.senderId).toBe('u_legacy')
-    expect(page[0]!.isDeletedLocal).toBe(true)
-    expect(page[0]!.isViewOnce).toBe(false)
-    expect(page[0]!.repliedToId).toBe('msg_parent')
-    expect(page[0]!.seq).toBe(7)
-    expect(page[0]!.expiresAt).toBe(expiry)
-    const convs = await shadowVault.getAllConversations()
-    expect(convs.find((c) => c.id === 'c1')!.isGroup).toBe(true)
-  })
-
-  it('vault locked → migration does NOT delete plaintext (only skips it)', async () => {
-    const atRest = await import('../localAtRest')
-    const mocks = {
-      text: vi.mocked(atRest.sealLocalText),
-      flag: vi.mocked(atRest.sealLocalFlag),
-      num: vi.mocked(atRest.sealLocalNumber)
-    }
-    const original = {
-      text: mocks.text.getMockImplementation(),
-      flag: mocks.flag.getMockImplementation(),
-      num: mocks.num.getMockImplementation()
-    }
-    mocks.text.mockResolvedValue(null)
-    mocks.flag.mockResolvedValue(null)
-    mocks.num.mockResolvedValue(null)
-
-    const createdAt = new Date(B0).toISOString()
-    messageRows.set('locked1', {
-      id: 'locked1',
-      conversationId: 'c1',
-      content: null,
-      createdAt,
-      senderId: 'u_plain',
-      isDeletedLocal: true,
-      seq: 9
-    })
-
-    try {
-      await expect(shadowVault.migrateAtRestSealing()).resolves.toBe(1)
-    } finally {
-      mocks.text.mockImplementation(original.text!)
-      mocks.flag.mockImplementation(original.flag!)
-      mocks.num.mockImplementation(original.num!)
-    }
-
-    const raw = messageRows.get('locked1')!
-    expect(raw.createdAt).toBe(createdAt)
-    expect(raw.createdAtSealed).toBeUndefined()
-    expect(raw.senderId).toBe('u_plain')
-    expect(raw.isDeletedLocal).toBe(true)
-    expect(raw.seq).toBe(9)
-    const page = await shadowVault.getMessagesByConversation('c1', 10)
-    expect(page.map((m) => m.id)).toEqual(['locked1'])
-    expect(page[0]!.createdAt).toBe(createdAt)
-  })
-
-  it('Conversation.isGroup is sealed, and old boolean rows stay readable', async () => {
+  it('Conversation.isGroup is sealed, and plaintext boolean rows are not trusted', async () => {
     await shadowVault.saveConversation({ id: 'c1', isGroup: true, participants: [] } as never)
     expect(typeof conversationRows.get('c1')!.isGroup).toBe('string')
     expect(String(conversationRows.get('c1')!.isGroup).startsWith('ENC1:')).toBe(true)
@@ -441,7 +332,7 @@ describe('[step 3] structure columns are sealed in place', () => {
     conversationRows.clear()
     conversationRows.set('c3', { id: 'c3', isGroup: true, participants: 'VAULT:W10=' })
     const legacyGroup = await shadowVault.getAllConversations()
-    expect(legacyGroup.find((c) => c.id === 'c3')!.isGroup).toBe(true)
+    expect(legacyGroup.find((c) => c.id === 'c3')!.isGroup).toBe(false)
   })
 })
 
@@ -504,8 +395,8 @@ describe('shadowVault.getMessagesByConversation (indeks bucket)', () => {
     messageRows.set(
       'expired',
       await sealedRow('expired', 'conv_1', B0 + 2 * MIN, {
-        autoDelete: true,
-        expiresAt: new Date(Date.now() - MIN).toISOString()
+        autoDelete: sealedFlag(true),
+        expiresAt: sealedNumber(Date.now() - MIN)
       })
     )
 
@@ -533,15 +424,15 @@ describe('expiry rules: groups & attachments (AUDIT 2026-10-30)', () => {
       await sealedRow('grp-plain', 'grp_1', B0 + MIN, {
         content: sealedText('hello group'),
         senderId: 'ENC1:' + Buffer.from('pseudonym-1', 'utf8').toString('base64'),
-        expiresAt: past()
+        expiresAt: sealedNumber(Date.parse(past()))
       })
     )
     messageRows.set(
       'grp-timer',
       await sealedRow('grp-timer', 'grp_1', B0 + 2 * MIN, {
         content: sealedText('timer message'),
-        autoDelete: true,
-        expiresAt: past()
+        autoDelete: sealedFlag(true),
+        expiresAt: sealedNumber(Date.parse(past()))
       })
     )
 
@@ -558,7 +449,7 @@ describe('expiry rules: groups & attachments (AUDIT 2026-10-30)', () => {
     messageRows.set(
       'file-old',
       await sealedRow('file-old', 'conv_file', B0 + MIN, {
-        expiresAt: past(),
+        expiresAt: sealedNumber(Date.parse(past())),
         fileMeta: sealedText(
           JSON.stringify({
             fileUrl: 'https://cdn.example/attachment.enc',
