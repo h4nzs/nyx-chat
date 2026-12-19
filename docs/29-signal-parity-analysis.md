@@ -1,15 +1,16 @@
 # 29 — Comparative Analysis of NYX vs Signal (and what we can adopt)
 
-> **Archive (2026-11-16).** This document is **not an active plan**. Almost all
-> the content has been implemented, canceled as non-goal, or absorbed into the document
-> live; item-by-item status is no longer maintained here. Single version policy
+> **Archive (2026-11-16; repo facts synced 2026-12-19).** This document is **not an active
+> plan**. Almost all the content has been implemented, canceled as non-goal, or absorbed
+> into the document live; item-by-item status is no longer maintained here. Single version policy
 > and the delete phase is at `38`/`43`. Don't make implementation decisions
 > from the table below without checking the code and live documents (`04`, `16`, `32`,
 > `33`, `34`, `37`, `42`).
 
 > **Status: ANALYSIS + IMPLEMENTATION STATUS.** Created 10-2026-10 by reading
-> source NYX + source Signal; **updated 2026-10-28** against HEAD `1664`
-> commit (v3.0.0). Since 2026-10-16 source Signal **vendored in this repo**
+> source NYX + source Signal; analysis last checked 2026-10-28, **repo facts
+> (counts, topology, capabilities, open gaps) re-synced 2026-12-19 against HEAD
+> `298dcc6d`** (v3.0.0). Since 2026-10-16 source Signal **vendored in this repo**
 > (`vendor/signal/spqr`,
 > `server/kt-query/vendor/github.com/signalapp/keytransparency`; verifier KT v2
 > is the local fork `packages/keytrans-v2`, `NOTICE` §2), so reference
@@ -51,10 +52,13 @@ is now **not** pure TOFU: KT verdict join in blocking pins. The remainder of KT'
 5. **Signal still excels in formal verification, ecosystem, and scale
 engineering.** libsignal = Rust core multi-platform + formal verification (SPQR
 with hax/F* and ProVerif), thousands of tests, external audits, native clients in
-   all platforms. NYX: crypto in one TS worker (not split), 128
-   web test files, 86 files / 693 server tests, 147 Go KT tests, deterministic fuzz,
-   cross-implementation DR oracle, lint **oxlint** blocking — but not yet
-   formal method and no third party audit.
+   all platforms. NYX: crypto in one TS worker (not split), 177 web test files,
+   136 server test files, 60 Go top-level `Test` funcs (11 files), 33 Playwright
+   specs, deterministic fuzz, cross-implementation DR oracle, lint **oxlint**
+   blocking — but not yet formal verification in CI and no third-party audit.
+   Remaining gaps also include multi-device (permanent non-goal), native/mobile
+   clients, full-DB local encryption + FTS5, calls parity, KT upstream interop,
+   and PIR/production-scale evidence.
 
 ### 1.1 What has changed since the 2026-10-10 analysis
 
@@ -78,7 +82,7 @@ with hax/F* and ProVerif), thousands of tests, external audits, native clients i
 |---|---|---|
 | Bentuk | Web-only (React 19 + Vite 8), monorepo pnpm (`web`, `server`, `marketing`, `packages/*`) | Native Android/iOS/Desktop (Electron) + server Java |
 | Language | TypeScript in all apps; **Rust** (WebTransport sidecar, PIR sidecar), **Go** (`server/kt-query`), **WASM** (`spqr-wasm`, `keytrans-wasm(-v2)`) | Rust (libsignal, SPQR, extensions), Java (server, CDS, registration), TS (Desktop), Go (key transparency) |
-| Servers | Express 5 + Prisma 7 + PostgreSQL + Redis (pub/sub), 1 VPS 4c/8GB; pm2 for API/sidecar + systemd for KT log/auditor, PIR, OHTTP relay | Java + FoundationDB/DynamoDB/ScyllaDB + Redis, gRPC, large fleet |
+| Servers | Express 5 + Prisma 7 + PostgreSQL + Redis (pub/sub); WireGuard mesh 5-host tier (`core`, `edge`, `kt`, `pir-a`, `pir-b-ops`) + optional `core-b` HA (`scripts/mesh/hosts.tsv`); pm2 for API/relay/sidecar + systemd for KT log/auditor, PIR, OHTTP relay | Java + FoundationDB/DynamoDB/ScyllaDB + Redis, gRPC, large fleet |
 | Transport | WebTransport/QUIC (Rust sidecar) + **WSS socket.io fallback**, binary opcodes, capability negotiation on both paths | WebSocket/gRPC + REST protobuf |
 | Core crypto | PQX3DH (X25519 + ML-KEM-768 X-Wing), DR hybrid, **braid SPQR**, sender key v2, burner PQ-DR, XChaCha20-Poly1305, BLAKE2b, Argon2id, Ed25519 + **ML-DSA-65** | X3DH/PQXDH, Double Ratchet, Sender Keys, **SPQR** (ML-KEM Braid), AES-GCM (RustCrypto), zkgroup (pairing/BBS) |
 | Identity | No PII: `usernameHash` Argon2id 64 MB client-side + hybrid OPRF index + public `shareId` + recovery phrase (BIP39) + WebAuthn attestation | Telephone number (ACI/PNI) + optional username; PIN + Secure Value Recovery |
@@ -87,12 +91,14 @@ with hax/F* and ProVerif), thousands of tests, external audits, native clients i
 | User search | hash identifier (Argon2id) → OPRF → PIR two servers (XOR) via OHTTP; without social graph | SGX/Icelake PSI over telephone number; username links |
 | License | AGPL-3.0 | AGPL-3.0(-only) — including SPQR & key-transparency-server |
 
-NYX scale (measured 2026-10-28): **1,664 commits**, 2 human contributors (+1
-bot), v3.0.0, 2,722 indexed files, 128 web test files, 86 files / 693 server
-tests, 147 Go tests, 2 Rust crates with tests, 14 Playwright specs. Signal: repo
-Signal-Desktop alone is v8.31.0-alpha with hundreds of SQLCipher migrations
-(`Signal-Desktop/ts/sql/migrations/` to 990+ series) — that number comes from
-reading 2026-10-10 and not verified.
+NYX scale (repo facts verified 2026-12-19 at HEAD `298dcc6d`): **2,053
+commits**, 2 human contributors (+1 bot), v3.0.0, 3,073 tracked files, 177 web
+test files, 136 server test files, 11 Go test files (60 top-level `Test` funcs),
+33 Playwright specs, and Rust/WASM crates for transport, PIR, SPQR and KT v2
+(plus vendor/tool crates). Executed test totals were not re-measured in this
+sync. Signal: repo Signal-Desktop alone is v8.31.0-alpha with hundreds of
+SQLCipher migrations (`Signal-Desktop/ts/sql/migrations/` to 990+ series) — that
+number comes from reading 2026-10-10 and not verified.
 
 ---
 
@@ -122,9 +128,9 @@ Verdict: **NYX+** = NYX is clearly better · **≈** = parity · **SIG+** = Sign
 | 18 | Panic/deniability | panic password + nuke wipe | none | **NYX+** |
 | 19 | Burner/ephemeral | burner room (guest, PQ-DR, RAM-only) | none | **NYX+** |
 | 20 | Cover traffic | chaff 1000 B/3 s (visibility-aware) + 8 KB padding + jittered dummy message, opt-in | none (Signal rejects this trade-off) | **NYX+** |
-| 21 | Negotiation capabilities | **is** on both relays: `hello-v1`, `spqr-ratchet`, `pq-v2`; Old clients (without registration) remain legacy | `DeviceCapability`, `ClientRelease`, schematized gRPC/protobuf | **≈** |
-| 22 | Engineering guarantee | 137 web test files, 99 server test files, 58 Go KT + oracle DR tests, 2 Rust crates, 14 Playwright specs; deterministic fuzz; non-libsodium DR oracle; 44 alert + drill rules; oxlint blocking; **without** formal method/external audit | thousands of tests, hax/F*/ProVerif formal verification, fuzzing (libFuzzer), external audit, reproducible build | **SIG+** |
-| 23 | Operability/self-host | 1 VPS, pm2 + several systemd units — anyone can run | need FDB/Dynamo/Scylla — practically not self-hostable | **NYX+** |
+| 21 | Negotiation capabilities | **is** on both relays: `hello-v1`, `spqr-ratchet`, `pq-v2`, `receipt-batches-v1` (`STATUS.md`); Old clients (without registration) remain legacy | `DeviceCapability`, `ClientRelease`, schematized gRPC/protobuf | **≈** |
+| 22 | Engineering guarantee | 177 web test files, 136 server test files, 60 Go top-level `Test` funcs + DR oracle tests, 33 Playwright specs; deterministic fuzz; non-libsodium DR oracle; 44 alert + drill rules; oxlint blocking; **without** formal method in CI / external audit | thousands of tests, hax/F*/ProVerif formal verification, fuzzing (libFuzzer), external audit, reproducible build | **SIG+** |
+| 23 | Operability/self-host | 5-host WireGuard mesh (`core`, `edge`, `kt`, `pir-a`, `pir-b-ops`, optional `core-b` HA; `scripts/mesh/hosts.tsv`), pm2 + systemd — anyone can run | need FDB/Dynamo/Scylla — practically not self-hostable | **NYX+** |
 | 24 | Product ecosystem | web + marketing + subscriptions | all platforms, stickers, call links, backup, donations | **SIG+** |
 | 25 | Search privacy | OPRF+PIR+OHTTP; PIR snapshot refreshed via generation marker (≤3 minutes) | ContactDiscovery (SGX), without PIR | **NYX+** (query privacy) / SIG+ (latency si & scale) |
 
@@ -169,7 +175,7 @@ ignore; background tab stops sending), 8 KB padding (`PADDING_BLOCK_SIZE = 8192`
 panic password, nuke wipe (local wipe always preceded `POST /api/auth/logout-all`). Signal consciously **doesn't** send covers traffic; in
 the “hiding when” dimension, NYX is further along.
 
-**4.5 Simple and self-hosted.** 1 VPS + pm2 (+ systemd for KT/PIR/OHTTP)
+**4.5 Simple and self-hosted.** 5-host WireGuard mesh (optional `core-b` HA; `scripts/mesh/hosts.tsv`) + pm2 (+ systemd for KT/PIR/OHTTP/observability)
 vs FDB/Dynamo/Scylla fleets. This isn't just cost-effective: it reduces the surface area
 operations reduce the surface of leaks (and create audits by third parties
 realistic).
@@ -191,7 +197,7 @@ servers; no one can prove that the fake bundle is directed.
 | Section | Implementation |
 |---|---|
 | Log writer | `server/src/utils/keyTransparency.ts` — write update on register/rotation; disabled without `KT_V2_SERVER_URL`; v2 log only (ML-DSA-65) — path v1/`KT_SERVER_URL` removed 10-28-2026 (`docs/38`) |
-| Presenter of evidence | `server/kt-query` (Go) — **sole owner** LevelDB (goleveldb `LOCK_EX`), `/search`, `/distinguished`, `/monitor`, `/config`, `/head`; 147 tests Go |
+| Presenter of evidence | `server/kt-query` (Go) — **sole owner** LevelDB (goleveldb `LOCK_EX`), `/search`, `/distinguished`, `/monitor`, `/config`, `/head`; 11 test files / 60 top-level `Test` funcs |
 | Proxy API | `/api/keys/kt/*` passes protobuf base64url as is (server does not parse proof) |
 | Verifier | `packages/keytrans-wasm-v2` (ABI 2) called from `web/src/lib/keyTransparencyV2.ts`; anchor `distinguished` pinned (`ktConfigPin.ts`); ABI verifier 1 removed (`docs/38`) |
 | Pin integration | `ktBundleProof.ts` → `peerIdentityTrust.ts`: verdict `confirmed`/`mismatch`/`unverifiable`/`unavailable`/`unknown-subject`; only `mismatch` (which requires verified proof) blocks send |
@@ -209,7 +215,8 @@ The peer's username comes from the peer's shared E2EE profile, so it's a peer wi
 Can't *search* in the log.
 
 **Remaining work** (`docs/34` §34.6): upstream `cmd/kt-client` interop, two side-by-side
-auditor implementation, the auditor is hosted separately from the logs; cutover read to v2
+auditor implementations, and a second independent auditor. The auditor already runs on
+`pir-b-ops` separate from the log host `kt` (`scripts/mesh/hosts.tsv`). Cutover read to v2
 **completed with code** (`docs/38`). capabilities `KT_LITE` is still declared client but
 never advertised relay — leftover canceled phase A; don't turn it back on for no reason.
 
@@ -274,8 +281,8 @@ reading). Details: `docs/33` §33.10.
 for FS, **and formal verification** (hax/F* panic-free, ProVerif FS/PCS).
 
 **What's still different:** NYX uses the same SPQR code (vendored, without patch)
-but **does** bring the formal proof into CI, and does not test vectors
-erasure-coding across implementations. The v1 format remains frozen; change is just passing by
+but **does not** bring the formal proof into CI, and does not test erasure-coding
+vectors across implementations. The v1 format remains frozen; change is just passing by
 parallel version path as above.
 
 ### 5.5 Local storage & encrypted search — **MOSTLY DONE**
@@ -434,7 +441,7 @@ The old verification state is stored in localStorage without a signature. Now:
 brings `ktVerifiedAt`/`ktKeyVersion`/`ktLastVerdict`, and key change
 becomes **gate send** (`hasPendingPeerIdentityChange`) to the user
 confirm; old pins are not overwritten. Proof: `peerIdentityTrust.test.ts`
-(14 tests), `docs/34` §34.6a.
+(15 tests), `docs/34` §34.6a.
 
 ### 7.3 Local structure metadata is still plaintext — **MEDIUM, COMPLETE**
 
@@ -474,7 +481,7 @@ up to ~24 hours. Fix: Redis generation marker (`server/src/pir/dirty.ts`,
 `pir:snapshot:gen`/`pir:snapshot:built`) on all write paths
 (register/login/profile/verify/onboarding/lock/device/delete account) + tick
 3 minute rebuild that only runs when generation goes up, shares job lock with
-daily rebuild. Test: `pirSnapshotJob.test.ts` (7 tests, including "current change
+daily rebuild. Test: `pirSnapshotJob.test.ts` (9 tests, including "current change
 rebuild not missing" and "Redis dead = skip, not blind rebuild").
 
 ---
@@ -493,18 +500,23 @@ rebuild not missing" and "Redis dead = skip, not blind rebuild").
 | 6 | Cross-implementation test vector | **Partial** — primitive KAT + non-libsodium DR oracle (`tools/dr-oracle`, job CI `dr-oracle`); **residual**: sender-key chain/skipped key/`SessionRecord` internal |
 | 7 | Negotiation capabilities | **Done** (two transports) |
 
-### 8.2 Still open (2026-10-28)
+### 8.2 Still open (re-synced 2026-12-19)
 
 | # | Item | Why / target |
 |---|---|---|
-| 1 | **External crypto review** (`docs/36`) | The only way to close is "no third party audit"; the package has been prepared |
-| 2 | **KT: interop `cmd/kt-client`** | v2 read cutover completed in code (`KT_QUERY_URL` → v2, `docs/38`); all that remains is the upstream interop |
-| 3 | **KT: two auditors side by side + auditors on separate hosts** | Auditors sitting at a desk with logs don't prove much |
-| 4 | **PIR scale**: incremental sharding / epoch | The `chalametpir-v1` line is removed and replaced by sharded `xor-pir-v1` (`docs/42`); Rebuild cost now per shard |
-| 5 | **Measure ASN/NAT false-positives** | Per-ASN heuristics already exist, field figures not yet |
-| 6 | **Bring formal proof of SPQR** (hax/F*/ProVerif) to CI or collateral document | Crate is vendored; what is not yet is the guarantee |
-| 7 | **Native client** (wrapper push/background iOS/Android) | Without this, the reliability of notifications always loses |
-| 8 | **MLS as PQ suite matures** | Already noted in `docs/26` §26.8.2; not a job 2026 |
+| 1 | **External crypto review** (`docs/36`) | Packet prepared; review not yet conducted. No third-party audit report in repo (`docs/audit/` is empty) |
+| 2 | **Formal proof of SPQR** (`hax/F*`, ProVerif) in CI or collateral document | Proofs are vendored at `vendor/signal/spqr/proofs/`, but no workflow in `.github/workflows/` executes them |
+| 3 | **KT: interop `cmd/kt-client`** | v2 read cutover completed in code (`KT_QUERY_URL` → v2, `docs/38`); upstream interop remains |
+| 4 | **KT: second independent auditor side by side** | Auditor already runs on `pir-b-ops`, separate from log host `kt` (`scripts/mesh/hosts.tsv`); still one independent implementation |
+| 5 | **PIR scale**: sharding, latency, setup | Sharded `xor-pir-v1` (`docs/42`); `PIR_ENABLED` defaults off and needs ≥2 servers (`server/src/pir/config.ts`); production-scale latency evidence missing |
+| 6 | **Measure ASN/NAT false-positives** | Per-ASN heuristics already exist, field figures not yet |
+| 7 | **Full-DB local encryption + FTS5** | Current SQLite on OPFS seals sensitive columns (`ENC1:`) and searches in-memory; SQLCipher-style full-DB encryption and FTS5 are not implemented |
+| 8 | **Native mobile client** (push/background iOS/Android) | Web-only PWA; without native clients notification reliability cannot be guaranteed |
+| 9 | **Calls parity** | WebRTC + relay token + coturn done (§5.7); RingRTC, call links, blinded signaling not implemented. SFU multi-party stays non-goal (§8.3) |
+| 10 | **Protocol/schema ecosystem** | Custom binary opcodes + TS monolith vs protobuf/gRPC; no third-party client ecosystem |
+| 11 | **Production-scale evidence** | No new load/benchmark measurements against the current topology; PIR figures in `docs/35` §35.11 are from Celeron N2940 |
+| 12 | **Scheduled/automatic backup** | `NYXB` v1 is manual via recovery phrase; no automatic/SVR/PIN backup service |
+| 13 | **MLS as PQ suite matures** | Already noted in `docs/26` §26.8.2; not a job 2026 |
 
 ### 8.3 Non-goal (do not propose again)
 
@@ -529,13 +541,15 @@ anonymous credentials in the repo; bringing it to life means a new design + secu
 
 ## 10. Limitations of this analysis
 
-- **Updated 2026-10-28 from code**, not from runtime experiments: test figures
-  measured (web: 128 files; server: 86 files / 693 tests — 691 passes, 2 skips; Go:
-  147 tests; Playwright: 14 spec), but no new load tests/benchmarks.
-- **E2E is not running in this update session.** CI is running
-  `e2e`/`e2e-chrome` (including real coturn and WebTransport sidecar), and
-  `web/e2e/call.spec.ts` has been proven to be relay↔relay; this session is just reading
-  spec + code.
+- **Repo-fact sync 2026-12-19 at HEAD `298dcc6d`**, from code/files, not runtime
+  experiments: 177 web test files, 136 server test files, 11 Go test files / 60
+  top-level `Test` funcs, 33 Playwright specs. Executed test totals were not
+  re-measured in this sync, and there are no new load tests/benchmarks. Earlier
+  measured totals (2026-10-28: web 128 files; server 86 files / 693 tests; Go 147
+  tests; Playwright 14 specs) are historical only.
+- **E2E is not run in this sync.** CI runs `e2e`/`e2e-chrome` (including real coturn
+  and WebTransport sidecar), and `web/e2e/call.spec.ts` has been proven to be
+  relay↔relay; this sync only reads spec + code.
 - **The claim "Signal has X"** refers to the existence of a module/code (can now be checked
   in `vendor/signal/*`), does not mean the feature is active on all clients. Version number
   Signal-Desktop in §2 is from read 2026-10-10 and is not verified
@@ -545,5 +559,5 @@ anonymous credentials in the repo; bringing it to life means a new design + secu
   NOTICE, "or-later" vs "only" compatibility). `scripts/check-vendor.sh`
 keep pin + NOTICE, not license.
 - **No new performance benchmarks.** CPU/RAM based recommendations (KT, SPQR,
-  PIR) has not been remeasured against a 4c/8GB VPS; existing PIR numbers come from
-  `bench:pir` on Celeron N2940 (`docs/35` §35.11).
+  PIR) have not been remeasured against the current 5-host mesh topology; existing
+  PIR numbers come from `bench:pir` on Celeron N2940 (`docs/35` §35.11).
