@@ -20,7 +20,7 @@ flowchart LR
     subgraph End device
         A[Argon2id KEK 128MB] --> B[Encrypted private keys<br/>ENCRYPT_DATA format]
         B --> C[PQX3DH handshake]
-        C --> D[Double Ratchet / PQ-DR / Sender-Key]
+        C --> D[SPQR braid v2 / Burner PQ-DR / Sender-Key]
         D --> E[XChaCha20-Poly1305 envelope<br/>b64url nonce24||ct]
         E --> F[Traffic-cover padding 8KB]
     end
@@ -46,22 +46,22 @@ flowchart LR
 
 ## 3.4 Hardware binding
 
-Every device row stores `fingerprint` (browser signals, SHA-256) and `installationId` (IndexedDB-anchored). On login:
+Every device row stores `fingerprint` (SHA-256 of browser signals, stored as `HMAC(pepper, value)`) and `installationTag` (`HMAC(pepper, "install:" + installationId)`; the raw installation id stays in the client's IndexedDB key vault). On login:
 
-- Key-carrying login (device has local keys) → device is matched by `deviceId`/public key and updated.
-- Key-less login (fresh browser) → matched by `deviceId`; if fingerprint mismatches, the **installationId anchor** is the fallback tolerance; if both mismatch, the login is forced into the recovery flow.
+- Key-carrying login (device has local keys) → the device is matched by explicit `deviceId` or `pqPublicKey`. If the binding does not match (`isDeviceBindingProven` checks the installation anchor first, then the fingerprint), the login answers `403 IDENTITY_RECOVERY_REQUIRED`; if no device matches and the account already has devices, it also answers `IDENTITY_RECOVERY_REQUIRED` (a password alone cannot add or replace keys).
+- Key-less login (fresh browser) → requires an explicit `deviceId`; the same anchor/fingerprint check applies, otherwise the login is forced into the recovery flow.
 
 ## 3.5 Rate limiting & anti-abuse
 
-- Global/auth/upload/OTP limiters via `express-rate-limit` + RedisStore. IP keying uses `cfAwareClientIp()` (`server/src/utils/clientIp.ts`): **`CF-Connecting-IP` comes first**, `req.ip` is just a fallback — Cloudflare edge always overrides it, and the API can only be reached via tunnel (Express bind loopback), so that header can't be filled in by clients. Full rationale, verification, and topology requirements: `docs/10` §10.10 Step 6 — do not swap the sequence without reading that section (the `X-Forwarded-For` in front can be faked).
-- Socket-level events use an **atomic Lua INCR+EXPIRE** (`redisBridge.RATE_LIMIT_LUA`) — never a separate INCR then EXPIRE (race = permanent limit).
+- Global, auth, upload, burner, presence, search, PIR-query, KT-proof, and admin-cleanup limiters via `express-rate-limit` + `RedisStore` (`server/src/middleware/rateLimiter.ts`). The client key comes from `clientRateLimitTag()` (`server/src/utils/clientIp.ts`): OHTTP relay tag / OHTTP subject first, then `HMAC(pepper, IP)`. `cfAwareClientIp()` uses **`CF-Connecting-IP` only from a trusted proxy hop** (`isTrustedProxyHop`, default loopback, configurable via `NYX_TRUSTED_PROXIES`); `req.ip` is the fallback. Full rationale, verification, and topology requirements: `docs/10` §10.10 Step 6 — do not swap the sequence without reading that section (the `X-Forwarded-For` in front can be faked).
+- Socket-level events use an **atomic Lua INCR+EXPIRE** (`RATE_LIMIT_LUA` in `server/src/utils/redisResilience.ts`) — never a separate INCR then EXPIRE (race = permanent limit).
 - Sandbox for unverified users: 3 new chats/day (same atomic pattern).
-- PoW: client-side BLAKE2b/Argon2id puzzle (`/api/auth/pow/*`), Turnstile for registration (with 5s timeout on verify).
+- PoW: client-side Argon2id puzzle (`/api/auth/pow/*`; `minePoW` in `crypto.worker.ts`, verified server-side with the same argon2id parameters), Turnstile for registration (with 5s timeout on verify).
 
 ## 3.6 Panic & wipe
 
-- **Panic password:** a second Argon2id hash stored locally; entering it on the login screen triggers `executeLocalWipe()` — which first calls `POST /api/auth/logout-all` (HttpOnly cookies cannot be cleared client-side), then wipes IndexedDB, OPFS, blob cache, cookies, and service workers.
-- **Emergency eject / account deletion:** same wipe path; server-side revocation happens before local wipe.
+- **Panic password:** a second Argon2id hash (`NYX_PANIC_VERIFY_V1`) stored in the IndexedDB key vault; entering it on the login screen triggers `executeLocalWipe()` — which first calls `POST /api/auth/logout-all` (HttpOnly cookies cannot be cleared client-side), then wipes local/session storage, IndexedDB, the key vault, OPFS, blob cache, SPQR/KT state, and service workers.
+- **Emergency eject / account deletion:** same wipe path; server-side revocation happens before local wipe (`DELETE /api/users/me` for account deletion).
 
 ## 3.7 Deliberate trade-offs (do not "fix" without a decision)
 
@@ -69,7 +69,7 @@ Every device row stores `fingerprint` (browser signals, SHA-256) and `installati
 |---|---|
 | Biometric unlock stores the recovery phrase in localStorage under a WebAuthn-PRF-derived key | Convenience vs blast radius — accepted by maintainer |
 | `'wasm-unsafe-eval'` remains in `script-src`; `'unsafe-inline'` remains only in `style-src` | Required for libsodium WASM and the inline loader `<style>` block. `'unsafe-inline'` was **removed from `script-src`** on 2026-11-01 (audit F-10 residual): the built `index.html` has zero inline `<script>` and the PWA registers through the external `registerSW.js`. `'unsafe-eval'` stays removed. |
-| Read routes require **participant proof**, not just a UUID | `GET /api/messages/:conversationId` and `GET /api/conversations/:id/metadata` require a conversation-token proof; `/conversations/sync?ids=` accepts only conversations where the server holds evidence: group → membership row only (revocation-safe); 1:1 → membership row, SessionKey, or `ReceiptBatch.readerTag`. Proof is membership, not "this message was addressed to you" (§3.7.1 D2) |
+| Read routes require **conversation-token proof**, not just a UUID | `GET /api/messages/:conversationId`, `GET /api/conversations/:id/metadata`, receipts, view-once and presence routes require a conversation-token proof (`server/src/utils/conversationAuth.ts`). There is no `/api/conversations/sync?ids=` route; the server never resolves the account on those routes. Proof is token possession, not "this message was addressed to you" (§3.7.1 D2) |
 | Mailbox `tag` is visible to the server | Needed so a fulfiller can find its own envelope; server can match a presented token to an item, but not to an account (§3.7.1 D3) |
 | Sidecar caches JWT/device checks at session start | Per-message device validation happens in Node (redisBridge) instead |
 
@@ -79,47 +79,46 @@ These are the two places where "the server cannot see the social graph" is
 deliberately weaker than the headline claim. They are **accepted trade-offs,
 not bugs** — treat any change here as a protocol decision, not a refactor.
 
-**D2 — reading a conversation requires participant proof, not only its UUID.**
-`GET /api/messages/:conversationId` and `GET /api/conversations/:id/metadata`
-require a conversation-token proof (`docs/44` H), so a UUID alone is not a
-capability. `/api/conversations/sync?ids=` still fails closed (404) unless the
-server holds **participant evidence** for that user and conversation. For
-**groups** the only accepted evidence is a `UserHiddenConversation` membership
-row (sealed user id): kick/leave deletes that row, while old `SessionKey` rows
-survive, so accepting those would re-open access to a group the user was
-removed from. For **1:1** (no roster) the gate accepts, in cost order, a
-membership row, a `SessionKey` for one of the user's devices, or a
-`ReceiptBatch` whose `readerTag` matches. `/sync` uses a fixed-query batch filter
-(`filterReadableConversations`) that applies the same group/direct split, so a
-list of ids cannot become an N+1 oracle.
+**D2 — reading a conversation requires the conversation token, not only its UUID.**
+`GET /api/messages/:conversationId`, `GET /api/conversations/:id/metadata`,
+receipts, view-once and presence routes require a conversation-token proof
+(`server/src/utils/conversationAuth.ts`, `docs/44` §44.16): headers
+`x-nyx-conversation-token`, `x-nyx-token-epoch`, `x-nyx-token-time` and
+`x-nyx-token-proof`, where the proof is
+`HMAC-SHA256(token, METHOD\npath\nsha256(body)\ntime)` inside a 60 s window.
+The server looks up `UserHiddenConversation.tokenHash = sha256(token)`, checks
+that the path's conversation id matches the row, checks `tokenEpoch` and
+`expiresAt`, and never resolves `userId` on those routes. `GET
+/api/conversations/sync?ids=` is gone (`docs/44` §44.16.4): conversation lists are
+client state, discovery is `POST /api/groups/sync` (anonymous, token in body),
+and metadata is read with the conversation token.
 
 What this does **not** claim:
 
-- it is proof of **membership**, not proof that a specific message was addressed
-  to that user (per-recipient targeting is still client-declared);
-- a conversation created without `initialSession` and without a delivery token
-  has no evidence until the first receipt, so its creator cannot read it back
-  yet. Clients now send a self delivery token on create (and both tokens for
-  1:1) to close that gap; existing local data may still hit it;
+- token possession is a bearer capability for one conversation (send/read); it is
+  not proof that a specific message was addressed to that user (per-recipient
+  targeting is still client-declared);
+- an invite-created membership row is a delivery address, not membership proof.
+  `verifiedByTarget` is raised only when the target proves the row with its own
+  account session (`POST /:id/membership-token`) or is the creator; delivery and
+  roster filters count verified rows only (`docs/44` §44.16.9). A
+  token-authenticated request never flips the flag;
 - content remains unreadable without end-device keys, and 8 KB padding hides
   message length. The gate removes the existence/volume oracle, not the need
   for E2EE.
 
-What is explicitly **not** claimed: "only members can fetch a conversation's
-messages". Enforcing that needs a membership proof at fetch time (e.g. a
-delivery/membership token, `docs/16` §16.5, `docs/37` §37.3) — a product
-decision, not a bug fix.
-
 **D3 — a mailbox `tag` links one item to one token, not to a person.**
 `GroupMailboxItem.tag = base64url(HMAC-SHA256(memberToken, "nyx-mailbox-v1"))`
-(`server/src/utils/groupMailbox.ts`). When a client pulls, the server can
-compute that HMAC from the presented token and see which items are addressed to
-it — for that pull. It cannot reverse a tag into a user (raw member tokens are
-never stored; only their SHA-256 sits in `UserHiddenConversation.tokenHash`), and
-it cannot build a requester→fulfiller graph because mailbox rows carry no sender
-column. Residual: one token used repeatedly lets the server group the items that
-single token read; there is no account link, and post/pull run `anonymous: true`
-(no cookie, CSRF, or installation ID). Details: `docs/37` §37.3.2.
+(computed client-side in `web/src/lib/groupMailbox.ts`; the server only stores
+it and checks the 43-char base64url format in `server/src/utils/groupMailbox.ts`).
+When a client pulls, the server can compute that HMAC from the presented token
+and see which items are addressed to it — for that pull. It cannot reverse a tag
+into a user (raw member tokens are never stored; only their SHA-256 sits in
+`UserHiddenConversation.tokenHash`), and it cannot build a
+requester→fulfiller graph because mailbox rows carry no sender column. Residual:
+one token used repeatedly lets the server group the items that single token
+read; there is no account link, and post/pull run `anonymous: true` (no cookie,
+CSRF, or installation ID). Details: `docs/37` §37.3.2.
 
 ## 3.8 Crypto code rules (invariants)
 

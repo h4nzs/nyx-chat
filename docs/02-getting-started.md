@@ -6,8 +6,8 @@
 |---|---|---|
 | Node.js | 24 | `engines` implied by CI/Docker |
 | pnpm | 11.4.0 | Pinned via `packageManager` in root `package.json` |
-| PostgreSQL | 16+ (17 used in prod) | Local dev: plaintext, no SSL (`sslmode` must NOT be forced — see below) |
-| Redis | 6+ | Required even for tests that touch rate limiting |
+| PostgreSQL | 18 (prod and local compose) | Local dev: plaintext, no SSL (`sslmode` must NOT be forced — see below) |
+| Redis | 7+ (compose and CI use `redis:7`) | Required even for tests that touch rate limiting |
 | Rust / Cargo | stable | Only if you need the WebTransport sidecar |
 | Playwright Chromium | — | `pnpm --filter nyx-web exec playwright install chromium` |
 
@@ -42,7 +42,7 @@ pnpm --filter nyx-server dev        # http://localhost:4000
 # Terminal 2 — Web app
 pnpm --filter nyx-web dev           # http://localhost:5173
 
-# Terminal 3 — WebTransport sidecar (optional, required for realtime)
+# Terminal 3 — WebTransport sidecar (optional; without it the client uses the WSS fallback)
 cd server/transport-sidecar && cargo build --release
 JWT_SECRET=<same as server> REDIS_URL=redis://127.0.0.1:6379 TRANSPORT_PORT=33333 \
   ./target/release/transport-sidecar
@@ -56,6 +56,8 @@ JWT_SECRET=<same as server> REDIS_URL=redis://127.0.0.1:6379 TRANSPORT_PORT=3333
 ```bash
 pnpm -r run build                      # build everything (shared → web → server → marketing)
 pnpm -r --if-present run test          # unit tests (server: node:test via tsx; web: vitest)
+pnpm run lint                          # oxlint (0 errors, 0 warnings)
+pnpm run format:check                  # oxfmt check
 npx tsc --noEmit                       # typecheck (run per package)
 pnpm --filter nyx-web exec playwright test --project=chromium   # E2E (needs stack running)
 ```
@@ -80,6 +82,8 @@ See [10-deployment-ops.md](10-deployment-ops.md) for the full table. The minimum
 
 ```env
 # server/.env
+PORT=4000
+CORS_ORIGIN=http://localhost:5173
 DATABASE_URL=postgresql://user:pass@localhost:5432/nyx_app
 REDIS_URL=redis://127.0.0.1:6379
 JWT_SECRET=<random ≥32 chars>

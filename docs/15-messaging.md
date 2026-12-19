@@ -8,71 +8,70 @@ How a single message travels from the sender's keystroke to the recipient's scre
 sequenceDiagram
     participant I as MessageInput
     participant MS as message store
-    participant P as messagePipeline
+    participant C as encryptMessage (utils/crypto)
     participant W as crypto.worker
-    participant T as transport.worker
-    participant SC as Rust sidecar
-    participant RB as Redis bridge (Node)
-    participant DB as PostgreSQL
+    participant API as Node API
     participant R as Recipient client
 
     I->>MS: sendMessage(conversationId, {content})
-    MS->>W: dr_ratchet_encrypt (Double Ratchet)
-    W-->>MS: { header, ciphertext }
-    MS->>T: sendStream(CHAT_MESSAGE, payload)
-    T->>SC: [op=0x01][len][payload] (uni-stream)
-    SC->>RB: publish nyx:upstream:0x01
-    RB->>DB: create Message (blind: content=ciphertext, senderId=null for 1:1)
-    RB-->>MS: ACK (op 0x06)
-    RB->>SC: publish nyx:downstream (to each targetRecipient)
-    SC->>R: [op=0x01][len][payload]
+    MS->>C: encryptMessage(text, conversationId, isGroup, messageId)
+    C->>W: spqr_ratchet_encrypt (1:1) / group_ratchet_encrypt (group)
+    W-->>C: { header/frames, ciphertext, mk }
+    MS->>API: POST /api/messages (conversation token, idempotencyKey)
+    API->>API: create Message (blind: Bytes ciphertext, seq, expiresAt)
+    API-->>MS: 201 { message row }
+    API->>R: downstream CHAT_MESSAGE via Redis → sidecar
     R->>R: messagePipeline.decryptMessageObject -> render
 ```
 
-- **Encryption** happens in `web/src/workers/crypto.worker.ts` (`dr_ratchet_encrypt` / `group_ratchet_encrypt`); the main thread reaches it via `crypto-worker-proxy.ts`.
-- **Decryption** is centralized in `web/src/lib/messagePipeline.ts` (`decryptMessageObject`) — the single source of truth for text + file keys, ratchet handling, and `waiting_for_key` states. Never duplicate this logic in a component.
-- **Optimistic UI:** `addOptimisticMessage` writes a temp message (`temp_<ts>`), then `replaceOptimisticMessage` swaps it for the server-confirmed one on ACK.
+- **Encryption** lives in `web/src/utils/crypto.ts` (`encryptMessage` → `doEncryptMessage`). 1:1 uses the SPQR braid v2 (`spqr_ratchet_encrypt` in `web/src/workers/crypto.worker.ts`, wrapped by `web/src/lib/spqrSession.ts` / `spqrWire.ts`); groups use the Sender-Key ratchet v2 (`group_ratchet_encrypt`). The main thread reaches the worker via `crypto-worker-proxy.ts`.
+- **Transport of the send** is the REST route `POST /api/messages` (`conversationFetch` with the conversation token, `idempotencyKey = <conversationId>:<tempId>`). Recipients get the ciphertext downstream over the relay (WebTransport or WSS). Offline devices queue the encrypted payload in the local SQLite `offlineQueue` table (§15.7).
+- **Decryption** is centralized in `web/src/lib/messagePipeline.ts` (`decryptMessageObject`) — the single source of truth for text + file keys, braid/ratchet handling, and `waiting_for_key` states. Never duplicate this logic in a component.
+- **Optimistic UI:** `addOptimisticMessage` writes a temp message (`temp_<ts>`, status `SENDING`), then the server row replaces it (`SENT`; `FAILED` on error). A separate client-side field `receipt` (`DELIVERED` | `READ`) tracks acknowledgement (§15.3).
 
 ## 15.2 Sending vs receiving (1:1 and group)
 
 | Path | Encryption | Key source |
 |---|---|---|
-| 1:1 | Double Ratchet (PQX3DH-seeded) | `SPQR`/`PQ_DR` session state (`ratchetSessions` in IDB, encrypted at rest) |
-| Group | Sender-Key ratchet | per-(conversation, sender) sender/receiver state in `keychainDb` (`ENC1:` at rest) |
+| 1:1 | SPQR braid ratchet v2 (PQX3DH / X-Wing seeded) | braid state `nyx_spqr_state_v1:<conversationId>` sealed `ENC1:` + session state (`ratchetSessions`, sealed at rest) |
+| Group | Sender-Key ratchet v2 | per-(conversation, sender) sender/receiver state in `keychainDb` (`ENC1:` at rest) |
 
-- The fan-out for groups is **client-side**: the sender distributes its sender key to every member via `messages:distribute_keys` (persisted as a SYSTEM control message for offline delivery).
-- Own messages are decrypted back using the stored message key (`mk`), falling back to the DR path; on final failure the message is marked `waiting_for_key` — never an error bubble.
+- **No DR v1 fallback:** `decryptMessage` rejects any non-v2 header (`ratchet header is not v2 (old format)`) and any session without `spqrAuthKey`/`spqrDirection` (`spqr: this session has no braid root`). The `dr_ratchet_encrypt`/`dr_ratchet_decrypt` worker ops still exist in the catalog but have no caller on the message path.
+- The fan-out for groups is **client-side**: the sender distributes its sender key to every member device. `ensureGroupSession` creates the sender state; envelopes are sealed per target device and posted to the group mailbox (`web/src/lib/groupMailbox.ts` → `POST /api/groups/:id/mailbox`, `KEY_ENVELOPE` tagged `HMAC(memberToken, "nyx-mailbox-v1")`); `emitGroupKeyDistribution` → `group:fulfilled_key` stays as the pairwise fallback when the mailbox did not deliver. Requests use `group:request_key` and the mailbox `KEY_REQUEST` item.
+- Own messages are decrypted back using the stored message key `mk` (`storeMessageKeySecurely`, sealed with the master seed); if that fails the normal SPQR path runs. On final failure the message is marked `waiting_for_key` — never an error bubble. After more than 3 decrypt failures the client auto-sends `PROTOCOL_RESET` and the peer rotates keys.
 
 ## 15.3 Message statuses & read receipts
 
-- Statuses: `SENT` → `DELIVERED` → `READ`, as seen by the sender's client. Since [docs/44 A] the server stores **one encrypted receipt batch** per acknowledgement (`ReceiptBatch`) instead of one `MessageStatus` row per message and reader, and there is no `message:status_updated` event.
-- **Aggregate only, never per member** ([docs/44 §44.13 item 3]): a batch carries `{status, readAt, ids}` and **no reader identity**. One grey double check means "at least one recipient got it", one blue double check "at least one read it" (the Signal model). A per-member list is impossible by design: every group member can open the shared group key, so a member map would show each member who else read what.
-- **Arrived ≠ read.** Messages that merely arrive live (`doAddIncomingMessage`) or are backfilled on connect (`loadMessagesForConversation`) are receipted `DELIVERED` via `sendDeliveryReceipts` (`web/src/lib/deliveryReceipts.ts`), which seals the batch with the group key or a 1:1 session key, pads it to 8 KB, and posts one batch per `(sender, session)` to `POST /api/messages/:conversationId/receipts`. `READ` comes only from `ChatWindow`/`MessageItem` when the bubble is actually visible. An offline sender catches up with `GET /api/messages/:conversationId/receipts`.
-- **Receipt state persists locally only.** `Message.receipt` (`DELIVERED` | `READ`, monotonic) is a client-side projection stored in the Shadow Vault as a sealed (`ENC1:`) structural column; the server never returns it. On a message I sent it means "at least one recipient"; on a message I received, `READ` means **I** acknowledged it, and a batch opened from another member never sets it — otherwise a member would inherit another member's read state from a batch it can open with the group key. A write that does not carry `receipt` (server copy, partial tombstone) keeps the stored value; a malformed value is dropped without failing the row.
-- **READ no longer shortens retention.** Since [docs/44 A] the server has no read signal, so it cannot arm the old 24-hour READ grace (`READ_DELETE_GRACE_MS` is gone). Messages keep the normal 14-day store-and-forward TTL, which is also the heal window (§15.7.1): ciphertext that failed to decrypt client-side can be re-fetched once keys are repaired. Client-side, READ receipts are only sent for messages that **successfully decrypted** (`isLiveReadSafe` / `isUndecryptable` guards).
-- `ChatWindow` batches one READ receipt for the visible unread rows, and `MessageItem` queues one when its bubble becomes visible (IntersectionObserver); `queueReadReceipt` posts everything collected within 500 ms as one batch, because one request per bubble spent the shared REST budget and the next message send got a 429. Both paths only fire for a row that is actually on screen.
-- **Payloads are deleted after delivery (docs/44 §44.22).** The row and its `seq` stay; the ciphertext does not. A member declares "I persisted up to N" with the token-authenticated `POST /api/messages/:conversationId/ack` (`web/src/lib/payloadAck.ts`): one request per 2 s burst, monotonic, and never sent before the history sync reached the end of the server window with every message in it decrypted (a failed decryption holds every later ack back, so the §15.7.1 heal window survives). Memberships whose token expired do not count as readers. When every membership row has an ack, the server erases `content` at or below the floor (`server/src/utils/payloadAck.ts` — one Lua compare-and-set for the ack, then `UPDATE` batches of 500 guarded by `pg_try_advisory_xact_lock`). History filters erased rows in SQL, so pagination and `hasMore` stay correct. A Redis loss or a member who never acks leaves payloads to the 14-day sweeper: the failure mode is retention, never premature loss. `nyx_payload_deleted_total{reason}` and `nyx_payload_oldest_ciphertext_seconds` make a stuck floor visible.
-- Receipt writes have their own rate-limit bucket (`REST_RECEIPT_RATE_LIMIT`), so acknowledging never consumes the message-send budget. `READ` bubbles are collected for 500 ms (`queueReadReceipt`) so a scroll posts one batch, not one request per bubble. A cold `GET .../receipts` returns the **newest** page; cursor pages then run forward by the monotonic `ReceiptBatch.seq` (not the 15-minute `createdAt` bucket, which could skip a batch).
+- Two different fields: the **send** state `status` (`SENDING` → `SENT` / `FAILED`, local only) and the **aggregate** receipt `receipt` (`DELIVERED` → `READ`, client-side only). Since docs/44 the server stores **one encrypted receipt batch** per acknowledgement (`ReceiptBatch`) instead of one `MessageStatus` row per message and reader, and there is no `message:status_updated` event.
+- **Aggregate only, never per member** (docs/44 §44.13 item 3): a batch carries `{status, readAt, ids}` and **no reader identity**. One grey double check means "at least one recipient got it", one blue double check "at least one read it" (the Signal model). A per-member list is impossible by design: every group member can open the shared group key, so a member map would show each member who else read what.
+- **Arrived ≠ read.** Messages that merely arrive live (`doAddIncomingMessage`) or are backfilled on connect (`loadMessagesForConversation`) are receipted `DELIVERED` via `sendDeliveryReceipts` (`web/src/lib/deliveryReceipts.ts`). It seals the batch with the group key or a 1:1 session key (`workerXChaChaSeal`), pads it to 8 KB (`RECEIPT_PAD_BYTES`), chunks ids by 100 (`RECEIPT_CHUNK_SIZE`), groups by `(targetRecipient, sessionId)` and posts one batch per group to `POST /api/messages/:conversationId/receipts` (`{ ciphertext, targetRecipient }`) with the conversation token. `READ` comes only from `ChatWindow`/`MessageItem` when the bubble is actually visible. A sender catches up with `GET /api/messages/:conversationId/receipts` (`syncReceipts`), and live batches arrive as the `receipt:batch` event.
+- **Receipt state persists locally only.** `Message.receipt` is a client-side projection stored in the Shadow Vault as a sealed structural column (`sealLocalText`); the server never returns it. On a message I sent it means "at least one recipient"; on a message I received, `READ` means **I** acknowledged it (`markMessagesReadByMe` only for batches I sealed myself), and a batch opened from another member never sets it. A write that does not carry `receipt` keeps the stored value; a malformed value is dropped without failing the row.
+- **READ no longer shortens retention.** The server has no read signal, so the old 24-hour READ grace (`READ_DELETE_GRACE_MS`) is gone. Messages keep the normal 14-day store-and-forward TTL, which is also the heal window (§15.7.1): ciphertext that failed to decrypt client-side can be re-fetched once keys are repaired. Client-side, receipts are only sent for messages that **successfully decrypted** (`isUndecryptable` filter in the store; `isLiveReadSafe` for live rows).
+- `ChatWindow` batches one READ receipt for the visible unread rows, and `MessageItem` queues one when its bubble becomes visible (IntersectionObserver); `queueReadReceipt` posts everything collected within 500 ms (`READ_QUEUE_DELAY_MS`) as one batch per session. Conversations flagged `isEphemeralReceipts` jitter their receipt sends (`scheduleEphemeralReceipt`). Both paths only fire for a row that is actually on screen.
+- **Payloads are deleted after delivery (docs/44 §44.22).** The row and its `seq` stay; the ciphertext does not. A member declares "I persisted up to N" with the token-authenticated `POST /api/messages/:conversationId/ack` (`{ ackedSeq }`, sent by `web/src/lib/payloadAck.ts`, one request per 2 s burst). The ack is recorded only after the history sync reached the end of the server window with every message in it decrypted (`markPayloadHistoryComplete`; a failed decryption calls `markPayloadHistoryIncomplete` and holds every later ack back, so the heal window survives). Memberships whose row is past the grace window do not count as readers (`listReaderTags`). When every reader tag has an ack, the server erases `content` at or below the lowest ack (`server/src/utils/payloadAck.ts` — Lua compare-and-set for the max ack per `conv:<id>:ack` hash, then `UPDATE` batches of 500 guarded by `pg_try_advisory_xact_lock`). History filters erased rows in SQL, so pagination and `hasMore` stay correct. A Redis loss or a member who never acks leaves payloads to the 14-day sweeper: the failure mode is retention, never premature loss. `nyx_payload_deleted_total{reason}` and `nyx_payload_oldest_ciphertext_seconds` make a stuck floor visible.
+- Receipt and ack writes have their own rate-limit bucket (`REST_RECEIPT_RATE_LIMIT`, scopes `receipt`/`ack`), so acknowledging never consumes the message-send budget. `GET .../receipts` returns pages ordered by the monotonic `ReceiptBatch.seq` (cursor `?after=<seq>`, `nextCursor.after`, `MAX_RECEIPTS_PAGE` per page); a cold sync starts from the oldest live page and advances forward. Only batches with `expiresAt > now` are listed (14 days from `createdAt`). The server stores the batch with the caller's `readerTag`; only the target recipient is notified live.
 
 ## 15.4 Reactions, edits, unsend
 
-All three are **E2EE tombstone control messages** carried through the normal message envelope and evaluated by `evaluateControlMessage` in `messagePipeline.ts`:
+All three are **E2EE control payloads** carried inside the normal encrypted message content and interpreted by the client (not by the server):
 
-| Feature | Payload type | Notes |
+| Feature | Payload | Notes |
 |---|---|---|
-| Reaction | `reaction` / `reaction_remove` | `sendReaction`; rendered by `ReactionsDisplay` |
-| Edit | `edit` | limited to 5-minute window, own messages, non-file, non-system |
-| Unsend | `UNSEND` | `message:unsend` → server verifies sender or `deleteSecret` → `message:deleted_remotely` to recipients (handled in `socketListeners.ts`, which marks the row `isDeletedLocal` like a local delete) |
+| Reaction | `{ type:'reaction', targetMessageId, emoji }` / `{ type:'reaction_remove', … }` | `sendReaction` sends a normal encrypted message; `parseReaction` + `processMessagesAndReactions` in `messageParsing.ts`; rendered by `ReactionsDisplay` |
+| Edit | `{ type:'edit', targetMessageId, text }` | `sendEdit` in `store/messageInput.ts`; `parseEdit`; the UI only offers Edit within **5 minutes** (`Date.now() - sentAt < 5*60*1000`), own messages, not optimistic, not a file, not `SYSTEM`, and not starting with `{`/`[` |
+| Unsend | `{ type:'UNSEND', targetMessageId }` (silent) + server event `message:unsend` | server verifies sender or `deleteSecret`, deletes the row (and an owned R2 object if `r2Key` is given), then notifies recipients with `message:deleted_remotely` (handled in `socketListeners.ts`, marks the row `isDeletedLocal` like a local delete) |
+
+System protocol payloads (`STORY_KEY`, `SYSTEM_KEY_REQUEST`, `PROTOCOL_RESET`, `GROUP_KEY_DISTRIBUTION`/`GROUP_KEY`, …) are evaluated by `evaluateControlMessage` in `messagePipeline.ts`. Reactions, edits and unsend are applied in `store/message.ts` after decryption.
 
 ## 15.5 View-once, silent, expiry
 
-- **View-once:** `isViewOnce` flag on the message row; everything else is Redis. On send the server records the verified intended recipients (participant proof, minus the sender) as `conversationScopedTag(conversationId, userId)` in `viewonce:{messageId}:recipients`. On open the client sends the token-authenticated `POST /api/messages/:conversationId/view-once-opened`; the server records the opener the same way in `viewonce:{messageId}:opened` and notifies the sender with `message:viewed` (the sender's client hides its own copy). **1:1:** the message row is deleted on open, since there is only one intended reader. **Group:** the row is kept for members who have not opened it yet and is deleted when `SCARD(opened) >= SCARD(recipients)`, i.e. on the last open. `GET /api/messages/:conversationId` masks `content` as `null` + `isViewed: true` only for the calling user, via one `SISMEMBER` per view-once id. Both keys expire at message `expiresAt` + 1 h (never more than 14 days + 1 h). Degradation, not loss: a Redis failure never deletes the message, and a Redis restart loses `opened`, so a recipient can reopen a message already consumed. Postgres holds no per-message reader rows at all (docs/44 §44.7).
-- **Silent:** content wrapped as `{ type:'silent', text }` — no notification on the recipient side.
-- **Expiry/auto-delete:** `expiresAt` on the message; `messageSweeper` (cron, every minute) deletes expired messages and notifies recipients via `message:deleted_batch`. The client only marks an id `isDeletedLocal` when **that message is a timer** (`autoDelete` true) — the event also fires for ordinary messages whose server copy was dropped by the retention TTL / READ grace, and blanking those erased history from the UI (BUGFIX 2026-10-30).
-- **`expiresAt` is not the auto-delete flag.** In 1:1 it is *always* set (14-day store-and-forward TTL, shortened to 24 h after READ), so the sender's actual choice travels inside the ciphertext as `autoDelete: true` (alongside the precise `sentAt`). `captureAutoDelete()` removes it on decrypt (a leftover field breaks the plaintext-collapse and renders raw JSON), and the flag is persisted sealed in the Shadow Vault. `MessageBubble` renders the countdown only when `autoDelete` is set.
-- **The vault obeys the same rule (BUGFIX 2026-10-30).** `ShadowVault.upsertMessages` stores `expiresAt` only for `autoDelete` rows, and `isExpiredMessageRow` (`shadowVaultDb.ts`) treats a row as expired **only** when `autoDelete` is true and its deadline passed. Before this, the reader filtered *and* `bulkDelete`d on the server deadline: `getMessagesByConversation` dropped every 1:1 message >24 h after it was read (and the background purge erased the row), so ordinary conversations lost their history one day after being read. Rows written by older builds that carry a server deadline without `autoDelete` are left untouched — the read filter ignores them, so no migration is needed. `getMessagesForExport` (link-history archive) uses the same predicate.
+- **View-once:** `isViewOnce` flag on the message row; recipient/open state lives in Redis, not in Postgres rows. On send the server records the verified intended recipients (participant proof, minus the sender) as `conversationScopedTag(conversationId, userId)` in `viewonce:{messageId}:recipients` (`utils/viewOnceState.ts`). On open the client (Lightbox) sends the token-authenticated `POST /api/messages/:conversationId/view-once-opened` with `{ messageId, targetRecipient? }`; the server records the opener the same way in `viewonce:{messageId}:opened`, and notifies `targetRecipient` with `message:viewed` (the sender's client hides its own copy). **1:1:** the message row is deleted on open, since there is only one intended reader. **Group:** the row is kept for members who have not opened it yet and is deleted when `SCARD(opened) >= SCARD(recipients)`, i.e. on the last open. `GET /api/messages/:conversationId` masks `content` as `null` + `isViewed: true` only for the calling user, via one `SISMEMBER` per view-once id; if the Redis read fails it fails closed and hides every view-once row. Both keys expire at message `expiresAt` + 1 h (capped at 14 days + 1 h). Degradation, not loss: a Redis failure never deletes the message, and a Redis restart loses `opened`, so a recipient can reopen a message already consumed. Postgres holds no per-message reader rows at all (docs/44 §44.7).
+- **Silent:** content wrapped as `{ type:'silent', text }` (`forceSilent` in `MessageInput`) — no notification on the recipient side. `parseSilent` detects it; in a group a silent message does not advance the sender ratchet (`saveGroupSenderState(savedSenderState)` restores the sender state after the send).
+- **Expiry/auto-delete:** the server sets `expiresAt = messageTimeBucket() + (expiresIn ?? 14 days)` (`MAX_MESSAGE_TTL_SECONDS` cap); `messageSweeper` (cron, every minute) deletes rows where `expiresAt <= now` or older than 14 days and notifies recipients via `message:deleted_batch`. The client only marks an id `isDeletedLocal` when **that message is a timer** (`autoDelete === true`) — the event also fires for ordinary messages whose server copy was dropped by the retention TTL, and blanking those erased history from the UI.
+- **`expiresAt` is not the auto-delete flag.** The server retention deadline is **always** set; the sender's actual choice travels inside the ciphertext as `autoDelete: true` (alongside the precise `sentAt`). `captureAutoDelete()` removes it on decrypt (a leftover field breaks the plaintext-collapse and renders raw JSON), and the flag is persisted sealed in the Shadow Vault (`sealLocalFlag`). `MessageBubble` renders the countdown only when `autoDelete` is set.
+- **The vault obeys the same rule.** `ShadowVault.upsertMessages` stores `expiresAt` only for `autoDelete` rows (`expiresAtRaw = null` otherwise), and `isExpiredMessageRow` (`shadowVaultDb.ts`) treats a row as expired **only** when `autoDelete` is true and its deadline passed. The background purge and page filter use that predicate, so ordinary conversations never lose history on the server retention clock. `getMessagesForExport` (link-history archive) uses the same predicate and drops view-once rows.
 
-#### 15.5.1 Which paths may read `expiresAt` as "this is expired" (audit 2026-10-30)
+#### 15.5.1 Which paths may read `expiresAt` as "this is expired"
 
 Only a message's own timer counts. Everything else that carries a deadline
 (`expiresAt` = server retention, story lifetime, presigned URL TTL) is a
@@ -88,67 +87,79 @@ Only a message's own timer counts. Everything else that carries a deadline
 | `GET /api/stories/user/:id` | stories have their **own** 24 h lifetime (the feature itself), server-filtered; not `Message.expiresAt` |
 | `messageSweeper` (server) | deletes the **server** copy (`expiresAt` or >14 d) — retention, not a signal to delete the recipient's local history |
 
-Groups follow the same rule as 1:1 here: their server TTL is 14 days (no READ
-grace), so before this rule any group message older than two weeks was blanked
-locally as well.
+Groups follow the same rule as 1:1 here: their server TTL is 14 days, so a local message must never be blanked just because its server copy expired.
 
 ## 15.6 Voice messages
 
-- Recorded in `MessageInput` with `MediaRecorder` (Opus in WebM).
-- **Anonymization (DSP):** optional lowpass filter + 40 Hz sine ring modulation applied in an `AudioContext` before the stream is captured (`handleStartRecording`).
-- Encrypted like any file (secretstream) and delivered with a `duration` field; rendered by `VoiceMessagePlayer`.
+- Recorded in `MessageInput` with `MediaRecorder` (`audio/webm;codecs=opus`, 64 kbps).
+- **Anonymization (DSP):** optional lowpass filter (800 Hz) + 40 Hz sine ring modulation applied in an `AudioContext` before the stream is captured (`handleStartRecording`).
+- Sent as a normal encrypted file attachment (secretstream) with a `duration` field (`handleStopRecording` → upload); rendered by `VoiceMessagePlayer`.
 
 ## 15.7 Offline & reconnect
 
-- **Offline queue** (`offlineQueueDb.ts`): messages composed while disconnected are persisted and re-sent on reconnect (`processOfflineQueue`).
-- **Pending mail:** the server keeps messages for 14 days (`GET /api/messages/:conversationId?limit=250`). On (re)connect, `socketListeners.doSyncMessages` fetches each conversation's pending messages; `loadMessagesForConversation` sorts chronologically and processes control messages (group keys, metadata) first so keys arrive before encrypted content.
-- Messages are deduplicated by id against the Shadow Vault.
+- **Offline queue** (`web/src/lib/offlineQueueDb.ts`, SQLite `offlineQueue` table via `appStorage`): an encrypted message composed while disconnected is persisted (`addToQueue`) and re-sent on reconnect (`processOfflineQueue`); reactions are not queued.
+- **Pending mail:** the server keeps messages for 14 days (`GET /api/messages/:conversationId?limit=250`). On (re)connect, `socketListeners.doSyncMessages` fetches each conversation's pending messages; `loadMessagesForConversation` sorts chronologically and processes control messages (group keys, metadata) first so keys arrive before encrypted content. Failed decryptions schedule a group key request (`emitGroupKeyRequest`) and hold payload acks.
+- Messages are deduplicated by id against the Shadow Vault; the vault stores the merged window.
 
-### 15.7.1 DR session resilience — the 1:1 era invariants (2026-10, libsignal-derived)
+### 15.7.1 SPQR braid session resilience (1:1)
 
-The 1:1 Double Ratchet state follows the same discipline as the group pipeline
-(§16.7.1), modelled on libsignal's `SessionRecord` /
-`session_cipher_legacy.rs`. Previously `ratchetSessions` held a **single mutable
-row** — a new X3DH/DH step destroyed the old state, and skipped keys were
-one-shot, so out-of-order or late-arriving messages failed permanently with
-`Ratchet Advanced!`:
+The 1:1 ratchet is the PQ braid **SPQR v2** (docs/04 §4.5). Its state and replay
+rules:
 
-1. **Archived session (fallback era lookup).** Before a state is overwritten,
-   `storeRatchetSession` archives the old one under `` `${conversationId}#archived` ``
-   (one slot — mirrors `ARCHIVED_STATES_MAX_LENGTH`, simplified). When the current
-   state misses (`Ratchet Advanced` / `older than current state` / MAC failure),
-   `doDecryptMessage` retries with the archive **before** declaring failure — the
-   `promote_old_session` pattern. Archive misses never advance the current state.
-2. **Skipped keys persist (MK-persist).** `deleteSkippedKey` is now a no-op; keys
-   accumulate in `skippedKeys` with an LRU cap of 200/conversation in
-   `storeSkippedKey` (mirrors `state.set_message_keys`). Repeated reloads can
-   still decrypt messages whose message keys the ratchet already passed.
-3. **Duplicate = success.** The per-`messageId` MK cache is checked at the top of
-   the DR path; an already-decrypted message decrypts from cache instead of
-   colliding with the advanced ratchet (controlled `DuplicatedMessage` semantics).
-4. **Erase-path audit.** Soft logout only clears the auto-unlock slot — the
-   at-rest keychain (ratchet sessions, skipped keys, MK cache) survives relogin;
-   `clearAllKeys()` runs only in the nuke path. `deleteConversationKeychain`
-   also removes the archive.
-
-Not adopted deliberately: Signal's `MAX_FORWARD_JUMPS=25_000` (too loose for NYX's
-threat model — `MAX_SKIP=1000` stands) and the manual identity-key approval
-prompt (NYX warns automatically, consistent with its opaque/blind-index posture).
+1. **Persistent braid state per conversation.** `web/src/lib/spqrState.ts` stores
+   the serialized state in the KvStore under `nyx_spqr_state_v1:<conversationId>`,
+   sealed `ENC1:` with `{ v: 2, s, t, a }`. Writes are debounced 250 ms
+   (`SPQR_STATE_WRITE_DEBOUNCE_MS`, `saveSpqrState` → `flushSpqrState`), max 64 KiB.
+   The protocol fields (`spqrAuthKey`, `spqrDirection`, `pendingHandshake`,
+   `peerSessionConfirmed`) live in the sealed session state (`ratchetSessions`).
+2. **Archived era states.** `rotateSpqrStateForNewSession` flushes and moves the
+   current state into 3 archive slots (`…:<conversationId>#era_0..2`,
+   `SPQR_STATE_ARCHIVE_SLOTS`) before a new X3DH session starts. On decrypt the
+   current state is tried first; if it fails, `loadArchivedSpqrStates` is tried
+   (an archived replay does **not** advance the current state). A complete miss
+   fails visibly — there is no v1 fallback.
+3. **Duplicate = success via stored `mk`.** Every send/decrypt stores the message
+   key sealed with the master seed (`storeMessageKeySecurely` →
+   `encrypt_session_key`). The pipeline tries `mk` first (including for own
+   messages and `temp_` ids); an already-decrypted message decrypts from cache
+   instead of colliding with the advanced braid.
+4. **X3DH until confirmed.** The initiator attaches the `x3dh` handshake payload
+   to every message until the first incoming reply decrypts under the current
+   session (`pendingHandshake` cleared, `peerSessionConfirmed: true`). The
+   recipient derives the session with `x3dh_v2_recipient` (or `_regenerate` for
+   an OTPK), sets direction `B2A`, rotates the braid state and stores it. A lost
+   first message is recovered from any later one. After more than 3 decrypt
+   failures the client auto-sends `PROTOCOL_RESET` and re-fetches the bundle.
+5. **Erase-path audit.** Soft logout only clears the auto-unlock slot — the
+   at-rest keychain (ratchet sessions, braid states, skipped/archived states, MK
+   cache) survives re-login; `clearAllKeys()` runs only in the nuke path.
+   Deleting a conversation calls `shadowVault.deleteConversation` (which also
+   deletes ratchet/group states) and `deleteSpqrState`.
 
 ## 15.8 Ghost sync & link preview
 
-- **Ghost sync** (`fireGhostSync`): sends a `GHOST_SYNC` system message to a group to reconcile membership/key state after a metadata change.
-- **Link preview:** no fetch while typing (`docs/43 §43.16.2 T1`); `POST /api/previews` (SSRF-safe `secureLinkPreview.ts`) is opt-in, and the image proxy takes the URL in a POST body with `Cache-Control: private, no-store`. Rendered by `LinkPreviewCard` from `message.linkPreview`.
+- **Ghost sync** (`fireGhostSync` in `lib/transportClient.ts`): after a group metadata reconcile (`loadConversations`), sends a silent `{ type:'GHOST_SYNC', ts }` message through the normal send path after a random delay (base 1–2 s + up to 2.5 s jitter) to reconcile membership/key state.
+- **Link preview:** no fetch while typing (docs/43 §43.16.2 T1); `POST /api/previews` (SSRF-safe `utils/secureLinkPreview.ts`, auth required) is opt-in, and the image proxy `POST /api/previews/image` takes the URL in a POST body and answers `Cache-Control: private, no-store`. Rendered by `LinkPreviewCard` from `message.linkPreview`.
+- **Cover traffic** (`sendCoverTraffic`): `{ type:'COVER', ts }` silent messages, rate/size gated by `coverTargetAllowed` (T4).
 
 ## 15.9 Files to know
 
 | File | Role |
 |---|---|
-| `web/src/store/message.ts` | send/receive, optimistic updates, aggregate receipts, offline queue, reactions |
-| `web/src/store/messageInput.ts` | composer state, staged files, reply/edit/expiry/view-once/HD/anon |
+| `web/src/store/message.ts` | send/receive, optimistic updates, aggregate receipts, offline queue, reactions, edits, unsend |
+| `web/src/store/messageInput.ts` | composer state, staged files, reply/edit/expiry/view-once/HD/anon/silent |
 | `web/src/lib/messagePipeline.ts` | central decrypt + control-message evaluation |
-| `web/src/lib/offlineQueueDb.ts` | offline send queue |
-| `web/src/workers/crypto.worker.ts` | ratchet encrypt/decrypt, secretbox |
-| `server/src/network/redisBridge.ts` | `handleChatMessage`, status updates, unsend, view-once |
-| `server/src/routes/messages.ts` | pending fetch, blind send, blind delete |
-| `server/src/jobs/messageSweeper.ts` | expiry sweep |
+| `web/src/lib/messageParsing.ts` | `parseReaction`, `parseEdit`, `parseSilent`, `processMessagesAndReactions` |
+| `web/src/utils/crypto.ts` | `encryptMessage` / `decryptMessage`, SPQR + sender-key orchestration, `mk` storage |
+| `web/src/lib/spqrState.ts`, `spqrSession.ts`, `spqrWire.ts` | braid state, session steps, header framing |
+| `web/src/lib/groupMailbox.ts` | group key/request envelopes in the server mailbox |
+| `web/src/lib/deliveryReceipts.ts` | encrypted receipt batches (`DELIVERED`/`READ`) |
+| `web/src/lib/payloadAck.ts` | payload ack queue (`POST /:id/ack`) |
+| `web/src/lib/offlineQueueDb.ts` | offline send queue (SQLite `offlineQueue`) |
+| `web/src/lib/conversationAuth.ts` | conversation-token headers for message routes |
+| `web/src/workers/crypto.worker.ts` | `spqr_ratchet_*`, `group_ratchet_*`, `xchacha_seal`, `encrypt_session_key` |
+| `server/src/network/redisBridge.ts` | relay / downstream fan-out |
+| `server/src/network/realtimeHandlers.ts` | `message:unsend`, `group:request_key`, `group:fulfilled_key` |
+| `server/src/routes/messages.ts` | send, history, receipts, ack, view-once, delete |
+| `server/src/utils/payloadAck.ts` | ack floor + payload erase |
+| `server/src/jobs/messageSweeper.ts` | expiry sweep + `message:deleted_batch` |

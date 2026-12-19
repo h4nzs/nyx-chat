@@ -2,15 +2,17 @@
 
 ## 10.1 Topology (prod)
 
-Production topology follows **tier 5-host** `docs/43` §43.6.4. Column `Host`
-use the name/address of WG mesh `10.44.0.0/24`; single host deployment (VPS now)
-remains legal, but it's the equivalent of a tier 4-host with all the compromises written in
-§43.6.3 — not "correct production topology".
+Production topology follows **tier 5-host** `docs/43` §43.6.4 plus the `core-b`
+HA host from `docs/44` §44.3 (B2, §10.24) — six hosts in total (`scripts/mesh/hosts.tsv`).
+Column `Host` use the name/address of WG mesh `10.44.0.0/24`; single host deployment
+(VPS now) remains legal, but it's the equivalent of a tier 4-host with all the
+compromises written in §43.6.3 — not "correct production topology".
 
 | Component | Host (tier 5) | Where | Notes |
 |---|---|---|---|
 | Web app | `core` `10.44.0.1` | `https://app.nyx.example` | Static build in `/var/www/nyx-web` (nginx) |
-| API | `core` `10.44.0.1` | `https://api.nyx.example` → `localhost:4000` | pm2 `nyx-api` (cluster); The WSS gateway is only here when `WSS_GATEWAY=api` (default) |
+| API | `core` `10.44.0.1` | `https://api.nyx.example` → `localhost:4000` | pm2 `nyx-api` (cluster); The WSS gateway is only here when `WSS_GATEWAY=api` (default). In B2 (`docs/44`) a second API runs on `core-b` behind ingress |
+| HA / second API | `core-b` `10.44.0.6` | behind ingress on `core`/LB | pm2 `nyx-api` + `nyx-relay` + nginx, Redis replica + Sentinel, synchronous PostgreSQL standby (Patroni), second etcd member (§10.24) |
 | WSS Relays | `core` `10.44.0.1` | `127.0.0.1:4001` (loopback) | pm2 `nyx-relay` (fork), same socket.io gateway; ingress `/socket.io` from nginx/cloudflared; class I, so **not** in `edge`; `WSS_GATEWAY=relay` move gateway here (§10.10.0) |
 | Marketing | `core` `10.44.0.1` | `https://nyx.example` | `/var/www/nyx-marketing` |
 | DB | `core` `10.44.0.1` | `127.0.0.1:5432/nyx_app` (user `nyx`) | Local PostgreSQL 18 (prod version of dump — `docs/28` §28.7); mandatory one host with API |
@@ -19,11 +21,11 @@ remains legal, but it's the equivalent of a tier 4-host with all the compromises
 | OHTTP Relays | `edge` `10.44.0.2` | `127.0.0.1:4100` (separate process) | unit `nyx-ohttp-relay` shipped `deploy.yml` on single-host deployment; in tier 5-host the operator installs it on `edge`, and the API gateway is on `10.44.0.1:4000` via WG (§10.1.1, §10.18) |
 | TURN (WebRTC) | `edge` `10.44.0.2` | coturn `:3478/udp+tcp`, `:5349/tls` + relay range | **primary** for credential `/api/keys/turn`; Cloudflare TURN is backup only; the process systemd = owner ops (§10.9) |
 | Key Transparency | `kt` `10.44.0.3` | `10.44.0.3:8089` (HTTP read), `:8088` (gRPC write), `:8087` (gRPC auditor) — loopback only if one host | his Go binary `nyx-kt-query-v2` + LevelDB — **the only** owner of KT logs since v1 was retired (`docs/38`); binary + systemd unit sent `deploy.yml` (config + fixed log key owner ops, §10.15) |
-| PIR A/B Sidecar | `pir-a` `10.44.0.4`, `pir-b-ops` `10.44.0.5` | `:9470` / `:9471` at their respective WG addresses | binary `server/pir-sidecar`; **not** included `deploy.yml` — owner ops installed unit `nyx-pir@.service` (§10.19); two separate hosts is a XOR-PIR | ​​privacy requirement
+| PIR A/B Sidecar | `pir-a` `10.44.0.4`, `pir-b-ops` `10.44.0.5` | `:9470` / `:9471` at their respective WG addresses | binary `server/pir-sidecar`; **not** included `deploy.yml` — owner ops installed unit `nyx-pir@.service` (§10.19); two separate hosts is a XOR-PIR privacy requirement |
 | Storage | (external) | Cloudflare R2 | Encrypted blobs + KT v2 snapshot archive (`kt-snapshots/`); credentials only in the server process |
-| Observability | `pir-b-ops` `10.44.0.5` + agent on each host | NYX `127.0.0.1:9464`, sidecar `:9465`, KT v2 log `:9468`, KT v2 auditor `:9469`; Prometheus center `:9090` (remote-write receiver, loopback + WG agent permission); Alertmanager `:9093` + ntfy relay `:9095`; exporter node `:9100`, postgres `:9187`, redis `:9121`; Grafana | fixed exporter loopback **per host**; agent remote-writes to `pir-b-ops` via WG (§10.1.2). Configuration committed on `ops/`; manual installation |
+| Observability | `pir-b-ops` `10.44.0.5` + agent on each host | NYX `127.0.0.1:9464`, sidecar `:9465`, WSS relay `:9466`, KT v2 log `:9468`, KT v2 auditor `:9469`; Prometheus center `:9090` (remote-write receiver, loopback + WG agent permission); Alertmanager `:9093` + ntfy relay `:9095`; exporter node `:9100`, postgres `:9187`, redis `:9121`, etcd `:2379`, Patroni `:8008`, PgBouncer `:9127`; Grafana | fixed exporter loopback **per host**; agent remote-writes to `pir-b-ops` via WG (§10.1.2). Configuration committed on `ops/`; manual installation |
 
-`deploy.yml` manages **web, marketing, `nyx-api`, `nyx-relay`, `nyx-sidecar`, binary + systemd log/auditor KT v2 units, and `nyx-ohttp-relay`** units on one VPS target (the relay is restarted only when the unit is `enabled`); in tier 5-host only `core` is reached by the pipeline, while `edge`/`kt`/`pir-*` is installed by the operator. What **never** gets sent automatically (owner ops, manual sync): `ops/nginx/nyx.conf` (§10.9), config + KT log key (§10.15), coturn, `ops/prometheus` + `ops/grafana` (§10.12), sysctl/PostgreSQL/Redis (§10.11), WireGuard/nftables (§10.1.1; config generated `scripts/mesh/gen.sh`), and `.env` (only copied locally on VPS).
+`deploy.yml` manages **web, marketing, `nyx-api`, `nyx-relay`, `nyx-sidecar`, binary + systemd log/auditor KT v2 units, and `nyx-ohttp-relay`** units on one VPS target (the relay is restarted only when the unit is `enabled`); in tier 5-host only `core` is reached by the pipeline, while `core-b`/`edge`/`kt`/`pir-*` is installed by the operator. What **never** gets sent automatically (owner ops, manual sync): `ops/nginx/nyx.conf` (§10.9), config + KT log key (§10.15), coturn, `ops/prometheus` + `ops/grafana` (§10.12), sysctl/PostgreSQL/Redis (§10.11), WireGuard/nftables (§10.1.1; config generated `scripts/mesh/gen.sh`), and `.env` (only copied locally on VPS).
 
 Current dev/staging host: Debian 13, 4 cores / 8GB RAM / 4GB swap. **Host specifications are not design limitations**: the numbers in §10.11 are the default of one combined host (tier 4), not the ceiling. The principle of `docs/26` §26.9 remains: capacity is used for privacy features, not bloat.
 
@@ -44,6 +46,9 @@ default-deny.
 | `core` → `kt` | HTTP `:8089` (read), gRPC `:8088` (write) | WG | `wg0` from `10.44.0.1` |
 | `pir-b-ops` (auditor) → `kt` | gRPC `:8087` (`SetAuditorHead`), HTTP `:8089` (`Audit`/`TreeSize`) | WG | `wg0` from `10.44.0.5` |
 | `core` → `pir-a`/`pir-b` | HTTP `:9470`/`:9471` (`/query`, `/admin/rebuild`) | WG + admin token | `wg0` from `10.44.0.1` |
+| `core` ↔ `core-b` | PostgreSQL `5432` (replication), Patroni `:8008`, Redis `:6379` (bootstrap), API/relay `:4000`/`:4001`, etcd `:2379`/`:2380` | WG | `wg0` between `10.44.0.1` and `10.44.0.6` |
+| `core-b` → `kt` / `pir-a` / `pir-b-ops` | KT `:8088`/`:8089`, PIR `:9470`/`:9471`, remote-write `:9090` | WG | like `core` |
+| etcd quorum | `core`, `core-b`, `kt`: client `:2379` + peer `:2380`, both directions | WG | only those three hosts |
 | agent → `pir-b-ops` | remote-write `:9090/api/v1/write` | WG | `wg0` from `10.44.0.1`–`.4` |
 
 Things that can easily go wrong:
@@ -98,11 +103,17 @@ scrape the loopback host and remote-write to the central Prometheus in
 
 | Host | Agent men-scrape | Job |
 |---|---|---|
-| `core` | API (`9464`, all workers pm2), node `9100`, postgres `9187`, redis `9121` | `nyx-api` (sd_file), `node`, `postgres`, `redis` |
+| `core` | API (`9464`, all workers pm2), relay `9466`, node `9100`, postgres `9187`, redis `9121`, PgBouncer `9127`, etcd `2379`, Patroni `8008` | `nyx-api` (sd_file), `nyx-relay`, `node`, `postgres`, `redis`, `pgbouncer`, `etcd`, `patroni` |
+| `core-b` | API (`9464`), relay `9466`, node `9100`, postgres `9187` (standby), redis `9121` (replica), PgBouncer `9127`, etcd `2379`, Patroni `8008` | idem |
 | `edge` | sidecar WT `9465`, node `9100` | `nyx-sidecar`, `node` |
-| `kt` | log KT `9468`, node `9100` | `nyx-kt-query-v2`, `node` |
+| `kt` | log KT `9468`, node `9100`, etcd `2379` | `nyx-kt-query-v2`, `node`, `etcd` |
 | `pir-a` | node `9100` | `node` |
 | `pir-b-ops` | auditor `9469`, node `9100` | `nyx-kt-auditor-v2`, `node` |
+
+Static `file_sd` files committed in `ops/prometheus/file_sd/` cover `etcd.json`
+(`10.44.0.1:2379`, `10.44.0.6:2379`, `10.44.0.3:2379`), `patroni.json`
+(`10.44.0.1:8008`, `10.44.0.6:8008`) and `pgbouncer.json` (`127.0.0.1:9127`);
+the deploy writes `nyx-api.json` and `nyx-relay.json` on `core`/`core-b`.
 
 - Unit: `ops/systemd/nyx-prometheus-agent.service` (without `EnvironmentFile`;
   agents don't need secrets). Config agent: `ops/prometheus/agent.yml` (one
@@ -140,18 +151,24 @@ On PR and push to `main`:
 
 | Job | Content |
 |---|---|
-| `build` | fast gate `scripts/check-wasm-artifacts.sh` + `scripts/check-vendor.sh` → Go build/vet/test `server/kt-query` **from vendor** → frozen-lockfile install → prism generate → `pnpm run build` |
+| `build` | fast gate `scripts/check-wasm-artifacts.sh` + `scripts/check-vendor.sh` → Go build/vet/test `server/kt-query` **from vendor** → frozen-lockfile install → `prisma generate` → `pnpm run build` |
 | `wasm` | [R1] REBUILD `packages/spqr-wasm` and `packages/keytrans-wasm-v2` (local fork) then compare hash with `packages/wasm-artifacts.json` (`scripts/wasm-repro-build.sh --verify`) — binary sent to browser must be able to prove its origin |
-| `unit` | `pnpm run test` + `test:coverage` — all test servers (`node:test` + `tsx`) and web (vitest), with per-glob coverage floor (`docs/11` §11.1d); on the PR, `scripts/check-changed-lines.mjs` reports a new untested line (non-blocking). Deliberately without numbers in this document: the calculations change with each additional test, and the stale numbers here are misleading |
-| `lint` | **BLOCKING** — `pnpm run lint` = `oxlint src` per package, plus `e2e`/`scripts` in web and `tests`/`scripts` in server (ESLint removed 2026-10-15). Zero findings for rule level `error` + category `correctness`; since 2026-12-11 `no-unused-vars` is `error` too, so the run must end with 0 warnings |
+| `unit` | `pnpm run test` + `test:coverage` — all test servers (`node:test` + `tsx`) and web (vitest), S3 smoke via `rclone serve s3`, with per-glob coverage floor (`docs/11` §11.1d); on the PR, `scripts/check-changed-lines.mjs` reports a new untested line (non-blocking). Deliberately without numbers in this document: the calculations change with each additional test, and the stale numbers here are misleading |
+| `pir-sidecar` | Rust `server/pir-sidecar`: `cargo fmt --check`, `clippy`, `test` |
+| `sidecar` | Rust `server/transport-sidecar`: fmt, clippy (deny warnings), protocol + deterministic fuzz tests, HPKE X-Wing decrypt vector |
+| `lint` | **BLOCKING** — `pnpm run lint` = `oxlint` per package; 0 findings for `error` + `correctness`, `no-unused-vars` is `error`; plus PQ-only guard (`scripts/check-pq-only.mjs`) and `STATUS.md` drift guard (`pnpm run check:status`) |
+| `format` | `pnpm run format:check` (oxfmt) |
 | `alerts` | `SKIP_LIVE=1 scripts/drill-alerts.sh` — 4-layer Prometheus rules drill (§10.12); rules referencing undeclared metrics are rejected here |
 | `dr-oracle` | [WS-G(6)] `tools/dr-oracle` (Go, second implementation without libsodium): vet/test + gate drift vector committed + test NYX↔oracle & two-way interop |
-| `audit` | `pnpm audit --prod` |
-| `e2e` | Postgres+Redis services, `prisma db push` (consent env), Playwright chromium — transport specs auto-skip; after suite, `nyx-api` is powered on and drill alert is run against the real exporter (`METRICS_URL`) |
+| `kt-recovery-v2` | `scripts/kt-v2-restore-drill.sh` — 11-step KT v2 restore drill (§10.13) |
+| `audit` | `pnpm audit --prod` + pnpm overrides + action pin check |
+| `e2e-shards` | `E2E core shard (1/2, 2/2)`: Postgres 18 + Redis 7 services, one shard DB each, `prisma db push` (consent env), Playwright chromium core suite (`e2e/core-specs.json`) |
+| `e2e-extras` | `E2E extras`: OPFS/PQ v2/OHTTP/alert scrape specs on own Postgres+Redis, plus Firefox + WebKit smoke against a **production build** (`playwright.browsers.config.ts`) |
+| `e2e` | Merges shard reports, runs the required-tests gate (`--self-test` + `--project chromium --core`), stores the flake summary |
 | `e2e-chrome` | Full Chrome via apt + Rust sidecar built & started; cert hash parsed into `VITE_TRANSPORT_CERT_HASH`; **coturn installed & started** (loopback relay, `allow-loopback-peers` only in CI) with `TURN_URLS`/`TURN_STATIC_AUTH_SECRET` in the job env; runs only the WebTransport/TURN subset (`e2e/wt-specs.json`) with gate `--core --core-specs e2e/wt-specs.json` |
-| `e2e-stack` | Full Chrome via apt + `bash scripts/sim/e2e.sh`: Docker Compose brings up nginx/Vite, API, WebTransport sidecar, OHTTP relay, two PIR sidecars, KT v2 + auditor, Postgres/Redis and coturn. **Owner of the full `chrome` suite** (32 tests) and its `--project chrome` gate since 2026-11-29 |
+| `e2e-stack` | Full Chrome via apt + `bash scripts/sim/e2e.sh`: Docker Compose brings up nginx/Vite, API, WebTransport sidecar, OHTTP relay, two PIR sidecars, KT v2 + auditor, Postgres/Redis, coturn and the `core-b` group (Postgres standby, PgBouncer, `server-b`). **Owner of the full `chrome` suite** (34 tests) and its `--project chrome` gate since 2026-11-29 |
 
-Recovery is not just per-PR: **`drills.yml`** runs scheduled (Monday 04:00 UTC) + `workflow_dispatch` and runs three drills at once — alert promtool (`SKIP_LIVE=1`), KT v2 11-step restore, and restore client (`.nyxbak` on top of a temporary Postgres dump). This is the only automatic path for `client-restore`; procedural details in `docs/39` §39.4b/§39.5.
+Recovery is not just per-PR: **`drills.yml`** runs scheduled (Monday 04:00 UTC) + `workflow_dispatch` and runs three drills at once — alert promtool (`SKIP_LIVE=1`), KT v2 11-step restore, and restore client (`.nyxbak` on top of a temporary Postgres dump). This is the only automatic path for `client-restore`; procedural details in `docs/39` §39.4b/§39.5. **`nightly.yml`** (02:00 UTC) runs the 1-hour fuzz campaigns, k6 load on an ephemeral stack, Firefox/WebKit smoke, axe a11y, and the HTTP contract test; **`codeql.yml`** runs CodeQL; **`dependabot-lockfile.yml`** regenerates the lockfile for Dependabot PRs.
 
 ## 10.3 Deploy pipeline (`deploy.yml`)
 
@@ -160,10 +177,11 @@ Recovery is not just per-PR: **`drills.yml`** runs scheduled (Monday 04:00 UTC) 
 - **Guards (fail fast, before install):** `scripts/check-wasm-artifacts.sh` (committed WASM artifact + manifest hash match `packages/wasm-artifacts.json`) and `scripts/check-vendor.sh` (vendor-matched Signal source pin match `NOTICE`) — without these two, a clean clone cannot be rebuilt.
 1. Install (frozen lockfile) → secrets assert (`VITE_TURNSTILE_SITE_KEY` — the only one asserted today) → build shared → web → marketing → server (incl. `prisma generate`) → Rust sidecar (`cargo build --release`) → KT log service binary (`bash server/kt-query/build.sh`, from vendor; §10.15).
 2. Package to `nyx-deploy.zip`: manifest root + `packages/shared` (+ `dist`) + `web/dist` + `marketing/dist` + `server/{src,dist,package.json,tsconfig.json,prisma}` + binary sidecar + `server/kt-query/{nyx-kt-query-v2,nyx-kt-auditor-v2,nyx-kt-v2-init}` + `ops/systemd/`. **Not** included: `ops/nginx/nyx.conf`, `ops/{prometheus,grafana}`, `scripts/`, `docker-compose.yml`.
-3. SCP to VPS (`root@…`) → `pm2 stop nyx-api nyx-sidecar` → old KT binary saved as `nyx-kt-query-v2.prev` (fast rollback) → unzip to `/root/nyx-app` (overwrite; `server/{src,dist}`, `web/`, `marketing/` deleted first).
-4. On VPS: `pnpm install --frozen-lockfile` → **copy `/root/nyx-app/.env` → `server/.env`** (product secrets live only on the VPS) → `prisma generate` → `prisma db push` (consent env, `|| true`) → deploy web/marketing to `/var/www/…` → reload nginx → `pm2 delete` + `pm2 start` `nyx-api` (`-i max`, `--max-old-space-size=1024`) and `nyx-sidecar` → `pm2 save --force`.
+3. SCP to VPS (`root@…`) → `pm2 stop nyx-api nyx-sidecar nyx-relay` → old KT binary saved as `nyx-kt-query-v2.prev` (fast rollback) → unzip to `/root/nyx-app` (overwrite; `server/{src,dist}`, `web/`, `marketing/` deleted first).
+4. On VPS: `pnpm install --frozen-lockfile` → **copy `/root/nyx-app/.env` → `server/.env`** (product secrets live only on the VPS) → `prisma generate` → `prisma db push` (consent env; if it fails the deploy **stops before pm2 restart**, and a schema-mismatch check runs) → deploy web/marketing to `/var/www/…` → reload nginx → verify `JWT_SECRET` (≥32 chars, not `dev-secret`; warns on empty `CSRF_SECRET`/`COOKIE_DOMAIN`) → `pm2 delete` + `NODE_ENV=production pm2 start` `nyx-api` (`-i max`, `--max-old-space-size=1024`), `nyx-relay` (fork, `--max-old-space-size=512`) and `nyx-sidecar` → `pm2 save --force` → write Prometheus `file_sd` `nyx-api.json`/`nyx-relay.json` via `scripts/metrics-targets.mjs` (when `/etc/prometheus` exists).
 5. KT v2 log service (§10.15): still v1 unit `enabled` shut down + removed (retired, `docs/38`), binary on-`chmod +x`, unit `/etc/systemd/system/nyx-kt-query-v2.service` (+auditor v2) refreshed from `ops/systemd/` + `systemctl daemon-reload`. If the config doesn't exist yet, `nyx-kt-v2-init` runs bootstrap. If unit **`enabled`**: `systemctl restart nyx-kt-query-v2` → wait 2 s → `is-active` + `curl 127.0.0.1:8089/healthz`; failed ⇒ deploy stopped **red** (KT log dead = new identity key not audited). If not `enabled`: just an informative message — first installation is on `ops/systemd/README.md`.
 6. OHTTP Relay (§10.18): unit `/etc/systemd/system/nyx-ohttp-relay.service` is refreshed from `ops/systemd/`. If the unit is **`enabled`**: make sure `server/dist/ohttp/relay.js` is there, `systemctl restart nyx-ohttp-relay`, then `is-active` + `curl 127.0.0.1:4100/healthz`; failed ⇒ deploy red. If not `enabled`: informative message (the relay is still served by the API if `OHTTP_RELAY_EXTERNAL` is not set). Sidecar PIR **not** participating in deployment (no system unit/pm2 yet).
+7. Optional drift check: if `/root/nyx-selfhost` exists, `scripts/sync-selfhost.sh --check` reports drift as a warning (never fails the deploy).
 
 > ⚠ Any change to `.env` on the VPS will be **overwritten from `/root/nyx-app/.env`** on the next deploy. Edit the root file, not `server/.env`.
 
@@ -264,8 +282,26 @@ ls /var/lib/nyx/kt-v2-snapshots/         # verified KT snapshot archive (§10.13
 | `ABUSE_REQUIRE_ATTESTATION` | `on` = ALL new accounts require hardware attestation. The per-ASN sybil burst heuristic still requests attestation even though this `off` |
 | `ABUSE_ATTESTATION_FORMATS` / `ABUSE_ATTESTATION_BLOCKED_AAGUIDS` / `ABUSE_ATTESTATION_ROOTS` | Attestation policy: accepted formats, blocked AAGUID, trusted root fingerprint |
 | `ABUSE_ATTESTATION_ALLOW_SELF` / `ABUSE_ATTESTATION_ALLOW_NONE` / `ABUSE_ATTESTATION_ALLOW_SYNCED` / `ABUSE_ATTESTATION_ALLOW_UNATTESTED` / `ABUSE_ATTESTATION_ALLOW_UNVERIFIED_CHAIN` / `ABUSE_ATTESTATION_ALLOW_NO_AIK_EKU` | Relaxation of verification. `ALLOW_NONE=on` + `ALLOW_SYNCED=on` + `none` in `ABUSE_ATTESTATION_FORMATS` = **passkey mode**: accepts Google/Apple synchronized passkeys (`fmt: none`, `multiDevice`) used by default on Android/iOS; gate only proves the authenticator has UV. `ALLOW_UNATTESTED=on` = devices without an authenticator at all may register without proof (only if the request comes from a global policy, not from a per-ASN burst). Both paths create a `isVerified=false` account (sandbox: upload & broad search closed) and raise a boot warning. `ALLOW_SELF`/`ALLOW_UNVERIFIED_CHAIN` remain **test only** — both allow the "hardware" tier to be faked |
-| `ASN_DB_FILE` | LOCAL `prefix,asn` table (GeoLite2-ASN export). Blank = ASN layer is disabled; The raw IP is never saved, only the peppered | value enters Redis
+| `ASN_DB_FILE` | LOCAL `prefix,asn` table (GeoLite2-ASN export). Blank = ASN layer is disabled; the raw IP is never saved, only the peppered value enters Redis |
 | `DISCORD_REPORT_WEBHOOK_URL` | Abuse reports |
+| `COOKIE_DOMAIN` | Session/CSRF cookie domain (e.g. `.nyx.example`); blank = host-only cookie (§10.20) |
+| `WEBAUTHN_ORIGIN` / `WEBAUTHN_RP_ID` | WebAuthn origin list (https, comma-separated) and RP ID; RP ID is derived from the shared parent domain when omitted |
+| `NYX_OPRF_SEED` | Optional base64url 32-byte OPRF seed; default `HMAC(NYX_AT_REST_PEPPER, "NYX_OPRF_SEED_V1")` |
+| `NYX_TRUSTED_PROXIES` | CSV of proxy IPs/CIDRs trusted for `CF-Connecting-IP` (empty = loopback only, §10.18) |
+| `OHTTP_ENABLED` | `1` mounts `/api/ohttp` router; blank = router not mounted |
+| `OHTTP_TRUSTED_PROXIES` | CSV of proxy IPs/CIDRs for the OHTTP relay/gateway limiters (empty = loopback) |
+| `OHTTP_RELAY_TARGET` | API-side relay target (default `http://127.0.0.1:<PORT>/api/ohttp/gateway`); separate relay process uses `OHTTP_GATEWAY_TARGET` |
+| `OHTTP_RELAY_HOST` / `OHTTP_RELAY_PORT` / `OHTTP_RELAY_ALLOW_PUBLIC_BIND` | Separate relay bind (default `127.0.0.1:4100`); non-loopback bind refused unless `ALLOW_PUBLIC_BIND=1` |
+| `OHTTP_RELAY_MAX_BODY` / `OHTTP_RELAY_RATE_LIMIT` | Separate relay body limit and per-minute limiter |
+| `KT_V2_BACKFILL_ON_LOGIN` | `1` = backfill KT v2 log at login (opt-in, off by default) |
+| `LINK_HISTORY_ENABLED` | `on` (default) / `off` for linked-device history archive |
+| `DELETED_ACCOUNT_RETENTION_DAYS` | Retention of deleted-account rows (default `30`) |
+| `REPORT_RETENTION_DAYS` | Abuse/bug report retention in days (default `90`); invalid value falls back to `90` |
+| `DATABASE_POOL_MAX` | Prisma connection pool size (default `10`) |
+| `GENERAL_RATE_LIMIT_MAX` / `PRESENCE_RATE_LIMIT_MAX` | Rate-limit ceilings (defaults `300` / `2400` per minute) |
+| `SKIP_RATE_LIMIT` | Test-only bypass for rate limits; never set in production |
+| `ABUSE_ATTESTATION_ROOTS_FILE` / `ABUSE_ATTESTATION_ROOTS_META` | PEM bundle of vendor attestation roots and its `.meta.json` (drives boot warning + `NyxAttestationRootBundleStale`, §10.16) |
+| `PIR_*` | Two-server PIR (`PIR_ENABLED`, `PIR_SERVERS`, `PIR_MANIFEST_KEYS`, `PIR_SIGNING_KEYS`, `PIR_SHARD_DIR`, `PIR_ADMIN_TOKEN`, `PIR_RECORD_BYTES`, `PIR_OPRF_ENABLED`, `PIR_DIRTY_REFRESH_CRON`) — see §10.19 |
 
 > Note: `RESEND_API_KEY` and `SUPABASE_URL/SUPABASE_SERVICE_KEY` which were previously in this table **are no longer in the code** (there is no use of `process.env.*` or `.env.example`) — do not set them again.
 
@@ -299,8 +335,14 @@ no KT ports should be public.
 | `VITE_APP_SECRET` | Client application secret (taken from CI secrets during build) |
 | `VITE_WSS_TRANSPORTS` | Transports socket.io for WSS fallback (e.g. `websocket` behind LB without sticky) — §10.10 |
 | `VITE_WSS_URL` | Origin relay WSS if the client does not pass nginx `/socket.io`; empty = origin API — §10.10.0 |
-| `VITE_SPQR_FORCE_V1` / `VITE_SPQR_FORCE_V2` | Kill switch ratchet line operator v2 / override test-E2E (`docs/33` §33.10) |
+| `VITE_FORCE_WSS` | `1` = skip WebTransport and use WSS directly (self-host without sidecar) |
+| `VITE_OHTTP_ENABLED` / `VITE_OHTTP_RELAY_URL` / `VITE_OHTTP_TOKEN_MODE` | OHTTP client switch, optional relay override, token mode synced with the server |
+| `VITE_PIR_ENABLED` / `VITE_PIR_OPRF_ENABLED` | Two-server PIR + OPRF search flags (§10.19) |
+| `VITE_PIR_MANIFEST_KEYS` / `VITE_PIR_RELAYS` | Pinned manifest ML-DSA keys per server and the two relay URLs |
+| `VITE_PQ_BENCH` | `1` exposes the PQ device benchmark page in production builds (`PqDeviceBenchPage`) |
 | `INDEXNOW_API_KEY` | Ping IndexNow after build |
+
+> The old `VITE_SPQR_FORCE_V1` / `VITE_SPQR_FORCE_V2` switches are no longer read by the client: the SPQR braid v2 path is the only wire (`docs/04` §4.5).
 
 ## 10.7 Secrets policy
 
@@ -624,7 +666,7 @@ loopback only (`METRICS_HOST=127.0.0.1`, `METRICS_PORT=9464`; `0` = off) —
 `/.well-known` through nginx, and `api.*` which even bypasses nginx) deliberately
 never carry metrics endpoints. pm2 cluster opens one port per worker
 (`METRICS_PORT + NODE_APP_INSTANCE * 10`, so 9464, 9474, 9484, … — a stride of
-10 avoids sidecar :9465 and KT :9466–:9469); the `nyx-api` job in
+10 avoids sidecar :9465, relay :9466 and KT :9468–:9469); the `nyx-api` job in
 `ops/prometheus/` uses `file_sd` `/etc/prometheus/file_sd/nyx-api.json`, which
 the deploy writes with `scripts/metrics-targets.mjs` after pm2 start. Do not
 open this port to the internet, and do not add Prometheus relabels that
@@ -637,6 +679,15 @@ will be rejected metric contract layer in `scripts/drill-alerts.sh`):
 | Metric | Meaning |
 |---|---|
 | `nyx_relay_ops_total{op,result}` | Operasi relay upstream (`accepted`/`blocked`/`unhandled`/`error`) per opcode |
+| `nyx_viewonce_finalize_total{result}` | View-once open handling, per outcome |
+| `nyx_payload_deleted_total{reason}` | Message ciphertext removed, per reason |
+| `nyx_payload_oldest_ciphertext_seconds` | Age of the oldest message ciphertext still stored |
+| `nyx_link_history_ops_total{op,result}` | Linked-device history archive operations |
+| `nyx_group_release_delay_ms` (histogram) | Group message release jitter actually used (ms) |
+| `nyx_group_sync_total{result}` | Anonymous group sync results |
+| `nyx_ohttp_ops_total{route,result}` | OHTTP operations (config/relay/gateway/token), per route and result |
+| `nyx_ohttp_client_tag_total{status}` | OHTTP gateway requests by relay client tag (`tagged`/`untagged`/`untrusted`/`no-token`) |
+| `nyx_privacy_pass_total{route,result}` | Privacy Pass issue/sync outcomes (§10.22) |
 | `nyx_security_blocks_total{op,reason}` | Block session/device security (`device_inactive`, `session_revoked`, `identity_missing`, `hardware_mismatch`) |
 | `nyx_sweeper_duration_seconds{result}` | Durasi putaran sweeper |
 | `nyx_sweeper_last_run_timestamp_seconds{result}` | When was the last sweeper completed (including failed ones) |
@@ -647,6 +698,7 @@ will be rejected metric contract layer in `scripts/drill-alerts.sh`):
 | `nyx_kt_queries_total{result}` | Request evidence via `/api/keys/kt/*`; `result="disabled"` = `KT_QUERY_URL` empty (client dropped to TOFU) |
 | `nyx_kt_snapshot_upload_total{result}` | Upload KT snapshot archive to R2 (§10.13) |
 | `nyx_kt_snapshot_deleted_total{result}` | KT snapshot archive deleted due to retention |
+| `nyx_kt_snapshot_remote_latest_timestamp_seconds` | Newest snapshot archive timestamp observed in R2 (0/absent = none) |
 | `nyx_registration_guard_observed_total{action,reason}` | Registration guard evaluation results (mode `shadow` = hypothetical decision) |
 | `nyx_attestation_registration_total{result,reason}` | Attestation gate results at registration (`accepted`/`rejected`/`missing`/`challenge_invalid`/`malformed`; `reason` = short enum code, `unmapped` = new unmapped code) |
 | `nyx_attestation_roots_expired_certs` | Number of certificates in the root attestation bundle that have passed `validTo` (alert `NyxAttestationRootExpired`) |
@@ -783,7 +835,7 @@ live process):
 ```bash
 curl -s 127.0.0.1:9090/-/ready                       # "Prometheus Server is Ready."
 curl -s 127.0.0.1:9090/api/v1/targets | grep -o '"health":"[a-z]*"' | sort | uniq -c
-curl -s 127.0.0.1:9090/api/v1/rules   | grep -o '"name":"nyx[^"]*"' | wc -l   # 50 rules
+curl -s 127.0.0.1:9090/api/v1/rules   | grep -o '"name":"nyx[^"]*"' | wc -l   # 56 rules
 # Number of nyx-api targets = number of pm2 workers (-i max); 0 if METRICS_PORT=0.
 curl -s 127.0.0.1:9090/api/v1/query --data-urlencode 'query=count(up{job="nyx-api"})'
 curl -s 127.0.0.1:9090/api/v1/query --data-urlencode 'query=up{job="nyx-kt-auditor-v2"}'
@@ -825,7 +877,7 @@ are lagging behind, even though it is the only one the only thing that makes KT 
 an auditability guarantee).
 
 Two old panels had their titles corrected because they were misleading: "Live metrics exporter"
-now displays `up{job=~"nyx-.*"}` (all four processes, not just nyx-api), and
+now displays `up{job=~"nyx-.*"}` (all five processes — api, relay, sidecar, KT log, auditor — not just nyx-api), and
 "Write/read KT log" panel using `nyx_kt_writes_total`/`nyx_kt_queries_total`
 now titled **"… from the API side (nyx-api)"** — those metrics belong to the server, whereas
 the PROCESS write log is on its new line. Two different things: one measures what is
@@ -1734,7 +1786,7 @@ envelope `message/ohttp-req`). Two pitfalls encountered while setting this up:
 (1) **each role must use its own manifest key** — client verifies
 each manifest with a key pinned per server and does not compare
 `keyId`; one key for two roles makes one key sign both
-(see `scripts/pir-e2e-keys.ts`); (2) scheduled rebuild while the query is running is possible
+(see `server/scripts/pir-e2e-keys.ts`); (2) scheduled rebuild while the query is running is possible
 create different A/B epochs momentarily — run `pir:snapshot` before testing, or
 repeat search (client fail-closed, not false results).
 

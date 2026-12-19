@@ -4,16 +4,16 @@
 
 | Package | Runner | Command | Count |
 |---|---|---|---|
-| server | `node:test` via `tsx` (Jest config is dead — ignore it) | `pnpm --filter nyx-server run test` | 86 files / 693 tests (691 pass + 2 skip) |
-| web | Vitest (jsdom) | `pnpm --filter nyx-web run test` | 128 files / 1038 tests |
-| kt-query | `go test` via `build.sh test` (vendor, no network) | `server/kt-query/build.sh test` | 147 tests (`go test ./...`, all passed) |
-| sidecars | `cargo test` (Rust, pure without socket); CI also runs `cargo fmt --all -- --check` + `cargo clippy --all-targets -- -D warnings` (job `sidecar`, same as `pir-sidecar`) | `cd server/transport-sidecar && cargo test` | 2 targets / 25 tests (19 lib + 6 certs) |
-| everything | — | `pnpm -r --if-present run test` | 214 files (server 86 + web 128) |
-| DR oracle | Go (second implementation, without libsodium) | `cd tools/dr-oracle && go run . -check` | vector 9 test web + interop 4 test |
+| server | `node:test` via `tsx` (list in `server/package.json`) | `pnpm --filter nyx-server run test` | 136 files / 1065 tests |
+| web | Vitest (jsdom) | `pnpm --filter nyx-web run test` | 177 files / 1290 tests |
+| kt-query | `go test` via `build.sh test` (vendor, no network) | `server/kt-query/build.sh test` | 60 tests (`go test ./... -v`) |
+| sidecars | `cargo test` (Rust, pure without socket); CI also runs `cargo fmt --all -- --check` + `cargo clippy --all-targets -- -D warnings` (job `sidecar`, same as `pir-sidecar`) | `cd server/transport-sidecar && cargo test` | 34 tests (24 `lib` + 10 `main`) |
+| everything | — | `pnpm -r --if-present run test` | 313 files (server 136 + web 177) |
+| DR oracle | Go (second implementation, without libsodium) | `cd tools/dr-oracle && go run . -check` | vector 9 test web + interop 2 test |
 
 Server tests are listed explicitly in `server/package.json` (`tsx --test tests/…`). They must **not** require Postgres/Redis — Prisma clients are faked (see `tests/sessionKeys.test.ts`).
 
-Web test files live in `src/lib/__tests__/` (biometric/auto-unlock, cover traffic, group metadata/roster/pseudonyms, pairwise key delivery, refresh lock/retry, shadow-vault delete, socket sync/listeners, transport mode/queue, burner file data, local at-rest sealing + SQLite storage invariants, backup format/payload/transport/restore/bench, search index/bench, parser fuzz), `src/store/__tests__/` (connection, send watchdog, silent refresh, participant sync, unread count), `src/utils/__tests__/` (date, sanitize, tempId, typeGuards, url), and `src/components/__tests__/passwordPromptBiometric.test.tsx`.
+Web test files live in `src/lib/__tests__/` (131 files; biometric/auto-unlock, cover traffic, group metadata/roster/pseudonyms, pairwise key delivery, refresh lock/retry, shadow-vault delete, socket sync/listeners, transport mode/queue, burner file data, local at-rest sealing, backup format/payload/transport/restore/bench, search index/bench, parser fuzz), `src/lib/storage/__tests__/` (6, SQLite storage invariants), `src/store/__tests__/` (16), `src/utils/__tests__/` (10), `src/components/__tests__/` (10) and `src/components/ui/__tests__/` (2), plus `src/pages/__tests__/` (2).
 
 Covered areas: password hashing, `safeEqualStrings`, JWT, `toRawServerMessage` (incl. a regression guard that `ciphertext` is never emitted), session-key blind relay, type guards, sanitize (XSS + secret redaction), URL helpers, date formatting.
 
@@ -25,8 +25,9 @@ cd web && npx vitest run src/utils/__tests__/sanitize.test.ts
 
 ### Key Transparency writing test is opt-in (don't change it)
 
-Two tests write **real** entries to the KT log (`keyTransparency.test.ts` and
-`ktIdentityLog.test.ts`). Both intentionally **skip** unless explicitly requested:
+Two tests write **real** entries to the KT log (`keyTransparency.test.ts` line 460
+and `ktIdentityLog.test.ts` line 25). Both intentionally **skip** unless explicitly
+requested (`NYX_KT_LIVE_WRITE=1` + `KT_V2_SERVER_URL`):
 
 ```bash
 cd server && NYX_KT_LIVE_WRITE=1 KT_V2_SERVER_URL=http://127.0.0.1:18088 \
@@ -98,10 +99,10 @@ NYX_FUZZ_SECONDS=3600 cargo run --release --bin fuzz-framing
 
 ## 11.1d Coverage — floors per module, not a global target
 
-Coverage in this repo is **diagnostic tools**. Global figures (web: 30% lines) do not
-once used as a gate: it can go up and down because of the existing beam
-tested and instead covers critical modules that are not tested. What is binding is
-lantai per-glob.
+Coverage in this repo is **diagnostic tools**. Global figures are not used as a gate
+(web thresholds set `lines/functions/branches/statements: 0`): a global number can rise
+from already-tested code while critical modules stay untested. What is binding is the
+per-glob floor.
 
 ```bash
 pnpm --filter nyx-web run test:coverage       # v8, report on web/coverage/
@@ -110,18 +111,18 @@ node scripts/check-changed-lines.mjs --lcov web/coverage/lcov.info --base origin
 ```
 
 - **Web** (`web/vite.config.ts` → `test.coverage`): reporter `text`, `json-summary`,
-`html`, `lcov`; `reportOnFailure: true` so that the red run continues to produce
-  numbers (that's precisely when it's needed most). Floor 4 Nov 2026 (baseline one run
-  full, 137 files passed, margin a few points below the measured figure):
+`html`, `lcov`;   `reportOnFailure: true` so that the red run continues to produce
+  numbers (that's precisely when it's needed most). Current floors in
+  `web/vite.config.ts`:
 
-| Globe | Floors (lines/branches) | Measurable (aggregate/weakest bundle) |
-  |---|---|---|
-  | `src/lib/spqr*.ts` | 90 / 66 | 95,8 / 83,6 — 91,8 / 68,2 |
-  | `src/lib/kt*.ts` | 58 / 46 | 77,2 / 68,9 — 61,0 / 48,8 |
-  | `src/lib/group*.ts` | 45 / 41 | 76,8 / 67,8 — 47,7 / 43,7 |
-  | `src/lib/privacy*.ts` | 52 / 56 | 85,3 / 68,3 — 54,5 / 58,8 |
-  | `src/lib/keychainDb.ts` | 30 / 21 | 32,5 / 23,1 |
-  | `src/lib/messagePipeline.ts` | 2 / 3 | 2,1 / 3,3 |
+| Globe | Floors (lines/branches) |
+  |---|---|
+  | `src/lib/spqr*.ts` | 90 / 66 |
+  | `src/lib/kt*.ts` | 58 / 46 |
+  | `src/lib/group*.ts` | 45 / 41 |
+  | `src/lib/privacy*.ts` | 52 / 56 |
+  | `src/lib/keychainDb.ts` | 30 / 21 |
+  | `src/lib/messagePipeline.ts` | 2 / 3 |
 
 The glob threshold in Vitest applies **per file**, so the number in the "floor" column
   derived from the weakest beam in the glob, not from the aggregate. Raise
@@ -202,8 +203,7 @@ Vite already running from previous run **memoize old env** (`reuseExistingServer
 - Slow assertions use `expect.poll` / generous timeouts. Registration is **15–20 s on an idle box but 40–70 s measured while busy** (Argon2 in the worker competes with everything else on one core), so `helpers/registration.ts` waits **90 s** for the Proof-of-Trust modal and specs that register **must** raise the global timeout (`test.setTimeout(180000)`; `chat.spec` uses 480 s because it also mines PoW). The default 60 s timeout is eaten by registration alone: specs then die mid-flow and the failure message points at whatever line happened to be running — that is how `settings.spec` looked like a broken eject flow, and how the 60 s claim in this file went unnoticed.
 - **Latency assertions must exclude the sender's local crypto.** `transport.spec` measures the *relay leg* (optimistic bubble visible → peer bubble readable, budget 8 s) and only logs the raw end-to-end number, because Argon2 + DR session setup on the sender measured 1.8–4.5 s on the same machine and made the total swing 7.4–17.2 s with identical code.
 - **PoW waits must be as wide as the client's own PoW timeout, not wider.** `minePoW` is **Argon2id at 16 MB per attempt** (`crypto.worker.ts`) hunting a hex prefix of `floor(difficulty/2)` zeros; `chat.spec`'s verify flow reaches difficulty 6 (registration already burnt one challenge, the upgrade takes a second → `min(4 + count, 8)`), i.e. ~16³ ≈ 4096 Argon2id evaluations. A 60 s badge wait failed ~1 run in 5 with the modal still showing “Mining hash collision…” — a crypto-budget failure that reads like a broken locator. The wait is now the client's own 300 s (`crypto-worker-proxy.minePoW`) and the spec's global timeout sits **above** it (480 s), so a genuine mine failure surfaces as the badge assertion instead of a global timeout that hides the cause.
-- **`e2e/spqr.spec.ts` (ratchet v2 / braid SPQR)** proves the path of the parallel version of the envelope stored **on the server** (`dr.v === 2`, there is `b`, no `kemPk`) while ensuring the peer actually reads the plaintext. It needs an active v2 line: in CI the sidecar advertises `spqr-ratchet`; on a dev machine without a sidecar run `VITE_SPQR_FORCE_V2=1 pnpm --filter nyx-web dev` (override is only respected in DEV builds). If both are not present, spec **skip with written reasons** — not a fake pass.
-  - The second test closes the **rollback operator** with two clients: one client is forced back to v1 via the DEV runtime kill switch (`localStorage['nyx_spqr_force_v1']`, constant `SPQR_RUNTIME_KILL_SWITCH_KEY`) because `VITE_SPQR_FORCE_V1` is build-time (= the same for all clients, so one client's rollback cannot be tested). What is asserted: the rolled back client **sends v1 again on the wire**, the peer can still read it (the v1 state is never overwritten), the v2 message from the peer **still reads** on the rolled back client, and the braid state line is still there.
+- **`e2e/spqr.spec.ts` (ratchet v2 / braid SPQR)** has one test: it proves the envelope stored **on the server** is v2 (`dr.v === 2`, there is `b`, no `kemPk`) while the peer actually reads the plaintext. It waits for capability negotiation and **skips with a written reason** when the negotiated capabilities do not include `spqr-ratchet`. There is no v1 rollback test or `VITE_SPQR_FORCE_V1`/`VITE_SPQR_FORCE_V2` override anymore — SPQR braid v2 is the only wire (`docs/04` §4.5).
   - Envelope reading MUST wait for the message to actually be stored on the server (`expect.poll` over the number of items) — messages appear in the UI optimistically, so reading the "latest message" without polling will retrieve the previous message.
 - Close button `×` onboarding modal **don't** click via `locator(...).first().click()`: when switching steps, the old modal still animates out so Playwright waits for "stable" until timeout. Use `dismissModalCloseButton` from `helpers/registration.ts` (resolve + `force`).
 - If registration is "successful" (201) but onboarding does not proceed, check whether `PasswordPromptModal` appears: the at-rest line should not call `getMasterSeed()` (which raises the prompt) — use `getMasterSeedIfUnlocked()` (see `CHANGELOG` 2026-10-13).
@@ -271,7 +271,7 @@ pnpm exec playwright test --project=chromium   # wrote playwright-report/results
 node e2e/verify-required-tests.mjs --project chromium
 node e2e/verify-required-tests.mjs --self-test  # prove that this gate can fail
 
-# PR core suite (15 files/18 tests) — single source listing at e2e/core-specs.json
+# PR core suite (16 files/19 tests) — single source listing at e2e/core-specs.json
 pnpm run test:e2e:core
 node e2e/verify-required-tests.mjs --project chromium --core
 ```
@@ -320,12 +320,12 @@ skip the project.
 | `e2e-shards` | Playwright chromium (headless shell), matrix 2 shards | **core suite** per shard (`playwright.core.config.ts`, `--shard=n/2`), own DB per shard (`NYX_E2E_DATABASE_URL`); report blob uploaded |
 | `e2e-extras` | Playwright chromium + Firefox + WebKit | steps that require other stacks: SQLite OPFS (two tabs), app under COOP/COEP, PQ v2, OHTTP, smoke Firefox/WebKit on **production build** (`playwright.browsers.config.ts`, executed before the drill step because its global setup resets the DB), and **drill alert against real exporter** (`scripts/drill-alerts.sh`, metrics from the newly powered API) |
 | `e2e` | — (combiner) | this job name mandatory context: merge blob shards (`playwright merge-reports`), run `e2e/verify-required-tests.mjs --project chromium --core` on merge report, and upload flake summary (`scripts/e2e-flake-summary.mjs`) |
-| `e2e-stack` | Google Chrome via apt | **full suite owner `chrome`** (32 tests): Docker Compose turns on nginx + Vite dev, API, WebTransport sidecar, OHTTP, two PIRs, KT v2 + auditor, Postgres/Redis, coturn; `scripts/sim/e2e.sh` runs `--project=chrome` then gates `--project chrome` |
+| `e2e-stack` | Google Chrome via apt | **full suite owner `chrome`** (34 tests): Docker Compose turns on nginx + Vite dev, API, WebTransport sidecar, OHTTP, two PIRs, KT v2 + auditor, Postgres/Redis, coturn and the `core-b` group (Postgres standby, PgBouncer, `server-b`); `scripts/sim/e2e.sh` runs `--project=chrome` then gates `--project chrome` |
 | `unit` | — | `pnpm run test` then `test:coverage` on web (v8) and server (Node native); per-glob floor in §11.1d. On PR: `scripts/check-changed-lines.mjs` reports new untested line (non-blocking) |
 | `e2e-chrome` | Google Chrome via apt (`channel: 'chrome'`) | WebTransport subset (`e2e/wt-specs.json`, 6 files): `cargo test` (pure protocol + 20k fuzz) → **sidecar built + running**, cert hash parsed from its banner → transport/chat/regression/spqr/pqV2 run fully; **coturn installed + run** (`TURN_URLS`/`TURN_STATIC_AUTH_SECRET` in env job) → `call.spec` run fully; gate subset `--core --core-specs e2e/wt-specs.json` |
-| `alerts` | — | `promtool check config`/`check rules`/`test rules` over 49 rules (`SKIP_LIVE=1`) |
+| `alerts` | — | `promtool check config`/`check rules`/`test rules` over 56 rules (`SKIP_LIVE=1`) |
 | `drills` (**scheduled**, `.github/workflows/drills.yml`) | — | Monday 04:00 UTC + `workflow_dispatch`: all three drills in one place — promtool (`SKIP_LIVE=1`), KT v2 11-step restore, and **client restore** (`.nyxbak` on top of a real Postgres dump: seed → `pg_dump` → temporary `initdb` cluster → `pg_restore` → production SQLite store via driver `node:sqlite`). Reason scheduled: recoverability depends on scripts/keys/configuration changing without the PR calling it, and `client-restore` never runs per-PR |
-| `nightly` (**scheduled**, `.github/workflows/nightly.yml`) | Firefox + WebKit (smoke production build), Chromium (a11y) | 02:00 UTC daily: 1 hour web fuzz (`fuzz:parsers:hour`), 1 hour sidecar framing fuzz (`NYX_FUZZ_SECONDS=3600`), k6 100 VU in ephemeral stack (Postgres+Redis service; **composing message**), smoke `auth`+`settings` in Firefox/WebKit via `playwright.browsers.config.ts` (`vite build` + `vite preview`; avoid bugs COEP Worker ESM dev WebKit), `a11y.spec.ts`, and contract test HTTP (`httpContract.test.ts`) |
+| `nightly` (**scheduled**, `.github/workflows/nightly.yml`) | Firefox + WebKit (smoke production build), Chromium (a11y) | 02:00 UTC daily: 1 hour web fuzz (`fuzz:parsers:hour`), 1 hour sidecar framing fuzz (`NYX_FUZZ_SECONDS=3600`), k6 100 VU in ephemeral stack (Postgres+Redis service; **writes messages**), smoke `auth`+`settings` in Firefox/WebKit via `playwright.browsers.config.ts` (`vite build` + `vite preview`; avoid bugs COEP Worker ESM dev WebKit), `a11y.spec.ts`, and contract test HTTP (`httpContract.test.ts`) |
 | `dr-oracle` | — | oracle Go: `build`/`vet`/`test` + vector drift gate (`go run . -check`) + `x3dhOracleVectors.test.ts` + `x3dhOracleInterop.test.ts` |
 
 Long fuzz (≥1 hour) and k6 **no** per-PR runs; both are executed
@@ -337,10 +337,14 @@ before major releases (`docs/30` §30.20 remainder of WS-G). Drill runs schedule
 0% error). Drill alert + oracle vector **already** running per-PR (table above).
 
 **Branch protection — 15 required check (2026-11-26; previous 14 since 2026-11-05).** `main`
-now requests the following status check before the PR can merge: 13 jobs `ci.yml` (Build, WASM
-reproducible, Unit Tests, PIR sidecar, Transport sidecar, Lint, Alerts, DR oracle, KT v2
-recovery drill, Dependencies Audit, E2E Chromium, E2E Chrome, E2E stack) plus both CodeQL jobs
-(`Analyze (actions)`, `Analyze (javascript-typescript)`). The name must be **exactly** the
+now requests the following status check before the PR can merge: 13 jobs `ci.yml` (`Build
+(shared + web + server + marketing)`, `WASM reproducible (rebuild from vendor + compare
+hash)`, `Unit Tests`, `PIR sidecar (Rust)`, `Transport sidecar (Rust — fmt + clippy +
+test)`, `Lint (oxlint — rule error blocking)`, `Alerts (drill promtool)`, `DR oracle
+(vektor + interop)`, `KT v2 recovery drill`, `Dependency Audit`, `E2E (Playwright,
+Chromium)`, `E2E (Chrome penuh — WebTransport/QUIC aktif)`, `E2E stack (all services —
+Docker Compose)`) plus both CodeQL jobs (`Analyze (actions)`,
+`Analyze (javascript-typescript)`). The name must be **exactly** the
 check-run name (not the job id in YAML) — replace the job name means protection stopped
 matching, so double check with `gh api repos/h4nzs/nyx-chat/commits/main/check-runs --jq '.check_runs[].name'` every time the job name is changed. Policies that are **not** turned on:
 mandatory-PR, mandatory review, and `enforce_admins` — admin bypass is still possible, so
@@ -375,8 +379,8 @@ from the network and the input hash (proof byte) cannot be made meaningful with
   random mutation — which requires a directed mutated real evidence vector
   (`vrf_proof`/`opening`/`tree_size` changed). Some are already available as tests
   rejection in `keyTransparency.test.ts`; proportional fuzzing is still TODO.
-- Key Transparency: log author **verified** (11 tests in
-  `server/tests/keyTransparency.test.ts` + **8 tests** in
+- Key Transparency: log author **verified** (13 tests in
+  `server/tests/keyTransparency.test.ts` + **12 tests** in
   `server/tests/ktIdentityLog.test.ts` for rotation path, plus one write
   real to service log v2 (`KT_V2_SERVER_URL` → `nyx-kt-query-v2`; log v1
   retired, `docs/38`). There is **no** behavioral test yet
@@ -420,4 +424,4 @@ In `about:blank` (Playwright's home page) `window.isSecureContext` can
    `openDirectChatWith`, `sendChatMessage`, and `expectPeerReceivesMessage`
    instead of copying the locator blocks.
 
-3. Keep selectors role/text-based (repo convention) and avoid `waitForTimeout` except where unavoidable.
+4. Keep selectors role/text-based (repo convention) and avoid `waitForTimeout` except where unavoidable.
