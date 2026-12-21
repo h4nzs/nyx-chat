@@ -632,7 +632,9 @@ documented IDs: `RUSTSEC-2026-0173` (`proc-macro-error2`) and
 vendored `vendor/signal/spqr` is the unmodified upstream Cargo.lock (not used by
 the shipped WASM build, which is audited via `packages/spqr-wasm`); its known
 upstream IDs and yanked warning are ignored in the workflow until the next vendor
-re-pin, and new advisory IDs still fail. CI has not run the new workflow yet.
+re-pin, and new advisory IDs still fail. CI run 50783908709 (2026-12-21,
+`workflow_dispatch`) passed all six locks; the third-party actions are now pinned
+to full commit SHAs.
 
 **PIR latency (fresh, local).** `node scripts/bench/pir-query.mjs` (1,000 queries
 + 50 warm-ups, `S=4096`, `R=2048`, release sidecar, shared 4-core host with sim

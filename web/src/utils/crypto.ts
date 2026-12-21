@@ -1663,7 +1663,7 @@ export async function rotateGroupKey(
           },
           body: JSON.stringify({ encryptedMetadata: newEncrypted })
         })
-        useConversationStore
+        await useConversationStore
           .getState()
           .updateConversation(conversationId, { encryptedMetadata: newEncrypted })
         const { emitMetadataUpdated } = await import('@lib/transportClient')

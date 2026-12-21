@@ -1,14 +1,15 @@
 # 45 — Open Gap Closure Plan (post Signal audit)
 
-Status: **active** (2026-12-19; Phase 3 updated 2026-12-20). Replaces `docs/27`, `docs/29`, `docs/30`,
+Status: **active** (2026-12-19; Phases 1–7 verified 2026-12-21). Replaces `docs/27`, `docs/29`, `docs/30`,
 `docs/35`, and `docs/43`. Those documents were deleted because their plans are
 implemented, cancelled as non-goal, or absorbed here. The surviving policy is
 `docs/38` (one version, no legacy readers); this document owns the
 single-version postulates (§45.1), the standing decisions (§45.2), and every
 still-open item (§45.3, §45.4).
 
-Repo facts below were verified against the working tree on 2026-12-19
-(`HEAD` `f96e07ce`). A claim that is not verified is marked as such.
+Repo facts below were verified against the working tree on 2026-12-21
+(`HEAD` `de625ea0`; the phase work landed in `7e8e065a`). A claim that is not
+verified is marked as such.
 
 ---
 
@@ -149,14 +150,14 @@ transfer to NYX integration code (see `NOTICE`).
 | ID | Priority | Finding (evidence) | Fix in this plan |
 |---|---|---|---|
 | G1 | P0 | **OHTTP did not cover message send/read/receipts.** Implemented in Phase 1: the allowlist now covers the token-scoped message/receipt/ack/view-once/metadata/presence routes and every `conversationFetch` call site passes `viaOhttp: true` (guarded by a unit test); gateway-down E2E is in `ohttp.spec.ts`. Residual: the JWT-authenticated socket/WebTransport still binds IP to account while online. Latency re-measurement still needs a running sim stack. | Phase 1 (implemented; latency pending) |
-| G2 | P0 | **Video and documents were uploaded raw.** Implemented in Phase 2: `mediaSanitizer.ts` uses the vendored `mp4san`/`webpsan` WASM module for MP4/WebP and strips PDF/OOXML/ODF metadata; `fileUtils.ts` strips bidi/control characters from display filenames. Legacy Office/RTF documents are rejected rather than uploaded raw. | Phase 2 (done) |
+| G2 | P0 | **Video and documents were uploaded raw.** Implemented in Phase 2: `mediaSanitizer.ts` uses the vendored `mp4san`/`webpsan` WASM module for MP4/WebP and strips PDF/OOXML/ODF metadata; `fileUtils.ts` strips bidi/control characters from display filenames. Legacy Office/RTF documents are rejected rather than uploaded raw. Residual: the PDF (regex) and OOXML/ODF (ZIP rewriter) sanitizers are hand-written JavaScript parsers, not Signal-grade; dedicated fuzz targets (`sanitizePdfDocument`, `sanitizeZipDocument`) and hostile-structure tests were added, and external review is still required. | Phase 2 (done; custom parsers unreviewed) |
 | G3 | P0 | **KT v2 has no VRF.** `packages/keytrans-v2/src/index.rs` derives the index as `SHA-256("nyx-kt-v2-index" || search_key)`. That is an intentional PQ-only trade-off; the residual is now stated in `docs/32` and `docs/34` §34.8 (a party holding `search_key` can compute log indexes and watch entries without the log service). Phase 3 added: explicit fail-open policy next to `checkLog` (verdicts `unavailable`, `unverifiable`, `unknown-subject` are recorded on the pin and remain non-blocking; only `mismatch` blocks), verifier tests for two auditors / missing head / stale (>7 days) head, optional second auditor key in `nyx-kt-v2-init` (`-add-second-auditor` for existing configs), and a written decision not to add PIR/OPRF lookup now (docs/34 §34.8). Follow-up (2026-12-20): forked upstream Java auditor `server/kt-auditor-java-v2` (ML-DSA-65 v2, own protobuf state) on separate host `auditor-java` (`10.44.0.7`, ops unit + env template); ported upstream `cmd/kt-client` to v2 (`nyx-kt-client-v2`) with WASM fixture `search-upstream-client`; sim stack now has seven hosts and `smoke.sh` verifies both distinct auditors' heads are accepted. Residual: production install of the Java unit is manual (not shipped by `deploy.yml`); Java auditor has no Prometheus metrics exporter yet. | Phase 3 (done in code + sim; production host install manual) |
-| G4 | P1 | **SPQR proofs are not run in CI.** Fixed in Phase 5 (2026-12-20): `.github/workflows/proofs.yml` runs weekly + `workflow_dispatch` ProVerif 2.05 on the handwritten models, hax 0.5.0 extracted ProVerif with `PROVERIF_LIBS`, and F* v2026.03.24 type-checking (x86_64 + arm64 GF16), pinned to upstream action/tool versions; `vendor/signal/spqr/hax.py` is now vendored and listed in `scripts/vendor-signal.sh`/`NOTICE`. Proofs cover the crate, not NYX integration. | Phase 5 (done) |
+| G4 | P1 | **SPQR proofs are not run in CI.** Fixed in Phase 5 (2026-12-20): `.github/workflows/proofs.yml` runs weekly + `workflow_dispatch` ProVerif 2.05 on the handwritten models, hax 0.5.0 extracted ProVerif with `PROVERIF_LIBS`, and F* v2026.03.24 type-checking (x86_64 + arm64 GF16), pinned to upstream action/tool versions; `vendor/signal/spqr/hax.py` is now vendored and listed in `scripts/vendor-signal.sh`/`NOTICE`. Proofs cover the crate, not NYX integration. First dispatched run (2026-12-21) passed the ProVerif models job and failed the hax jobs because vendored `hax.py` is mode `100644` (`./hax.py: Permission denied`, exit 126); workflow now invokes `python3 hax.py` (guard test `server/tests/proofsWorkflow.test.ts`). | Phase 5 (done; green rerun after push pending) |
 | G5 | P1 | **Local search is in-memory and capped.** Fixed in Phase 4 (2026-12-20): schema v2 adds `messages_fts` (FTS5 `trigram` tokenizer, shadow tables in `main`) inside the encrypted SQLite database; `store/messageSearch.ts` syncs changed decrypted rows by fingerprint into FTS and queries it, with no 20,000-message default cap. Built-in `trigram` replaces the Signal tokenizer port (Unicode/case-fold/CJK substring parity with the old substring search). `searchIndex.ts` remains only as a parity/bench reference with no default cap. Tests: schema invariant, parity, wrong/no-key reopen (`ftsSearch.test.ts`, `ftsEncryption.test.ts`). | Phase 4 (done) |
 | G6 | P1 | **`.nyxbak` carries SQLite tables only.** Fixed in Phase 4 (2026-12-20): `mediaKeys` and `attachments` join `BACKUP_TABLE_FRAME_TYPE` (25 tables, frame type 8 `Attachment`), sealed under a key derived from the backup key, chunked at 4 MiB, capped at 500 MiB each, and strictly validated on restore (exact fields/types/ids/parts/digest, all media keys opened, sample blob SHA-256 + secretstream final tag). `client-restore-drill` seeds, exports, restores and re-exports two attachments byte-identically. Old clients reject frame type 8, so they cannot restore new archives until updated. Hosted backup/SVR/TEE stay rejected. | Phase 4 (done) |
 | G7 | P1 | **PIR/OPRF/OHTTP are off in server defaults and PIR is off in client defaults.** `PIR_ENABLED` and `OHTTP_ENABLED` default off (`server/src/pir/config.ts:25`, `server/src/ohttp/config.ts:101`); `VITE_PIR_ENABLED` off, `VITE_OHTTP_ENABLED` on; PIR needs at least 2 servers. Enable order is OPRF → `oprfIndex` population → PIR → OHTTP. Fixed in Phase 6 (2026-12-20): the production profile in `deploy.yml` bakes `VITE_OHTTP_ENABLED=1`, `VITE_OHTTP_TOKEN_MODE=on`, `VITE_PIR_ENABLED=1`, `VITE_PIR_OPRF_ENABLED=1`, injects and asserts the two PIR secrets, and the VPS env guard requires `OHTTP_ENABLED=1`, `PIR_ENABLED=1`, `PIR_OPRF_ENABLED=1` plus OHTTP/PIR keys before restart; `/settings/privacy` reports `active` only after fresh round trips (not merely configured). Repo/self-host defaults stay off. Operator pre-deploy gates (production `oprf:readiness`, `test:e2e:pir`/`ohttp`, round-trip evidence, fresh mesh scale measurement) are documented in `docs/10` §10.19; local 2026-11-29 round trips are green, and the 2026-12-20 sim readiness run fails closed with `missing=1`. | Phase 6 (code/profile done; production operator gates pending) |
 | G8 | P1 | **Conversation tokens are bearer without a per-sender quota.** Fixed in Phase 5 (2026-12-20): `server/src/utils/privacyPass.ts` adds a separate `'send'` scope with Redis nullifiers `pp:send-issued:<64-hex tag>` / `pp:send-spent:<64-hex tag>` (the HMAC tag covers conversation id, epoch, and commitment) and 24 h TTL; `POST /api/groups/pp/issue` accepts `scope: 'send'` with batches of up to 10 single-use proofs for the current epoch, and 1:1 conversations via the enrolled member token (no `groupState`); `POST /api/messages` accepts `ppProof` (one proof per send; replay and cross-epoch proofs rejected) and fails closed with `403 PP_PROOF_REQUIRED`/`PP_PROOF_SPENT` when `PP_SEND_REQUIRED=1`. A stored idempotent retry returns the message before proof redemption. Client stock is separate (`nyx_pp_send_tokens`): `PP_PROOF_REQUIRED`/`PP_PROOF_REJECTED` retry once with a fresh proof, while `PP_PROOF_SPENT` only removes the spent local proof and fails without spending another token. | Phase 5 (done) |
-| G9 | P2 | **Supply chain and native fuzzing.** Fixed cargo-audit part in Phase 7 (2026-12-20): `.github/workflows/supply-chain.yml` runs weekly + on demand `cargo audit -D warnings` with `cargo-audit@0.23.0` on all six Cargo.lock files; non-vendored locks were refreshed with `cargo update`, WASM artifacts/manifest rebuilt, and only documented no-fix proc-macro IDs (`RUSTSEC-2026-0173`, `RUSTSEC-2024-0436`) plus known upstream IDs in the unmodified vendored `vendor/signal/spqr` lock are ignored. Local `cargo-audit 0.23.0` run passed all six; CI has not run the new workflow yet. Residual: native fuzzing still covers the sidecar framing only. | Phase 7 (cargo audit done; CI run pending) |
+| G9 | P2 | **Supply chain and native fuzzing.** Fixed cargo-audit part in Phase 7 (2026-12-20): `.github/workflows/supply-chain.yml` runs weekly + on demand `cargo audit -D warnings` with `cargo-audit@0.23.0` on all six Cargo.lock files; non-vendored locks were refreshed with `cargo update`, WASM artifacts/manifest rebuilt, and only documented no-fix proc-macro IDs (`RUSTSEC-2026-0173`, `RUSTSEC-2024-0436`) plus known upstream IDs in the unmodified vendored `vendor/signal/spqr` lock are ignored. Local `cargo-audit 0.23.0` run passed all six; the dispatched CI run 50783908709 succeeded on all six locks, and third-party actions are now pinned to full commit SHAs (`server/tests/supplyChainWorkflow.test.ts`). Residual: native fuzzing still covers the sidecar framing only. | Phase 7 (cargo audit done; CI green) |
 | G10 | P2 | **External audit not started.** `docs/36` was refreshed on 2026-12-20 and narrowed to NYX-specific surfaces (OHTTP message path, PIR/OPRF, Privacy Pass/conversation tokens, at-rest search/backup, media sanitization, KT v2 fork, SPQR); `docs/audit/README.md` was created as the engagement/findings tracker, with the findings table empty. The packet has not been sent and no reviewer is engaged (operator action, no external reviewer access from this workspace). | Phase 7 (packet refreshed + tracker; review not sent) |
 
 ### 45.4.1 Adopt / reject boundary
@@ -219,7 +220,11 @@ the snapshot in the same change.
   OOXML/ODF documents; keep the existing image path. Unsupported video/doc
   formats fail closed with `MediaSanitizationError`.
 - Tests: `mediaSanitizer.test.ts` (WASM vectors for MP4/WebP, PDF/OOXML,
-  rejection), `mediaUpload.test.ts`, `fileUtils.test.ts`.
+  rejection), `mediaUpload.test.ts`, `fileUtils.test.ts`, and the parser fuzz
+  targets `sanitizePdfDocument`/`sanitizeZipDocument` in `fuzzParsers.test.ts`.
+- Residual: PDF/OOXML/ODF parsing is hand-written JavaScript (PDF regexes and a
+  ZIP rewriter), not upstream Signal code. Treat it as unreviewed; external
+  review is tracked under G10.
 
 ### Phase 3 — Key Transparency honesty and hardening (G3) — done in code + sim
 
@@ -303,7 +308,8 @@ the snapshot in the same change.
   `vendor/signal/spqr` (mirror the upstream workflows); pin tool versions;
   failures block the scheduled run. **Done:** `.github/workflows/proofs.yml`
   (Monday 03:00 UTC + `workflow_dispatch`): `proverif.2.05` models, extracted
-  ProVerif, F* `v2026.03.24` with hax `0.5.0` on x86_64 and arm64 GF16.
+  ProVerif, F* `v2026.03.24` with hax `0.5.0` on x86_64 and arm64 GF16; it
+  invokes `python3 hax.py` because the vendored file is not executable.
 - [x] Use Privacy Pass tokens as anonymous per-epoch send quota for
   token-scoped sends: single-use proofs bound to the conversation's current
   epoch, reject replay.
@@ -395,8 +401,8 @@ the snapshot in the same change.
   monitored); production profile flags/guards are enforced in `deploy.yml`;
   local sim stack reports all flags on; production operator verification steps
   are in `docs/10` §10.19.
-- G9: `supply-chain.yml` green on all six locks (local `cargo-audit 0.23.0`
-  passed; CI run pending).
+- G9: `supply-chain.yml` green on all six locks (CI run 50783908709 passed all
+  six; actions pinned to full SHAs).
 - G10: `docs/36` refreshed, `docs/audit/README.md` tracker exists, findings
   closed only with re-executable evidence; sending/scheduling review is an
   operator step.

@@ -37,3 +37,10 @@ test('supply chain: cargo audit covers all six Cargo.lock files', () => {
     'audit exceptions must be listed by advisory ID'
   )
 })
+
+test('supply chain: third-party actions are pinned to full commit SHAs', () => {
+  assert.doesNotMatch(workflow, /dtolnay\/rust-toolchain@(?!\w{40}\b)/)
+  assert.doesNotMatch(workflow, /taiki-e\/install-action@(?!\w{40}\b)/)
+  assert.match(workflow, /dtolnay\/rust-toolchain@[0-9a-f]{40}\b/)
+  assert.match(workflow, /taiki-e\/install-action@[0-9a-f]{40}\b/)
+})

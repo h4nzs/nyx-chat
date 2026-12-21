@@ -456,7 +456,11 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
       })()
 
       import('@lib/groupPseudonyms')
-        .then(({ hydrateMyAdminTokens }) => hydrateMyAdminTokens())
+        .then(async ({ hydrateMyAdminTokens }) => {
+          await hydrateMyAdminTokens()
+          const { resumePendingGroupRotations } = await import('@lib/groupEpochRotation')
+          await resumePendingGroupRotations()
+        })
         .catch(() => {})
     } catch (error) {
       console.error('Failed to load conversations', error)

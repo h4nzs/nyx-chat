@@ -118,14 +118,17 @@ test('account deleted → cloud backup objects are also deleted (before the user
   )
 
   const cleanupIndex = users.indexOf('await purgeUserCloudObjects(')
-  const deleteUserIndex = users.search(/\.user\.delete\(\{ where: \{ id: userId \} \}\)/)
+  const deleteUserIndex = users.indexOf('await deleteUserWithTombstone(')
   assert.match(
     users,
-    /\.user\.delete\(\{ where: \{ id: userId \} \}\)/,
-    'user row is still deleted'
+    /deleteUserWithTombstone\(prisma as unknown as UserDeletionDb, \{/,
+    'user row is still deleted through the tombstone helper'
   )
   assert.ok(cleanupIndex >= 0 && deleteUserIndex >= 0, 'both steps must exist')
   assert.ok(cleanupIndex < deleteUserIndex, 'delete the backup before the user row is deleted')
+
+  const accountDeletion = readFileSync(path.join(here, '../src/utils/accountDeletion.ts'), 'utf8')
+  assert.match(accountDeletion, /tx\.user\.deleteMany\(\{ where: \{ id: input\.userId \} \}\)/)
 
   assert.match(backupRoute, /router\.delete\('\/', requireAuth, generalLimiter/)
   assert.match(backupRoute, /deriveBackupObjectKey\(env\.backupKeySecret, userId\)/)

@@ -56,7 +56,7 @@ The best code is the code never written. Read the code the change touches and li
 
 ## E2EE / crypto invariants (properties, not byte shapes)
 
-Version policy: `docs/38`; single-version plan: `docs/45. If an old format can go without breaking these properties, delete it — never add a second reader/writer path.
+Version policy: `docs/38`; single-version plan: `docs/45`. If an old format can go without breaking these properties, delete it — never add a second reader/writer path.
 
 - **The server never holds plaintext or identity.** Messages, group metadata, names and tokens must not appear in the DB, logs or metrics. Metrics are event-only; labels must not be identity-shaped.
 - **At-rest values are always sealed** (`ENC1:` for keychainDb, `ENC2:<keyId>:<payload>` for server columns). One server format, AAD `NYX_AT_REST_ENV_V2:<keyId>`; `p1` comes from the pepper, the key ring is optional, there is no bare base64url reader.

@@ -14,7 +14,8 @@ vi.mock('@lib/api', () => ({
 
 vi.mock('@lib/groupPseudonyms', () => ({
   amIGroupAdmin: () => adminState.admin,
-  getMyAdminToken: () => adminState.token
+  getMyAdminToken: () => adminState.token,
+  hydrateMyAdminTokens: async () => {}
 }))
 
 vi.mock('@utils/crypto', () => ({

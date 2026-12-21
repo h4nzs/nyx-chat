@@ -98,7 +98,10 @@ cannot be verified from this material.
     the encrypted SQLite database and reveal no plaintext to the server.
 12. **Media sanitization is fail-closed.** Supported MP4/WebP are sanitized by WASM
     before upload; unsupported legacy formats are rejected rather than uploaded
-    raw; filenames carry no bidi/control characters.
+    raw; filenames carry no bidi/control characters. Caveat: the PDF (regex) and
+    OOXML/ODF (ZIP rewriter) document sanitizers are hand-written JavaScript, not
+    upstream Signal code, and have not been externally reviewed; they have
+    dedicated parser fuzz targets and fail closed on unsupported structures.
 
 ## 36.4 Re-executable evidence
 
@@ -151,6 +154,10 @@ measured on 2026-12-20 on a shared local host and are published in `docs/41`
   WebTransport certificates).
 - **Backup is manual.** `.nyxbak` export/restore is tested, including sealed
   attachments, but there is no scheduled automatic backup.
+- **Custom document parsers are not Signal-grade.** PDF metadata scrubbing uses
+  regular expressions and OOXML/ODF sanitization rewrites the ZIP container in
+  hand-written TypeScript; they are covered by fuzz targets and hostile-input
+  tests, but no external security review has examined them.
 - **Real device/battery benchmarks do not exist.** Only desktop and CPU-throttled
   proxy measurements exist.
 - **Fuzzing scope.** Nightly fuzz covers parser/framing paths; it is not a proof

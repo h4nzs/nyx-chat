@@ -121,8 +121,30 @@ async function writeGrant(
   await saveStoredGrant(scope, conversationId, grant)
 }
 
+async function refreshGroupToken(conversationId: string, staleToken: string | undefined) {
+  try {
+    const { resumePendingGroupRotation } = await import('./groupEpochRotation')
+    await resumePendingGroupRotation(conversationId)
+  } catch {}
+  if (getMyGroupToken(conversationId) && getMyGroupToken(conversationId) !== staleToken) return
+  try {
+    const [{ fetchConversationMetadata }, { useConversationStore }] = await Promise.all([
+      import('./conversationAuth'),
+      import('@store/conversation')
+    ])
+    const serverConv = await fetchConversationMetadata<{ encryptedMetadata?: string }>(
+      conversationId
+    )
+    if (serverConv?.encryptedMetadata) {
+      await useConversationStore.getState().updateConversation(conversationId, {
+        encryptedMetadata: serverConv.encryptedMetadata
+      })
+    }
+  } catch {}
+}
+
 async function issueOnce(conversationId: string, count: number, scope: PpScope): Promise<number> {
-  const groupToken = getMyGroupToken(conversationId)
+  const requestedGroupToken = getMyGroupToken(conversationId)
   let memberToken = getMyDeliveryToken(conversationId)
   if (!memberToken && scope === 'send') {
     try {
@@ -131,23 +153,37 @@ async function issueOnce(conversationId: string, count: number, scope: PpScope):
     } catch {}
   }
   if (!memberToken) return 0
-  if (scope === 'sync' && !groupToken) return 0
+  if (scope === 'sync' && !requestedGroupToken) return 0
 
   const batch = Math.min(Math.max(1, Math.floor(count)), MAX_BATCH)
   const tokens = Array.from({ length: batch }, () =>
     crypto.getRandomValues(new Uint8Array(TOKEN_BYTES))
   )
   const commitments = await Promise.all(tokens.map(tokenCommitment))
-
-  const issued = await api<{ suite?: string; accepted?: number }>('/api/groups/pp/issue', {
-    method: 'POST',
-    body: JSON.stringify({
-      ...(groupToken ? { groupToken } : {}),
-      memberToken,
-      commitments: commitments.map((commitment) => bytesToBase64Url(commitment)),
-      ...(scope === 'send' ? { scope: 'send' } : {})
+  const issue = (groupToken: string | undefined) =>
+    api<{ suite?: string; accepted?: number }>('/api/groups/pp/issue', {
+      method: 'POST',
+      body: JSON.stringify({
+        ...(groupToken ? { groupToken } : {}),
+        memberToken,
+        commitments: commitments.map((commitment) => bytesToBase64Url(commitment)),
+        ...(scope === 'send' ? { scope: 'send' } : {})
+      })
     })
-  })
+
+  let issued
+  try {
+    issued = await issue(requestedGroupToken)
+  } catch (error) {
+    const apiError = error as { status?: number; message?: string }
+    if (apiError?.status !== 403 || !String(apiError.message).includes('GROUP_AUTH_REQUIRED')) {
+      throw error
+    }
+    await refreshGroupToken(conversationId, requestedGroupToken)
+    const refreshedGroupToken = getMyGroupToken(conversationId)
+    if (!refreshedGroupToken || refreshedGroupToken === requestedGroupToken) throw error
+    issued = await issue(refreshedGroupToken)
+  }
   if (issued?.suite !== PP_SUITE) throw new Error('PP_SUITE_MISMATCH')
   if (issued.accepted !== batch) throw new Error('PP_ISSUE_MALFORMED')
 

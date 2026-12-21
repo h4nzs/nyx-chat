@@ -12,6 +12,8 @@ import {
   type BackupFrameOutput
 } from './backupFormat'
 import { BACKUP_TABLE_FRAME_TYPE, readBackupChunk, type BackupValueCodec } from './backupPayload'
+import { MediaSanitizationError } from './imageSanitizer'
+import { sanitizePdfDocument, sanitizeZipDocument } from './mediaSanitizer'
 import { parseTransportHello } from '@nyx/shared'
 
 export class FuzzRng {
@@ -68,12 +70,52 @@ function seedFrameBytes(): Uint8Array {
   return out
 }
 
+function seedMinimalZip(): Uint8Array {
+  const encoder = new TextEncoder()
+  const name = encoder.encode('docProps/core.xml')
+  const data = encoder.encode(
+    '<cp:coreProperties><dc:creator>SECRET</dc:creator></cp:coreProperties>'
+  )
+  const local = new Uint8Array(30 + name.length + data.length)
+  const lv = new DataView(local.buffer)
+  lv.setUint32(0, 0x04034b50, true)
+  lv.setUint16(4, 20, true)
+  lv.setUint32(18, data.length, true)
+  lv.setUint32(22, data.length, true)
+  lv.setUint16(26, name.length, true)
+  local.set(name, 30)
+  local.set(data, 30 + name.length)
+  const central = new Uint8Array(46 + name.length)
+  const cv = new DataView(central.buffer)
+  cv.setUint32(0, 0x02014b50, true)
+  cv.setUint32(20, data.length, true)
+  cv.setUint32(24, data.length, true)
+  cv.setUint16(28, name.length, true)
+  central.set(name, 46)
+  const eocd = new Uint8Array(22)
+  const ev = new DataView(eocd.buffer)
+  ev.setUint32(0, 0x06054b50, true)
+  ev.setUint16(8, 1, true)
+  ev.setUint16(10, 1, true)
+  ev.setUint32(12, central.length, true)
+  ev.setUint32(16, local.length, true)
+  const out = new Uint8Array(local.length + central.length + eocd.length)
+  out.set(local, 0)
+  out.set(central, local.length)
+  out.set(eocd, local.length + central.length)
+  return out
+}
+
 export const FUZZ_SEEDS: ReadonlyArray<Uint8Array> = [
   new Uint8Array(0),
   seedArchiveHeader(),
   seedFrameBytes(),
   new TextEncoder().encode('{"v":1,"caps":["hello-v1"]}'),
-  new TextEncoder().encode('{"v":1,"caps":[]}')
+  new TextEncoder().encode('{"v":1,"caps":[]}'),
+  new TextEncoder().encode(
+    '%PDF-1.4\n1 0 obj\n<< /Author (Alice) /Title (Secret) >>\nendobj\n%%EOF\n'
+  ),
+  seedMinimalZip()
 ]
 
 export function mutateBytes(rng: FuzzRng, input: Uint8Array): Uint8Array {
@@ -209,6 +251,18 @@ function assertOnlyBackupFormatError(target: string, fn: () => void): void {
   }
 }
 
+function assertOnlyMediaSanitizationError(target: string, fn: () => void): void {
+  try {
+    fn()
+  } catch (error) {
+    if (error instanceof MediaSanitizationError) return
+    throw new Error(
+      `[${target}] melempar ${(error as Error)?.name ?? typeof error}: ${(error as Error)?.message ?? ''}`,
+      { cause: error }
+    )
+  }
+}
+
 export const FUZZ_TARGETS: ReadonlyArray<FuzzTarget> = [
   {
     name: 'parseTransportHello',
@@ -277,6 +331,24 @@ export const FUZZ_TARGETS: ReadonlyArray<FuzzTarget> = [
       }
       assertOnlyBackupFormatError('readBackupChunk', () => {
         readBackupChunk(frame, identityCodec)
+      })
+    }
+  },
+  {
+    name: 'sanitizePdfDocument',
+    run: (input) => {
+      assertOnlyMediaSanitizationError('sanitizePdfDocument', () => {
+        const out = sanitizePdfDocument(input)
+        if (out.length !== input.length) throw new Error('PDF scrub changed the byte length')
+      })
+    }
+  },
+  {
+    name: 'sanitizeZipDocument',
+    run: (input) => {
+      assertOnlyMediaSanitizationError('sanitizeZipDocument', () => {
+        const out = sanitizeZipDocument(input)
+        if (out.length === 0) throw new Error('ZIP rewrite returned an empty archive')
       })
     }
   }

@@ -1394,6 +1394,15 @@ Rows now carry `verifiedByTarget` (default `false`):
   a sender cannot turn its own write into proof in the same request.
 - Notification targeting and mailbox delivery keep using unverified rows; they are
   addressed to a token holder and do not widen who can be relayed to.
+- Group key routing threat analysis (2026-12-21): an invite row is written only by
+  an authenticated group member (create/invite route), so it proves the server
+  recorded an invitation, not that the invitee controls the account. It is used
+  only to bootstrap keys (`group:request_key` from an invitee, `group:fulfilled_key`
+  to an invitee) before the invitee enrolls its token; the fulfiller must be a
+  verified participant, and a group admin may not address a requester without a
+  membership row or verified participant proof. Tests: `realtimeAuthorization.test.ts`
+  (admin cannot bypass requester check), `realtimeHandlers.test.ts` (invite
+  requester allowed, invite fulfiller rejected), `conversationParticipants.test.ts`.
 
 Residual, stated plainly: creating a *new* conversation with someone still writes
 `SessionKey` rows for their devices (the conversation creator supplies the

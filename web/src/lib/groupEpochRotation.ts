@@ -24,6 +24,7 @@ interface ServerEpochStatus {
 export type EpochRotationOutcome = 'rotated' | 'skipped' | 'not_admin' | 'unavailable'
 
 const memory = new Map<string, StoredEpochState>()
+const inFlight = new Map<string, Promise<EpochRotationOutcome>>()
 
 function toMs(value: string | null): number | null {
   if (!value) return null
@@ -76,9 +77,27 @@ export async function maybeRotateGroupEpoch(
   conversationId: string,
   options: { force?: boolean; now?: number } = {}
 ): Promise<EpochRotationOutcome> {
-  const { amIGroupAdmin, getMyAdminToken } = await import('@lib/groupPseudonyms')
+  const active = inFlight.get(conversationId)
+  if (active) return active
+  const task = rotateGroupEpochOnce(conversationId, options).finally(() => {
+    if (inFlight.get(conversationId) === task) inFlight.delete(conversationId)
+  })
+  inFlight.set(conversationId, task)
+  return task
+}
+
+async function rotateGroupEpochOnce(
+  conversationId: string,
+  options: { force?: boolean; now?: number }
+): Promise<EpochRotationOutcome> {
+  const { amIGroupAdmin, getMyAdminToken, hydrateMyAdminTokens } =
+    await import('@lib/groupPseudonyms')
   if (!amIGroupAdmin(conversationId)) return 'not_admin'
-  const adminToken = getMyAdminToken(conversationId)
+  let adminToken = getMyAdminToken(conversationId)
+  if (!adminToken && typeof hydrateMyAdminTokens === 'function') {
+    await hydrateMyAdminTokens().catch(() => {})
+    adminToken = getMyAdminToken(conversationId)
+  }
   if (!adminToken) return 'not_admin'
 
   const headers = { 'X-Admin-Token': adminToken }
@@ -144,6 +163,13 @@ export async function maybeRotateGroupEpoch(
 
 export async function rotateGroupEpochNow(conversationId: string): Promise<EpochRotationOutcome> {
   return maybeRotateGroupEpoch(conversationId, { force: true })
+}
+
+// Reload in the middle of a rotation: finish it with the token already issued by the server.
+export async function resumePendingGroupRotation(conversationId: string): Promise<void> {
+  const local = await readState(conversationId)
+  if (!local?.pendingToken) return
+  await maybeRotateGroupEpoch(conversationId)
 }
 
 async function defaultListGroups(): Promise<string[]> {
@@ -222,4 +248,5 @@ export function startGroupEpochLoop(options: GroupEpochLoopOptions = {}): () => 
 
 export function resetGroupEpochStateForTests(): void {
   memory.clear()
+  inFlight.clear()
 }

@@ -239,15 +239,18 @@ export async function handleKeySync(
         }
 
         const participantDb = ctx.prisma as unknown as ConversationParticipantDb
-        const canReachKey = async (candidate: string) =>
-          (await hasConversationMembership(participantDb, conversationId, candidate)) ||
-          (await isConversationParticipant(participantDb, conversationId, candidate).catch(
+        // A requester with an invite-created row may ask for the first key before it
+        // enrolls its token; a fulfiller must already be a verified participant.
+        const requesterIsParticipant =
+          (await hasConversationMembership(participantDb, conversationId, userId)) ||
+          (await isConversationParticipant(participantDb, conversationId, userId).catch(
             () => false
           ))
-        const [requesterIsParticipant, fulfillerIsParticipant] = await Promise.all([
-          canReachKey(userId),
-          canReachKey(fulfillerId)
-        ])
+        const fulfillerIsParticipant = await isConversationParticipant(
+          participantDb,
+          conversationId,
+          fulfillerId
+        ).catch(() => false)
         if (!requesterIsParticipant || !fulfillerIsParticipant) {
           console.warn(
             '[Security] group:request_key denied — requester/target is not a participant:',
@@ -320,7 +323,9 @@ export async function handleKeySync(
           return
         }
 
-        if (requesterId !== userId && !groupWriteAuth.isAdmin) {
+        // Even an admin may only address a requester the server can route to (verified
+        // member, receipt/session proof, or invite-created delivery row for onboarding).
+        if (requesterId !== userId) {
           const requesterDb = ctx.prisma as unknown as ConversationParticipantDb
           const requesterIsParticipant =
             (await hasConversationMembership(requesterDb, conversationId, requesterId)) ||

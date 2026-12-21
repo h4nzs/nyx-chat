@@ -4,6 +4,8 @@
 import { describe, expect, it } from 'vitest'
 
 import { formatFuzzReport, runParserFuzz, type FuzzTarget } from '../fuzzParsers'
+import { MediaSanitizationError } from '../imageSanitizer'
+import { sanitizePdfDocument, sanitizeZipDocument } from '../mediaSanitizer'
 
 function envInt(name: string): number | undefined {
   const raw = process.env[name]
@@ -23,7 +25,7 @@ describe('fuzz parser input tak terpercaya (WS-G(5))', () => {
       const report = runParserFuzz({ iterations: ITERATIONS, seconds: SECONDS })
       console.log(formatFuzzReport(report))
       expect(report.totalCrashes, formatFuzzReport(report)).toBe(0)
-      expect(report.targets.length).toBeGreaterThanOrEqual(5)
+      expect(report.targets.length).toBeGreaterThanOrEqual(7)
       for (const target of report.targets) {
         expect(target.iterations, `${target.name} must really run`).toBeGreaterThan(0)
       }
@@ -55,6 +57,21 @@ describe('fuzz parser input tak terpercaya (WS-G(5))', () => {
     expect(crash.inputLength).toBeGreaterThanOrEqual(0)
     expect(crash.iteration).toBe(0)
     expect(Number.isInteger(crash.seed)).toBe(true)
+  })
+
+  it('document parsers fail closed on hostile structures', () => {
+    expect(() => sanitizePdfDocument(new TextEncoder().encode('%PDF-1.4\n%%EOF'))).not.toThrow()
+    expect(() => sanitizePdfDocument(new Uint8Array([1, 2, 3]))).toThrow(MediaSanitizationError)
+    expect(() => sanitizeZipDocument(new Uint8Array([1, 2, 3]))).toThrow(MediaSanitizationError)
+    // 65,535 entries must not loop or allocate past the file bounds.
+    const hostileZip = new Uint8Array(22)
+    const view = new DataView(hostileZip.buffer)
+    view.setUint32(0, 0x06054b50, true)
+    view.setUint16(8, 0xffff, true)
+    view.setUint16(10, 0xffff, true)
+    view.setUint32(12, 0xffffffff, true)
+    view.setUint32(16, 0xffffffff, true)
+    expect(() => sanitizeZipDocument(hostileZip)).toThrow(MediaSanitizationError)
   })
 
   it('a different seed still finds no crash (not just one lucky path)', () => {

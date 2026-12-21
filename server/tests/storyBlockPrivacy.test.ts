@@ -241,9 +241,11 @@ test('D8/D9: the dead man switch also cleans up the user rows', () => {
   )
   assert.ok(
     cleanup.indexOf('await purgeUser(user.id)') <
-      cleanup.indexOf('await db.user.deleteMany({ where: { id: user.id } })'),
+      cleanup.indexOf('await deleteUserWithTombstone(db as unknown as UserDeletionDb, {'),
     'right order: clean first, then delete the account'
   )
+  const accountDeletion = read('../src/utils/accountDeletion.ts')
+  assert.match(accountDeletion, /tx\.user\.deleteMany\(\{ where: \{ id: input\.userId \} \}\)/)
 
   const sweeper = read('../src/jobs/systemSweeper.ts')
   assert.match(

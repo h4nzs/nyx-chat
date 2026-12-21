@@ -20,6 +20,11 @@ vi.mock('@lib/groupPseudonyms', () => ({
   getMyDeliveryToken: () => groupTokens.member
 }))
 
+const resumeRotationMock = vi.fn(async (_conversationId: string) => {})
+vi.mock('@lib/groupEpochRotation', () => ({
+  resumePendingGroupRotation: (conversationId: string) => resumeRotationMock(conversationId)
+}))
+
 const kv = new Map<string, unknown>()
 
 vi.mock('@lib/storage/sqliteMessages', () => ({
@@ -92,6 +97,7 @@ function storedTokens(conversationId = 'conv-1', key = 'nyx_pp_tokens'): string[
 
 beforeEach(() => {
   apiMock.mockReset()
+  resumeRotationMock.mockReset()
   kv.clear()
   groupTokens.group = 'GROUP_TOKEN'
   groupTokens.member = 'MEMBER_TOKEN'
@@ -124,6 +130,29 @@ describe('issuance', () => {
     groupTokens.member = undefined
     expect(await issuePrivacyPassTokens('conv-1')).toBe(0)
     expect(apiMock).not.toHaveBeenCalled()
+  })
+
+  it('refreshes a rotated group token and retries once on GROUP_AUTH_REQUIRED', async () => {
+    let calls = 0
+    apiMock.mockImplementation(async (_path: string, options?: { body?: string }) => {
+      const body = JSON.parse(options?.body ?? '{}') as IssueBody
+      calls += 1
+      if (calls === 1) {
+        expect(body.groupToken).toBe('GROUP_TOKEN')
+        throw Object.assign(new Error('GROUP_AUTH_REQUIRED'), { status: 403 })
+      }
+      expect(body.groupToken).toBe('NEW_GROUP_TOKEN')
+      return { suite: PP_SUITE, accepted: body.commitments?.length ?? 0 }
+    })
+    let resumed = false
+    resumeRotationMock.mockImplementation(async () => {
+      resumed = true
+      groupTokens.group = 'NEW_GROUP_TOKEN'
+    })
+
+    expect(await issuePrivacyPassTokens('conv-1', 1)).toBe(1)
+    expect(resumed).toBe(true)
+    expect(resumeRotationMock).toHaveBeenCalledWith('conv-1')
   })
 
   it('rejects other suites and does not store a token', async () => {

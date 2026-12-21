@@ -5,6 +5,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { handleKeySync, type RealtimeContext } from '../src/network/realtimeHandlers.js'
+import { routingCandidates } from '../src/utils/routingIdentity.js'
 
 interface SentCall {
   target: string
@@ -32,7 +33,12 @@ function makeCtx(prisma: Record<string, unknown>, redis?: RealtimeContext['redis
 
 const sha256 = (value: string) => createHash('sha256').update(value, 'utf8').digest('hex')
 
-function makeGroupWriteCtx(opts: { member: boolean; adminToken?: string; isGroup?: boolean }) {
+function makeGroupWriteCtx(opts: {
+  member: boolean
+  adminToken?: string
+  isGroup?: boolean
+  requesterIds?: string[]
+}) {
   let creates = 0
   const adminSecretHash = opts.adminToken ? sha256(opts.adminToken) : null
   const prisma: Record<string, unknown> = {
@@ -54,8 +60,17 @@ function makeGroupWriteCtx(opts: { member: boolean; adminToken?: string; isGroup
         opts.member
           ? { id: 'row', tokenEpoch: 0, expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000) }
           : null,
-      findMany: async (args: { where?: { userId?: { in?: string[] } } }) =>
-        opts.member ? (args.where?.userId?.in ?? []).map((userId) => ({ userId })) : []
+      findMany: async (args: { where?: { userId?: { in?: string[] } } }) => {
+        const candidates = args.where?.userId?.in ?? []
+        if (opts.member) return candidates.map((userId) => ({ userId }))
+        const matched: Array<{ userId: string }> = []
+        for (const raw of opts.requesterIds ?? []) {
+          for (const candidate of await routingCandidates(raw)) {
+            if (candidates.includes(candidate)) matched.push({ userId: candidate })
+          }
+        }
+        return matched
+      }
     }
   }
   prisma.$transaction = async (arg: unknown) =>
@@ -83,13 +98,17 @@ test('F-02: group:fulfilled_key from a non-member without an admin token is reje
   )
 })
 
-test('F-02: the group creator (admin capability token) can still distribute the first key', async () => {
-  const { ctx, sent, creates } = makeGroupWriteCtx({ member: false, adminToken: 'admin-token' })
+test('F-02: the group creator (admin capability token) can still distribute the first key to an invite row', async () => {
+  const { ctx, sent, creates } = makeGroupWriteCtx({
+    member: false,
+    adminToken: 'admin-token',
+    requesterIds: ['u-invited']
+  })
   await handleKeySync(ctx, 'u-creator', 'd1', {
     event: 'group:fulfilled_key',
     msgId: 'evt-5',
     data: {
-      requesterId: 'u-member',
+      requesterId: 'u-invited',
       conversationId: 'c1',
       encryptedKey: 'opaque',
       adminCapabilityToken: 'admin-token'
@@ -100,6 +119,31 @@ test('F-02: the group creator (admin capability token) can still distribute the 
   assert.equal(
     sent.filter((c) => (c.data as { event?: string }).event === 'session:new_key').length,
     1
+  )
+})
+
+test('F-02: an admin capability token does not bypass the requester membership check', async () => {
+  const { ctx, sent, creates } = makeGroupWriteCtx({
+    member: false,
+    adminToken: 'admin-token',
+    requesterIds: ['u-member']
+  })
+  await handleKeySync(ctx, 'u-creator', 'd1', {
+    event: 'group:fulfilled_key',
+    msgId: 'evt-5b',
+    data: {
+      requesterId: 'u-outsider',
+      conversationId: 'c1',
+      encryptedKey: 'opaque',
+      adminCapabilityToken: 'admin-token'
+    }
+  })
+
+  assert.equal(creates(), 0, 'no SYSTEM row may be written for an outsider')
+  assert.equal(
+    sent.filter((c) => (c.data as { event?: string }).event === 'session:new_key').length,
+    0,
+    'the envelope must not be relayed to an outsider'
   )
 })
 

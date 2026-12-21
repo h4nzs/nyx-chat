@@ -362,7 +362,7 @@ function readZip64CentralExtra(
   throw new MediaSanitizationError('INVALID_DOCUMENT')
 }
 
-function sanitizeZipDocument(bytes: Uint8Array): Uint8Array {
+export function sanitizeZipDocument(bytes: Uint8Array): Uint8Array {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   let eocd = -1
   const minEocd = Math.max(0, bytes.length - 65557)
@@ -551,19 +551,24 @@ export function isPdfDocument(file: File): boolean {
   return file.type.toLowerCase() === 'application/pdf' || /\.pdf$/i.test(file.name)
 }
 
+// Hand-written parser: fails closed on anything it cannot fully scrub (unreviewed).
+export function sanitizePdfDocument(bytes: Uint8Array): Uint8Array {
+  const head = new TextDecoder('latin1').decode(bytes.subarray(0, 1024))
+  const tail = new TextDecoder('latin1').decode(bytes.subarray(Math.max(0, bytes.length - 2048)))
+  if (!head.includes('%PDF-') || !tail.includes('%%EOF')) {
+    throw new MediaSanitizationError('INVALID_DOCUMENT')
+  }
+  assertPdfMetadataScrubbable(bytes)
+  return scrubPdfMetadata(bytes)
+}
+
 export async function sanitizeDocument(file: File): Promise<File> {
   const name = sanitizeDisplayFilename(file.name)
   const bytes = new Uint8Array(await file.arrayBuffer())
   let out: Uint8Array
   let type = file.type
   if (isPdfDocument(file)) {
-    const head = new TextDecoder('latin1').decode(bytes.subarray(0, 1024))
-    const tail = new TextDecoder('latin1').decode(bytes.subarray(Math.max(0, bytes.length - 2048)))
-    if (!head.includes('%PDF-') || !tail.includes('%%EOF')) {
-      throw new MediaSanitizationError('INVALID_DOCUMENT')
-    }
-    assertPdfMetadataScrubbable(bytes)
-    out = scrubPdfMetadata(bytes)
+    out = sanitizePdfDocument(bytes)
     type = 'application/pdf'
   } else if (isZipDocument(file)) {
     out = sanitizeZipDocument(bytes)

@@ -84,7 +84,8 @@ export async function isConversationParticipant(
   }
 }
 
-// An invite row is a delivery address, enough to route group keys but not to send.
+// An invite row is a delivery address: it is written only by an authenticated group member
+// on invite/create and is enough to route group keys for onboarding, never to send or write metadata.
 export async function hasConversationMembership(
   db: ConversationMembershipLookup,
   conversationId: string,

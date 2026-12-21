@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
-import { test } from '@playwright/test'
+import { expect } from '@playwright/test'
+import { test } from './helpers/engine'
 import {
   registerUser,
   openDirectChatWith,

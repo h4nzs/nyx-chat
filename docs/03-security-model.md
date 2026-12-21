@@ -102,7 +102,12 @@ What this does **not** claim:
   `verifiedByTarget` is raised only when the target proves the row with its own
   account session (`POST /:id/membership-token`) or is the creator; delivery and
   roster filters count verified rows only (`docs/44` §44.16.9). A
-  token-authenticated request never flips the flag;
+  token-authenticated request never flips the flag. The row is sufficient only
+  to route group key material for onboarding (`group:request_key` by the
+  invitee, `group:fulfilled_key` to the invitee); a fulfiller must already be a
+  verified participant, and an admin capability token does not bypass the
+  requester membership check (`server/tests/realtimeAuthorization.test.ts`,
+  `server/tests/realtimeHandlers.test.ts`);
 - content remains unreadable without end-device keys, and 8 KB padding hides
   message length. The gate removes the existence/volume oracle, not the need
   for E2EE.

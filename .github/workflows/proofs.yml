@@ -61,12 +61,12 @@ jobs:
           opam install -y proverif.2.05
       - name: Extract ProVerif model
         working-directory: vendor/signal/spqr
-        run: ./hax.py extract-proverif
+        run: python3 hax.py extract-proverif
       - name: Run ProVerif extracted proof
         working-directory: vendor/signal/spqr
         run: |
           eval $(opam env)
-          ./hax.py prove-proverif PROVERIF_LIBS=$GITHUB_WORKSPACE/hax/hax-lib/proof-libs/proverif
+          python3 hax.py prove-proverif PROVERIF_LIBS=$GITHUB_WORKSPACE/hax/hax-lib/proof-libs/proverif
 
   fstar:
     name: F* type-checking (hax 0.5.0, F* v2026.03.24)
@@ -92,12 +92,12 @@ jobs:
         working-directory: vendor/signal/spqr
         run: |
           rm -f proofs/fstar/extraction/*.fst*
-          ./hax.py extract
+          python3 hax.py extract
       - name: Type-check extracted F*
         working-directory: vendor/signal/spqr
         run: |
           set -o pipefail
-          ./hax.py prove 2>&1 | tee /tmp/prove.log
+          python3 hax.py prove 2>&1 | tee /tmp/prove.log
           if grep -a 'Query-stats.*failed' /tmp/prove.log; then exit 1; fi
 
   fstar-gf16-aarch64:
@@ -120,10 +120,10 @@ jobs:
         working-directory: vendor/signal/spqr
         run: |
           rm -f proofs/fstar/extraction/*.fst*
-          ./hax.py extract --encoding
+          python3 hax.py extract --encoding
       - name: Type-check extracted F*
         working-directory: vendor/signal/spqr
         run: |
           set -o pipefail
-          ./hax.py prove 2>&1 | tee /tmp/prove.log
+          python3 hax.py prove 2>&1 | tee /tmp/prove.log
           if grep -a 'Query-stats.*failed' /tmp/prove.log; then exit 1; fi

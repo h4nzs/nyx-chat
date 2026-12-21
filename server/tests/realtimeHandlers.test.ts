@@ -352,20 +352,30 @@ test('handleKeySync: forwards session:request_key to the target via emitEventToU
   assert.equal(call![0], 't1')
 })
 
-async function prismaWithParticipants(members: string[]) {
+async function prismaWithParticipants(members: string[], unverified: string[] = []) {
   const candidateToUser = new Map<string, string>()
   for (const userId of members) {
     for (const candidate of await routingCandidates(userId)) candidateToUser.set(candidate, userId)
   }
+  const unverifiedUsers = new Set(unverified)
   return new Proxy(
     {},
     {
       get(_target, prop: string) {
         if (prop === 'userHiddenConversation') {
           return {
-            findMany: async (args: { where?: { userId?: { in?: string[] } } }) =>
+            findMany: async (args: {
+              where?: { userId?: { in?: string[] }; verifiedByTarget?: boolean }
+            }) =>
               (args.where?.userId?.in ?? [])
                 .filter((candidate) => candidateToUser.has(candidate))
+                .filter(
+                  (candidate) =>
+                    !(
+                      args.where?.verifiedByTarget === true &&
+                      unverifiedUsers.has(candidateToUser.get(candidate)!)
+                    )
+                )
                 .map((candidate) => ({ userId: candidate }))
           }
         }
@@ -385,6 +395,34 @@ async function prismaWithParticipants(members: string[]) {
     }
   ) as unknown as RealtimeContext['prisma']
 }
+
+test('group:request_key lets an invite-row requester ask a verified member (onboarding)', async () => {
+  const { ctx, calls } = makeCtx()
+  ctx.prisma = await prismaWithParticipants(['u-inviter', 'u-invitee'], ['u-invitee'])
+  await handleKeySync(ctx, 'u-invitee', 'd1', {
+    event: 'group:request_key',
+    msgId: '',
+    data: { conversationId: 'c1', targetSenderId: 'u-inviter' }
+  })
+  const relay = calls.sendJsonToUser.find(
+    (call) =>
+      call[0] === 'u-inviter' &&
+      (call[2] as { event?: string } | undefined)?.event === 'group:fulfill_key_request'
+  )
+  assert.ok(relay, 'invite onboarding may request the first key')
+})
+
+test('group:request_key rejects an invite-row fulfiller (only verified members distribute)', async () => {
+  const { ctx, calls } = makeCtx()
+  ctx.prisma = await prismaWithParticipants(['u-requester', 'u-invitee'], ['u-invitee'])
+  await handleKeySync(ctx, 'u-requester', 'd1', {
+    event: 'group:request_key',
+    msgId: '',
+    data: { conversationId: 'c1', targetSenderId: 'u-invitee' }
+  })
+  const leaked = calls.sendJsonToUser.find((call) => call[0] === 'u-invitee')
+  assert.equal(leaked, undefined, 'an unverified invite row receives no key request')
+})
 
 test('group:request_key relays only when requester and target are participants', async () => {
   const allowed = makeCtx()
