@@ -19,8 +19,16 @@ import {
   createFramedBackup,
   normalizeBackupPhrase,
   openFramedBackupWithPhrase,
-  type BackupStore
+  type BackupStore,
+  type BackupStoreContext
 } from '../src/lib/backupRestore'
+import {
+  createMemoryAttachmentStorage,
+  readBackupAttachmentTables,
+  restoreBackupAttachmentTables,
+  verifyAttachmentBlob,
+  type BackupAttachmentSodium
+} from '../src/lib/backupAttachments'
 import { initializeStorageSchema } from '../src/lib/storage/schema'
 import { createSqliteKvStore, createSqliteMessageStore } from '../src/lib/storage/sqliteStores'
 import type { KvStore, MessageRow, MessageStore, SqlDriver } from '../src/lib/storage/types'
@@ -60,6 +68,7 @@ interface Fixture {
 const BUCKET_MS = 15 * 60 * 1000
 
 const SQLITE_TABLES = ['sqliteMeta', 'sqliteKv', 'sqliteMessages'] as const
+const ATTACHMENT_TABLES = ['mediaKeys', 'attachments'] as const
 
 let failures = 0
 const ok = (msg: string) => console.log(`  OK   ${msg}`)
@@ -73,6 +82,50 @@ function check(condition: boolean, pass: string, fail: string): boolean {
   if (condition) ok(pass)
   else bad(fail)
   return condition
+}
+
+function concatBytes(parts: Uint8Array[]): Uint8Array {
+  let length = 0
+  for (const part of parts) length += part.length
+  const out = new Uint8Array(length)
+  let offset = 0
+  for (const part of parts) {
+    out.set(part, offset)
+    offset += part.length
+  }
+  return out
+}
+
+function encryptAttachment(
+  plaintext: Uint8Array,
+  s: typeof sodium
+): { id: string; data: Uint8Array } {
+  const secret = s as unknown as {
+    randombytes_buf(length: number): Uint8Array
+    to_base64(data: Uint8Array, variant?: number): string
+    base64_variants: { URLSAFE_NO_PADDING: number }
+    crypto_secretstream_xchacha20poly1305_init_push(key: Uint8Array): {
+      state: unknown
+      header: Uint8Array
+    }
+    crypto_secretstream_xchacha20poly1305_push(
+      state: unknown,
+      message: Uint8Array,
+      ad: Uint8Array | null,
+      tag: number
+    ): Uint8Array
+    crypto_secretstream_xchacha20poly1305_TAG_FINAL: number
+  }
+  const rawKey = secret.randombytes_buf(32)
+  const id = secret.to_base64(rawKey, secret.base64_variants.URLSAFE_NO_PADDING)
+  const { state, header } = secret.crypto_secretstream_xchacha20poly1305_init_push(rawKey)
+  const cipher = secret.crypto_secretstream_xchacha20poly1305_push(
+    state,
+    plaintext,
+    null,
+    secret.crypto_secretstream_xchacha20poly1305_TAG_FINAL
+  )
+  return { id, data: concatBytes([header, cipher]) }
 }
 
 function canon(value: unknown): unknown {
@@ -96,12 +149,18 @@ interface DrillDevice {
   driver: SqlDriver
   kv: KvStore
   messages: MessageStore
+  attachments: ReturnType<typeof createMemoryAttachmentStorage>
 }
 
 async function openDevice(): Promise<DrillDevice> {
   const driver = createNodeSqliteDriver()
   await initializeStorageSchema(driver)
-  return { driver, kv: createSqliteKvStore(driver), messages: createSqliteMessageStore(driver) }
+  return {
+    driver,
+    kv: createSqliteKvStore(driver),
+    messages: createSqliteMessageStore(driver),
+    attachments: createMemoryAttachmentStorage()
+  }
 }
 
 const sealed = (plain: string) => `ENC1:${Buffer.from(plain, 'utf8').toString('base64')}`
@@ -165,12 +224,24 @@ async function seedDevice(device: DrillDevice, fixture: Fixture): Promise<void> 
 
   await device.kv.put({ key: 'nyx_theme', value: 'dark' })
   await device.kv.put({ key: 'nyx_encrypted_keys', value: sealed('drill-keychain-blob') })
+
+  const first = encryptAttachment(
+    Uint8Array.from(Buffer.from('drill attachment sample', 'utf8')),
+    sodium
+  )
+  const second = encryptAttachment(
+    Uint8Array.from(Buffer.from('second drill attachment', 'utf8')),
+    sodium
+  )
+  await device.attachments.write(first.id, first.data)
+  await device.attachments.write(second.id, second.data)
 }
 
 async function readDeviceTables(
   device: DrillDevice,
   dbKey: Uint8Array,
-  tables: string[]
+  tables: string[],
+  attachmentContext?: BackupStoreContext
 ): Promise<Record<string, unknown[]>> {
   const out: Record<string, unknown[]> = {}
   const kvRows: Array<{ key: string; value: unknown }> = []
@@ -178,10 +249,22 @@ async function readDeviceTables(
   for (const key of await device.kv.keys()) {
     kvRows.push({ key, value: await device.kv.get(key) })
   }
+  const needsAttachments = tables.some((table) => table === 'mediaKeys' || table === 'attachments')
+  let attachmentTables: { mediaKeys: unknown[]; attachments: unknown[] } | undefined
+  if (needsAttachments) {
+    if (!attachmentContext) throw new Error('Attachment tables need the backup key and crypto')
+    attachmentTables = await readBackupAttachmentTables({
+      storage: device.attachments,
+      key: attachmentContext.key,
+      crypto: attachmentContext.crypto
+    })
+  }
   for (const table of tables) {
     if (table === 'sqliteMeta') out[table] = [{ key: 'dbKey', value: dbKey }]
     else if (table === 'sqliteKv') out[table] = kvRows
     else if (table === 'sqliteMessages') out[table] = messageRows
+    else if (table === 'mediaKeys') out[table] = attachmentTables?.mediaKeys ?? []
+    else if (table === 'attachments') out[table] = attachmentTables?.attachments ?? []
     else out[table] = []
   }
   return out
@@ -189,9 +272,23 @@ async function readDeviceTables(
 
 async function writeDeviceTables(
   device: DrillDevice,
-  tables: Record<string, unknown[]>
+  tables: Record<string, unknown[]>,
+  context?: BackupStoreContext
 ): Promise<Uint8Array> {
   assertRestorableBackupTables(tables)
+  const hasAttachmentTables =
+    Object.prototype.hasOwnProperty.call(tables, 'mediaKeys') ||
+    Object.prototype.hasOwnProperty.call(tables, 'attachments')
+  if (hasAttachmentTables) {
+    if (!context) throw new Error('Attachment tables need the backup key and crypto')
+    await restoreBackupAttachmentTables({
+      recordsByTable: tables,
+      key: context.key,
+      crypto: context.crypto,
+      storage: device.attachments,
+      sodium: sodium as unknown as BackupAttachmentSodium
+    })
+  }
   const meta = (tables.sqliteMeta ?? []).find(
     (row): row is { key: string; value: Uint8Array } =>
       !!row && typeof row === 'object' && (row as { key?: unknown }).key === 'dbKey'
@@ -212,10 +309,13 @@ async function writeDeviceTables(
   return meta.value
 }
 
-async function countDevice(device: DrillDevice): Promise<{ kv: number; messages: number }> {
+async function countDevice(
+  device: DrillDevice
+): Promise<{ kv: number; messages: number; attachments: number }> {
   return {
     kv: (await device.kv.keys()).length,
-    messages: (await device.messages.listAll()).length
+    messages: (await device.messages.listAll()).length,
+    attachments: device.attachments.data.size
   }
 }
 
@@ -243,10 +343,23 @@ async function main(): Promise<void> {
     `archive contains SQLite tables (${SQLITE_TABLES.join(', ')}) of ${BACKUP_TABLE_ORDER.length} tables`,
     `archive tables incomplete: missing ${missing.join(',')}`
   )
+  const missingAttachments = ATTACHMENT_TABLES.filter(
+    (table) => !BACKUP_TABLE_ORDER.includes(table)
+  )
+  check(
+    missingAttachments.length === 0,
+    `archive contains attachment tables (${ATTACHMENT_TABLES.join(', ')})`,
+    `archive attachment tables incomplete: missing ${missingAttachments.join(',')}`
+  )
 
   await sodium.ready
   const crypto = libsodiumBackupCrypto(sodium)
   const codec = libsodiumBackupValueCodec(sodium)
+  const phrase = Array.from({ length: 12 }, () =>
+    Buffer.from(crypto.randomBytes(24)).toString('base64url')
+  ).join('-')
+  const salt = crypto.randomBytes(16)
+  const exportKey = await deriveBackupKey(normalizeBackupPhrase(phrase), salt, BACKUP_KDF_PARAMS)
 
   hdr('1. Source device (SQLite + production store)')
   const dbKey = crypto.randomBytes(32)
@@ -259,7 +372,13 @@ async function main(): Promise<void> {
     `${sourceCounts.messages} messages stored, expected ${dump.messages.length}`
   )
   check(sourceCounts.kv > 0, `${sourceCounts.kv} kvStore rows stored`, 'empty kvStore')
-  const rows = await readDeviceTables(source, dbKey, BACKUP_TABLE_ORDER)
+  check(
+    sourceCounts.attachments === 2,
+    `${sourceCounts.attachments} encrypted attachments stored`,
+    `expected 2 attachments, found ${sourceCounts.attachments}`
+  )
+  const attachmentContext: BackupStoreContext = { key: exportKey, crypto }
+  const rows = await readDeviceTables(source, dbKey, BACKUP_TABLE_ORDER, attachmentContext)
   const expectedCounts: Record<string, number> = Object.fromEntries(
     BACKUP_TABLE_ORDER.filter((table) => (rows[table]?.length ?? 0) > 0).map((table) => [
       table,
@@ -274,16 +393,16 @@ async function main(): Promise<void> {
   )
 
   hdr('2. Ekspor .nyxbak (createFramedBackup)')
-  const phrase = Array.from({ length: 12 }, () =>
-    Buffer.from(crypto.randomBytes(24)).toString('base64url')
-  ).join('-')
-  const salt = crypto.randomBytes(16)
-  const exportKey = await deriveBackupKey(normalizeBackupPhrase(phrase), salt, BACKUP_KDF_PARAMS)
   const archive = await createFramedBackup({
     tables: BACKUP_TABLE_ORDER,
     store: {
-      readTables: (tables, onProgress) =>
-        readDeviceTables(source, dbKey, tables ?? BACKUP_TABLE_ORDER).then((out) => {
+      readTables: (tables, onProgress, context) =>
+        readDeviceTables(
+          source,
+          dbKey,
+          tables ?? BACKUP_TABLE_ORDER,
+          context ?? attachmentContext
+        ).then((out) => {
           onProgress?.(BACKUP_TABLE_ORDER.length, BACKUP_TABLE_ORDER.length)
           return out
         }),
@@ -306,17 +425,28 @@ async function main(): Promise<void> {
     `${archive.records} archived records = ${expectedTotal} source rows`,
     `${archive.records} archived records ≠ ${expectedTotal}`
   )
+  const archiveFrames = parseBackupArchive(archive.bytes, exportKey, crypto).frames
+  check(
+    archiveFrames.some((frame) => frame.type === 8),
+    'archive carries attachment frames (type 8)',
+    'archive has no attachment frames'
+  )
 
   hdr('3. Restore archive (openFramedBackupWithPhrase)')
   const target = await openDevice()
   const store: BackupStore = {
-    readTables: (tables, onProgress) =>
-      readDeviceTables(target, dbKey, tables ?? BACKUP_TABLE_ORDER).then((out) => {
+    readTables: (tables, onProgress, context) =>
+      readDeviceTables(
+        target,
+        dbKey,
+        tables ?? BACKUP_TABLE_ORDER,
+        context ?? attachmentContext
+      ).then((out) => {
         onProgress?.(BACKUP_TABLE_ORDER.length, BACKUP_TABLE_ORDER.length)
         return out
       }),
-    writeTables: async (tables, onProgress) => {
-      await writeDeviceTables(target, tables)
+    writeTables: async (tables, onProgress, context) => {
+      await writeDeviceTables(target, tables, context)
       onProgress?.(Object.keys(tables).length, Object.keys(tables).length)
     }
   }
@@ -349,7 +479,30 @@ async function main(): Promise<void> {
   )
 
   hdr('4. Restored contents match the source')
-  const restored = await readDeviceTables(target, dbKey, BACKUP_TABLE_ORDER)
+  const restored = await readDeviceTables(target, dbKey, BACKUP_TABLE_ORDER, attachmentContext)
+  const restoredAttachmentIds = [...target.attachments.data.keys()].sort()
+  check(
+    restoredAttachmentIds.length === 2,
+    `${restoredAttachmentIds.length} attachment blobs restored`,
+    `expected 2 restored blobs, found ${restoredAttachmentIds.length}`
+  )
+  if (restoredAttachmentIds[0]) {
+    let sampleOk = true
+    try {
+      verifyAttachmentBlob(
+        target.attachments.data.get(restoredAttachmentIds[0])!,
+        restoredAttachmentIds[0],
+        sodium as unknown as BackupAttachmentSodium
+      )
+    } catch {
+      sampleOk = false
+    }
+    check(
+      sampleOk,
+      'restored attachment sample verifies (secretstream)',
+      'attachment sample failed'
+    )
+  }
   for (const table of BACKUP_TABLE_ORDER) {
     const before = sortedRows(rows[table] ?? [])
     const after = sortedRows(restored[table] ?? [])
@@ -401,8 +554,13 @@ async function main(): Promise<void> {
   const reexport = await createFramedBackup({
     tables: BACKUP_TABLE_ORDER,
     store: {
-      readTables: async (tables, onProgress) => {
-        const out = await readDeviceTables(target, dbKey, tables ?? BACKUP_TABLE_ORDER)
+      readTables: async (tables, onProgress, context) => {
+        const out = await readDeviceTables(
+          target,
+          dbKey,
+          tables ?? BACKUP_TABLE_ORDER,
+          context ?? attachmentContext
+        )
         onProgress?.(BACKUP_TABLE_ORDER.length, BACKUP_TABLE_ORDER.length)
         return out
       },
@@ -435,8 +593,8 @@ async function main(): Promise<void> {
     await openFramedBackupWithPhrase({
       store: {
         readTables: async () => ({}),
-        writeTables: async (tables) => {
-          await writeDeviceTables(negWrongPhrase, tables)
+        writeTables: async (tables, _progress, context) => {
+          await writeDeviceTables(negWrongPhrase, tables, context)
         }
       },
       bytes: archive.bytes,
@@ -454,9 +612,9 @@ async function main(): Promise<void> {
     'wrong phrase ACCEPTED (authentication bug)'
   )
   check(
-    negAfterPhrase.kv === 0 && negAfterPhrase.messages === 0,
+    negAfterPhrase.kv === 0 && negAfterPhrase.messages === 0 && negAfterPhrase.attachments === 0,
     'wrong phrase → 0 rows written',
-    `wrong phrase wrote ${negAfterPhrase.kv} kv rows + ${negAfterPhrase.messages} messages`
+    `wrong phrase wrote ${negAfterPhrase.kv} kv rows + ${negAfterPhrase.messages} messages + ${negAfterPhrase.attachments} attachments`
   )
 
   const negTampered = await openDevice()
@@ -468,8 +626,8 @@ async function main(): Promise<void> {
     await openFramedBackupWithPhrase({
       store: {
         readTables: async () => ({}),
-        writeTables: async (tables) => {
-          await writeDeviceTables(negTampered, tables)
+        writeTables: async (tables, _progress, context) => {
+          await writeDeviceTables(negTampered, tables, context)
         }
       },
       bytes: tampered,
@@ -487,9 +645,9 @@ async function main(): Promise<void> {
     'corrupted archive ACCEPTED'
   )
   check(
-    negAfterTamper.kv === 0 && negAfterTamper.messages === 0,
+    negAfterTamper.kv === 0 && negAfterTamper.messages === 0 && negAfterTamper.attachments === 0,
     'corrupted archive → 0 rows written',
-    `corrupted archive wrote ${negAfterTamper.kv} kv rows + ${negAfterTamper.messages} messages`
+    `corrupted archive wrote ${negAfterTamper.kv} kv rows + ${negAfterTamper.messages} messages + ${negAfterTamper.attachments} attachments`
   )
 
   await Promise.all([

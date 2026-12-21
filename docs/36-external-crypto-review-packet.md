@@ -1,191 +1,225 @@
-# 36 — External Cryptography Review Packet (Tier A PQ + KT v2)
+# 36 — External Cryptography Review Packet (NYX-specific surfaces)
 
-> **Status (2026-10-23): package ready to send; review has not yet been conducted.** Documents
-> this is material for an independent reviewer — not a claim that the system has
-> audited. Until the review is complete and the findings are closed, NYX remains **not permitted
-> claimed** "post-quantum" for production and there has never been a production build
-> with the PQ gate on.
+> **Status (2026-12-20): packet refreshed after Phases 1–6; not sent; no review
+> has been conducted.** This is material for an independent reviewer, not a claim
+> that the system has been audited. Until the review is complete and findings are
+> closed, NYX does not claim a production-audited cryptographic design. Findings
+> tracking lives in `docs/audit/README.md`.
 
 ## 36.1 Review goals
 
-Request an independent assessment of NYX's new cryptographic implementation and
-untested of time**, with a focus on changing pathways in migration
-post-quantum (Tier A) and log Key Transparency v2. Reviewers are not solicited
-auditing all applications; the limit is in §36.2.
+Request an independent assessment of the NYX-specific cryptography and the
+protocol glue around it, with focus on the surfaces that changed during the
+privacy and PQ hardening work (Phases 1–6 in `docs/45`):
 
-Expected output: severity findings (Critical/High/Medium/Low) with
-`file:line`, attack scenarios, and impacts; plus an explicit statement if something
-the claims in §36.3 cannot be verified from this material.
+- OHTTP message path and token-scoped authorization;
+- XOR-PIR two-server directory search and OPRF index derivation;
+- Privacy Pass sync/send quotas and conversation-token authorization;
+- at-rest sealing, encrypted search (SQLite FTS5 inside the encrypted DB), media
+  sanitization, and attachment backup;
+- KT v2 fork (ML-DSA-65 tree heads, SHA-256 index), verifier, monitor, and the
+  Go/Java auditors;
+- the shared Tier A PQ primitives (ML-DSA-65, X-Wing/ML-KEM, SPQR, group v4).
 
-## 36.2 Ruang lingkup
+The reviewer does not need to audit the whole application. The boundaries are in
+§36.2 and the residuals that limit claims are in §36.5.
 
-**Included (in scope, Tier A):**
+Expected output: severity findings (Critical/High/Medium/Low) with `file:line`,
+attack scenario, and impact, plus an explicit statement when a claim in §36.3
+cannot be verified from this material.
 
-| Areas | Construction | Main file |
+## 36.2 Scope
+
+**Included (Tier A and NYX-specific surfaces):**
+
+| Area | Construction | Main files |
 |---|---|---|
-| Identity signature v2 | ML-DSA-65 (FIPS 204), context domain per usage | `packages/shared/src/mlDsa.ts`, `cryptoSuite.ts`, `web/src/workers/crypto.worker.ts` |
-| Pre-key v2 bundle | ML-KEM (X-Wing) + ML-DSA-65 identity, signature on all materials | `packages/shared/src/pqBundle.ts`, `server/src/routes/keys.ts`, `utils/mlDsa.ts` |
-| X3DH v2 | **No classic DH**; X-Wing as the only KEM, ML-DSA for authentication | `packages/shared/src/pqHandshake.ts`, worker op `x3dh_*` |
+| Identity signature v2 | ML-DSA-65 (FIPS 204), domain-separated context per use | `packages/shared/src/mlDsa.ts`, `cryptoSuite.ts`, `web/src/workers/crypto.worker.ts` |
+| Pre-key v2 bundle | ML-KEM (X-Wing) + ML-DSA-65 identity; signature over all bundle material | `packages/shared/src/pqBundle.ts`, `server/src/routes/keys.ts`, `server/src/utils/mlDsa.ts` |
+| X3DH v2 | no standalone classical DH; X-Wing is the only KEM, ML-DSA authenticates | `packages/shared/src/pqHandshake.ts`, worker ops `x3dh_*` |
 | Sealed box v2 | X-Wing + AEAD, one receiver | `packages/shared/src/pqSeal.ts` |
-| Group messaging v4 | Sender key + ML-DSA-65 above header+ciphertext | `packages/shared/src/groupEnvelope.ts`, `web/src/utils/crypto.ts` |
-| Ratchet v2 | braid SPQR (ML-KEM), state ter-seal, negosiasi `ackV:2` | `web/src/lib/spqr*.ts`, `packages/spqr-wasm`, `vendor/signal/spqr` |
-| KT v2 | Log ML-DSA-65 + indeks SHA-256, verifier WASM, monitor/gossip | `packages/keytrans-v2`, `server/kt-query`, `web/src/lib/ktMonitoring.ts`, `ktGossip.ts` |
-| Metadata | OHTTP (RFC 9458, P-256 HPKE), cover traffic 1:1 | `packages/shared/src/ohttp.ts`, `server/src/ohttp/*`, `web/src/lib/coverTraffic.ts` |
-| PIR directory | XOR-PIR two servers + sharding (`xor-pir-v1`), records are `ix`+checksum, manifest is marked ML-DSA-65; client queries two shares via two OHTTP relays | `packages/shared/src/pir.ts`, `server/pir-sidecar/*`, `server/src/pir/*`, `server/src/routes/pir.ts`, `web/src/lib/pirManifest.ts`, `web/src/lib/pirClient.ts` |
-| At-rest | XChaCha20-Poly1305 + `ENC1:`, Argon2id, domain-separated seed | `web/src/lib/keychainDb.ts`, worker `storePrivateKeys` |
+| Group messaging v4 | sender key + ML-DSA-65 signature over header and ciphertext | `packages/shared/src/groupEnvelope.ts`, `web/src/utils/crypto.ts` |
+| Ratchet v2 | SPQR (ML-KEM braid), sealed state, v2 is the only wire version (v1 header removed per `docs/38`) | `web/src/lib/spqr*.ts`, `packages/spqr-wasm`, `vendor/signal/spqr` |
+| KT v2 | ML-DSA-65 tree-head signatures, public SHA-256 index, verifier WASM, monitor/gossip, Go and Java auditors | `packages/keytrans-v2`, `server/kt-query`, `server/kt-auditor-java-v2`, `web/src/lib/ktMonitoring.ts`, `ktGossip.ts` |
+| OHTTP message path | OHTTP (RFC 9458) with dual-suite HPKE: X-Wing (X25519 + ML-KEM-768) negotiated via `Accept: application/ohttp-keys+xwing`, plus legacy P-256 compatibility; allowlist for message/read/receipt/metadata/presence; token mode; split relay process | `packages/shared/src/ohttp.ts`, `server/src/ohttp/*`, `web/src/lib/ohttpClient.ts`, `web/src/lib/coverTraffic.ts` |
+| PIR directory | XOR-PIR two servers + sharding (`xor-pir-v1`); record has `ix` and checksum; manifest signed with ML-DSA-65; client queries two shares through two OHTTP relays | `packages/shared/src/pir.ts`, `server/pir-sidecar/*`, `server/src/pir/*`, `server/src/routes/pir.ts`, `web/src/lib/pirManifest.ts`, `web/src/lib/pirClient.ts` |
+| Conversation tokens + Privacy Pass | token-scoped send/read/receipt routes; sync and send proofs are single-use with Redis nullifiers and HMAC commitments | `server/src/utils/conversationAuth.ts`, `server/src/utils/privacyPass.ts`, `web/src/lib/privacyPass.ts` |
+| At-rest and local data | XChaCha20-Poly1305 + `ENC1:`, Argon2id, domain-separated seeds; SQLite schema v2 with `messages_fts` FTS5 `trigram` inside the encrypted database; `.nyxbak` tables plus sealed media attachments | `web/src/lib/keychainDb.ts`, `web/src/lib/storage/*`, `web/src/lib/backup*.ts`, `web/src/workers/crypto.worker.ts` |
+| Media upload | MP4/WebP sanitized with vendored `mp4san`/`webpsan` WASM; PDF/OOXML/ODF metadata stripped; display filenames stripped of bidi/control characters | `web/src/lib/mediaSanitizer.ts`, `packages/mediasan-wasm`, `web/src/lib/fileUtils.ts` |
+| Supply chain | weekly `cargo audit -D warnings` for all six Cargo.lock files (`.github/workflows/supply-chain.yml`) | `docs/41` §41.9 |
 
-**Not included (out of scope, intentionally):**
+**Out of scope (intentionally):**
 
-- **Tier B** which is still classical/hybrid: TLS/QUIC, WebRTC DTLS-SRTP,
-  WebAuthn, Web Push VAPID, WebTransport certificate. This is the exception
-  documented, not a bug that needs to be "post-quantumed" in this review.
-- **External PIR audit (4d)** — the `chalametpir-v1` path was replaced by `xor-pir-v1`
-two servers (`docs/42`); service, proxy, and client already exist but are default
-  dead;
-  host production and audit figures yet.
-- **Anonymous group credentials** — blind RSA and anonymous issuance removed
-  2026-10-23; no endpoint or client code remains. PQ credentials
-  not yet available; BRaccoon/blind UOV remains research.
-- **BRaccoon / blind UOV** — research, no production code yet.
-- Current format (`docs/04`) — v1 format is retired
-  (`docs/38`); reviewer checks whether the properties (sealing, padding, hybrid/PQ)
-  is truly enforced by the formats that clients use today.
+- **Tier B**, which remains classical/hybrid: TLS/QUIC, WebRTC DTLS-SRTP,
+  WebAuthn, Web Push VAPID, WebTransport certificate. This is a documented
+  boundary, not a defect to “post-quantum” in this review.
+- **Deployment topology and operations** (host separation, firewall, Prometheus
+  rules, key custody runbooks) except where they change a cryptographic claim.
+- **Removed concepts:** blind RSA and anonymous issuance were removed
+  2026-10-23; BRaccoon/blind UOV is research with no production code. KT v1 and
+  legacy v1 wire/read paths are retired (`docs/38`) and are not review targets.
+- **Mobile native clients and MLS** — not implemented; see `docs/45` §45.6.
 
-## 36.3 Requested claims are verified
+## 36.3 Requested claims to verify
 
-1. **There is no classical-only in the Tier A application path.** X25519 only appears in
-   in X-Wing (hedge), not as a standalone DH; nothing
-   `crypto_box_seal`/`crypto_sign_ed25519_*` for new data.
-2. **X3DH v2 binds the entire transcript.** Identity, signed pre-key, OTPK
-   (classic & PQ), and the ML-DSA signature goes into key derivation with
-   domain separation; no unknown-key-share or key substitution.
-3. **Domain separation ML-DSA is adequate** for bundle, handshake, group, recovery,
-   KT, and burner — one signature cannot be reused in another context.
-4. **Sealed box v2 secure for single recipient**: unique nonce, AAD binding
-   context, there is no reuse of ephemeral keys.
-5. **Group v4**: signature includes header + ciphertext + `senderKeyId`;
-   sender key distribution does not reveal identity; member rotation/removal
-   completely cut off access.
-6. **KT v2**: tree head signed with ML-DSA, verifier fail-closed, monitor
-does not write state before verification, gossip detects split-view; no
-   there was a silent downgrade to v1.
-7. **SPQR**: session root is from X3DH v2; v2 is only sent after peer
-   prove able to read (`ackV:2`); kill switch stops sending,
-   not reading.
-8. **Fallback v1 does not open downgrade**: network/server attackers do not
-   can force v1 without being detected, and accepting v1 does not weaken the v2 session
-   which already exists.
-9. **OHTTP**: relay does not see content, gateway does not see IP; token scoped
-   cannot be used for mutations; key pin fail-closed in abnormal rotation.
-10. **At-rest**: `ENC1:` uses the master seed derived key with splitting
-    domains; password/recovery phrase cannot be recovered from DB.
+1. **No classical-only path in Tier A.** X25519 appears only inside X-Wing as a
+   hedge, not as a standalone DH; new data does not use
+   `crypto_box_seal`/`crypto_sign_ed25519_*`.
+2. **X3DH v2 binds the transcript.** Identity keys, signed pre-key, OTPK, and
+   the ML-DSA signature enter key derivation with domain separation; unknown-key-share
+   and key-substitution attempts fail.
+3. **ML-DSA domain separation is adequate** across bundle, handshake, group,
+   recovery, KT, and burner contexts; one signature cannot be replayed in another
+   context.
+4. **Sealed box v2 is safe for one recipient:** unique nonce, context-bound AAD,
+   no ephemeral-key reuse.
+5. **Group v4 binds header and ciphertext.** The signature covers header,
+   ciphertext, and `senderKeyId`; sender-key distribution does not reveal sender
+   identity; rotation/removal cuts off access to the new era.
+6. **KT v2 fails closed.** Tree head is signed with ML-DSA; verifier rejects bad
+   proofs; monitor does not persist unverified state; gossip detects split view;
+   there is no silent downgrade to v1.
+7. **SPQR session root comes from X3DH v2** and v2 is the only wire version.
+8. **Conversation tokens and Privacy Pass bind context.** A send proof is
+   single-use and bound to conversation, epoch, and commitment; retries do not
+   double-spend; a stolen token cannot be replayed across conversations or epochs
+   without detection.
+9. **OHTTP exposes the minimum.** The relay sees no inner content or destination;
+   the gateway sees no client IP (except through the ingress path); allowlisted
+   token-scoped requests cannot be turned into arbitrary mutations; key pinning
+   fails closed; OHTTP is enabled by the production profile.
+10. **PIR hides the searched index from one server.** Shares are uniform; records
+    are authenticated with `ix` and checksum; manifests are ML-DSA-signed and
+    compared across servers; rollback, desync, tamper, and one-server-down fail
+    closed with no fallback to `/api/users/search`.
+11. **At-rest and backup sealing.** `ENC1:` keys derive from a master seed with
+    domain separation; DB content and `.nyxbak` frames (including attachment
+    blobs and media keys) are sealed and authenticated; FTS5 tables live inside
+    the encrypted SQLite database and reveal no plaintext to the server.
+12. **Media sanitization is fail-closed.** Supported MP4/WebP are sanitized by WASM
+    before upload; unsupported legacy formats are rejected rather than uploaded
+    raw; filenames carry no bidi/control characters.
 
-> Blind credential and anonymous issuance removed 2026-10-23; neither of them
-> including claims requested to be verified.
+## 36.4 Re-executable evidence
 
-## 36.4 Existing proof (re-executable)
-
-| Bukti | Perintah | Cakupan |
+| Evidence | Command | Coverage |
 |---|---|---|
-| Official KAT | `cd server && npx tsx --test tests/cryptoKnownAnswer.test.ts tests/mlDsa.test.ts` | X25519/Ed25519/BLAKE2b/ChaCha20 KAT RFC; XChaCha cross-implementation; Argon2id RFC 9106; **ML-DSA-65 ACVP**; **X-Wing draft-06 App. C** |
-| Cross-language Oracle | `cd tools/dr-oracle && go run . -check` | X3DH v2, KEM, kdfChain, AEAD — Go implementation without libsodium |
-| Oracle vector in client | `cd web && npx vitest run src/lib/__tests__/x3dhOracleVectors.test.ts src/lib/__tests__/x3dhOracleInterop.test.ts` | The client uses the same vector |
-| Group v4 | `cd web && npx vitest run src/lib/__tests__/groupV4Signature.test.ts` | ML-DSA signature on group envelope |
-| KT (v2 log — the only log since `docs/38`) | `cd server/kt-query && bash build.sh test` + `web/src/lib/__tests__/keyTransparencyV2.test.ts`, `ktBundleProofV2.test.ts`, `ktMonitoring.test.ts`, `ktGossip.test.ts` | Proof/read, auditor, snapshot, fail-closed monitor, split-view |
-| E2E browsers | `cd web && pnpm exec playwright test --project=chromium` | X3DH v2, `sigV:2` group, PQ-only burner, ML-DSA recovery, device linking, group credentials, OHTTP |
-| Benchmarks | `pnpm --filter nyx-web run bench:pq` and `bench:pq:throttle` | Desktop + 6x CPU throttling proxy |
-| PIR service | `cd server/pir-sidecar && cargo test && cargo clippy --all-targets -- -D warnings`; `cd server && npx tsx --test tests/pir.test.ts tests/pirShards.test.ts tests/pirSnapshotJob.test.ts` | Snapshot/epoch, sharding + `dbRoot`, query opaque, proxy auth/rate-limit |
-| PIR client | `cd web && pnpm exec vitest run src/lib/__tests__/pirClient.test.ts src/lib/__tests__/pirContract.test.ts src/lib/__tests__/userSearch.test.ts` | XOR two servers, slot candidate, manifest signature, `PIR_DESYNC`/`PIR_TAMPERED`/`PIR_ROLLBACK`, fail-closed OHTTP |
-| Classic guard | `node scripts/check-pq-only.mjs` | 0 new Tier A symbols; 13 legacy exceptions listed with `removalGate` |
+| KAT and official vectors | `cd server && pnpm exec tsx --test tests/cryptoKnownAnswer.test.ts tests/mlDsa.test.ts` | RFC vectors (X25519/Ed25519/BLAKE2b/ChaCha20), XChaCha cross-implementation, Argon2id RFC 9106, ML-DSA-65 ACVP, X-Wing draft-06 App. C |
+| Cross-language oracle | `cd tools/dr-oracle && go run . -check` | X3DH v2, KEM, kdfChain, AEAD — independent Go implementation |
+| Client interop vectors | `cd web && pnpm exec vitest run src/lib/__tests__/x3dhOracleVectors.test.ts src/lib/__tests__/x3dhOracleInterop.test.ts` | client consumes the same vectors |
+| Group v4 | `cd web && pnpm exec vitest run src/lib/__tests__/groupV4Signature.test.ts` | ML-DSA signature over group envelope |
+| OHTTP path | `cd server && pnpm exec tsx --test tests/ohttp.test.ts tests/ohttpRelay.test.ts tests/transitPrivacy.test.ts`; `cd web && pnpm exec vitest run src/lib/__tests__/ohttpClient.test.ts` | allowlist, token mode, relay/gateway boundary, client fail-closed |
+| PIR | `cd server && pnpm exec tsx --test tests/pir.test.ts tests/pirShards.test.ts tests/pirSnapshotJob.test.ts tests/pirVectors.test.ts`; `cd web && pnpm exec vitest run src/lib/__tests__/pirClient.test.ts src/lib/__tests__/pirContract.test.ts`; `cd server/pir-sidecar && cargo test` | snapshot/epoch, sharding, cross-impl vectors, manifest signature, `PIR_DESYNC`/`PIR_TAMPERED`/`PIR_ROLLBACK`/`PIR_UNAVAILABLE`, no fallback |
+| KT v2 | `cd server/kt-query && bash build.sh test`; `cd server && pnpm exec tsx --test tests/keyTransparency.test.ts tests/ktQuery.test.ts`; `cd web && pnpm exec vitest run src/lib/__tests__/keyTransparencyV2.test.ts` | proof/read, log writes, verifier fail-closed, auditor inputs |
+| Privacy Pass and conversation tokens | `cd server && pnpm exec tsx --test tests/privacyPass.test.ts tests/conversationAuth.test.ts tests/restSendIdempotency.test.ts tests/messageWriteAuthz.test.ts`; `cd web && pnpm exec vitest run src/lib/__tests__/privacyPass.test.ts` | send/sync quota, nullifiers, replay, retry behavior, route authorization |
+| At-rest, media, backup | `cd server && pnpm exec tsx --test tests/atRestSecrets.test.ts tests/dumpAudit.test.ts`; `cd web && pnpm exec vitest run src/lib/__tests__/mediaSanitizer.test.ts src/lib/__tests__/backupRestore.test.ts src/lib/__tests__/backupAttachments.test.ts src/lib/storage/__tests__/ftsSearch.test.ts src/lib/storage/__tests__/ftsEncryption.test.ts`; `bash scripts/client-restore-drill.sh` | `ENC1:`, dump resistance, sanitizer vectors, sealed attachment backup/restore, FTS5 encryption boundary |
+| SPQR proofs | `vendor/signal/spqr/proofs/` via `.github/workflows/proofs.yml` (weekly) | ProVerif, hax-extracted ProVerif, F* type-check; crate-level proofs, not NYX integration |
+| PQ-only guard | `node scripts/check-pq-only.mjs` | rejects new Tier A classical-only symbols; legacy exceptions carry `removalGate` |
+| Supply chain | `.github/workflows/supply-chain.yml` (weekly); local `cargo audit -D warnings` with `cargo-audit 0.23.0` | six Cargo.lock files audited; exceptions are advisory IDs documented in the workflow |
 
-Numbers when this package was written: server suite 561+ tests (0 failed), KAT 11 tests,
-KT Go 31 tests, KT web 12+9+17 tests, E2E PQ v2 + 4 residual flows pass. Reviewers
-it's best to run it yourself, not accept this number.
+Reviewers should run the commands themselves rather than accept a test count from
+this document. Benchmarks (PIR latency/memory and OHTTP added latency) were
+measured on 2026-12-20 on a shared local host and are published in `docs/41`
+§41.9 and `docs/42`; they are not production-capacity figures.
 
-## 36.5 Residuals that reviewers must read
+## 36.5 Residuals that limit claims
 
-These are not "footnotes" — they all limit security claims:
+- **Metadata is not removed by PQ.** Social graph, timing, volume, and online
+  patterns remain. OHTTP and cover traffic reduce parts of them; the token-scoped
+  path still leaves the JWT-authenticated socket/WebTransport session bound to
+  IP while online.
+- **PIR is in code and enabled by the production profile, but production-scale
+  evidence is pending.** Both PIR servers are operated by NYX initially, so the
+  two-server non-collusion assumption is an operator boundary, not an independent
+  provider guarantee. The shard selection leaks `log2(shardCount)` bits. The
+  `/api/users/search` fallback is not used by the PIR client, but the OPRF route
+  remains rate-limited by account/IP. Local benchmark p95 on 2026-12-20 was
+  11.252 ms (research target ≤10 ms not met on the shared host; regression gate
+  p95 <50 ms passed).
+- **OHTTP is not a latency-free or metadata-free channel.** Local 2026-12-20
+  measurements show +153 ms mean added latency across two targets (+202.2 ms for
+  GET prekey-bundle, +103.7 ms for POST groups/sync). Relay/gateway separation
+  and production key config are documented in `docs/10`; production round-trip
+  evidence is an operator gate.
+- **KT v2 has no VRF.** The index is `SHA-256("nyx-kt-v2-index" || search_key)`;
+  a party holding `search_key` can compute indexes. The fail-open policy for
+  `unavailable`/`unverifiable`/`unknown-subject` and the two-auditor design are
+  documented in `docs/34` §34.8. The Java auditor is a forked upstream
+  implementation and is not shipped by `deploy.yml`; install is manual.
+- **X-Wing is hybrid, not pure ML-KEM.** It includes X25519 as a hedge.
+- **Tier B remains classical/hybrid** (TLS/QUIC, WebRTC, WebAuthn, VAPID,
+  WebTransport certificates).
+- **Backup is manual.** `.nyxbak` export/restore is tested, including sealed
+  attachments, but there is no scheduled automatic backup.
+- **Real device/battery benchmarks do not exist.** Only desktop and CPU-throttled
+  proxy measurements exist.
+- **Fuzzing scope.** Nightly fuzz covers parser/framing paths; it is not a proof
+  of memory safety for every Rust dependency. The vendored `vendor/signal/spqr`
+  Cargo.lock is the unmodified upstream lock (not used by the shipped WASM build)
+  and keeps documented upstream advisory IDs in the weekly audit until a re-pin.
+- **Review status.** This document is a request, not a result. `docs/audit/`
+  tracks engagement status and findings; the table is empty until a reviewer
+  returns findings.
 
-- **Metadata is not lost with PQ.** Social graph, timing, volume, and patterns
-  online is here to stay; OHTTP/cover traffic only reduces it partially.
-- **PIR 4b + 4c service/proxy + client, 4d harness.** WASM/worker, OHTTP
-  POST/binary, hint cache, and epoch retry are in place; benchmark harness too
-  there are, but the production and audit host figures are not yet; hint ~9.39 MB for
-  N=1000/record 2 KB, startup ~20.6 s, and superlinear setup (~18.2 min in
-  N=10,000); default is off. Staleness epoch limited job refresh snapshot
-  daily (~24 hours); manual rebuild remains. Don't claim production.
-- **KT v1 has been deprecated** (`docs/38`, 2026-10-28): the only log is
-  KT v2 (ML-DSA-65) and read already cutover to v2; `KT_SERVER_URL` remaining only
-  triggers one boot warning. No login backfill: pre-launch had none
-  pre-v2 account (path `backfillKtV2IdentityOnLogin` removed in pass-19).
-- **Tier B** remains hybrid/classical (see §36.2).
-- **Blind RSA and anonymous issuance have been removed 2026-10-23**; group auth
-  now token-first. PQ (BRaccoon/blind UOV) credentials don't exist yet and have
-  not been audited.
-- **X-Wing is not pure ML-KEM**; he hedges with X25519.
-- **PIR two servers are in the code but default is off.** `/api/pir/*`
-  only proxy to sidecar shard loopback (one process per role/per shard);
-  The client sends two shares via two OHTTP relays and fail-closes if one
-  server down. Production figures and audits not yet available. The line `/search` is authenticated still
-  returns profile + public key (limited by rate limit per account/IP), so
-  authenticated enumeration has not been covered by PIR.
-- **Legacy v1 still read** (old messages/sessions/credentials). New denylist is possible
-  0 after clean v1 audit; see `pnpm --filter nyx-server run audit:v1`.
-- **Real device/battery benchmarks** do not exist yet; only desktop + proxy
-  throttling.
-- **This review has not yet been conducted** — this document is a request, not a result.
+## 36.6 Questions for reviewers
 
-## 36.6 Specific questions for reviewers
+1. Does X3DH v2 without standalone classical DH provide forward secrecy and
+   authentication equivalent to the claimed construction, given X25519 is inside
+   X-Wing?
+2. Are the ML-DSA context strings sufficient to prevent cross-protocol signature
+   reuse across bundle, handshake, group, recovery, KT, and burner?
+3. Does X3DH v2 derivation bind every bundle field (including classic/PQ OTPK) so
+   substitution always changes the derived key?
+4. Do sealed box v2 and group v4 bind nonce/AAD/header/ciphertext so no value can
+   be reused across recipients, conversations, or eras?
+5. Is the conversation-token + Privacy Pass send proof binding (conversation,
+   epoch, commitment, single-use tag) sufficient to prevent replay,
+   cross-conversation reuse, and double-spend under retries?
+6. Can a malicious gateway turn an allowlisted OHTTP request into a confused
+   deputy, especially on routes that return user data or mutate state?
+7. Does the KT v2 verifier reject all downgrade paths, and do monitor/gossip fail
+   closed when verification is unavailable?
+8. Does the PIR two-server client fail closed on tamper, desync, rollback, and one
+   server down without leaking which slot is real? Are the three-candidate cuckoo
+   queries and `ix` checks sound?
+9. Does the SPQR state sealing and v2-only wire path preserve forward secrecy and
+   post-compromise security claims, including across reload/restore?
+10. Does storing FTS5 shadow tables inside the encrypted SQLite database preserve
+    the local-search privacy claim, including during rekey and backup/restore?
+11. Are at-rest keys and `.nyxbak` attachment/media-key frames domain-separated
+    enough to prevent cross-context key reuse?
+12. Is 8 KB padding and 1:1 cover traffic sufficient for the claims in `docs/26`,
+    or must those claims be weakened?
+13. Is the media sanitizer allowlist/parser boundary safe for untrusted MP4/WebP
+    and legacy document rejection? Are filenames sufficiently neutralized?
+14. Are there cryptographic issues with deriving multiple seeds from `masterSeed`
+    (encryption, PQ, signing, prekey, signing-v2) and with the current production
+    profile assertions?
 
-1. Does X3DH v2 without classic DH still provide forward secrecy and
-   equivalent authentication, considering the X-Wing already contains the X25519?
-2. Is `PQ_V2_DOMAINS` (FIPS 204 context string) sufficient deterrence
-   cross-protocol signature reuse, including for data of the same length?
-3. Does X3DH v2 key derivation bind all bundle fields (including OTPK
-   classic/PQ) so that substitution of one of the components always produces a key
-   different?
-4. Do the sealed box v2 and envelope group v4 have the correct nonce/AAD?
-   can't be reused across recipients/conversations?
-5. Does the `serial = SHA-384(preparedMsg)` commit scheme add linkability
-   invisible? Do serials need to be HMACized before saving?
-6. Is anonymous issuance (bank token → redeem → commit ticket) really
-   breaking the purchase link ↔ presentation, or there is a time correlation that must be
-   documented as residual?
-7. Does the KT v2 verifier reject all downgrade paths to v1, and does
-   monitor/gossip fail-closed in unverified state?
-8. Can SPQR negotiation (`ackV:2`) be forced down by MITM, and whether
-   kill switch leaving unreadable v2 messages?
-9. Does fallback v1 (prekey, recovery, migration, credential) open
-undetected downgrade? `nyx_legacy_v1_usage_total` metrics and auditing
-   DB is provided to measure usage, not to prevent it.
-10. Is OHTTP allowlist + token scoped enough to restrict the gateway as
-    confused deputy, especially for endpoints that return user data?
-11. Is 8 KB padding and 1:1 traffic cover sufficient for the claims written in
-    `docs/26`, or does that claim need to be weakened?
-12. Are there any cryptographic issues with reusing `masterSeed` for
-    several derived seeds (encryption, PQ, signing, prekey, signing-v2)?
-
-## 36.7 Format of requested findings
+## 36.7 Requested finding format
 
 For each finding:
 
 ```
 Severity: Critical | High | Medium | Low
 Location: path/file.ts:line (and related spec/vector)
-Construction: what should happen
+Claim: what should happen
 Scenario: attacker steps + assumptions (network, server, DB dump, device)
 Impact: confidentiality/integrity/authentication/metadata
 Suggested fix: minimal change, not a redesign
 ```
 
-Findings that require a saved format change (`docs/04`) should be flagged
-explicit: the change touches security properties, so it needs a phase plan
-(`docs/43`) and reviews, not just patches.
+Findings that require a saved-format change (`docs/04`) must say so explicitly:
+the change touches security properties and needs a phase plan (`docs/45`) and
+review, not just a patch. Track findings and closure evidence in
+`docs/audit/README.md`.
 
 ## 36.8 What this document does not claim
 
 - There is no bug-free guarantee.
-- No "quantum resistant" claims for Tier B, KT v1 read path, or credential
-  v1.
-- There is no claim that metadata (graph/timing/volume) is hidden.
-- There is no claim that the code has been audited — quite the opposite.
+- No “quantum resistant” claim for Tier B, KT v1, or removed legacy paths.
+- No claim that metadata (graph/timing/volume) is hidden.
+- No claim that production-scale capacity or production round trips are measured;
+  local numbers are labeled as local.
+- No claim that an external audit has occurred — it has not been sent or
+  completed.

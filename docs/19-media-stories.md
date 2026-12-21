@@ -27,11 +27,12 @@ flowchart LR
 
 ### 19.2b Metadata sanitization
 
-- `web/src/lib/imageSanitizer.ts` is the single pre-encryption gate. Every raster image is **redrawn on canvas** (EXIF orientation applied to pixels) and re-encoded, including files < 1 MB and HD mode. EXIF/XMP/IPTC never reach the ciphertext.
-- GIFs keep their frames/animation; comment, plain-text, XMP and ICC extension blocks are removed at container level (`stripGifMetadata`).
+- `web/src/lib/mediaUpload.ts` is the shared pre-encryption gate for messages, stories, and burner uploads.
+- Raster images are **redrawn on canvas** (`imageSanitizer.ts`, EXIF orientation applied to pixels) and re-encoded, including files < 1 MB and HD mode. EXIF/XMP/IPTC never reach the ciphertext. GIFs keep their frames/animation; comment, plain-text, XMP and ICC blocks are removed at container level (`stripGifMetadata`).
+- WebP is stripped of ICC/EXIF/XMP chunks and validated by `webpsan`; MP4 is stripped of `udta`/`meta`/`uuid`/`XMP_` metadata and validated by `mp4san`. Both run through the raw WASM module in `packages/mediasan-wasm/dist/mediasan.wasm` (vendored MIT crates, `NOTICE` §5).
+- PDF documents have Info/XMP fields blanked in place; OOXML/ODF archives replace `docProps/*`, `meta.xml`, `manifest.rdf` with neutral metadata and drop thumbnails. Legacy Office/RTF formats are rejected as `UNSUPPORTED_DOCUMENT`, not uploaded raw. Other file types pass through unchanged.
+- Display filenames are sanitized with `sanitizeDisplayFilename`: bidi overrides/isolates, control/zero-width/tag characters, path separators and trailing dots are removed before the sanitized file object is created. The original `File` is never modified.
 - A sanitization failure throws `MediaSanitizationError` and fails the upload — it never silently falls back to the original file.
-- Videos and PDF/Office documents are **not** transcoded client-side; both upload paths show an explicit warning that container metadata is not removed (`chat:metadata_notice.*`).
-- `prepareMediaForUpload` is shared by message attachments, stories, and burner uploads, so all three paths apply the same policy.
 
 ### 19.2c Avatars are encrypted
 
@@ -70,9 +71,10 @@ flowchart LR
 |---|---|
 | `web/src/store/messageInput.ts` | upload orchestration, staging |
 | `web/src/lib/mediaUpload.ts` | shared prepare/sanitize path (message/story/burner) |
-| `web/src/lib/imageSanitizer.ts` | canvas re-encode, GIF block stripping, video/document warnings |
+| `web/src/lib/mediaSanitizer.ts` | MP4/WebP WASM validation, PDF/OOXML/ODF metadata stripping |
+| `web/src/lib/imageSanitizer.ts` | canvas re-encode, GIF block stripping, legacy metadata warnings |
 | `web/src/lib/encryptedAvatar.ts` | encrypted avatar upload/decrypt cache |
-| `web/src/lib/fileUtils.ts` | type checks |
+| `web/src/lib/fileUtils.ts` | type checks, display filename sanitization |
 | `web/src/lib/r2.ts` | `uploadToR2` |
 | `web/src/lib/opfsStorage.ts` | encrypted OPFS cache |
 | `web/src/utils/blobCache.ts` | decrypted blob RAM cache |

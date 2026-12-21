@@ -21,8 +21,16 @@
 > has been **retired** (`docs/38`); ML-DSA-65 (Scope B) v2 log is
 > the only logs and readings have been cutover to v2.
 
-Reference pin (§30.2): `key-transparency-server` commit `836eac7b4b35`,
+Reference pin (`NOTICE`): `key-transparency-server` commit `836eac7b4b35`,
 `libsignal/rust/keytrans` `ed4fb2a9f2d5`.
+
+**SHA-256 index residual (v2, verified 2026-12-19).** v2 has no ECVRF: the log
+index is `SHA-256("nyx-kt-v2-index" || search_key)`. This follows the PQ-only
+policy. The privacy residual: anyone who knows a peer's username can compute
+that peer's log index and watch which entries exist or change without asking
+the log service. OHTTP hides the network requester of a KT search, not the index
+sent to the log. The trade-off is recorded in `docs/45` §45.4 G3 and `docs/34`
+§34.8; do not reintroduce ECVRF.
 
 ## 32.1 What is NOT changed
 
@@ -36,7 +44,7 @@ how to read proof.
 > upstream rejects NYX log values (§32.8 finding 1), and LevelDB cannot be shared
 > two processes (§32.8 finding 2). From now on **process owner of KT database
 > is `nyx-kt-query`** (`server/kt-query`, Go) — upstream binary no longer
-> run. Code tree, VRF, commitment, and **persistent** storage of the package
+> run. Code tree, SHA-256 index (v2 has no VRF), commitment, and **persistent** storage of the package
 > pinned upstream; all that belonged to NYX were two thin wrappers
 > (log writer in TS, proof renderer in Go). **unchanged** write protocol:
 > `KT_SERVER_URL` the author still points to `KeyTransparencyTestService.Update`.
@@ -146,7 +154,7 @@ side by side `nyx-api`; it holds the local LevelDB and serves the write side
 gRPC **nor** HTTP read side — both in loopback (`server/kt-query/README.md`
 load complete flags/env). The NYX server is directed via `KT_QUERY_URL` to read and
 `KT_SERVER_URL` for write. LevelDB Snapshot → Fixed daily R2 **residual**:
-The snapshot key is in the box, as in note `docs/30` §30.5.
+The snapshot key is in the box, as in note `docs/32`.
 
 ## 32.6 Observability
 
@@ -170,7 +178,7 @@ in 1 hour). Both do not fire on quiet instances.
 
 1. ~~**Client verifier does not yet exist.**~~ **Already exists (2026-10-13)**: Spike-1 succeeded
    (`libsignal/rust/keytrans` → WASM, zero import) and client verifier + **18 tests**
-   real proof-based from kt-server (v1 era) is at `docs/34`; v2 line now **86 test**
+   real proof-based from kt-server (v1 era) is at `docs/34`; v2 line now **89 test**
    in nine KT files. Verifier call on
    bundle path (`processPreKeyBundle`) and automatic **loop monitor**
    (`verify_monitor` + `monitorStep` + endpoint server) is also **already landed**
@@ -327,8 +335,9 @@ upstream so that writers who repeat entries (after restart) remain idempotent.
 
 | Evidence | How to |
 |---|---|
-| 58 green Go tests (including upstream `VerifySearch`/`VerifyMonitor` over NYX value of 1286 bytes) | `server/kt-query/build.sh test` |
-| v2 lifepath: TS writer → adapter → HTTP → WASM v2 verifier | `web/src/lib/__tests__/keyTransparencyV2.test.ts` + `ktBundleProofV2.test.ts` (part of **86 test** KT) |
+| 63 green Go tests (including upstream `VerifySearch`/`VerifyMonitor`, ported v2 client interop, and second-auditor init) | `server/kt-query/build.sh test` |
+| Java auditor fork: ML-DSA-65 seed/TBS interop with Go + signed state round-trip | `cd server/kt-auditor-java-v2 && ./build.sh test` |
+| v2 lifepath: TS writer → adapter → HTTP → WASM v2 verifier, incl. ported client fixture | `web/src/lib/__tests__/keyTransparencyV2.test.ts` + `ktBundleProofV2.test.ts` (part of **89 test** KT) |
 | Proxy server NYX + metrics + visible degradation | `server/tests/ktQuery.test.ts` (13 test) |
 
 ### Honest leftovers
@@ -339,11 +348,19 @@ upstream so that writers who repeat entries (after restart) remain idempotent.
    §34.6b. Note: the loop only has data after the first search verification
 successful (requires peer username).
 2. ~~**Third party auditor not yet operational.**~~ **Already 2026-10-16**
-   (`server/kt-query/cmd/nyx-kt-auditor` + systemd unit; mode 3 on, `/config`
-   report `mode=3` + auditor key). The rest is honest: the auditor runs on the host
-   which is the same as log, and interop two implementations (Java reference vs this port)
-   side by side has not been executed — what is proven is the match with the vector
-   official + lifeline on self-host.
+   (`server/kt-query/cmd/nyx-kt-auditor-v2` + systemd unit; mode 3 on, `/config`
+   reports `mode=3` + auditor keys). The auditor now runs on `pir-b-ops`, a host
+   separate from the log, and `nyx-kt-v2-init` can generate a second auditor key.
+   **Updated 2026-12-20:** a second, independent implementation is the forked
+   upstream Java auditor `server/kt-auditor-java-v2` (ML-DSA-65, own `state.pb`)
+   on host `auditor-java` (`10.44.0.7`), and upstream `cmd/kt-client` is ported to v2
+   as `server/kt-query/cmd/nyx-kt-client-v2` (fixture `search-upstream-client`
+   verified by WASM). The sim runs both auditors on separate `nyx.host` labels and
+   `smoke.sh` proves the Go log accepts heads from both. Residual: production
+   install of the Java unit is manual (not shipped by `deploy.yml`), and the Java
+   fork has no Prometheus `/metrics` exporter yet. The verifier requires a fresh
+   (≤7 days) signed head for every configured `auditorKeys` entry (tested with two
+   auditors, a missing head, and a stale head).
 3. **`keyVersion` is still a flow constant** (§32.7 point 2).
 4. ~~**LevelDB Snapshot → R2**~~ **Already exists (2026-10-14)**: `kt-query/snapshot.go`
    creates **verified** daily archives (tree head + root copies compared

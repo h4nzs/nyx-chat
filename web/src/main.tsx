@@ -68,7 +68,8 @@ function initWebMCP(): void {
             const { conversationFetch } = await import('./lib/conversationAuth')
             return conversationFetch(
               args.conversationId,
-              '/api/messages/' + encodeURIComponent(args.conversationId)
+              '/api/messages/' + encodeURIComponent(args.conversationId),
+              { viaOhttp: true }
             )
           }
         },

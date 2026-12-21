@@ -7,7 +7,7 @@
 > client, `ktBundleProof` always uses ABI 2 verifier (`keyTransparencyV2.ts` +
 > `keytrans-v2.wasm`). Client wears
 > (`web/src/lib/ktBundleProof.ts`, `web/src/lib/ktSubject.ts`,
-> `web/src/lib/ktMonitoring.ts`, `web/src/lib/ktGossip.ts`), and **86 test** in
+> `web/src/lib/ktMonitoring.ts`, `web/src/lib/ktGossip.ts`), and **89 test** in
 > nine KT files (`ktBundleProofV2`, `keyTransparencyV2`, `ktConfigPin`,
 > `ktMonitoring`, `ktGossip`, `ktSubject`, `ktAvailability`,
 > `ktIdentifierStorage`, `peerIdentityTrust`). Bundle peer
@@ -26,11 +26,18 @@
 > `ktBundleProofV2.test.ts`. Since verifier v1 is no longer there, rollback to log
 > v1 is only possible by **redeploying the previous release**; direct
 > `KT_QUERY_URL` to v1 now fails visible instead of silently verified.
-> What **not yet**: upstream `cmd/kt-client` interop, two auditor implementations
-> (reference Java vs Go port) side by side, and the auditor is still the same host as
-> log.
+> **Second auditor + client interop (2026-12-20):** the upstream Java auditor is
+> forked at `server/kt-auditor-java-v2` (ML-DSA-65 v2, own protobuf `state.pb`) and
+> runs on a separate host `auditor-java` (`10.44.0.7`); upstream `cmd/kt-client` is
+> ported to v2 as `server/kt-query/cmd/nyx-kt-client-v2` + `clientv2/`, and its
+> fixture `search-upstream-client` is verified by the WASM client. The sim stack
+> runs Go + Java auditors and proves both heads are accepted by the log
+> (`scripts/sim/smoke.sh`); production installation on the new host stays manual
+> (`ops/systemd/nyx-kt-auditor-java-v2.*`). The verifier requires a valid, fresh
+> (≤7 days) signed head for **every** configured `auditorKeys` entry.
 
-Plan & gate: `docs/30` §30.5. Log author side: `docs/32`.
+Plan & gate: `docs/32`. Log author side: `docs/32`. The v2 no-VRF residual is in
+`docs/45` §45.4 G3.
 
 ## 34.1 What is closed
 
@@ -40,13 +47,20 @@ Now clients can:
 
 | Ability | It means |
 |---|---|
-| `verify_search` | log values ​​(identity key, PQ key, signing key, keyVersion) are proven against the tree + VRF + commitment |
+| `verify_search` | log values ​​(identity key, PQ key, signing key, keyVersion) are proven against the tree + commitment (v2 index is a public SHA-256 hash, no VRF; see below) |
 | `verify_distinguished` | The new tree head is consistent with the trusted distinguished tree head |
 | `verify_monitor` | prove logs are still built correctly for monitored keys (split-view/rewrite detection) |
 | `monitor_next` | Next monitor parameters (`next_monitor`, entries, largest version) of monitoring data |
 | `condense_update` | `UpdateResponse` (NYX log author reply) → client verifiable evidence |
 
 Everything runs **on the client**: the server just relays the bytes.
+
+> **v2 has no VRF (verified 2026-12-19).** `packages/keytrans-v2/src/index.rs` derives
+> the index as `SHA-256("nyx-kt-v2-index" || search_key)`. This follows the PQ-only
+> rule; a holder of `search_key` can compute the index without the log service, which
+> is recorded as a privacy residual in `docs/45` §45.4 G3. The VRF sentences in the
+> fixture and test tables below describe the v1 stack; v2 rejects any response that
+> carries a `vrf_proof`.
 
 ## 34.2 Artifacts
 
@@ -284,14 +298,16 @@ Note: the new loop has data after the first search verification is successful, a
    verification requires the peer's username (§34.6a point 3), so the peer's profile must be
    have been decrypted before.
 3. ~~**Auditor + gossip**~~ — **landed 2026-10-14**, and auditor **operated
-   2026-10-16**: third party auditor served `server/kt-query/audit.go` (mode 3,
-   `TreeSize`/`Audit`/`SetAuditorHead` via upstream verification), the auditor process
-   is `server/kt-query/cmd/nyx-kt-auditor` (Go port of reference auditor
-   Signal, unit `ops/systemd/nyx-kt-auditor.service`), and gossip tree head live on
-   `ktGossip.ts` (§34.6c). Honest rest: fixed upstream `cmd/kt-client` interop
-   not executed (`package main`, not vendored) — the role is taken
-   `nyx-kt-check`; implementation of two auditors (reference Java vs this port) side by side
-   nor yet; and the auditor runs on the same host as the log.
+   2026-10-16**: third party auditor served by `nyx-kt-query-v2` (mode 3,
+   `TreeSize`/`Audit`/`SetAuditorHead` via upstream verification), the Go auditor is
+   `server/kt-query/cmd/nyx-kt-auditor-v2` on `pir-b-ops`, and gossip tree head live on
+   `ktGossip.ts` (§34.6c). **Updated 2026-12-20:** the second independent auditor is
+   the forked upstream Java implementation `server/kt-auditor-java-v2` on
+   `auditor-java` (`10.44.0.7`), and upstream `cmd/kt-client` is ported to v2 as
+   `server/kt-query/cmd/nyx-kt-client-v2` (fixture `search-upstream-client` verified
+   by the WASM client). Both auditors run in the sim and their heads are accepted
+   by the log (`scripts/sim/smoke.sh`); production install of the Java unit is
+   manual. Residual: Java auditor has no Prometheus metrics exporter yet.
 4. ~~**Degradation visible**~~ — **banner landed 2026-10-24.** When KT dies:
    road clients with TOFU; The verdict is stored in the pin row (`ktLastVerdict`)
    and every request for evidence is counted in
@@ -311,7 +327,7 @@ Note: the new loop has data after the first search verification is successful, a
 6. **KT path E2E verification** — cannot be run on NYX E2E suite (requires
    service `nyx-kt-query` + live log writer; with empty `KT_QUERY_URL`,
    each verdict is `unavailable` and the pin remains TOFU). Which can be verified
-   now: units/properties (**86 tests** across nine KT files, incl
+   now: units/properties (**89 tests** across nine KT files, incl
    `ktBundleProofV2.test.ts` and `keyTransparencyV2.test.ts`) + manual lifeline
    (`docs/32` §32.8).
 7. **V2 population backfill — none.** Pre-launch does not have pre-v2 accounts,
@@ -332,20 +348,25 @@ key is still `api.auditors` in config, and the name is not configured rejected e
 evidence "auditor tree head not provided" before the head, and **accept** after; changed
 signature, attacker keys, and non-third-party modes are all denied.
 
-**Real auditor (2026-10-16).** The process that sent `SetAuditorHead` is in this
-repo, not in third party: `server/kt-query/cmd/nyx-kt-auditor` (Go) — port
-line-by-line `org.signal.keytransparency.audit.{Auditor,CondensedPrefixTree, CondensedLogTree}` from `signalapp/key-transparency-auditor` (AGPL-3.0, auditor
-signal reference). It retrieves `/config` for the log public key, verifying
-stream `Audit` (old tree root prefix must match before update is accepted, leaf
-log tree added, root recalculated), signing tree head with
-`transparency.SignNewAuditorHead` upstream, then stores the signed state ed25519
-— **only after** `SetAuditorHead` success, and **stop signing** when discovering
-inconsistencies. What proves it: Signal's official vector
+**Real auditors (Go 2026-10-16, Java fork 2026-12-20).** The Go process is
+`server/kt-query/cmd/nyx-kt-auditor-v2` — port line-by-line
+`org.signal.keytransparency.audit.{Auditor,CondensedPrefixTree, CondensedLogTree}`
+from `signalapp/key-transparency-auditor` (AGPL-3.0, auditor reference). The
+second, independent implementation is `server/kt-auditor-java-v2` — a modified
+fork of the same upstream Java repository at NOTICE §4 pin, using ML-DSA-65
+(BouncyCastle) and its own signed protobuf `state.pb`. Both retrieve `/config`
+for the log public key, verify stream `Audit` (old tree root prefix must match
+before an update is accepted, leaf log tree added, root recalculated), sign the
+v2 tree-head TBS with ML-DSA-65 (context `NYX-KT-V2-AUDITOR`), then persist state
+**only after** `SetAuditorHead` succeeds, and **stop signing** when they discover
+inconsistencies. What proves the Go port: Signal's official vector
 (`testdata/katie_test_vectors.pb`) — 10 successful updates (root hash of log
-tree matched each step), five file vectors, byte-by-byte signatures — plus unit
-tests tree/state/runner, and lifepath in self-host (mode 3: proof rejected
-before first head auditor, accepted thereafter). Details:
-`server/kt-query/README.md`, `docs/30` §30.5 stage C.
+tree matched each step), five failure vectors, byte-by-byte signatures — plus
+unit tests tree/state/runner. The Java fork's tests check ML-DSA seed/TBS
+interop with Go and state round-trips; the sim stack (`docker-compose.yml`)
+runs both auditors on different hosts and verifies in `scripts/sim/smoke.sh` that
+both signed heads are accepted. Details: `server/kt-query/README.md`,
+`server/kt-auditor-java-v2/README.md`, `docs/32` stage C, `docs/45` G3.
 
 **Gossip tree head.** Split-view (log serves different trees to different clients)
 cannot be detected one client alone — each is consistent with
@@ -457,3 +478,45 @@ distinguish `pin`, `empty` (TOFU), `unknown-account`, and `unreadable`. Two ones
 final **fail-closed**: `resolveConfig` throws, caller line reports `unavailable`
 and try again, instead of accepting the config as is. Windows logout/hydration
 no longer turns off TOFU for a single verification session.
+
+## 34.8 Phase 3 decisions (2026-12-19)
+
+- **No VRF stays.** `packages/keytrans-v2/src/index.rs` derives
+  `SHA-256("nyx-kt-v2-index" || search_key)` (PQ-only rule). A holder of the
+  peer username can compute the index without querying the log; this is a
+  privacy residual, not a verification failure. OHTTP hides the network
+  requester, not the query index itself.
+- **Fail-open stays, visibly.** Only `mismatch` blocks sending. `unavailable`
+  (KT down/network), `unverifiable` (stale anchor or rejected proof), and
+  `unknown-subject` (no peer username yet) remain non-blocking so a KT outage or
+  a missing profile cannot stop messaging. Each verdict is recorded on the pin
+  (`ktLastVerdict` / `ktCheckedAt`). `unavailable` and `unverifiable` show the
+  KT banner; `mismatch` uses the identity-change banner; `unknown-subject` is
+  recorded without a banner. The decision is also written next to `checkLog` in
+  `web/src/lib/peerIdentityTrust.ts`.
+- **KT search through PIR/OPRF: not adopted now.** OHTTP already hides the
+  network requester and `/api/keys/kt/search` is anonymous (`credentials: omit`),
+  while KT evidence is public. An OPRF-wrapped index would change the index
+  derivation used by the Go log, Rust verifier, fixtures, and auditor, and would
+  add an online OPRF dependency to every lookup. PIR sidecars currently serve a
+  snapshot of the user-directory index, not append-only KT updates with
+  consistency proofs. Revisit only if the PIR snapshot can carry KT entries or
+  if hiding the index from the log operator becomes a launch requirement.
+- **Second auditor and upstream client interop: ported instead of blocked.**
+  Upstream `key-transparency-auditor` pin `34e6c4a` is v1 Ed25519+VRF and upstream
+  `cmd/kt-client` is v1 gRPC+VRF, so neither binary can talk to a v2 ML-DSA log.
+  We forked the Java auditor (`server/kt-auditor-java-v2`, ML-DSA-65 + NYX TBS +
+  own `state.pb`) and ported the client surface
+  (`server/kt-query/cmd/nyx-kt-client-v2` + `clientv2/`, including fixture
+  export). `nyx-kt-v2-init` generates the second auditor key/name (and
+  `-add-second-auditor` adds it to an existing config without changing the log
+  identity); `ops/systemd/nyx-kt-auditor-java-v2.service` + env template run the
+  Java fork on `auditor-java` (`10.44.0.7`). The sim topology has the seventh
+  host, and `scripts/sim/smoke.sh` verifies both distinct keys/volumes and that
+  the Go log accepts heads signed by both implementations; the
+  `search-upstream-client` fixture from the ported client verifies through the
+  WASM client (`keyTransparencyV2.test.ts`). Residual: the Java fork has no
+  Prometheus `/metrics` exporter yet; the production host install is manual and
+  not done by this change. Adding a second `auditorKeys` entry changes the pinned
+  config tuple, so existing clients become `unverifiable` (fail-open, not
+  confirmed) until they reset/re-pin the KT config.

@@ -73,6 +73,40 @@ func newConfig(mode transparency.DeploymentMode, auditors map[string]*mldsa.Publ
 	}
 }
 
+func newConfigWithClock(
+	mode transparency.DeploymentMode,
+	auditors map[string]*mldsa.PublicKey,
+	clock *int64,
+) *transparency.PrivateConfig {
+	return &transparency.PrivateConfig{
+		Mode:         mode,
+		SigKey:       key(0x21),
+		AuditorKeys:  auditors,
+		PrefixAesKey: make([]byte, 32),
+		OpeningKey:   make([]byte, 32),
+		Now:          func() int64 { return *clock },
+	}
+}
+
+func setAuditorHead(tree *transparency.Tree, cfg *transparency.PrivateConfig, key *mldsa.PrivateKey, name string) {
+	head := tree.GetTransparencyTreeHead()
+	root, err := tree.GetLogTree().GetRoot(head.TreeSize)
+	if err != nil {
+		log.Fatalf("root: %v", err)
+	}
+	auditorHead, _, err := transparency.SignNewAuditorHead(key, cfg.Public(), head.TreeSize, root, name)
+	if err != nil {
+		log.Fatalf("sign auditor head %q: %v", name, err)
+	}
+	if err := tree.SetAuditorHead(&pb.AuditorTreeHead{
+		TreeSize:  auditorHead.TreeSize,
+		Timestamp: auditorHead.Timestamp,
+		Signature: auditorHead.Signature,
+	}, name); err != nil {
+		log.Fatalf("set auditor head %q: %v", name, err)
+	}
+}
+
 func mustUpdate(tree *transparency.Tree, sk, value []byte) {
 	if _, err := tree.UpdateSimple(&pb.UpdateRequest{
 		SearchKey:            sk,
@@ -236,6 +270,94 @@ func main() {
 		Value:        hex.EncodeToString(audited.Value.GetValue()),
 		TreeSize:     audited.TreeHead.TreeHead.TreeSize,
 		VerifyNowMs:  verifyNowMs,
+	})
+
+	secondAuditorKey := key(0x32)
+	secondAuditorName := "auditor-2"
+	bothAuditors := map[string]*mldsa.PublicKey{
+		auditorName:       auditorKey.PublicKey(),
+		secondAuditorName: secondAuditorKey.PublicKey(),
+	}
+	bothKeys := []string{
+		hex.EncodeToString(auditorKey.PublicKey().Bytes()),
+		hex.EncodeToString(secondAuditorKey.PublicKey().Bytes()),
+	}
+
+	// Two configured auditors: the verifier must accept both signed heads.
+	clock := verifyNowMs
+	twoCfg := newConfigWithClock(transparency.ThirdPartyAuditing, bothAuditors, &clock)
+	twoTree, err := transparency.NewTree(twoCfg, db.NewMemoryTransparencyStore())
+	if err != nil {
+		log.Fatalf("new two-auditor tree: %v", err)
+	}
+	mustUpdate(twoTree, alice, logValue(1))
+	mustUpdate(twoTree, bob, logValue(0x0b))
+	setAuditorHead(twoTree, twoCfg, auditorKey, auditorName)
+	setAuditorHead(twoTree, twoCfg, secondAuditorKey, secondAuditorName)
+	two := mustSearch(twoTree, alice, 0)
+	if len(two.TreeHead.FullAuditorTreeHeads) != 2 {
+		log.Fatalf("expected two auditor heads, got %d", len(two.TreeHead.FullAuditorTreeHeads))
+	}
+	writeFixture(*out, "search-two-auditors.bin", two, fixtureConfig{
+		Mode:         3,
+		SignatureKey: hex.EncodeToString(logKey.PublicKey().Bytes()),
+		AuditorKeys:  bothKeys,
+		SearchKey:    hex.EncodeToString(alice),
+		Value:        hex.EncodeToString(two.Value.GetValue()),
+		TreeSize:     two.TreeHead.TreeHead.TreeSize,
+		VerifyNowMs:  verifyNowMs,
+	})
+
+	// Both keys configured, but only one signed head present → must be rejected.
+	missingClock := verifyNowMs
+	missingCfg := newConfigWithClock(transparency.ThirdPartyAuditing, bothAuditors, &missingClock)
+	missingTree, err := transparency.NewTree(missingCfg, db.NewMemoryTransparencyStore())
+	if err != nil {
+		log.Fatalf("new missing-auditor tree: %v", err)
+	}
+	mustUpdate(missingTree, alice, logValue(1))
+	mustUpdate(missingTree, bob, logValue(0x0b))
+	setAuditorHead(missingTree, missingCfg, auditorKey, auditorName)
+	missing := mustSearch(missingTree, alice, 0)
+	if len(missing.TreeHead.FullAuditorTreeHeads) != 1 {
+		log.Fatalf("expected one auditor head for missing-auditor fixture, got %d", len(missing.TreeHead.FullAuditorTreeHeads))
+	}
+	writeFixture(*out, "search-missing-auditor.bin", missing, fixtureConfig{
+		Mode:         3,
+		SignatureKey: hex.EncodeToString(logKey.PublicKey().Bytes()),
+		AuditorKeys:  bothKeys,
+		SearchKey:    hex.EncodeToString(alice),
+		Value:        hex.EncodeToString(missing.Value.GetValue()),
+		TreeSize:     missing.TreeHead.TreeHead.TreeSize,
+		VerifyNowMs:  verifyNowMs,
+	})
+
+	// Both auditors have signed heads, but auditor-2 is older than the 7-day limit.
+	staleClock := verifyNowMs
+	staleCfg := newConfigWithClock(transparency.ThirdPartyAuditing, bothAuditors, &staleClock)
+	staleTree, err := transparency.NewTree(staleCfg, db.NewMemoryTransparencyStore())
+	if err != nil {
+		log.Fatalf("new stale-auditor tree: %v", err)
+	}
+	mustUpdate(staleTree, alice, logValue(1))
+	mustUpdate(staleTree, bob, logValue(0x0b))
+	setAuditorHead(staleTree, staleCfg, secondAuditorKey, secondAuditorName)
+	staleFresh := verifyNowMs + 8*24*60*60*1000
+	staleCfg.Now = func() int64 { return staleFresh }
+	mustUpdate(staleTree, bob, logValue(0x0c))
+	setAuditorHead(staleTree, staleCfg, auditorKey, auditorName)
+	stale := mustSearch(staleTree, alice, 0)
+	if len(stale.TreeHead.FullAuditorTreeHeads) != 2 {
+		log.Fatalf("expected two auditor heads for stale-auditor fixture, got %d", len(stale.TreeHead.FullAuditorTreeHeads))
+	}
+	writeFixture(*out, "search-stale-auditor.bin", stale, fixtureConfig{
+		Mode:         3,
+		SignatureKey: hex.EncodeToString(logKey.PublicKey().Bytes()),
+		AuditorKeys:  bothKeys,
+		SearchKey:    hex.EncodeToString(alice),
+		Value:        hex.EncodeToString(stale.Value.GetValue()),
+		TreeSize:     stale.TreeHead.TreeHead.TreeSize,
+		VerifyNowMs:  staleFresh,
 	})
 
 	fmt.Printf("wrote v2 fixtures to %s (verifyNowMs=%d)\n", *out, verifyNowMs)

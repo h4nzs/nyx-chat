@@ -41,9 +41,16 @@
 | `OHTTP_ENABLED` | off | The OHTTP relay/gateway is not installed; the OHTTP client fails without its usual HTTP fallback |
 | `KT_QUERY_URL` | empty | `/api/keys/kt/*` answers 503; every KT verdict is `unavailable` (TOFU) and the banner appears |
 | `KT_V2_SERVER_URL` | empty | No KT v2 log writes; key rotation stays unaudited |
-| `VITE_OHTTP_ENABLED` | on | `0` makes search, group sync, KT search, PIR and token-scoped send/read/presence go straight to the API (the API/edge sees the IP). The compiled default is on; a failed envelope is an error, never a direct retry |
+| `VITE_OHTTP_ENABLED` | on | `0` makes search, group sync, KT search, PIR, presence and token-scoped message/receipt/ack/view-once/metadata calls go straight to the API (the API/edge sees the IP). The compiled default is on; a failed envelope is an error, never a direct retry. JWT-only routes stay outside the OHTTP allowlist |
 | `VITE_PIR_ENABLED` | off | Search uses the direct OPRF + database path, not PIR |
 | `VITE_PIR_OPRF_ENABLED` | off | The raw identifier is used as the query instead of the OPRF index |
+
+## Production profile
+
+- `deploy.yml` injects `VITE_OHTTP_ENABLED=1`, `VITE_OHTTP_TOKEN_MODE=on`, `VITE_PIR_ENABLED=1` and `VITE_PIR_OPRF_ENABLED=1` into the production web build.
+- `deploy.yml` requires `VITE_PIR_MANIFEST_KEYS` (two different 1952-byte ML-DSA-65 server keys) and `VITE_PIR_RELAYS` (two different relays) secrets, and asserts them before building.
+- The VPS env guard runs the real `loadOhttpConfig`/`loadPirConfig` validators before `pm2 delete`, requiring `OHTTP_ENABLED=1`, `PIR_ENABLED=1`, `PIR_OPRF_ENABLED=1`, valid OHTTP keys, at least two PIR servers, and valid PIR manifest/signing keys (docs/10 §10.19).
+- Repo defaults stay off for self-host without the sidecars; the production profile is the documented exception.
 
 ## What is intentionally NOT here
 

@@ -85,11 +85,12 @@ decrypted (`Cannot open the SQLite database`, `ciphertext cannot be decrypted us
   localStorage, sessionStorage, service worker, cookie) or use
   clean profile/incognito.
 
-## Host-group (mirip tier 5-host + `core-b`)
+## Host-group (mirip tier 5-host + `core-b` + `auditor-java`)
 
 Each service is labeled `nyx.host` which states its role in the host
-`docs/43` §43.6.4. `smoke.sh` checks that label, so the "auditor's limit is not in
-host log" and "PIR A ≠ PIR B" cannot disappear silently when compose is changed.
+`docs/10` §10.1.1. `smoke.sh` checks that label, so the "auditor's limit is not in
+host log", "Go auditor ≠ Java auditor host/key", and "PIR A ≠ PIR B" cannot
+disappear silently when compose is changed.
 
 | `nyx.host` | Service |
 |---|---|
@@ -98,14 +99,17 @@ host log" and "PIR A ≠ PIR B" cannot disappear silently when compose is change
 | `edge` | sidecar WebTransport, ohttp-relay, ohttp-relay-a, coturn |
 | `kt` | kt-init, kt-query (log KT + snapshot), sentinel-c (odd quorum member outside the two DB hosts) |
 | `pir-a` | pir-a |
-| `pir-b-ops` | pir-b, kt-auditor, ohttp-relay-b |
+| `pir-b-ops` | pir-b, kt-auditor (Go), ohttp-relay-b |
+| `auditor-java` | kt-auditor-java (forked upstream Java auditor, own key volume + state) |
 
 Everything remains one Docker machine; label + assertion that makes the separation real
-for testing purposes. What's really separated in this stack: auditors don't
-mount `ktdata` (only `ktauditor-key` + state), and PIR A/B uses volume
-each shard.
+for testing purposes. What's really separated in this stack: both auditors don't
+mount `ktdata` (only their own `ktauditor*-key` volume + state), the Java auditor
+runs in a separate container with its own state format (`state.pb`), and PIR A/B
+uses a volume per shard. `smoke.sh` also runs `nyx-kt-client-v2` (port of upstream
+`cmd/kt-client`) and waits until **both** auditors have a stored, accepted tree head.
 
-[B2/docs/44 §44.15] `core-b` is the sixth host. The sim stores the shape — a
+[B2/docs/44 §44.15] `core-b` is the sixth host (the Java auditor `auditor-java` is the seventh, above). The sim stores the shape — a
 CSV standby (`postgres-b`, built once with `pg_basebackup`), a local transaction
 pool (`pgbouncer`), and a second API process (`server-b`). `edge` load-balances
 `/api` and `/health` across `server` and `server-b`; the first
@@ -250,7 +254,7 @@ executed.
   (`/api/ohttp/relay`) is still used by another OHTTP line. If OHTTP dies on the stack
   this, the spec fails (not skip) because `NYX_STACK_BASE_URL` is set.
 - `PP_SYNC_REQUIRED=1` is only overridden E2E: gate Privacy Pass is
-  stricter product configuration than this build default (docs/43 §43.14),
+  stricter product configuration than this build default (docs/45 §45.5.1),
   and `up.sh` used to leave it blank so that manual behavior = behavior
   product. In the harness, `privacyPassSync.spec.ts` proves sync without proof
   rejected 403 `PP_PROOF_REQUIRED` and single use token accepted.

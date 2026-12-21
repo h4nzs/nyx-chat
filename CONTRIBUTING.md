@@ -33,7 +33,7 @@ Rules that keep this setup working:
 1. **Never delete, truncate, or hand-edit** `packages/spqr-wasm/dist/spqr.wasm` or any committed WASM artifact (`keytrans-wasm-v2/dist/keytrans-v2.wasm`). They are committed on purpose and a missing artifact breaks the web build.
 2. To regenerate an artifact, run the package's `build.sh` (it builds from `vendor/` by default) and commit the result **together with `packages/wasm-artifacts.json`**. Both builds are path-independent (absolute paths are remapped, toolchain pinned in `rust-toolchain.toml`), so the hash is the same on your machine and in CI.
 3. The guards CI runs: `bash scripts/check-wasm-artifacts.sh` (missing / empty / untracked artifact, or a hash that no longer matches the manifest → red build) and the `wasm` job, which **rebuilds both artifacts from `vendor/` and compares the hashes** — i.e. the committed binary is now provably produced by the pinned sources in this repo.
-4. When an upstream pin moves, update **`NOTICE` (commit hash + artifact size) and the pins in `docs/30` §30.2 in the same PR**.
+4. When an upstream pin moves, update **`NOTICE` (commit hash + artifact size) in the same PR**.
 
 ## 🕵️ Where We Need Help
 - Auditing the Web Worker crypto implementation (`crypto.worker.ts`).

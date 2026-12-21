@@ -58,6 +58,7 @@ import {
   getPeerIdentityTrust,
   hasPendingIdentityChangeForConversation,
   hasPendingPeerIdentityChange,
+  listKtUnavailablePeers,
   listPendingPeerIdentityChanges,
   observePeerIdentityKey,
   onKtVerdictChange
@@ -248,15 +249,38 @@ describe('peer identity pin vs the Key Transparency log', () => {
     expect(after?.ktMismatch).toBeUndefined()
   })
 
-  it('unknown username = unknown-subject: TOFU as before KT (no false gate)', async () => {
+  it('unknown username = unknown-subject: TOFU as before KT (no false gate, verdict recorded)', async () => {
     const check = vi.fn(async () => ({ status: 'confirmed', keyVersion: 1 }))
-    const observation = await observePeerIdentityKey(PEER, KEY_A, { checkKeyTransparency: check })
+    const observation = await observePeerIdentityKey(PEER, KEY_A, {
+      checkKeyTransparency: check,
+      now: 2_000
+    })
 
     expect(observation).toEqual({ status: 'new' })
     expect(check).not.toHaveBeenCalled()
     const record = await getPeerIdentityTrust(PEER)
     expect(record?.trustedKey).toBe(KEY_A)
+    expect(record?.ktLastVerdict).toBe('unknown-subject')
+    expect(record?.ktCheckedAt).toBe(2_000)
     expect(await hasPendingPeerIdentityChange(PEER)).toBe(false)
+  })
+
+  it('unverifiable is fail-open and recorded on the pin (no false gate)', async () => {
+    const check = vi.fn(async () => ({ status: 'unverifiable', reason: 'stale anchor' }))
+    const observation = await observePeerIdentityKey(PEER, KEY_A, {
+      username: 'alice',
+      checkKeyTransparency: check,
+      now: 3_000
+    })
+
+    expect(observation).toEqual({ status: 'new' })
+    const record = await getPeerIdentityTrust(PEER)
+    expect(record?.trustedKey).toBe(KEY_A)
+    expect(record?.ktLastVerdict).toBe('unverifiable')
+    expect(record?.ktCheckedAt).toBe(3_000)
+    expect(record?.ktMismatch).toBeUndefined()
+    expect(await hasPendingPeerIdentityChange(PEER)).toBe(false)
+    expect(await listKtUnavailablePeers()).toContainEqual({ peerId: PEER, checkedAt: 3_000 })
   })
 })
 

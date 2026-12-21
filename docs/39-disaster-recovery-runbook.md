@@ -116,18 +116,18 @@ What is executed (all steps ❌ fail script):
 
 | # | Step | Printed proof |
 |---|---|---|
-| 0 | **Scope guard**: drill table list must be equal to `BACKUP_TABLE_ORDER`, and each table has at least one row | `table coverage complete: 23/23` |
+| 0 | **Scope guard**: SQLite and attachment tables must be in `BACKUP_TABLE_ORDER`; fixture must have messages/conversations; the source seeds two attachments | `archive contains SQLite tables (...) of 25 tables`, `archive contains attachment tables (mediaKeys, attachments)` |
 | 1 | Tools + `server/.env` source | `all tools available` |
 | 2 | `pg_dump -Fc` from source database (same way as daily backup) | size + duration + `users\|conversations\|messages\|devices` |
 | 3 | The `initdb` cluster itself (port 15433), is **not** a live database | Postgres version + address |
 | 4 | `pg_restore --no-owner --no-privileges` to new DB | duration, exit 0 |
 | 5 | Contents: number of tables + number of rows = source | `tables: 17 (source 17)` |
 | 6 | Client fixtures are exported from the restore results (id, ciphertext, device public key) | fixture size |
-| 7 | Source device → archive → replacement device (production SQLite store on top of drivers `node:sqlite`, KDF argon2id, XChaCha20-Poly1305) | `header NYXB v1, N frame, M byte` |
-| 8 | Fill **23 tables** identical byte-for-byte (`Uint8Array`, `Date`, nested objects) + all `ENC1:` values ​​intact + public key equal to dump | one row `OK` per table |
+| 7 | Source device (SQLite + two encrypted secretstream attachment files) → archive → replacement device (production SQLite store on top of drivers `node:sqlite`, KDF argon2id, XChaCha20-Poly1305, attachment frames type 8) | `header NYXB v1, N frame, M byte`, `archive carries attachment frames (type 8)` |
+| 8 | Fill **25 tables** identical byte-for-byte (`Uint8Array`, `Date`, nested objects) + all `ENC1:` values intact + public key equal to dump + both restored attachment blobs cover the sample secretstream check | one row `OK` per table, `restored attachment sample verifies (secretstream)` |
 | 9 | Cross-check with dump: all message/conversation ids exist, ciphertext exactly matches | `all N dump message ids exist on the client` |
 | 10 | Re-export from replacement device: identical frame sequence + payload | `re-export: N frames, identical order + payload` |
-| 11 | Negative control: wrong phrase and corrupted archive 1 byte **rejected**, 0 lines written | two `FAILED` lines that do not appear = pass |
+| 11 | Negative control: wrong phrase and corrupted archive 1 byte **rejected**, 0 rows and 0 attachments written | the two `FAILED` lines do not appear = pass |
 
 **Revised 2026-11-23 — drill moved to SQLite.** Since B3 storage units
 The client is SQLite, not Dexie, so drill no longer fakes Dexie tables:
@@ -140,6 +140,15 @@ the `node:sqlite` driver (`web/scripts/lib/nodeSqliteDriver.ts`, database
 Coverage also increases to **23 tables** due to `sqliteMeta`/`sqliteKv`/`sqliteMessages`
 now contains; dependency `dexie` is no longer present in the application.
 Retested 2026-11-23: `bash scripts/client-restore-drill.sh` exit 0.
+
+**Revised 2026-12-20 — attachments in `.nyxbak` (Phase 4).** The drill now
+seeds two encrypted secretstream attachments (random media keys) on the source,
+exports `mediaKeys`/`attachments` as frame type 8, restores them into the
+replacement device, checks the sample blob secretstream tag, and re-exports
+deterministically; wrong phrase/corrupted archive must leave 0 attachments.
+Total table coverage is now **25 tables** (`BACKUP_TABLE_ORDER`). Run against a
+synthetic fixture the TS drill passed; the full Postgres shell run was not
+repeated here.
 
 Client rows **not authored**: the form of each table is copied from its author in
 code — `keychainDb.ts` (identity, group state, missed DR lock, pending
@@ -181,7 +190,7 @@ who caught him. That's why step 9 is there, and don't delete it for the sake of 
 **What's not proven:** the archive **isn't** exported from the browser profile
 real (no user profiles in the drill machine). The local row is formed from
 dump with the form used by the client, so what is proven is round-trip
-for all 23 tables + id/ciphertext association with dump — not click "Export"
+for all 25 tables + id/ciphertext association with dump — not click "Export"
 at UI. Two things that structurally this drill cannot prove: tables
 The state group is filled in on a single conversation dump actually 1:1 (drill test
 frame + round-trip mapping, not group semantics), and dummy private keys in

@@ -67,7 +67,7 @@ test('pepper: a DB dump without the pepper cannot reverse IPs/fingerprints', asy
   )
 })
 
-test('[docs/35 Phase 4 — R5] identifierLookupCandidates: hash shapes only, never raw values', async () => {
+test('[docs/45 §45.5 Phase 4 — R5] identifierLookupCandidates: hash shapes only, never raw values', async () => {
   const clientHash = 'A'.repeat(43)
   const candidates = await withPepper('p', () => identifierLookupCandidates(clientHash))
   assert.equal(candidates.length, 1, 'client hash → one candidate (peppered)')

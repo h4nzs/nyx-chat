@@ -47,7 +47,7 @@ test('29 §5.7: the call_no_turn i18n key exists in all four languages', () => {
   }
 })
 
-test('29 §5.7 + 30 §30.9: the env template provides ICE_STUN_URLS and coturn', () => {
+test('29 §5.7 + 30 `docs/10` §10.6: the env template provides ICE_STUN_URLS and coturn', () => {
   for (const p of ['../.env.example', '../../.env.example']) {
     const content = read(p)
     assert.match(content, /ICE_STUN_URLS/, `${p} must include ICE_STUN_URLS`)

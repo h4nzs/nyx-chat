@@ -62,7 +62,7 @@ Lib + binaries on `wtransport 0.7` + `rcgen`, `tokio`, `redis`, `jsonwebtoken`, 
 Why it exists: a sidecar that cannot be reached is **invisible** — clients silently
 fall back to WSS (`web/src/lib/transportMode.ts`), so there is no error anywhere to
 notice, only worse latency. `METRIC_DEFS` declares every `nyx_transport_*` family
-up front (`docs/30` WS-G(6)); label values come from fixed enums (`ConnectionOutcome`,
+up front (`docs/45` §45.7 WS-G(6)); label values come from fixed enums (`ConnectionOutcome`,
 `AuthMethod`, `AuthFailure`, `RejectReason`, `Path`, `DownstreamOutcome`,
 `Direction`), so unlike the TS exporter there is no free-form label to validate —
 identity-shaped values cannot get in by construction. A useful side effect: the

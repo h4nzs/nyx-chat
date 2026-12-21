@@ -44,7 +44,8 @@ export enum BackupFrameType {
   Message = 4,
   Story = 5,
   Settings = 6,
-  Tombstone = 7
+  Tombstone = 7,
+  Attachment = 8
 }
 
 export class BackupFormatError extends Error {

@@ -215,6 +215,17 @@ if [[ "$pir_relays" == *relay-a* && "$pir_relays" == *relay-b* ]]; then
 else
   bad "VITE_PIR_RELAYS is not two relays: ${pir_relays:-<empty>}"
 fi
+
+# Mirrors the production profile guard in deploy.yml: the sim stack must keep the
+# privacy flags on, otherwise a smoke pass could hide a production profile drift.
+for flag in OHTTP_ENABLED PIR_ENABLED PIR_OPRF_ENABLED; do
+  value="$("${COMPOSE[@]}" exec -T server printenv "$flag" 2>/dev/null | tr -d '[:space:]' || true)"
+  [[ "$value" == "1" ]] && ok "server $flag=1" || bad "server $flag=${value:-<empty>} (must be 1)"
+done
+for flag in VITE_OHTTP_ENABLED VITE_PIR_ENABLED VITE_PIR_OPRF_ENABLED; do
+  value="$("${COMPOSE[@]}" exec -T web printenv "$flag" 2>/dev/null | tr -d '[:space:]' || true)"
+  [[ "$value" == "1" ]] && ok "web $flag=1" || bad "web $flag=${value:-<empty>} (must be 1)"
+done
 # 200 = manifest summary; 401 = route mounted with an active-session gate (curl has
 # no session); 404 = sidecar alive but the index is not built yet (the 3-minute job).
 [[ "$code" == "200" || "$code" == "401" || "$code" == "404" ]] && ok "/api/pir/a/manifest → $code" || bad "/api/pir/a/manifest → $code"
@@ -226,15 +237,65 @@ else
   bad "kt-query /healthz"
 fi
 if "${COMPOSE[@]}" ps --status running --services | grep -qx kt-auditor; then
-  ok "kt-auditor is running"
+  ok "kt-auditor (Go) is running"
 else
-  bad "kt-auditor is not running"
+  bad "kt-auditor (Go) is not running"
 fi
+if "${COMPOSE[@]}" ps --status running --services | grep -qx kt-auditor-java; then
+  ok "kt-auditor-java is running"
+else
+  bad "kt-auditor-java is not running"
+fi
+
+# The ported upstream cmd/kt-client v2 is shipped in the kt image. Exercise the
+# read/gRPC path and write one distinguished entry so both auditors have
+# something to verify and sign during the wait below.
+if "${COMPOSE[@]}" exec -T kt-query nyx-kt-client-v2 -query-addr http://127.0.0.1:8089 tree-size \
+    2>/dev/null | grep -q '^Tree Size:'; then
+  ok "nyx-kt-client-v2 tree-size"
+else
+  bad "nyx-kt-client-v2 tree-size"
+fi
+go_before="$("${COMPOSE[@]}" logs --no-color kt-auditor 2>/dev/null | grep -c 'tree head SENT' || true)"
+java_before="$("${COMPOSE[@]}" logs --no-color kt-auditor-java 2>/dev/null | grep -c 'tree head SENT' || true)"
+if "${COMPOSE[@]}" exec -T kt-query nyx-kt-client-v2 -test-addr 127.0.0.1:8088 \
+    update distinguished "$(date +%s)" >/dev/null 2>&1; then
+  ok "nyx-kt-client-v2 update distinguished"
+else
+  bad "nyx-kt-client-v2 update distinguished"
+fi
+
+# Accepting an auditor head requires the Java fork's ML-DSA-65 context
+# signature to verify at the Go log. Do not treat "running" as enough: require
+# a NEW `tree head SENT` line after the update above (the state is stored only
+# after SetAuditorHead succeeds).
+for svc in kt-auditor kt-auditor-java; do
+  if [[ "$svc" == kt-auditor ]]; then
+    state_path=/state/state.json; before="${go_before:-0}"
+  else
+    state_path=/state/state.pb; before="${java_before:-0}"
+  fi
+  signed=0
+  for _ in $(seq 1 90); do
+    count="$("${COMPOSE[@]}" logs --no-color "$svc" 2>/dev/null | grep -c 'tree head SENT' || true)"
+    if [[ "${count:-0}" -gt "$before" ]] \
+      && "${COMPOSE[@]}" exec -T "$svc" test -s "$state_path" >/dev/null 2>&1; then
+      signed=1
+      break
+    fi
+    sleep 1
+  done
+  if [[ "$signed" == "1" ]]; then
+    ok "$svc signed and stored a new accepted tree head"
+  else
+    bad "$svc did not store a new signed tree head after the update (state $state_path)"
+  fi
+done
 
 echo "— TURN (coturn, host network) —"
 if ss -lun 2>/dev/null | grep -q ':3478'; then ok "UDP 3478 listen"; else bad "UDP 3478 is not listening"; fi
 
-echo "— Host-group (tier 5-host + core-b, docs/43 §43.6.4) —"
+echo "— Host-group (tier 5-host + core-b + auditor-java, docs/10 §10.1.1) —"
 expect_host() {
   local svc="$1" want="$2" cid got
   cid="$("${COMPOSE[@]}" ps -q "$svc" | head -1)"
@@ -258,6 +319,7 @@ for svc in ohttp-relay ohttp-relay-a sidecar coturn; do expect_host "$svc" edge;
 expect_host ohttp-relay-b pir-b-ops
 expect_host kt-query kt
 expect_host pir-a pir-a
+expect_host kt-auditor-java auditor-java
 for svc in pir-b kt-auditor; do expect_host "$svc" pir-b-ops; done
 
 # The auditor may receive its own key only, never the log directory. If the `ktdata`
@@ -272,6 +334,25 @@ if "${COMPOSE[@]}" exec -T kt-auditor test -s /kt-auditor-key/auditor.key >/dev/
   ok "kt-auditor has its own auditor key"
 else
   bad "kt-auditor did not find /kt-auditor-key/auditor.key"
+fi
+# The Java auditor is on another host and must not see ktdata either; its key
+# must be different from the Go auditor's key.
+if "${COMPOSE[@]}" exec -T kt-auditor-java test -e /kt/tree/tree.db >/dev/null 2>&1; then
+  bad "kt-auditor-java can see /kt/tree (ktdata mount leaks)"
+else
+  ok "kt-auditor-java does not mount ktdata"
+fi
+if "${COMPOSE[@]}" exec -T kt-auditor-java test -s /kt-auditor-java-key/auditor.key >/dev/null 2>&1; then
+  ok "kt-auditor-java has its own auditor key"
+else
+  bad "kt-auditor-java did not find /kt-auditor-java-key/auditor.key"
+fi
+go_key="$("${COMPOSE[@]}" exec -T kt-auditor sha256sum /kt-auditor-key/auditor.key 2>/dev/null | cut -d' ' -f1)"
+java_key="$("${COMPOSE[@]}" exec -T kt-auditor-java sha256sum /kt-auditor-java-key/auditor.key 2>/dev/null | cut -d' ' -f1)"
+if [[ -n "$go_key" && -n "$java_key" && "$go_key" != "$java_key" ]]; then
+  ok "Go and Java auditors have different keys"
+else
+  bad "Go and Java auditor keys are missing or identical"
 fi
 
 # The two PIR servers must not share a shard volume. Production fills each sidecar

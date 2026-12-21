@@ -5,62 +5,71 @@ import { createWithEqualityFn } from 'zustand/traditional'
 import { decryptVaultText } from '@lib/shadowVaultDb'
 import { openOrderInstant, resolveOrderInstants } from '@lib/localOrderKey'
 import { openLocalFlag } from '@lib/localAtRest'
-import { MessageSearchIndex, searchRowFingerprint, tokenizeSearchText } from '@lib/searchIndex'
+import { searchRowFingerprint } from '@lib/searchIndex'
 import type { DecryptedMessageRecord } from '@lib/storage/types'
-import { readSqliteConversationRows, readSqliteMessagesByIds } from '@lib/storage/sqliteMessages'
+import {
+  deleteSqliteSearchEntry,
+  putSqliteSearchEntry,
+  querySqliteSearchIds,
+  readSqliteConversationRows,
+  readSqliteMessagesByIds,
+  readSqliteSearchEntries
+} from '@lib/storage/sqliteMessages'
 import type { Message } from './conversation'
 import type { MessageId } from '@nyx/shared'
 
 export const SEARCH_CANDIDATE_LIMIT = 200
 
-const searchIndex = new MessageSearchIndex()
-const indexedFingerprints = new Map<string, Map<string, string>>()
 const plaintextCache = new Map<string, string>()
 
 export function resetSearchIndexForTests(): void {
-  searchIndex.clear()
-  indexedFingerprints.clear()
   plaintextCache.clear()
 }
 
 async function syncConversationIndex(conversationId: string): Promise<DecryptedMessageRecord[]> {
   const rows = await readSqliteConversationRows(conversationId)
-  const fingerprints = indexedFingerprints.get(conversationId) ?? new Map<string, string>()
+  const existing = new Map(
+    (await readSqliteSearchEntries(conversationId)).map((entry) => [
+      entry.messageId,
+      entry.fingerprint
+    ])
+  )
   const seen = new Set<string>()
 
   for (const row of rows) {
     const id = String(row.id)
     seen.add(id)
     const fingerprint = searchRowFingerprint(row)
-    if (fingerprints.get(id) === fingerprint) continue
+    if (existing.get(id) === fingerprint) continue
 
     const isViewOnce = (await openLocalFlag(row.isViewOnce)) === true
     const isDeletedLocal = (await openLocalFlag(row.isDeletedLocal)) === true
     if (isViewOnce || isDeletedLocal || !row.content) {
-      searchIndex.remove(id)
+      if (existing.has(id)) await deleteSqliteSearchEntry(id)
       plaintextCache.delete(id)
-      fingerprints.set(id, fingerprint)
       continue
     }
 
     const plainText = await decryptVaultText(row.content)
     if (plainText) {
-      searchIndex.add(id, conversationId, plainText)
+      await putSqliteSearchEntry({
+        messageId: id,
+        conversationId,
+        fingerprint,
+        content: plainText.toLowerCase()
+      })
       plaintextCache.set(id, plainText)
     } else {
-      searchIndex.remove(id)
+      if (existing.has(id)) await deleteSqliteSearchEntry(id)
       plaintextCache.delete(id)
     }
-    fingerprints.set(id, fingerprint)
   }
 
-  for (const id of Array.from(fingerprints.keys())) {
+  for (const id of existing.keys()) {
     if (seen.has(id)) continue
-    searchIndex.remove(id)
+    await deleteSqliteSearchEntry(id)
     plaintextCache.delete(id)
-    fingerprints.delete(id)
   }
-  indexedFingerprints.set(conversationId, fingerprints)
   return rows
 }
 
@@ -97,16 +106,13 @@ export const useMessageSearchStore = createWithEqualityFn<State>((set, get) => (
       token = sodium.to_hex(sodium.randombytes_buf(16))
       set({ searchQuery: query, isSearching: true, currentSearchToken: token })
 
-      const conversationRows = await syncConversationIndex(conversationId)
-      const hasTokens = tokenizeSearchText(query).length > 0
-      const candidateIds = hasTokens
-        ? searchIndex.candidates(conversationId, query, SEARCH_CANDIDATE_LIMIT)
-        : null
-
-      let rawResults: DecryptedMessageRecord[] = conversationRows
-      if (candidateIds) {
-        rawResults = await readSqliteMessagesByIds(candidateIds)
-      }
+      await syncConversationIndex(conversationId)
+      const candidateIds = await querySqliteSearchIds(
+        conversationId,
+        normalizedQuery,
+        SEARCH_CANDIDATE_LIMIT
+      )
+      const rawResults: DecryptedMessageRecord[] = await readSqliteMessagesByIds(candidateIds)
 
       const instants = await resolveOrderInstants(rawResults)
       const ordered = rawResults

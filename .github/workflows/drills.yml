@@ -1,4 +1,4 @@
-# Scheduled drills (docs/39 §39.4b + §39.5, docs/30 WS-G(2)).
+# Scheduled drills (docs/39 §39.4b + §39.5, docs/45 §45.7 WS-G(2)).
 #
 # Why scheduled and not only per-PR: these drills are slow and/or need services
 # that no PR has, so they used to run by hand — which meant "passed last month"

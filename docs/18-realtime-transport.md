@@ -40,7 +40,7 @@ flowchart LR
   `/socket.io` on loopback `:4001` when `WSS_GATEWAY=relay`. It runs on `core`
   beside the API (identity + Redis/Postgres trust boundary), never on `edge`;
   nginx/cloudflared routes the public `/socket.io` path to it. See `docs/10`
-  §10.10.0 and `docs/43` §43.6.
+  §10.10.0 and `docs/10` §10.1.
 - Three parallel reader loops (bidi / uni-stream / datagram) publish frames to `nyx:upstream:<opcode>`; chaff `0x00` is dropped.
 - Subscribes `nyx:downstream`, frames `[op|len|payload]` back to the target session (datagram vs stream via `is_datagram`).
 - On connection close, publishes opcode `99` (disconnect) for Node cleanup.
@@ -62,7 +62,7 @@ flowchart LR
 
 - Signaling (SDP/ICE) is relayed through the transport (`WEBRTC_SIGNAL`/`WEBRTC_ICE`), wrapped in E2EE (`encryptCallSignal`). The server only pathfinds; media flows P2P.
 - `callStore.ts` manages call state (incoming/outgoing, video/audio, streams); `CallOverlay` is the UI.
-- TURN credentials come from `GET /api/keys/turn`: coturn self-host primary (`TURN_URLS` + `TURN_STATIC_AUTH_SECRET`, HMAC time-limited) → Cloudflare TURN → carrier-owned STUN (`ICE_STUN_URLS`) → 503/502. **None** third party STUN (Google STUN has been removed, `docs/29` §5.7).
+- TURN credentials come from `GET /api/keys/turn`: coturn self-host primary (`TURN_URLS` + `TURN_STATIC_AUTH_SECRET`, HMAC time-limited) → Cloudflare TURN → carrier-owned STUN (`ICE_STUN_URLS`) → 503/502. **None** third party STUN (Google STUN has been removed, `docs/45` §45.3.1).
 
 ## 18.7 Push notifications
 

@@ -24,7 +24,7 @@ jobs:
       # Fail fast when the vendored Signal sources are not committed: the deploy ships a
       # zip with no Signal checkout, so a missing `vendor/` makes the shipped artifact
       # impossible to rebuild from the repo (NOTICE carries the pins).
-      - name: 🛡️ Guard sumber Signal ter-vendor (NOTICE · docs/30 §30.2)
+      - name: 🛡️ Guard sumber Signal ter-vendor (NOTICE)
         run: bash scripts/check-vendor.sh
 
       # PNPM SETUP
@@ -54,11 +54,47 @@ jobs:
       - name: 🔐 Assert Required Secrets
         env:
           VITE_TURNSTILE_SITE_KEY: ${{ secrets.VITE_TURNSTILE_SITE_KEY }}
+          VITE_PIR_MANIFEST_KEYS: ${{ secrets.VITE_PIR_MANIFEST_KEYS }}
+          VITE_PIR_RELAYS: ${{ secrets.VITE_PIR_RELAYS }}
         run: |
           if [ -z "$VITE_TURNSTILE_SITE_KEY" ]; then
             echo "::error::VITE_TURNSTILE_SITE_KEY secret is missing or empty!"
             exit 1
           fi
+          node --input-type=module -e "
+          const fail = (message) => { console.error('::error::' + message); process.exit(1); };
+          let keys, relays;
+          try { keys = JSON.parse(process.env.VITE_PIR_MANIFEST_KEYS || 'null'); } catch { fail('VITE_PIR_MANIFEST_KEYS is not valid JSON'); }
+          if (!keys || typeof keys !== 'object' || Array.isArray(keys) || Object.keys(keys).length !== 2) {
+            fail('VITE_PIR_MANIFEST_KEYS must be a JSON object with exactly two server keys');
+          }
+          try { relays = JSON.parse(process.env.VITE_PIR_RELAYS || 'null'); } catch { fail('VITE_PIR_RELAYS is not valid JSON'); }
+          if (!relays || typeof relays !== 'object' || Array.isArray(relays) || Object.keys(relays).length !== 2) {
+            fail('VITE_PIR_RELAYS must be a JSON object with two relay entries');
+          }
+          const ids = Object.keys(keys).sort();
+          if (!ids.every((id) => typeof relays[id] === 'string' && relays[id].trim().length > 0)) {
+            fail('VITE_PIR_RELAYS must define a relay for both PIR servers');
+          }
+          if (relays[ids[0]] === relays[ids[1]]) {
+            fail('VITE_PIR_RELAYS must use two different relays');
+          }
+          const fingerprints = ids.map((id) => {
+            const value = keys[id];
+            if (typeof value !== 'string' || !/^[A-Za-z0-9_-]+$/.test(value.trim())) {
+              fail('VITE_PIR_MANIFEST_KEYS.' + id + ' must be base64url');
+            }
+            const bytes = Buffer.from(value.trim(), 'base64url');
+            if (bytes.length !== 1952) {
+              fail('VITE_PIR_MANIFEST_KEYS.' + id + ' must be a 1952-byte ML-DSA-65 public key');
+            }
+            return bytes.toString('hex');
+          });
+          if (fingerprints[0] === fingerprints[1]) {
+            fail('VITE_PIR_MANIFEST_KEYS must use a different key for each PIR server');
+          }
+          console.log('✅ production privacy secrets passed the guard.');
+          "
 
       # PHASE 3: BUILD WEB
       - name: 🎨 Build Web (Frontend)
@@ -69,6 +105,13 @@ jobs:
           VITE_VAPID_PUBLIC_KEY: ${{ secrets.VITE_VAPID_PUBLIC_KEY }}
           INDEXNOW_API_KEY: ${{ secrets.INDEXNOW_API_KEY }}
           VITE_TURNSTILE_SITE_KEY: ${{ secrets.VITE_TURNSTILE_SITE_KEY }}
+          # Production privacy profile (docs/45 Phase 6 / G7): PIR, OPRF and OHTTP stay on.
+          VITE_OHTTP_ENABLED: "1"
+          VITE_OHTTP_TOKEN_MODE: "on"
+          VITE_PIR_ENABLED: "1"
+          VITE_PIR_OPRF_ENABLED: "1"
+          VITE_PIR_MANIFEST_KEYS: ${{ secrets.VITE_PIR_MANIFEST_KEYS }}
+          VITE_PIR_RELAYS: ${{ secrets.VITE_PIR_RELAYS }}
         run: pnpm --filter nyx-web run build
 
       - name: 🚀 Build Marketing (Sisi Publik)
@@ -319,6 +362,7 @@ jobs:
             echo "🔐 Verify production secrets before restart..."
             node --input-type=module -e "
             import 'dotenv/config';
+            import { validateProductionPrivacyProfile } from './dist/utils/productionProfileGuard.js';
             const jwt = (process.env.JWT_SECRET || '').trim();
             const csrf = (process.env.CSRF_SECRET || '').trim();
             const cookieDomain = (process.env.COOKIE_DOMAIN || '').trim();
@@ -328,7 +372,13 @@ jobs:
             }
             if (!csrf) console.warn('⚠️  CSRF_SECRET is empty: falling back to JWT_SECRET (not fail-closed, but a separate secret is better).');
             if (!cookieDomain) console.warn('⚠️  COOKIE_DOMAIN is empty: host-only cookie — the realtime gateway on another host will reject the session.');
-            console.log('✅ JWT_SECRET passed the production guard.');
+            try {
+              validateProductionPrivacyProfile(process.env);
+            } catch (error) {
+              console.error('::error::' + (error instanceof Error ? error.message : String(error)));
+              process.exit(1);
+            }
+            console.log('✅ JWT_SECRET and production privacy profile passed the guard.');
             "
             # The check above reads `server/.env` (dotenv, cwd = server/) — the same file
             # the nyx-api process uses after the restart, because step 4 copies
@@ -436,7 +486,7 @@ jobs:
                 # KT v2 log writing: the same endpoint as the unit's `-write-addr`. Added
                 # only once; an operator value is never overwritten.
                 if [ -f "$TARGET_DIR/.env" ] && ! grep -q '^KT_V2_SERVER_URL=' "$TARGET_DIR/.env"; then
-                    printf '\n# [docs/35 §35.7] Log Key Transparency v2 (ML-DSA); satu-satunya log sejak docs/38.\nKT_V2_SERVER_URL=http://127.0.0.1:8088\n' >> "$TARGET_DIR/.env"
+                    printf '\n# [NOTICE §2] Log Key Transparency v2 (ML-DSA); satu-satunya log sejak docs/38.\nKT_V2_SERVER_URL=http://127.0.0.1:8088\n' >> "$TARGET_DIR/.env"
                     cp "$TARGET_DIR/.env" "$TARGET_DIR/server/.env"
                     pm2 restart nyx-api --update-env
                     echo "✅ KT_V2_SERVER_URL added — KT v2 log writes active after API restart"

@@ -52,7 +52,7 @@ Explicit exceptions (not worked out here):
 | Revocation | ✅ `POST /:id/epoch` (admin capability) + `DELETE /:id/membership`; kick rotates epoch, leave deletes row |
 | Credentials | ✅ deleted 2026-11-23 (route + verifier never had an issuer, so just fail-closed without owner); ❌ BRaccoon spike closed without implementation (§37.9) — 11.5 KB level 1 signature has crossed the 8 KiB limit |
 | Rough PCS | ✅ scheduled rotation (24 hours / 500 messages, admin online) + manual rotation that increments the epoch (`lib/groupEpochRotation.ts`); ❌ not PCS per-message — compromise one member keeps reading the current era until the next rotation |
-| at-rest | ✅ one format `ENC2:<keyId>:…` + AAD + key ring (`NYX_AT_REST_KEYRING`/`_FILE`) + custody env/file (`docs/43` §43.3.3, `docs/10` §10.17). No job re-seal: lookup uses active key. ❌ blind index (`HMAC(pepper, value)`) still cannot be rotated from server — one-way HMAC, plaintext not saved |
+| at-rest | ✅ one format `ENC2:<keyId>:…` + AAD + key ring (`NYX_AT_REST_KEYRING`/`_FILE`) + custody env/file (`docs/10` §10.17, `docs/10` §10.17). No job re-seal: lookup uses active key. ❌ blind index (`HMAC(pepper, value)`) still cannot be rotated from server — one-way HMAC, plaintext not saved |
 | KT read | ✅ v2 live on selfhost (`nyx-kt-query-v2` :8089 + `nyx-kt-auditor-v2` :8088), `KT_QUERY_URL` points v2 |
 | OHTTP | ✅ allowlist POST `sync` (+ 64 KB body limit on gateway) and token scope following method+path pairs; ❌ relay is still one process with API |
 | nginx | ❌ only in `~/nyx-selfhost/nginx/`, not in the repo (CF `set_real_ip_from` is correct there) |
@@ -153,7 +153,7 @@ token; Duplicate tokens were searched once and counted once in `unknown`.
   turning it on, verifying, rotating keys, and rollback are in `docs/10`
   §10.22. Client closes cold-start: when sync answered `403 PP_PROOF_REQUIRED`
   it publishes one proof synchronously (`ensurePrivacyPassProof`) then
-  repeat **once**. Since `docs/43` §43.4.1 there is no issuer key: token
+  repeat **once**. Since `docs/45` §45.2.2 there is no issuer key: token
   created the client and the server only stores the HMAC of its commitments.
 - **No** writing `userId`/`routingIdentity` on this path; log only
 loads `conversationId`, `epoch`, `result` (event-only metrics).
@@ -185,7 +185,7 @@ delete the caller's member token line; epoch **does** rise.
 Route `POST /api/groups/:id/credential/present`, binary parser/verifier, metrics
 `nyx_credential_present_total`, and `CREDENTIAL_SUITE_ALLOWLIST` are removed. Build
 it never had an issuer/verifier, so the route just failed-closed without
-owner (`docs/16` §16.5.1 D4, `docs/43` §43.15.2 #4). The old wire format remains
+owner (`docs/16` §16.5.1 D4, `docs/45` §45.3.2 #4). The old wire format remains
 stored in the history of this document; do not restart without the PQ suite
 which passed the review **and** real verifier.
 
@@ -257,7 +257,7 @@ header `X-Delivery-Tokens` → body `POST /api/groups/sync` (dual to P2).
 ### P5 — Credential verifier skeleton — **CANCELLED 2026-11-23**
 
 Removed parser/verifier, routes, metrics, and allowlist flags; see §37.3.5 and
-`docs/43` §43.15.2 #4.
+`docs/45` §45.3.2 #4.
 
 ### P6 — At-rest v2 + custody — **COMPLETE (2026-10-25)**
 
@@ -265,7 +265,7 @@ Removed parser/verifier, routes, metrics, and allowlist flags; see §37.3.5 and
   `NYX_AT_REST_ENV_V2:<keyId>`; key ring `NYX_AT_REST_KEYRING` (JSON,
 `{active,keys}`) or `NYX_AT_REST_KEYRING_FILE`, and the derivative `p1`
   `NYX_AT_REST_PEPPER` is always loaded. The bare base64url format (key id 0) does not
-  read again (docs/43 §43.3.3).
+  read again (`docs/10` §10.17).
 - ✅ `utils/keyCustody.ts`: provider `env` / `file` (systemd-creds
 `--with-key=host`), state in `/api/admin/system-status` (`atRest`, no value).
 - ✅ Lookup uses one deterministic value (`routingCandidates` returns
@@ -285,7 +285,7 @@ Removed parser/verifier, routes, metrics, and allowlist flags; see §37.3.5 and
   code and already tested on the client (`ktMonitoring`/`keyTransparency`).
 - ✅ Auditor v2 separate process (`ops/systemd/nyx-kt-auditor-v2.service`).
 - ✅ PIR: `bench:pir` was rerun on this machine and the numbers matched
-  note 2026-10-24 (`docs/35` §35.7) — N=1000 startup 20.6 s, hint 9.39 MB,
+  note 2026-10-24 (NOTICE §2) — N=1000 startup 20.6 s, hint 9.39 MB,
   query ~138 ms / 5.5 KB. These figures are **not** production figures and have not been audited.
 - ✅ OHTTP separate process relay: `server/src/ohttp/{relay,relayApp}.ts`,
   script `pnpm --filter nyx-server run relay`, unit
@@ -296,7 +296,7 @@ Removed parser/verifier, routes, metrics, and allowlist flags; see §37.3.5 and
   `tests/ohttpRelay.test.ts` (6 cases) + real relay run & curl.
 - ❌ That remains open: relay and API are still one host in the default configuration,
   so there is no network separation yet; PIR remains default off until there is an audit and
-production host number (see `docs/35` §35.11 #3).
+production host number (see `docs/45` §45.3 #3).
 
 ### P8 — Advanced traffic cover + repo ops — **COMPLETE (2026-10-25)**
 
@@ -313,7 +313,7 @@ production host number (see `docs/35` §35.11 #3).
   `enabled`+ runs `--check` selfhost as a non-blocking alert.
 - ✅ Document alignment: `docs/26` §26.8.4 (implementation status),
   `docs/28` R4 (ENC2 + blind-index rotation limit), `docs/34` header (cutover KT
-v2 = operational, not code flag), `docs/35` §35.11 (BRaccoon no-go + number
+v2 = operational, not code flag), `docs/45` §45.3 (BRaccoon no-go + number
   PIR again), `docs/10` §10.17–§10.18.
 - ❌ Not worked on (limit aware): PIR incremental sharding/epoch,
   relay↔API network separation (still one host by default), and batching
@@ -323,7 +323,7 @@ v2 = operational, not code flag), `docs/35` §35.11 (BRaccoon no-go + number
 
 - `ENC1:` **unchanged**; `ENC2:` added as a new format. All
 reader tries ENC1 → ENC2. **Update 2026-11-16:** version policy single
-(`docs/38`, `docs/43` §43.3) deletes the format read path without key-id; since
+(`docs/38`, `docs/45` §45.3) deletes the format read path without key-id; since
 phase D there is only one format `ENC2:<keyId>:<payload>` with AAD, so no more
 "try ENC1 → ENC2" readers. No changes to 8 KB padding, envelope XChaCha, or
 schema `tempId`.
@@ -384,7 +384,7 @@ The first blind signature lattice that is **concurrently secure** and delivers
   correct via *linearly homomorphic encryption* + NIZK (ZK-LaBRADOR),
   SHA3-256/SHAKE256. One-more unforgeability analysis via variance
   `Raccoon*`; The protocol used still uses rounding.
-- Alternatives mentioned in `docs/35` Phase 5/6 (blind UOV) were not evaluated
+- Alternatives mentioned in `docs/45` §45.5 Phase 5/6 (blind UOV) were not evaluated
   deeper: blind UOV does not yet have a concurrently secure construction
   produces a "regular format" signature, so it is not a one-to-one replacement.
 
@@ -432,7 +432,7 @@ the author's estimates, not our measurements.
 - **Wire credential format is not changed.** `sigLen` remains u16 and 8 KiB limit,
   so the PQ suite will be able to enter without format migration if the signature fits.
 - **What should not be claimed:** epoch group tokens that are not PQ credentials; tokens
-  Privacy Pass (random token + commitment, `docs/43` §43.4.1) anti-abuse proof only
+  Privacy Pass (random token + commitment, `docs/45` §45.2.2) anti-abuse proof only
   for anonymous sync — **not** post-quantum unforgeability, and
   Its unlinkability depends on OHTTP not being a separate process.
 - **Privacy Pass used (not deleted)**: anti-replay `SET {EX,NX}` (F-01),
@@ -454,6 +454,6 @@ the author's estimates, not our measurements.
 5. External audit is included in the `docs/36` package (not just paper).
 6. Dual-verify + kill switch (old suite can still be verified during migration).
 
-Until all six gates are met, line `docs/35` Phase 5 "BRaccoon/blind UOV +
+Until all six gates are met, line `docs/45` §45.5 Phase 5 "BRaccoon/blind UOV +
 dual verify/kill switch" remains in **research** status, and there is no code
 claims PQ credentials.

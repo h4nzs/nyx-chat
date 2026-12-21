@@ -16,6 +16,7 @@ import {
 } from '@lib/payloadAck'
 import { captureAndLog } from '@utils/feedback'
 import { apiErrorTranslator, formatApiErrorCode, formatApiErrorOr } from '@lib/apiErrorText'
+import { sanitizeDisplayFilename } from '@lib/fileUtils'
 import { reportSandboxLimit } from '@lib/sandboxLimitNotice'
 import {
   encryptMessage,
@@ -57,33 +58,58 @@ import {
   RECEIPT_JITTER_MAX_MS,
   getDeliveryTokenMap
 } from '@lib/groupPseudonyms'
+import {
+  dropPrivacyPassSendTokens,
+  ensurePrivacyPassSendProof,
+  prefetchPrivacyPassSendProof,
+  takePrivacyPassSendProof
+} from '@lib/privacyPass'
 import i18n from '../i18n'
 
-function sendConversationMessage(
+async function sendConversationMessage(
   conversationId: string,
   payload: MessageSendPayload,
   callback: (
     err: unknown,
     res: { ok: boolean; msg?: RawServerMessage; error?: string; held?: boolean }
-  ) => void
-): void {
+  ) => void,
+  retriedProof = false
+): Promise<void> {
+  const proof = await takePrivacyPassSendProof(conversationId).catch(() => undefined)
+  if (!proof) prefetchPrivacyPassSendProof(conversationId)
   const body = JSON.stringify({
     ...payload,
+    ...(proof ? { ppProof: proof } : {}),
     idempotencyKey: `${conversationId}:${payload.tempId}`
   })
   void conversationFetch<RawServerMessage>(conversationId, '/api/messages', {
     method: 'POST',
-    body
+    body,
+    viaOhttp: true
   })
-    .then((msg) =>
+    .then((msg) => {
       callback(null, {
         ok: true,
         msg,
         held: (msg as RawServerMessage & { held?: boolean }).held === true
       })
-    )
-    .catch((error: unknown) => {
+    })
+    .catch(async (error: unknown) => {
       if (error instanceof ApiError) {
+        // A rejected or spent proof may be server-side state or a lost response.
+        // Retry once with a fresh proof; idempotency returns a stored message.
+        const proofRejected =
+          error.message === 'PP_PROOF_REQUIRED' ||
+          error.message === 'PP_PROOF_REJECTED' ||
+          error.message === 'PP_PROOF_SPENT'
+        if (!retriedProof && proofRejected) {
+          await dropPrivacyPassSendTokens(conversationId).catch(() => {})
+          const fresh = await ensurePrivacyPassSendProof(conversationId).catch(() => undefined)
+          if (fresh) {
+            await sendConversationMessage(conversationId, payload, callback, true)
+            return
+          }
+        }
         callback(null, { ok: false, error: error.message })
         return
       }
@@ -1116,7 +1142,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         sendWatchdog = undefined
       }, 20000)
 
-      sendConversationMessage(
+      void sendConversationMessage(
         conversationId,
         sendPayload,
         async (
@@ -1443,7 +1469,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
             updateQueueAttempt(tempId, attempt + 1).then(() => resolve())
           }, 5000)
 
-          sendConversationMessage(
+          void sendConversationMessage(
             conversationId,
             sendPayload,
             async (
@@ -1678,10 +1704,11 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
       return
     }
 
+    const displayName = sanitizeDisplayFilename(file.name)
     const { addActivity, updateActivity, removeActivity } = useDynamicIslandStore.getState()
     const activity: Omit<UploadActivity, 'id'> = {
       type: 'upload',
-      fileName: file.name,
+      fileName: displayName,
       progress: 0
     }
     const uploadId = addActivity(activity)
@@ -1697,7 +1724,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
       sentAt: Date.now(),
       conversationId: asConversationId(conversationId),
       reactions: [],
-      fileName: file.name,
+      fileName: displayName,
       fileSize: file.size,
       fileType: file.type,
       fileUrl: URL.createObjectURL(file)
@@ -1776,8 +1803,8 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         conversationId,
         {
           content: JSON.stringify(metadata),
-          fileName: file.name,
-          fileType: file.type
+          fileName: fileToProcess.name,
+          fileType: fileToProcess.type || file.type
         },
         tempId
       )
@@ -1794,8 +1821,8 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
           apiErrorTranslator((key, opts) =>
             i18n.t(key, opts as Record<string, unknown> | undefined)
           ),
-          i18n.t('errors:failed_to_upload_file', `Failed to upload ${file.name}.`, {
-            filename: file.name
+          i18n.t('errors:failed_to_upload_file', `Failed to upload ${displayName}.`, {
+            filename: displayName
           })
         )
       )
@@ -1849,7 +1876,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
           hasMore?: boolean
           nextCursor?: string | null
           messageRequest?: 'PENDING' | 'ACCEPTED' | 'DECLINED'
-        }>(id, `/api/messages/${id}?limit=250${cursorParam}`)
+        }>(id, `/api/messages/${id}?limit=250${cursorParam}`, { viaOhttp: true })
         const requestStatus = res.messageRequest
         if (requestStatus) {
           set((state) => ({
@@ -2339,7 +2366,8 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
           nextCursor?: string | null
         }>(
           conversationId,
-          `/api/messages/${conversationId}?limit=50&before=${encodeURIComponent(before)}`
+          `/api/messages/${conversationId}?limit=50&before=${encodeURIComponent(before)}`,
+          { viaOhttp: true }
         )
         const fetched = res.items || []
         set((state) => ({

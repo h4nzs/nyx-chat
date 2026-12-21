@@ -116,7 +116,7 @@ fan-out writes, not the engine choice.
 
 ### 44.1.4 HA topology facts
 
-The deployed tier is the 5-host topology in `docs/43` §43.6.4:
+The deployed tier is the 5-host topology in `docs/10` §10.1.1:
 
 | Host | Current role |
 |---|---|
@@ -251,11 +251,11 @@ Use the least-bad placement and document the compromise:
 - local PgBouncer only on `core`.
 
 This makes `kt` hold class I database data in addition to the KT log. That
-violates the one-role isolation in `docs/43` §43.6.2 and means one `kt`
+violates the one-role isolation in §45.2.3 and means one `kt`
 compromise exposes both the KT log and the message metadata. `edge` must not
 hold the replica (public UDP/TURN parser). `pir-b-ops` is also a poor choice
 (ops + auditor + PIR B already share it). If B1 is chosen, record the compromise
-in `docs/10` and `docs/43`, not only in this plan.
+in `docs/10` and `docs/45`, not only in this plan.
 
 WireGuard links to add (default-deny, per-host nftables):
 
@@ -398,7 +398,7 @@ Blast radius:
 - `server/.env`/root `.env` (operator, not committed);
 - `deploy.yml` (if it manages the API host; currently only `core`);
 - `ops/systemd/`, `ops/prometheus/`, `scripts/mesh/` (new ports/links);
-- `docs/10`, `docs/39`, `docs/43`;
+- `docs/10`, `docs/39`, `docs/45`;
 - no schema change, no client change.
 
 ---
@@ -1181,7 +1181,7 @@ group mailbox. Neither the send path nor the history route uses it for authoriza
 
 H1 first, then H2. H3 is not copied: it presumes a phone-number account model and a
 per-account access key that the server can hand out, both of which contradict the
-current identity design (`docs/43` §43.3.3).
+current identity design (`docs/10` §10.17).
 
 ### 44.16.2 Frozen contract
 
@@ -1434,8 +1434,12 @@ success/failure without identifiers, and the sim stack with the separate relay.
 
 **Shipped (2026-12-11).** `ohttpEnabled()` now returns true unless
 `VITE_OHTTP_ENABLED=0`, so the covered set is the compiled default: user search,
-`POST /api/groups/sync`, KT search, PIR query/manifest, and the token-scoped
-send/read/receipt/presence calls (`conversationAuth` marks them `viaOhttp`).
+`POST /api/groups/sync`, KT search, PIR query/manifest, and presence/typing
+(`presenceChannel` passes `viaOhttp: true`). Since 2026-12-19 the token-scoped
+message/receipt/ack/view-once/metadata routes are also in
+`OHTTP_DEFAULT_ALLOWLIST` and every call site passes `viaOhttp: true`; JWT-only
+routes (for example `DELETE /api/messages/:id`) stay outside the allowlist
+(`docs/45` §45.4 G1).
 `groupSync` and `ktBundleProof` no longer retry on the direct path when the
 envelope fails: a transport error or a non-2xx answer is reported to the caller,
 and KT shows `unavailable`. `collectPrivacyStatus` asks the same function, so the

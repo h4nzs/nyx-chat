@@ -9,7 +9,8 @@ COPY server/kt-query ./
 RUN CGO_ENABLED=0 go build -mod=vendor -trimpath -o /out/nyx-kt-query-v2 ./cmd/nyx-kt-query-v2 \
  && CGO_ENABLED=0 go build -mod=vendor -trimpath -o /out/nyx-kt-auditor-v2 ./cmd/nyx-kt-auditor-v2 \
  && CGO_ENABLED=0 go build -mod=vendor -trimpath -o /out/nyx-kt-v2-init ./cmd/nyx-kt-v2-init \
- && CGO_ENABLED=0 go build -mod=vendor -trimpath -o /out/nyx-kt-v2-check ./cmd/nyx-kt-v2-check
+ && CGO_ENABLED=0 go build -mod=vendor -trimpath -o /out/nyx-kt-v2-check ./cmd/nyx-kt-v2-check \
+ && CGO_ENABLED=0 go build -mod=vendor -trimpath -o /out/nyx-kt-client-v2 ./cmd/nyx-kt-client-v2
 
 FROM debian:bookworm-slim
 RUN apt-get update \
@@ -20,6 +21,7 @@ COPY --from=build /out/nyx-kt-query-v2 /usr/local/bin/
 COPY --from=build /out/nyx-kt-auditor-v2 /usr/local/bin/
 COPY --from=build /out/nyx-kt-v2-init /usr/local/bin/
 COPY --from=build /out/nyx-kt-v2-check /usr/local/bin/
+COPY --from=build /out/nyx-kt-client-v2 /usr/local/bin/
 
 WORKDIR /kt
 CMD ["nyx-kt-query-v2"]
