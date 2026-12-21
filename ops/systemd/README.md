@@ -9,6 +9,8 @@ systemd. This repo ships its units, so binary updates are no longer manual.
 | `nyx-kt-query-v2.env.example` | Template `EnvironmentFile` log v2 (port 8089/8088/8087, snapshot v2) |
 | `nyx-kt-auditor-v2.service` | Systemd units for **auditor v2** (ML-DSA, mode 3) |
 | `nyx-kt-auditor-v2.env.example` | Template `EnvironmentFile` auditor v2 |
+| `nyx-kt-auditor-java-v2.service` | Systemd unit for the **Java fork** of the auditor (own host `auditor-java`, AGPL-3.0 fork of upstream Signal Java auditor, NOTICE §4) |
+| `nyx-kt-auditor-java-v2.env.example` | Template `EnvironmentFile` Java auditor v2 |
 | `nyx-kt-query-v2` / `nyx-kt-auditor-v2` / `nyx-kt-v2-init` (binary) | Binary v2 + bootstrap tool; built CI and shipped `deploy.yml` |
 | `nyx-prometheus-agent.service` | Prometheus **agent** units per multi-host host: scrape loopback that host → remote-write to central Prometheus on `pir-b-ops` via WireGuard; label `host` coming from target_sd_file (docs/10 §10.1.2) |
 | `nyx-prometheus-central.service` | **Central Prometheus** unit in `pir-b-ops`: receiver remote-write + evaluation `alerts.yml`, loopback `:9090` (`ops/prometheus/central.yml`) |
@@ -23,7 +25,7 @@ created systemd units for both. The only ones that move to systemd are processes
 have their own lifecycle or may not participate `pm2 restart`: log/auditor KT,
 OHTTP relay, PIR sidecar, and metric agent.
 
-Unit map to tier 5-host (`docs/43` §43.6.4):
+Unit map to tier 5-host (`docs/10` §10.1.1):
 
 | Host | Units/processes |
 |---|---|
@@ -32,6 +34,17 @@ Unit map to tier 5-host (`docs/43` §43.6.4):
 | `kt` | `nyx-kt-query-v2`; agent Prometheus |
 | `pir-a` | `nyx-pir@a`; agent Prometheus |
 | `pir-b-ops` | `nyx-pir@b`, `nyx-kt-auditor-v2`, central Prometheus + Alertmanager + Grafana; Prometheus agent |
+| `auditor-java` | `nyx-kt-auditor-java-v2` (Java fork, separate JVM + state protobuf; no Prometheus exporter yet) |
+
+First install of the Java auditor host (`auditor-java`, `10.44.0.7`) is manual
+(`deploy.yml` ships the log and Go auditor on the single VPS target, not this
+unit): install a JDK 21+ runtime, run `server/kt-auditor-java-v2/build.sh`, copy
+the shaded jar to `/opt/nyx/kt-auditor-java-v2/kt-auditor-java-v2.jar`, install
+`nyx-kt-auditor-java-v2.service` + its env file `/etc/nyx/kt-v2/nyx-kt-auditor-java.env`
+(seed file mode 0600, state directory `/var/lib/nyx/kt-auditor-java-v2`), register
+the public key on the `kt` host (`nyx-kt-v2-init -second-auditor-name ...` or the
+existing config's `api.auditors`), then `systemctl enable --now nyx-kt-auditor-java-v2`.
+The host has no Prometheus exporter yet.
 
 ### Ops host (`pir-b-ops`): central Prometheus, Alertmanager, Grafana
 
@@ -98,8 +111,9 @@ live process):
 ```bash
 curl -s 127.0.0.1:9090/-/ready                        # "Prometheus Server is Ready."
 curl -s 127.0.0.1:9090/api/v1/alertmanagers           # activeAlertmanagers is not empty
-# The five hosts should appear as five different `host` values. If not enough, agent
-# on the host it hasn't started yet / remote_write has been rejected (404 = receiver is not active).
+# The six monitored hosts should appear as six different `host` values (auditor-java has
+# no exporter/agent yet). If not enough, check the host's agent or remote_write rejection
+# (404 = receiver is not active).
 curl -s 127.0.0.1:9090/api/v1/query --data-urlencode 'query=count by (host) (up{job="node"})'
 curl -s 127.0.0.1:9090/api/v1/rules | grep -o '"name":"nyx[^"]*"' | wc -l   # number of rules
 curl -s 127.0.0.1:9093/-/ready                        # "Alertmanager is Ready."

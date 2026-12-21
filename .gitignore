@@ -70,6 +70,14 @@ packages/keytrans-wasm-v2/Cargo.toml
 !packages/keytrans-wasm-v2/dist/
 !packages/keytrans-wasm-v2/dist/keytrans-v2.wasm
 
+# Media sanitizer WASM wrapper (docs/45 Phase 2): vendored mp4san/webpsan.
+# Like the other WASM wrappers, Cargo.toml is generated from Cargo.toml.in and
+# target/ is a build artifact; dist/mediasan.wasm stays committed.
+packages/mediasan-wasm/target/
+packages/mediasan-wasm/Cargo.toml
+!packages/mediasan-wasm/dist/
+!packages/mediasan-wasm/dist/mediasan.wasm
+
 
 # PIR sidecar: the Cargo target and local snapshot directories hold user records;
 # both are artifacts, not source.

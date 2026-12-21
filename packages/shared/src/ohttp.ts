@@ -436,7 +436,19 @@ export const OHTTP_DEFAULT_ALLOWLIST: readonly OhttpAllowRule[] = [
   { method: 'GET', path: /^\/api\/presence\/[A-Za-z0-9_-]{1,64}$/ },
   { method: 'POST', path: /^\/api\/presence\/[A-Za-z0-9_-]{1,64}\/poll$/ },
   { method: 'POST', path: /^\/api\/presence\/[A-Za-z0-9_-]{1,64}\/typing$/ },
-  { method: 'POST', path: /^\/api\/presence\/[A-Za-z0-9_-]{1,64}\/away$/ }
+  { method: 'POST', path: /^\/api\/presence\/[A-Za-z0-9_-]{1,64}\/away$/ },
+  // Conversation-token routes: no cookie or JWT, the token travels in the four
+  // X-Nyx headers. JWT-only routes (DELETE /api/messages/:id) stay excluded.
+  { method: 'POST', path: /^\/api\/messages$/ },
+  { method: 'GET', path: /^\/api\/messages\/[A-Za-z0-9_-]{1,64}$/ },
+  { method: 'POST', path: /^\/api\/messages\/[A-Za-z0-9_-]{1,64}\/receipts$/ },
+  { method: 'GET', path: /^\/api\/messages\/[A-Za-z0-9_-]{1,64}\/receipts$/ },
+  {
+    method: 'POST',
+    path: /^\/api\/messages\/[A-Za-z0-9_-]{1,64}\/view-once-opened$/
+  },
+  { method: 'POST', path: /^\/api\/messages\/[A-Za-z0-9_-]{1,64}\/ack$/ },
+  { method: 'GET', path: /^\/api\/conversations\/[A-Za-z0-9_-]{1,64}\/metadata$/ }
 ]
 
 /**
@@ -447,6 +459,10 @@ export const OHTTP_DEFAULT_ALLOWLIST: readonly OhttpAllowRule[] = [
 export const OHTTP_SYNC_MAX_BODY_BYTES = 64 * 1024
 export const OHTTP_KT_SEARCH_MAX_BODY_BYTES = 4 * 1024
 export const OHTTP_PRESENCE_MAX_BODY_BYTES = 8 * 1024
+// Match the Express JSON limit so large group sends are not cut off by the gateway.
+export const OHTTP_MESSAGE_MAX_BODY_BYTES = 1024 * 1024
+export const OHTTP_RECEIPT_MAX_BODY_BYTES = 32 * 1024
+export const OHTTP_SMALL_MAX_BODY_BYTES = 8 * 1024
 
 /** Paths with a body limit of their own. */
 export function ohttpBodyLimitFor(path: string): number | null {
@@ -455,6 +471,13 @@ export function ohttpBodyLimitFor(path: string): number | null {
   if (pathname === '/api/keys/kt/search') return OHTTP_KT_SEARCH_MAX_BODY_BYTES
   if (/^\/api\/presence\/[A-Za-z0-9_-]{1,64}\/(?:poll|typing|away)$/.test(pathname)) {
     return OHTTP_PRESENCE_MAX_BODY_BYTES
+  }
+  if (pathname === '/api/messages') return OHTTP_MESSAGE_MAX_BODY_BYTES
+  if (/^\/api\/messages\/[A-Za-z0-9_-]{1,64}\/receipts$/.test(pathname)) {
+    return OHTTP_RECEIPT_MAX_BODY_BYTES
+  }
+  if (/^\/api\/messages\/[A-Za-z0-9_-]{1,64}\/(?:ack|view-once-opened)$/.test(pathname)) {
+    return OHTTP_SMALL_MAX_BODY_BYTES
   }
   return null
 }

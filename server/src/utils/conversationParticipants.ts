@@ -84,6 +84,21 @@ export async function isConversationParticipant(
   }
 }
 
+// An invite row is a delivery address, enough to route group keys but not to send.
+export async function hasConversationMembership(
+  db: ConversationMembershipLookup,
+  conversationId: string,
+  userId: unknown
+): Promise<boolean> {
+  if (!isCandidate(userId) || !conversationId) return false
+  try {
+    const members = await filterConversationMembers(db, conversationId, [userId])
+    return members.includes(userId)
+  } catch {
+    return false
+  }
+}
+
 // Database errors propagate: a send must fail, not answer 201 without a relay.
 export async function filterConversationParticipants(
   db: ConversationParticipantDb,

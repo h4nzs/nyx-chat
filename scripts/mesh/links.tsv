@@ -32,3 +32,4 @@ core	kt	tcp	2379,2380		etcd
 kt	core	tcp	2379,2380		etcd
 core-b	kt	tcp	2379,2380		etcd
 kt	core-b	tcp	2379,2380		etcd
+auditor-java	kt		tcp	8087,8089		auditor KT (Java fork): SetAuditorHead/Audit (gRPC) + read/config (HTTP)

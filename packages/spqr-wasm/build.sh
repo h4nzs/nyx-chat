@@ -45,7 +45,7 @@ if [[ "$REPO_ROOT" != "${NYX_WASM_REPRO_ROOT:-/tmp/nyx-wasm-repro}" ]]; then
 fi
 if [[ ! -f "$SPQR_CRATE_PATH/Cargo.toml" ]]; then
   echo "❌ spqr crate not found at: $SPQR_CRATE_PATH" >&2
-  echo "   Run scripts/vendor-signal.sh (or set SPQR_CRATE_PATH to a SparsePostQuantumRatchet checkout, pin docs/30 §30.2)." >&2
+  echo "   Run scripts/vendor-signal.sh (or set SPQR_CRATE_PATH to a SparsePostQuantumRatchet checkout, pin `NOTICE`)." >&2
   exit 1
 fi
 

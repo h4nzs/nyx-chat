@@ -6,7 +6,7 @@
 > rollback + E2E Chrome — all landed (§33.10). The v1 path remains frozen and
 > keep default; v2 is only used after **peer proves** can read it.
 
-Rencana & acceptance gate: `docs/30` §30.8. Pin: crate `spqr` v1.7.0
+Rencana & acceptance gate: `docs/33`. Pin: crate `spqr` v1.7.0
 (SparsePostQuantumRatchet, commit `3a69df8f0117`, AGPL-3.0).
 
 ## 33.1 Why SPQR
@@ -30,10 +30,10 @@ format — so the NYX symmetric chain (XChaCha20-Poly1305) does not need to chan
 |---|---|
 | `packages/spqr-wasm/src/lib.rs` | Rust wrapper: Primitive ABI, host injected entropy |
 | `packages/spqr-wasm/build.sh` | build to `wasm32-unknown-unknown` (without `wasm-pack`), copying `Cargo.toml.in` → `Cargo.toml` |
-| `vendor/signal/spqr/` | crate `spqr` **vendored** (pin §30.2), default source `build.sh` |
+| `vendor/signal/spqr/` | crate `spqr` **vendored** (pin `NOTICE`), default source `build.sh` |
 | `packages/spqr-wasm/dist/spqr.wasm` | **committed artifact** (±507 KiB) from that vendored source — hash pinned in `packages/wasm-artifacts.json`, rebuilt every push by CI (job `wasm`) |
 | `web/src/lib/spqrRatchet.ts` | TS wrapper: framing, result code, `SpqrError`, entropy injection |
-| `web/src/lib/spqrBench.ts` | harness benchmark (gate §30.8 point 5) |
+| `web/src/lib/spqrBench.ts` | harness benchmark (gate `docs/33` point 5) |
 | `web/src/lib/__tests__/spqrRatchet.test.ts` | 10 property tests with real build modules |
 | `web/src/lib/__tests__/spqrBench.test.ts` | runner benchmark (`NYX_BENCH=1`) |
 
@@ -79,17 +79,17 @@ Another test convention that requires build artifacts.
 
 ### Honest coverage limits
 
-Gate §30.8 point 2 reads "packet loss 1..N−1 **chunk** → messages can still be
+Gate `docs/33` point 2 reads "packet loss 1..N−1 **chunk** → messages can still be
 reconstructed (erasure coding actually works)”. The chunk/erasure layer is present in
 `spqr::v1::chunked` which is `pub(crate)` on the pinned crate — so it drops **per chunk**
-cannot be triggered from the public ABI without forking the crate (forbidden §30.1). What
+cannot be triggered from the public ABI without forking the crate (forbidden `NOTICE`). What
 is tested here is the form that can be observed from the outside: **message missing** and
 **exit sequence message**, and both recovered (tests 7–9). Evidence Chunk level erasure
 coding now comes from the internal test crate on the pin the same thing, and the test is
 **actually executed** (§33.6): the crate model is one step `send` = one chunk on the wire,
 so dropping the message in the orchestrator the test = drops the chunk.
 
-## 33.5 Benchmark (gate §30.8 point 5)
+## 33.5 Benchmark (gate `docs/33` point 5)
 
 `NYX_BENCH=1 pnpm --filter nyx-web run bench:spqr` — 500 steps/direction, dev engine
 (2026-10-13):
@@ -133,7 +133,7 @@ the results are recorded as is:
 | `cargo +nightly test --release --lib` (nightly) | **73 passes; 0 failed; 0 ignored** in 17.8 s, exit 0 |
 
 The checked checkout is the **same pin** that compiles to WASM for the path
-v2: HEAD `3a69df8f0117` = v1.7.0 (pin §30.2), working tree without code changes
+v2: HEAD `3a69df8f0117` = v1.7.0 (pin `NOTICE`), working tree without code changes
 (the contents are now stored intact in `vendor/signal/spqr`, so `cargo +nightly test --release --lib` can be repeated from this repo).
 Also passing was the property test proptest crate (`random_balanced`,
 `random_balanced_out_of_order`, `chaos`, `onlineoffline_healing`,
@@ -167,13 +167,13 @@ the next epoch agrees after the chunk is gone), not a separate statement
 
 ## 33.7 Message path integration (landed 2026-10-14 — see §33.10)
 
-> **Reverified 2026-10-17 (M8 line `docs/30`):** three "Remaining" points in
+> **Reverified 2026-10-17 (M8 line `docs/45):** three "Remaining" points in
 > the bottom is indeed closed, and now has a guard that can be run on
 > machine without Postgres/Redis: `web/src/lib/__tests__/spqrMessagePath.test.ts`.
 > What **still** can't be run on this machine is E2E itself
 > (guardrail `reset-test-env.ts`, see §33.10 "Frank limits").
 
-Plan §30.8 points 2–3 call for move `KEMs/KEMr` in
+Plan `docs/33` points 2–3 call for move `KEMs/KEMr` in
 `web/src/workers/crypto.worker.ts` is replaced with braid SPQR, **selected through
 capability** `spqr-ratchet` (already declared in
 `packages/shared/src/transport.ts`, intentionally **not** advertised by client), with
@@ -199,7 +199,7 @@ to `ackKem`; replacing generator `KEMs/KEMr` changes header contents and
    requires a mandatory handshake (`transport hello`/capability) change
    diuji end-to-end.
 4. **Verification gateway.** No E2E (client↔real client via sidecar + Redis),
-   header changes cannot be proven non-regressive — and `docs/30` §30.1
+   header changes cannot be proven non-regressive — and `NOTICE
    forbid touching frozen crypto trails without it. (Note 2026-10-17:
    Postgres/Redis on this machine **is** — `pg_isready` accepts connections and
    Redis answers `PONG`; blocking E2E is guardrail `NODE_ENV`,
@@ -218,7 +218,7 @@ negotiating its own capabilities: the client advertises its listings on
 `handshake.auth.capabilities`, gateway reply event `capabilities` contains
 slice with `SERVER_CAPABILITIES`, and the client closes both paths via one
 function (`finishCapabilityNegotiation`) so that the two transports cannot deviate
-about "when will the negotiations be finished". Details + parity table: `docs/29` §5.6.
+about "when will the negotiations be finished". Details + parity table: `docs/45` §45.7.
 
 An important note that still applies: relay capabilities are only **gates
 rollout**. Which allows sending v2 fixed in-band peer proof (`ackV` in
@@ -374,7 +374,7 @@ between a single module unit test and E2E: a series of **message paths** that
   `NODE_ENV=production` (includes this repo's working engine, verified
   2026-10-17 without touching data) can't run any spec. Don't
   bypassed by changing `.env`; run it with a separate test env.
-- Gate §30.8 point 1 **closed on the same pin** (§33.6): 73 internal tests
+- Gate `docs/33` point 1 **closed on the same pin** (§33.6): 73 internal tests
   crate lulus (`cargo +nightly test --release --lib`, HEAD `3a69df8f0117`,
 exit 0); stable couldn't compile it (`assert_matches` unstable).
 - Gate point 2 (loss per chunk) now relies on chunked tests in the crate

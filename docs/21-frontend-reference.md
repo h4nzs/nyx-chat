@@ -39,7 +39,7 @@ A complete inventory of `web/src`, written to help you find any module quickly. 
 | `theme.ts` | `theme`, `accent` | `toggleTheme`, `setAccent` |
 | `verification.ts` | `verifiedStatus` | `loadInitialStatus`, `setVerified`, `unsetVerified`, `computeFingerprint` |
 
-## 21.3 Lib modules (`lib/`, 89 files)
+## 21.3 Lib modules (`lib/`, 115 files)
 
 **Private search & anonymous groups (docs/10 §10.18–§10.19):**
 - `ohttpClient.ts` / `ohttpPin.ts` — take `application/ohttp-keys`, pin digest per key id (fail-closed if config changes without rotation). New client requests X-Wing hybrid suite via `Accept: application/ohttp-keys+xwing`; separate hybrid pins and rejects downgrade to P-256 (`OHTTP_HYBRID_REMOVED`). Request a 120 sec token then send an envelope via `/api/ohttp/relay` (default same-origin).
@@ -51,12 +51,12 @@ A complete inventory of `web/src`, written to help you find any module quickly. 
 - `crypto-worker-proxy.ts` — main↔worker proxy: `deriveKeyFromPassword`, `registerAndGenerateKeys`, `generateNewKeys`, `retrievePrivateKeys`, `restoreFromPhrase`, `recoverAccountWithSignature`, `getRecoveryPhrase`, `encryptProfile`/`decryptProfile`/`generateProfileKey`, `hashUsername`, `minePoW`, `generateSafetyNumber`, `worker_crypto_secretbox_xchacha20poly1305_*`, `worker_pq_box_seal_v2(_open)`, `workerXChaChaSeal/Open`, `worker_x3dh_v2_*`, `worker_file_encrypt/decrypt`, `reEncryptBundleFromMasterKey`.
 - `keyStorage.ts` — `save/getEncryptedKeys`, `clearKeys`, `hasStoredKeys`, `save/getDeviceAutoUnlockKey`, `set/getDeviceAutoUnlockReady`, `setPanicPassword`/`checkPanicPassword`.
 - `keychainDb.ts` — at-rest `ENC1:` encrypt/decrypt; group sender/receiver state; skipped keys; OTPK; session keys; profile key; cached group participants. (The plaintext JSON export/import pair was deleted 2026-10-29; `.nyxbak` in `backupRestore.ts` is the only backup path — `docs/31` §31.6.)
-- `backupFormat.ts` / `backupPayload.ts` / `backupTransport.ts` / `backupRestore.ts` — framed `.nyxbak` backup: byte layout + AEAD, table↔frame mapping, manual/R2 transport, and replacement-device restore (`createFramedBackup`, `restoreFramedBackup`, `openFramedBackupWithPhrase`) — `docs/31`.
+- `backupFormat.ts` / `backupPayload.ts` / `backupTransport.ts` / `backupRestore.ts` / `backupAttachments.ts` — framed `.nyxbak` backup: byte layout + AEAD, table↔frame mapping, manual/R2 transport, replacement-device restore (`createFramedBackup`, `restoreFramedBackup`, `openFramedBackupWithPhrase`), and attachment/media-key archive (frame type 8, derived key, chunking, strict validation, sample verification) — `docs/31`.
 - `shadowVaultDb.ts` — `shadowVault` proxy: conversation + message + PQ-DR session + story key persistence; `encryptVaultText`/`decryptVaultText`.
-- `storage/schema.ts` + `storage/sqliteMessages.ts` + `storage/appStorage.ts` — SQLite DDL and the production readers/writers (messages, KvStore tables).
+- `storage/schema.ts` + `storage/sqliteStores.ts` + `storage/sqliteMessages.ts` + `storage/appStorage.ts` — SQLite DDL (v2, including `messages_fts` FTS5 trigram table and triggers) and the production readers/writers (messages, KvStore, search tables).
 - `localAtRest.ts` — local IndexedDB metadata hardening: `sealLocalNumber`/`openLocalNumber`, `sealLocalText`/`openLocalText`, `sealLocalFlag`/`openLocalFlag`. Values are sealed on write (`sealLocal*`) and opened by `openLocal*`.
-- `localOrderKey.ts` (+ leaf `localOrderBucket.ts`) — two-layer message ordering: plaintext `orderBucketMs` (range-scannable) + sealed `createdAtSealed` (precision). Readers must take the boundary bucket WHOLE; see `docs/30` §30.20.
-- `searchIndex.ts` — in-memory search index built from already-decrypted messages while the vault is open (no plaintext FTS on disk); `searchBench.ts` measures index build + memory.
+- `localOrderKey.ts` (+ leaf `localOrderBucket.ts`) — two-layer message ordering: plaintext `orderBucketMs` (range-scannable) + sealed `createdAtSealed` (precision). Readers must take the boundary bucket WHOLE; see `NOTICE`0.
+- `searchIndex.ts` — legacy in-memory substring index kept as a parity/bench reference (`searchBench.ts`); it no longer has a 20,000-message default cap. Production search is `store/messageSearch.ts` over the FTS5 `messages_fts` table inside encrypted SQLite (schema v2): changed rows are synced by fingerprint, decrypted only when needed, and queried via FTS trigram candidates plus the exact substring filter (`storage/sqliteStores.ts`, `storage/sqliteMessages.ts`).
 - `fuzzParsers.ts` — deterministic fuzz campaign for untrusted-input parsers (`parseTransportHello`, backup header/archive/chunk/padding); runner + self-test in `__tests__/fuzzParsers.test.ts` (`docs/11` §11.1c).
 - `tokenStorage.ts` — `clearAuthCookies()`; never writes the session cookie names `at`/`rt` from JS.
 - `biometricUnlock.ts` — WebAuthn PRF setup/unlock.
@@ -77,7 +77,8 @@ A complete inventory of `web/src`, written to help you find any module quickly. 
 **Pipeline / media**
 - `messagePipeline.ts` — `decryptMessageObject`, `evaluateControlMessage`, `createRepliedToForStoryReply`.
 - `r2.ts` — `uploadToR2`.
-- `fileUtils.ts` — `isImageFile`/`isVideoFile`/`isAudioFile`, `compressImage`.
+- `fileUtils.ts` — `isImageFile`/`isVideoFile`/`isAudioFile`, `sanitizeDisplayFilename` (strip bidi/control chars), `compressImage`.
+- `mediaSanitizer.ts` — MP4/WebP sanitizer backed by `packages/mediasan-wasm` (mp4san/webpsan), plus PDF and OOXML/ODF metadata scrubbing; `mediaUpload.ts` calls it through `prepareMediaForUpload`.
 - `prefetch.ts` — `prefetchAppChunks()` (lazy-chunk warm-up).
 - `nukeProtocol.ts` — `executeLocalWipe`.
 - `offlineQueueDb.ts` — offline send queue.

@@ -103,6 +103,13 @@ if [[ -d vendor/signal ]]; then
   tracked vendor/signal/spqr/Cargo.lock
   tracked vendor/README.md
 fi
+# mp4san/webpsan (MIT, NOTICE §5): the media sanitizer WASM builds from this copy.
+if check_file vendor/mp4san/Cargo.toml "restore the vendored mp4san source (NOTICE §5)"; then
+  tracked vendor/mp4san/Cargo.toml
+  tracked vendor/mp4san/mp4san/Cargo.toml
+  tracked vendor/mp4san/webpsan/Cargo.toml
+  echo "ok: vendor/mp4san ($(du -sh vendor/mp4san | cut -f1))"
+fi
 if [[ -d "$KT_QUERY/vendor" ]]; then
   tracked "$KT_QUERY/vendor/modules.txt"
   tracked "$KT_QUERY/vendor/github.com/signalapp/keytransparency/tree/transparency"
@@ -114,7 +121,7 @@ if [[ "$failed" -ne 0 ]]; then
 Perbaikan:
   scripts/vendor-signal.sh                      # Rust (needs a Signal checkout at the NOTICE pin)
   (cd server/kt-query && go mod vendor)         # Go   (idem)
-then commit `vendor/`, `server/kt-query/vendor/`, and the NOTICE + docs/30 §30.2 updates.
+then commit `vendor/`, `server/kt-query/vendor/`, and the `NOTICE` updates.
 EOF
   exit 1
 fi

@@ -5,7 +5,7 @@ may be deleted") with the opposite policy: **one version, none
 compatibility without any verifiable reason today**.
 
 Background: the service is temporarily disabled and there is no user data. The complete plan is at
-[`43-single-version-plan.md`](./43-single-version-plan.md).
+[`45-open-gap-closure-plan.md`](./45-open-gap-closure-plan.md).
 
 ## 38.1 Rules
 
@@ -20,19 +20,20 @@ Background: the service is temporarily disabled and there is no user data. The c
    KT, unsent outbox.
 5. Tests that lock the old behavior are **rewritten** to the new invariant. No
    there were deleted tests without replacement, and there were no attenuated tests.
-6. Completed plan documents have their contents **deleted**, not saved as
-   "reference" (see `docs/27`, `docs/30`, `docs/35`).
+6. Completed plan documents are **deleted**, not kept as tombstones. Old
+   references resolve through `docs/45` §45.7.
 
 ## 38.2 Deleted inventory (per phase)
 
-File and line details are in `docs/43` §43.3. In summary:
+The detailed removed-code inventory lived in the retired `docs/43`; git history
+keeps it. In summary:
 
 | Phase | Coverage | Point example |
 |---|---|---|
 | B — local data (✅ completed 2026-11-22, `db.ts` removed) | Dexie chain v1–v15, migration `nyx_bio_vault`, prefix `verified_conversation_`, fallback keychain/keyStorage/contact/message | was `web/src/lib/db.ts`; now all via SQLite (`storage/`), `biometricUnlock.ts:154,198,250` |
 | C — protocol | ABI-1 pin, `ktValue-1`, v2/v3 group envelope, non-PQ write path when `signingKeyV2` is absent, SPQR v1 header + kill switch, `KT_SERVER_URL` | `ktConfigPin.ts`, `ktValue.ts`, `groupEnvelope.ts`, `crypto.ts:1304` |
 | D — at-rest | ✅ done 2026-11-18 — bare base64url format (id keys `0`), `sealedLookupCandidates()`, `server/scripts/reseal-at-rest.ts` removed; only `ENC2:<keyId>:<payload>` + AAD | `server/src/utils/atRestSecrets.ts` |
-| E — crypto | Blind RSA on `web/src/lib/privacyPass.ts` (**completed 2026-11-27**), KEM X25519 on OHTTP (**open**) | `privacyPass.ts` |
+| E — crypto | Blind RSA on `web/src/lib/privacyPass.ts` (**completed 2026-11-27**); OHTTP hybrid X-Wing (**completed 2026-11-27**, `docs/45` §45.2.4) | `privacyPass.ts`, `packages/shared/src/ohttp.ts` |
 
 ## 38.3 That is maintained as property
 
@@ -44,7 +45,7 @@ File and line details are in `docs/43` §43.3. In summary:
 - LevelDB single-writer for KT logs.
 - Metrics exporter loopback-only and event-only.
 
-## 38.4 Rujukan
+## 38.4 References
 
-- Rencana induk: [`43-single-version-plan.md`](./43-single-version-plan.md).
-- Plans that have been deleted contain: `docs/27`, `docs/30`, `docs/35`.
+- Plan and reference map: [`45-open-gap-closure-plan.md`](./45-open-gap-closure-plan.md).
+- Deleted plans: `docs/27`, `docs/29`, `docs/30`, `docs/35`, `docs/43` (§45.7 maps them).

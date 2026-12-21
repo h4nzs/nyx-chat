@@ -220,7 +220,7 @@ describe('[26.10.5 Q5] burner default Maximum', () => {
   })
 })
 
-describe('[docs/35 Fase 3] cover traffic 1:1 opt-in', () => {
+describe('[docs/45 §45.7 Fase 3] cover traffic 1:1 opt-in', () => {
   beforeEach(() => vi.useFakeTimers())
   afterEach(() => vi.useRealTimers())
 
@@ -269,7 +269,7 @@ describe('payload & estimasi', () => {
   })
 })
 
-describe('[docs/35 Phase 3] adaptive λ + daily budget', () => {
+describe('[docs/45 §45.5 Phase 3] adaptive λ + daily budget', () => {
   const now = Date.UTC(2026, 9, 21, 12, 0, 0)
 
   afterEach(() => _resetCoverTrafficStateForTests())

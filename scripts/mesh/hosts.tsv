@@ -18,3 +18,4 @@ edge		10.44.0.2	203.0.113.11	51820	22,443,3478,5349	33333,3478,49152-65535	sidec
 kt		10.44.0.3	203.0.113.12	51820	22			-				KT v2 log + daily snapshot
 pir-a		10.44.0.4	203.0.113.13	51820	22			-				sidecar PIR A (:9470)
 pir-b-ops	10.44.0.5	203.0.113.14	51820	22			-				sidecar PIR B (:9471) + auditor KT + Prometheus/Alertmanager/Grafana
+auditor-java	10.44.0.7	203.0.113.16	51820	22			-				KT auditor Java fork (ML-DSA-65) — separate host

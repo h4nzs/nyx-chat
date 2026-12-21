@@ -6,15 +6,21 @@
   "artifacts": [
     {
       "path": "packages/spqr-wasm/dist/spqr.wasm",
-      "bytes": 520744,
-      "sha256": "6a277feca600271c60c53fc61708a952be02f70a51415285472045359e18f7bf",
+      "bytes": 518813,
+      "sha256": "7e1ed8eaec58c30b3bb98e645034b7724814883cfcb44da3c13f7b323efbfc68",
       "source": "vendor/signal/spqr@3a69df8f01179fce970693f072b710a8ab8dc6c2"
     },
     {
       "path": "packages/keytrans-wasm-v2/dist/keytrans-v2.wasm",
-      "bytes": 282747,
-      "sha256": "74404bbd7e05f8cdb10899fb4fb3307977d669b1013e3926a35cf91089c77f5a",
-      "source": "packages/keytrans-v2@nyx-kt-v2-fork (docs/35 §35.7)"
+      "bytes": 278724,
+      "sha256": "83b0dc36b2c3e9b367f9f0ccfa41d90fef47645dbce5eaecb5e6f07ad4382269",
+      "source": "packages/keytrans-v2@nyx-kt-v2-fork (NOTICE §2)"
+    },
+    {
+      "path": "packages/mediasan-wasm/dist/mediasan.wasm",
+      "bytes": 391084,
+      "sha256": "6cf903d28921298e4ee964d2d18bc9fc4f10b3f4fef9bc6dbb60e523b295e163",
+      "source": "vendor/mp4san@ccc2bec881a730981886b144a9660b303126c6f3"
     }
   ]
 }

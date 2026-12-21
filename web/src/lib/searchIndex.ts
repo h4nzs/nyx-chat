@@ -1,8 +1,6 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-export const SEARCH_INDEX_MAX_MESSAGES = 20_000
-
 export function tokenizeSearchText(text: string): string[] {
   const matches = text.toLowerCase().match(/[\p{L}\p{N}]+/gu)
   return matches ?? []
@@ -33,10 +31,10 @@ interface IndexedMessage {
 }
 
 export class MessageSearchIndex {
-  private readonly maxMessages: number
+  readonly maxMessages: number
 
   constructor(options: { maxMessages?: number } = {}) {
-    this.maxMessages = options.maxMessages ?? SEARCH_INDEX_MAX_MESSAGES
+    this.maxMessages = options.maxMessages ?? Number.POSITIVE_INFINITY
   }
 
   private byToken = new Map<string, Set<string>>()

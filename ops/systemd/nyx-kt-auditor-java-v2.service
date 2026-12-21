@@ -1,0 +1,42 @@
+# NYX Key Transparency v2 third-party auditor — forked upstream Java implementation
+# (AGPL-3.0 fork of signalapp/key-transparency-auditor; see NOTICE §4).
+#
+# Runs on its own host (`auditor-java`, 10.44.0.7) as a separate third party.
+# It talks to nyx-kt-query-v2 over the WireGuard mesh only (read /config on
+# :8089, Audit/TreeSize/SetAuditorHead gRPC on :8087) and never touches
+# LevelDB or the log signing key. First install: ops/systemd/README.md.
+# Manual install (deploy.yml does not ship this unit): build the shaded jar with
+# `server/kt-auditor-java-v2/build.sh`, copy it to /opt/nyx/kt-auditor-java-v2/,
+# install this unit + EnvironmentFile, then `systemctl enable --now`.
+
+[Unit]
+Description=NYX Key Transparency v2 third-party auditor (Java fork, ML-DSA)
+Documentation=file:///opt/nyx/kt-auditor-java-v2/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=-/etc/nyx/kt-v2/nyx-kt-auditor-java.env
+WorkingDirectory=/opt/nyx/kt-auditor-java-v2
+ExecStart=/usr/bin/java -XX:MaxRAMPercentage=50 -jar /opt/nyx/kt-auditor-java-v2/kt-auditor-java-v2.jar
+Restart=always
+RestartSec=10
+TimeoutStopSec=30
+
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/lib/nyx/kt-auditor-java-v2
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

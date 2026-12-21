@@ -205,7 +205,7 @@ describe('contactStore CRUD', () => {
     expect(rec!.encryptedProfile).toBe('ep1')
   })
 
-  it('[docs/30 WS-F] the row timestamp column (`updatedAt`) is stored SEALED, not a plaintext number', async () => {
+  it('[docs/45 §45.7 WS-F] the row timestamp column (`updatedAt`) is stored SEALED, not a plaintext number', async () => {
     await upsertContact({ userId: 'peer-time', conversationId: null })
     const row = storedContact('peer-time')!
     expect(typeof row.updatedAt).toBe('string')
@@ -214,7 +214,7 @@ describe('contactStore CRUD', () => {
     expect(await openLocalNumber(row.updatedAt)).toBe(Date.now())
   })
 
-  it('[docs/30 WS-F] a plaintext updatedAt row is not trusted as a contact time', async () => {
+  it('[docs/45 §45.7 WS-F] a plaintext updatedAt row is not trusted as a contact time', async () => {
     const legacyAt = 1_700_000_000_000
     rows.set(`${CONTACTS_PREFIX}peer-legacy`, {
       userId: 'peer-legacy',

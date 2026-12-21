@@ -54,7 +54,8 @@ function makeGroupWriteCtx(opts: { member: boolean; adminToken?: string; isGroup
         opts.member
           ? { id: 'row', tokenEpoch: 0, expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000) }
           : null,
-      findMany: async () => []
+      findMany: async (args: { where?: { userId?: { in?: string[] } } }) =>
+        opts.member ? (args.where?.userId?.in ?? []).map((userId) => ({ userId })) : []
     }
   }
   prisma.$transaction = async (arg: unknown) =>

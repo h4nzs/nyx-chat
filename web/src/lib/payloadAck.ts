@@ -66,7 +66,8 @@ export async function flushPayloadAcks(): Promise<void> {
           {
             method: 'POST',
             body: JSON.stringify({ ackedSeq: seq }),
-            timeoutMs: FLUSH_TIMEOUT_MS
+            timeoutMs: FLUSH_TIMEOUT_MS,
+            viaOhttp: true
           }
         )
         highestAcked.set(conversationId, seq)

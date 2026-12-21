@@ -92,3 +92,52 @@ export async function ppRedeemToken(
   const stored = await redis.set(`pp:spent:${tag}`, '1', { EX: PP_TOKEN_TTL_SEC, NX: true })
   return stored === 'OK' ? 'ok' : 'spent'
 }
+
+// Send proofs are epoch-bound: a proof minted for epoch N is rejected after rotation,
+// and its spent key is scoped to that epoch so a replay in the same epoch fails.
+function ppSendTag(conversationId: string, commitment: Uint8Array, epoch: number): string {
+  return pepperedIdentifier(`pp-send:${conversationId}:${epoch}:${b64url(commitment)}`)
+}
+
+export async function ppIssueSendCommitments(
+  redis: PpIssueRedis,
+  conversationId: string,
+  epoch: number,
+  commitments: readonly string[]
+): Promise<number> {
+  if (!Number.isSafeInteger(epoch) || epoch < 0) throw new Error('PP_INVALID_EPOCH')
+  if (commitments.length === 0 || commitments.length > PP_MAX_ISSUE_PER_REQUEST) {
+    throw new Error('PP_INVALID_COMMITMENT_COUNT')
+  }
+
+  const seen = new Set<string>()
+  let accepted = 0
+  for (const value of commitments) {
+    const commitment = decodePpCommitment(value)
+    if (!commitment) throw new Error('PP_INVALID_COMMITMENT')
+    const key = `pp:send-issued:${ppSendTag(conversationId, commitment, epoch)}`
+    if (seen.has(key)) return accepted
+    seen.add(key)
+    const stored = await redis.set(key, '1', { EX: PP_TOKEN_TTL_SEC, NX: true })
+    if (!stored) return accepted
+    accepted += 1
+  }
+  return accepted
+}
+
+export async function ppRedeemSendToken(
+  redis: PpRedeemRedis,
+  conversationId: string,
+  epoch: number,
+  token: string
+): Promise<PpRedeemResult> {
+  if (!Number.isSafeInteger(epoch) || epoch < 0) return 'invalid'
+  const commitment = ppCommitmentForToken(token)
+  if (!commitment) return 'invalid'
+
+  const tag = ppSendTag(conversationId, commitment, epoch)
+  if (!(await redis.get(`pp:send-issued:${tag}`))) return 'invalid'
+
+  const stored = await redis.set(`pp:send-spent:${tag}`, '1', { EX: PP_TOKEN_TTL_SEC, NX: true })
+  return stored === 'OK' ? 'ok' : 'spent'
+}

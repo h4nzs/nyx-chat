@@ -5,12 +5,23 @@ import type { DecryptedMessageRecord } from './types'
 import { isExpiredMessageRow } from '../localAtRest'
 import { orderBucketOf } from '../localOrderBucket'
 import { pickOlderPage, resolveOrderInstants } from '../localOrderKey'
-import type { MessageRow, MessageStore, KvStore, KeyStore } from './types'
+import type {
+  MessageRow,
+  MessageSearchEntry,
+  MessageSearchStore,
+  MessageStore,
+  KvStore,
+  KeyStore
+} from './types'
 import { getSqliteMessagesKey, persistSqliteMessagesKey } from './dbKey'
 import { createKeyStore } from './keyStore'
 import { initializeStorageSchema } from './schema'
 import { SqliteWorkerClient } from './sqliteClient'
-import { createSqliteKvStore, createSqliteMessageStore } from './sqliteStores'
+import {
+  createSqliteKvStore,
+  createSqliteMessageStore,
+  createSqliteSearchStore
+} from './sqliteStores'
 import { broadcastMessagesChanged } from '../dbBroadcast'
 import { STORAGE_PRUNE_BATCH, isStorageFullError, selectOldestMessages } from './storageFull'
 
@@ -22,6 +33,7 @@ const READ_AHEAD = 32
 
 let client: SqliteWorkerClient | null = null
 let store: MessageStore | null = null
+let search: MessageSearchStore | null = null
 let kv: KvStore | null = null
 let opening: Promise<MessageStore> | null = null
 
@@ -191,6 +203,7 @@ export async function restoreSqliteBackup(
     }
     client = null
     store = null
+    search = null
     kv = null
     opening = null
     throw error
@@ -198,6 +211,7 @@ export async function restoreSqliteBackup(
 
   client = null
   store = null
+  search = null
   kv = null
   opening = null
 }
@@ -225,6 +239,7 @@ async function openStore(): Promise<MessageStore> {
       await initializeStorageSchema(client)
       kv = createSqliteKvStore(client)
       store = createSqliteMessageStore(client)
+      search = createSqliteSearchStore(client)
       return store
     } catch (error) {
       try {
@@ -232,6 +247,7 @@ async function openStore(): Promise<MessageStore> {
       } catch {}
       client = null
       store = null
+      search = null
       kv = null
       throw error
     } finally {
@@ -244,6 +260,34 @@ async function openStore(): Promise<MessageStore> {
 
 async function withStore(operation: (next: MessageStore) => Promise<void>): Promise<void> {
   await operation(await openStore())
+}
+
+async function openSearchStore(): Promise<MessageSearchStore> {
+  await openStore()
+  if (!search) throw new Error('SQLite search store is unavailable')
+  return search
+}
+
+export async function readSqliteSearchEntries(
+  conversationId: string
+): Promise<Array<{ messageId: string; fingerprint: string }>> {
+  return (await openSearchStore()).listFingerprints(conversationId)
+}
+
+export async function putSqliteSearchEntry(entry: MessageSearchEntry): Promise<void> {
+  await (await openSearchStore()).put(entry)
+}
+
+export async function deleteSqliteSearchEntry(messageId: string): Promise<void> {
+  await (await openSearchStore()).delete(messageId)
+}
+
+export async function querySqliteSearchIds(
+  conversationId: string,
+  query: string,
+  limit: number
+): Promise<string[]> {
+  return (await openSearchStore()).query(conversationId, query, limit)
 }
 
 async function writeRowsWithPrune(next: MessageStore, rows: MessageRow[]): Promise<MessageRow[]> {
@@ -396,6 +440,7 @@ export async function closeSqliteMessages(): Promise<void> {
   const active = client
   client = null
   store = null
+  search = null
   kv = null
   opening = null
   if (!active) return

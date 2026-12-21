@@ -26,7 +26,7 @@ Unchanging principles:
 | §6.4 `groupLifecycle.spec.ts` + `groupEra.spec.ts` + `groupFaults.spec.ts` | ✅ (HTTP contract + crypto era + 4/4 scenario) | `web/e2e/groupLifecycle.spec.ts`: 3 browser contexts, create group, add members, gate token, admin rotation, kick rotate token era, purge 409/204; **passed 4.1 minutes**. Found a bug: DELETE without body → `req.body` undefined → valid kick 500 (fixed in `routes/conversations.ts`). `web/e2e/groupEra.spec.ts` closes that limit: two real accounts, group created via modal UI, initial era message, epoch rotation from info panel (`POST /:id/epoch` → `rotateGroupKey` → mailbox), then old era **and** new era remain readable after reload; **passed 4.6 minutes**. `web/e2e/groupFaults.spec.ts`: socket breaks during rotation and reloads in the middle of rotation; **pass 2.8 minutes** — three scenarios: socket breaks during rotation, reloads in the middle of rotation, and member mailboxes are held during new era distribution; discovered two product bugs, both fixed (`App.tsx` hanging socket connection on `accessToken` JS resulting in session cookie getting stuck on `connecting` after reload; broken rotation leaving `pendingToken` never completed). The fourth scenario (`group:fulfilled_key` before `metadata:updated`) is proven at the unit level (`groupMailbox.test.ts`). |
 | §6.5 required-tests gate | ✅ finished | `web/e2e/required-tests.json`, `web/e2e/verify-required-tests.mjs`, 2 steps in `ci.yml` |
 | §6.6 MinIO success path R2 | ✅ run local + CI | `R2_ENDPOINT` in `server/src/config.ts` + `resolveR2Endpoint` (`utils/r2.ts`); 4 contract tests + 1 opt-in test `NYX_R2_SMOKE=1`; presign→PUT→HEAD→GET→DELETE real pass against `rclone serve s3` (full SigV4, 5/5). Job `unit` runs `rclone serve s3` v1.75.2 (`NYX_R2_SMOKE_CREATE_BUCKET=1`) without adding required check |
-| §6.7 PIR two servers | ✅ WP1–WP9 | decision 2026-11-09: ChalametPIR (no proof) replaced **XOR-PIR two servers + sharding** — lie detection from one honest server, no proof and no hint. Contracts, shard builder, A/B sidecar, two-server proxy (`PIR_SERVERS`), and XOR client (two OHTTP relays + manifest verification) are in place; The old path has been deleted. Template units + metrics/ops alerts are also available (WP7). E2E two servers + vector cross-impl already (WP8, drill CI `pir-e2e`); WP9 = cleaning of remaining old paths + `STATUS.md` (completed). Performance measured manually via `scripts/bench/pir-query.mjs` (2026-11-11: p95 3.8 ms; 2,560 B/query; RSS 1.61× on 8 MiB shard, 1.16× on 32 MiB — target gate on `docs/42`). |
+| §6.7 PIR two servers | ✅ WP1–WP9 | decision 2026-11-09: ChalametPIR (no proof) replaced **XOR-PIR two servers + sharding** — lie detection from one honest server, no proof and no hint. Contracts, shard builder, A/B sidecar, two-server proxy (`PIR_SERVERS`), and XOR client (two OHTTP relays + manifest verification) are in place; The old path has been deleted. Template units + metrics/ops alerts are also available (WP7). E2E two servers + vector cross-impl already (WP8, drill CI `pir-e2e`); WP9 = cleaning of remaining old paths + `STATUS.md` (completed). Performance measured manually via `scripts/bench/pir-query.mjs` (2026-11-11: p95 3.8 ms; 2026-12-20 local rerun: p50 4.168 ms / p95 11.252 ms / p99 16.744 ms, 2,560 B/query, RSS 1.60× on 8 MiB shard; research target p95 ≤10 ms missed on shared host, regression limits passed — see §41.9 and `docs/42`). |
 | §6.8 KT live E2E | ✅ ABI 2 | `web/e2e/ktLive.spec.ts`: config `abiVersion: 2` + key ML-DSA-65, `/head`, anchor `distinguished`, public proof `POST /search`; **1.4 minute pass** against local KT v2. Interop `cmd/kt-client` remains an advanced item. |
 | §7.1 WebKit/Firefox smoke | 🟡 production harness; WebKit 2 pass + 2 skip, open Safari risks | `firefox`/`webkit` in `playwright.browsers.config.ts` (production build + `vite preview` since November 26, 2026, because ESM dev Vite worker was rejected COEP WebKit), job `browsers` in `nightly.yml`. **First green run November 13, 2026** (`43433660755`, head `ee2c0f2f`, job 12.6 min): Firefox **4/4 (4.7 m)** and WebKit **4/4 (4.8 m)** for `auth.spec` + `settings.spec`, then a11y **3/3 (1.4 m)** on the same job. The next two nightly reds on the same job (`43574679145`, `43694895316`) because the Settings scan read the "SANDBOXED" badge which was `animate-pulse` (keyframe opacity 1 → 0.5); the animation was removed on `72629e60`, then nightly **`43829117924`** (head `72629e60`, job **6.0 min**) green 5/5 — Firefox 4/4, WebKit 4/4, a11y 3/3. Since the contract is "7 consecutive green days", the clock is recalculated from **16 November 2026** (no sooner than 23 November 2026). `transport`/`chat` fixed on `e2e-chrome`: WebTransport missing on Firefox/WebKit headless |
 | §7.2 contract test HTTP | ✅ opt-in | `server/tests/httpContract.test.ts` (**7 sub-tests**: helmet, JSON 400, CSRF 403, body 413, csrf-token, CORS, **429**) + job `http-contract`; uses `fetch` + `app.listen(0)`, not supertest, and doesn't run on unit suite because it requires Redis/Postgres |
@@ -37,7 +37,7 @@ Unchanging principles:
 | §9.1 branch protection | ✅ active | 15 required contexts (13 jobs `ci.yml`, including `E2E stack`, + 2 CodeQL) |
 | §9.2 Dependabot lockfile | ✅ finished | `.github/workflows/dependabot-lockfile.yml` |
 | §9.4 CI hygiene | ✅ finished | `concurrency` + `timeout-minutes` 13 jobs + artifact on failure |
-| §10.1 / Phase F — multi-host topology | ✅ documents + unit + sim (no second host yet) | `docs/43` §43.6: data class, 10 co-location rules, tier 4/5/8–9-host; `docs/10` §10.1 tier 5-host + §10.1.1 WireGuard/firewall/Redis auth interconnect + §10.1.2 agent remote-write. New units: `ops/systemd/nyx-prometheus-agent.service` + `ops/prometheus/agent.yml`/`central.yml`, plus host side ops `nyx-prometheus-central`/`nyx-alertmanager`/`nyx-ntfy-relay`/`nyx-grafana` (+`ops/grafana/ops-host/`; step mount on `ops/systemd/README.md`); alert `NyxMetricsSourceSilent` closes mute host case (dead agent does not generate `up == 0`). `deploy/sim`: label `nyx.host`, auditor without `ktdata`, separate PIR A/B volume, profile `SIM_SPLIT_ORIGIN=1`, assertion `smoke.sh`. Config WG + nftables per host raised `scripts/mesh/gen.sh` from `scripts/mesh/{hosts,links}.tsv` (tested: 5 hosts, `nft -c` in network namespace, NAT mode warns incoming links). Drill 50 pass rules (including `NyxRelayDown`). Separate WSS relay processes (`server/src/realtime/relay.ts`, `WSS_GATEWAY=relay`, pm2 `nyx-relay`, exporter `:9466`) exist 11-2026-29 and use the same gateway (parity locked `relayGateway.test.ts`); cutover/rollback in `docs/10` §10.10.0. `deploy/sim` is now running `relay` as service `core` with nginx `/socket.io` → `relay:4001`, so the E2E stack is actually testing this cutover (not the gateway still attached to the API). **Unverified**: real two-host stack, WireGuard mesh running, cross-machine remote-write, `--keys` lane (dev machine without `wg`) |
+| §10.1 / Phase F — multi-host topology | ✅ documents + unit + sim (no second host yet) | `docs/10` §10.1: data class, 10 co-location rules, tier 4/5/8–9-host; `docs/10` §10.1 tier 5-host + §10.1.1 WireGuard/firewall/Redis auth interconnect + §10.1.2 agent remote-write. New units: `ops/systemd/nyx-prometheus-agent.service` + `ops/prometheus/agent.yml`/`central.yml`, plus host side ops `nyx-prometheus-central`/`nyx-alertmanager`/`nyx-ntfy-relay`/`nyx-grafana` (+`ops/grafana/ops-host/`; step mount on `ops/systemd/README.md`); alert `NyxMetricsSourceSilent` closes mute host case (dead agent does not generate `up == 0`). `deploy/sim`: label `nyx.host`, auditor without `ktdata`, separate PIR A/B volume, profile `SIM_SPLIT_ORIGIN=1`, assertion `smoke.sh`. Config WG + nftables per host raised `scripts/mesh/gen.sh` from `scripts/mesh/{hosts,links}.tsv` (tested: 5 hosts, `nft -c` in network namespace, NAT mode warns incoming links). Drill 50 pass rules (including `NyxRelayDown`). Separate WSS relay processes (`server/src/realtime/relay.ts`, `WSS_GATEWAY=relay`, pm2 `nyx-relay`, exporter `:9466`) exist 11-2026-29 and use the same gateway (parity locked `relayGateway.test.ts`); cutover/rollback in `docs/10` §10.10.0. `deploy/sim` is now running `relay` as service `core` with nginx `/socket.io` → `relay:4001`, so the E2E stack is actually testing this cutover (not the gateway still attached to the API). **Unverified**: real two-host stack, WireGuard mesh running, cross-machine remote-write, `--keys` lane (dev machine without `wg`) |
 
 ## 41.2 Measured baseline (5 November 2026)
 
@@ -616,3 +616,53 @@ longer needed. Negative controls were run: with no entry the gate failed (`1 pro
 Entry removed (current file `{}`, 0 active exceptions) and the gate is green
 again; override `picomatch: '>=4.0.4'` persists as protection if the advisory
 appears again.
+
+## 41.9 Phase 7 evidence (2026-12-20)
+
+**Supply chain (G9).** `.github/workflows/supply-chain.yml` runs weekly
+(Monday 05:00 UTC) + `workflow_dispatch` with `taiki-e/install-action` pinned to
+`cargo-audit@0.23.0` and `cargo audit -D warnings` across all six Cargo.lock files:
+`server/transport-sidecar`, `packages/spqr-wasm`, `packages/keytrans-v2`,
+`packages/keytrans-wasm-v2`, `tools/hpke-xwing-vector`, `vendor/signal/spqr`.
+Local run (2026-12-20, advisory DB 1,663 advisories) first found vulnerabilities
+in non-vendored locks; `cargo update` fixed them and the WASM artifacts/manifest
+were rebuilt with `scripts/wasm-repro-build.sh --update`. Workflow ignores only
+documented IDs: `RUSTSEC-2026-0173` (`proc-macro-error2`) and
+`RUSTSEC-2024-0436` (`paste`) — build-time proc macros with no fixed release. The
+vendored `vendor/signal/spqr` is the unmodified upstream Cargo.lock (not used by
+the shipped WASM build, which is audited via `packages/spqr-wasm`); its known
+upstream IDs and yanked warning are ignored in the workflow until the next vendor
+re-pin, and new advisory IDs still fail. CI has not run the new workflow yet.
+
+**PIR latency (fresh, local).** `node scripts/bench/pir-query.mjs` (1,000 queries
++ 50 warm-ups, `S=4096`, `R=2048`, release sidecar, shared 4-core host with sim
+stack and load average ≈9): p50 **4.168 ms**, p95 **11.252 ms**, p99 **16.744 ms**,
+mean 5.268 ms; traffic **2,560 B/query** (512 B share + 2,048 B response); RSS
+12.8 MiB vs 8.0 MiB shard = **1.60×**. Regression limits passed (p95 < 50 ms,
+≤16 KB/query, RSS ≤2×); the research target p95 ≤10 ms is **not met** on this
+host. Previous 2026-11-11 run: p50 2.5 / p95 3.8 / p99 5.1 ms.
+
+**OHTTP added latency (fresh, local).** `node scripts/measure-ohttp-latency.mjs
+--base http://localhost:8080 --iterations 20` against the sim stack: GET prekey-bundle
+inner 401 direct mean 17.6 ms (p50 13.8, p95 39.9) vs OHTTP mean 219.8 ms
+(p50 217.7, p95 308.4) = **+202.2 ms** (+1,149.9%; layers seal 59.6 ms, relay
+149.4 ms, open 10.7 ms); POST groups/sync inner 200 direct mean 20.7 ms (p50 20.0,
+p95 31.6) vs OHTTP mean 124.5 ms (p50 109.1, p95 214.7) = **+103.7 ms** (+500%;
+layers seal 39.3 ms, relay 79.9 ms, open 5.3 ms). Mean added round trip across
+the two targets: **153 ms**. These are loopback/shared-host numbers, not
+production latency.
+
+**k6 1×/5× and 5-host topology (not rerun here).** No separate load generator is
+reachable from this workspace, and the local sim host has 4 cores with load
+average ≈9, so a 500/2,500 VU run would measure host saturation rather than the
+current topology. Existing evidence in `docs/44` §44.16.7 (2026-12-11: 1× send
+p95 54.26 ms / fetch p95 35.03 ms / 0% errors; 5× failed by host saturation)
+remains the only load evidence and the 5× gate stays open. Run
+`scripts/load/run-relay-load.sh` from a dedicated load-generator host against
+the current topology and publish the numbers here before calling the gate met.
+
+**ASN/NAT field data (blocked pre-launch).** Public services are offline and
+there is no live registration traffic, so no field baseline can be collected
+now. The shadow-mode procedure and PromQL queries are documented in `docs/10`
+§10.16; collect at least a 14-day shadow baseline on the production host before
+turning `ABUSE_REGISTRATION_GUARD=on`.

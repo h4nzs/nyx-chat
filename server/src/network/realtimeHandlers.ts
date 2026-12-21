@@ -25,6 +25,7 @@ import { tagCandidates } from '../utils/routingIdentity.js'
 import { authorizeGroupSystemWrite, type GroupRealtimeAuthDb } from '../utils/groupRealtimeAuth.js'
 import {
   filterConversationParticipants,
+  hasConversationMembership,
   isConversationParticipant,
   type ConversationParticipantDb
 } from '../utils/conversationParticipants.js'
@@ -238,9 +239,14 @@ export async function handleKeySync(
         }
 
         const participantDb = ctx.prisma as unknown as ConversationParticipantDb
+        const canReachKey = async (candidate: string) =>
+          (await hasConversationMembership(participantDb, conversationId, candidate)) ||
+          (await isConversationParticipant(participantDb, conversationId, candidate).catch(
+            () => false
+          ))
         const [requesterIsParticipant, fulfillerIsParticipant] = await Promise.all([
-          isConversationParticipant(participantDb, conversationId, userId).catch(() => false),
-          isConversationParticipant(participantDb, conversationId, fulfillerId).catch(() => false)
+          canReachKey(userId),
+          canReachKey(fulfillerId)
         ])
         if (!requesterIsParticipant || !fulfillerIsParticipant) {
           console.warn(
@@ -314,12 +320,13 @@ export async function handleKeySync(
           return
         }
 
-        if (requesterId !== userId) {
-          const requesterIsParticipant = await isConversationParticipant(
-            ctx.prisma as unknown as Parameters<typeof isConversationParticipant>[0],
-            conversationId,
-            requesterId
-          ).catch(() => false)
+        if (requesterId !== userId && !groupWriteAuth.isAdmin) {
+          const requesterDb = ctx.prisma as unknown as ConversationParticipantDb
+          const requesterIsParticipant =
+            (await hasConversationMembership(requesterDb, conversationId, requesterId)) ||
+            (await isConversationParticipant(requesterDb, conversationId, requesterId).catch(
+              () => false
+            ))
           if (!requesterIsParticipant) {
             console.warn(
               '[Security] group:fulfilled_key denied (requester not in conversation) by',

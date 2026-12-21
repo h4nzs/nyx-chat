@@ -13,7 +13,7 @@
 
 Server tests are listed explicitly in `server/package.json` (`tsx --test tests/…`). They must **not** require Postgres/Redis — Prisma clients are faked (see `tests/sessionKeys.test.ts`).
 
-Web test files live in `src/lib/__tests__/` (131 files; biometric/auto-unlock, cover traffic, group metadata/roster/pseudonyms, pairwise key delivery, refresh lock/retry, shadow-vault delete, socket sync/listeners, transport mode/queue, burner file data, local at-rest sealing, backup format/payload/transport/restore/bench, search index/bench, parser fuzz), `src/lib/storage/__tests__/` (6, SQLite storage invariants), `src/store/__tests__/` (16), `src/utils/__tests__/` (10), `src/components/__tests__/` (10) and `src/components/ui/__tests__/` (2), plus `src/pages/__tests__/` (2).
+Web test files live in `src/lib/__tests__/` (135 files; biometric/auto-unlock, cover traffic, group metadata/roster/pseudonyms, pairwise key delivery, refresh lock/retry, shadow-vault delete, socket sync/listeners, transport mode/queue, burner file data, local at-rest sealing, backup format/payload/transport/restore/bench, attachment backup validation, search index/bench, parser fuzz), `src/lib/storage/__tests__/` (8, SQLite storage invariants incl. FTS5 schema/parity/triggers and the encrypted-page reopen test), `src/store/__tests__/` (16), `src/utils/__tests__/` (10), `src/components/__tests__/` (10) and `src/components/ui/__tests__/` (2), plus `src/pages/__tests__/` (2).
 
 Covered areas: password hashing, `safeEqualStrings`, JWT, `toRawServerMessage` (incl. a regression guard that `ciphertext` is never emitted), session-key blind relay, type guards, sanitize (XSS + secret redaction), URL helpers, date formatting.
 
@@ -70,7 +70,7 @@ pnpm --filter nyx-web run bench:backup
 ## 11.1c Fuzz parsers — untrusted input (WS-G(5))
 
 Two **deterministic** fuzz harnesses (findings can be reproduced from seed)
-closing gate `docs/30` §30.11 item (4) "fuzz road ≥1 hour without crash":
+closing gate `docs/11` item (4) "fuzz road ≥1 hour without crash":
 
 ```bash
 # Web (TS): parseTransportHello, readBackupHeader, parseBackupArchive,
@@ -94,7 +94,7 @@ NYX_FUZZ_SECONDS=3600 cargo run --release --bin fuzz-framing
 = 500k inputs in ~50 s (0 finds); sidecar 160.9 million iterations in 300 s
   (536k iterations/sec, 0 finds) → 1 hour gate ≈ 1.9 billion inputs.
 - What **hasn't** been fuzzed: verifier proof key-transparency (the code already exists and
-  locked 86 test KT, but doesn't have its own fuzz target yet) and framing parser
+  locked 89 test KT, but doesn't have its own fuzz target yet) and framing parser
   sidecar side bidi that reads from the socket (only its pure decision is tested).
 
 ## 11.1d Coverage — floors per module, not a global target
@@ -156,7 +156,7 @@ pnpm exec playwright test e2e/auth.spec.ts --project=chromium   # single spec
 - Postgres + Redis running.
 - API dev: `pnpm --filter nyx-server dev`.
 - Web dev: `pnpm --filter nyx-web dev`.
-- `e2e/call.spec.ts` needs a **running coturn** whose static auth secret matches the server (`TURN_URLS` + `TURN_STATIC_AUTH_SECRET`, `docs/30` §30.9 WS-E(1)). Locally (docker, loopback peers → `allow-loopback-peers` is required, coturn refuses loopback peers by default):
+- `e2e/call.spec.ts` needs a **running coturn** whose static auth secret matches the server (`TURN_URLS` + `TURN_STATIC_AUTH_SECRET`, `docs/10 §10.6 WS-E(1)). Locally (docker, loopback peers → `allow-loopback-peers` is required, coturn refuses loopback peers by default):
   ```bash
   cat > /tmp/coturn.conf <<'EOF'
   listening-ip=127.0.0.1
@@ -240,8 +240,8 @@ E2E uses `web/playwright.stack.config.ts` (without `webServer`, base URL
 `verify-required-tests.mjs --project chrome`. In CI this job is `e2e-stack`.
 
 `e2e/privacyPassSync.spec.ts` also runs for real: E2E override turns on
-`PP_SYNC_REQUIRED=1` (product default still accepts sync without proof, docs/43
-§43.14), then spec proves sync without proof 403 `PP_PROOF_REQUIRED`, token
+`PP_SYNC_REQUIRED=1` (product default still accepts sync without proof, docs/45`
+§45.5.1), then spec proves sync without proof 403 `PP_PROOF_REQUIRED`, token
 the commit result is accepted, and the same token is rejected in the second sync.
 
 `e2e/ohttp.spec.ts` **runs** in this stack (not skip like in the dev suite):
@@ -324,13 +324,14 @@ skip the project.
 | `unit` | — | `pnpm run test` then `test:coverage` on web (v8) and server (Node native); per-glob floor in §11.1d. On PR: `scripts/check-changed-lines.mjs` reports new untested line (non-blocking) |
 | `e2e-chrome` | Google Chrome via apt (`channel: 'chrome'`) | WebTransport subset (`e2e/wt-specs.json`, 6 files): `cargo test` (pure protocol + 20k fuzz) → **sidecar built + running**, cert hash parsed from its banner → transport/chat/regression/spqr/pqV2 run fully; **coturn installed + run** (`TURN_URLS`/`TURN_STATIC_AUTH_SECRET` in env job) → `call.spec` run fully; gate subset `--core --core-specs e2e/wt-specs.json` |
 | `alerts` | — | `promtool check config`/`check rules`/`test rules` over 56 rules (`SKIP_LIVE=1`) |
+| `proofs` (**scheduled**, `.github/workflows/proofs.yml`) | — | Monday 03:00 UTC + `workflow_dispatch`: ProVerif 2.05 on `vendor/signal/spqr/proofs/proverif`, hax 0.5.0 extracted ProVerif, and F* v2026.03.24 type-checking (x86_64 + arm64 GF16); pinned action/tool versions, failures fail the run |
 | `drills` (**scheduled**, `.github/workflows/drills.yml`) | — | Monday 04:00 UTC + `workflow_dispatch`: all three drills in one place — promtool (`SKIP_LIVE=1`), KT v2 11-step restore, and **client restore** (`.nyxbak` on top of a real Postgres dump: seed → `pg_dump` → temporary `initdb` cluster → `pg_restore` → production SQLite store via driver `node:sqlite`). Reason scheduled: recoverability depends on scripts/keys/configuration changing without the PR calling it, and `client-restore` never runs per-PR |
 | `nightly` (**scheduled**, `.github/workflows/nightly.yml`) | Firefox + WebKit (smoke production build), Chromium (a11y) | 02:00 UTC daily: 1 hour web fuzz (`fuzz:parsers:hour`), 1 hour sidecar framing fuzz (`NYX_FUZZ_SECONDS=3600`), k6 100 VU in ephemeral stack (Postgres+Redis service; **writes messages**), smoke `auth`+`settings` in Firefox/WebKit via `playwright.browsers.config.ts` (`vite build` + `vite preview`; avoid bugs COEP Worker ESM dev WebKit), `a11y.spec.ts`, and contract test HTTP (`httpContract.test.ts`) |
 | `dr-oracle` | — | oracle Go: `build`/`vet`/`test` + vector drift gate (`go run . -check`) + `x3dhOracleVectors.test.ts` + `x3dhOracleInterop.test.ts` |
 
 Long fuzz (≥1 hour) and k6 **no** per-PR runs; both are executed
 **nightly** (`.github/workflows/nightly.yml`, 02:00 UTC) and can still be done manually
-before major releases (`docs/30` §30.20 remainder of WS-G). Drill runs scheduled for Monday
+before major releases (`NOTICE`0 remainder of WS-G). Drill runs scheduled for Monday
 04:00 UTC (`.github/workflows/drills.yml`). Finally run manually
 (2026-10-14): sidecar fuzz 160.9 million iterations/300 s (0 finds) and k6 full load
 (`scripts/load/run-relay-load.sh`, 500 VU — send p95 74,4 ms / fetch p95 68,8 ms,
@@ -348,9 +349,9 @@ Docker Compose)`) plus both CodeQL jobs (`Analyze (actions)`,
 check-run name (not the job id in YAML) — replace the job name means protection stopped
 matching, so double check with `gh api repos/h4nzs/nyx-chat/commits/main/check-runs --jq '.check_runs[].name'` every time the job name is changed. Policies that are **not** turned on:
 mandatory-PR, mandatory review, and `enforce_admins` — admin bypass is still possible, so
-protect this suppresses regular merges, not abuse of admin access (`docs/30` §9.1).
+protect this suppresses regular merges, not abuse of admin access (`docs/41`).
 
-**Test internal crate `spqr` (gate `docs/30` §30.8 point 1) — manual, not per-PR:**
+**Test internal crate `spqr` (gate `docs/33` point 1) — manual, not per-PR:**
 need nightly toolchain + big dev-dependencies (proptest, criterion, libcrux).
 Run on a copy of the vendored source (pin `3a69df8f0117`, v1.7.0) — no need
 checkout outside the repo:
@@ -366,7 +367,7 @@ which is still unstable (`error[E0658]`).
 ## 11.4 What is NOT covered (known gaps)
 
 - WebRTC calls have a browser-level relay test (`e2e/call.spec.ts`, coturn, chrome project) but **no full in-app call flow** (UI `call:*` signaling → `webrtc.ts` → relay): the spec drives `RTCPeerConnection` directly with the server-issued credentials. Two-browser call setup still has no E2E.
-- DR/sender-key vectors are **partial** (`docs/30` WS-G(6)): primitive below
+- DR/sender-key vectors are **partial** (`docs/45` §45.7 WS-G(6)): primitive below
   ratchet (X25519, Ed25519→X25519, X-Wing, BLAKE2b keyed, XChaCha20-Poly1305,
 X3DH secret sequence/length) compared both ways with the **Go oracle without
   libsodium** (`tools/dr-oracle`, job CI `dr-oracle`), but **not** against

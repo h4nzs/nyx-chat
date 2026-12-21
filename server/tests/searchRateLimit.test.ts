@@ -16,20 +16,20 @@ function fakeRequest(userId?: string, ip = '203.0.113.9'): Request {
   } as unknown as Request
 }
 
-test('[docs/35 Phase 4] searchRateKey: per account, uses HMAC not raw userId', () => {
+test('[docs/45 §45.5 Phase 4] searchRateKey: per account, uses HMAC not raw userId', () => {
   const key = searchRateKey(fakeRequest('user-1'))
   assert.equal(key, identityTag('user-1'))
   assert.equal(key.includes('user-1'), false, 'raw userId must not appear in the Redis key')
   assert.match(key, /^[a-f0-9]{64}$/)
 })
 
-test('[docs/35 Phase 4] searchRateKey: different accounts → different keys even with the same IP', () => {
+test('[docs/45 §45.5 Phase 4] searchRateKey: different accounts → different keys even with the same IP', () => {
   const a = searchRateKey(fakeRequest('user-1'))
   const b = searchRateKey(fakeRequest('user-2'))
   assert.notEqual(a, b)
 })
 
-test('[docs/35 Phase 4] searchRateKey: no account → IP tag (not the raw address)', () => {
+test('[docs/45 §45.5 Phase 4] searchRateKey: no account → IP tag (not the raw address)', () => {
   const req = fakeRequest(undefined)
   const key = searchRateKey(req)
   assert.equal(key, clientIpTag(req))

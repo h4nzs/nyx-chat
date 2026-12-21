@@ -100,6 +100,12 @@ vi.mock('@lib/conversationAuth', () => ({
     conversationFetchMock(...(args as [string, string, { body: string }])),
   fetchConversationMetadata: vi.fn()
 }))
+vi.mock('@lib/privacyPass', () => ({
+  takePrivacyPassSendProof: vi.fn().mockResolvedValue(undefined),
+  prefetchPrivacyPassSendProof: vi.fn(),
+  ensurePrivacyPassSendProof: vi.fn().mockResolvedValue(undefined),
+  dropPrivacyPassSendTokens: vi.fn().mockResolvedValue(undefined)
+}))
 vi.mock('@lib/transportClient', () => ({
   transportClient: {
     connected: true,
