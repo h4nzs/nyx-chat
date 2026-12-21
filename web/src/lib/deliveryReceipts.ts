@@ -108,7 +108,8 @@ async function postBatch(
     `/api/messages/${encodeURIComponent(conversationId)}/receipts`,
     {
       method: 'POST',
-      body: JSON.stringify({ ciphertext, targetRecipient })
+      body: JSON.stringify({ ciphertext, targetRecipient }),
+      viaOhttp: true
     }
   )
 }
@@ -280,7 +281,8 @@ export async function syncReceipts(conversationId: string, isGroup: boolean): Pr
     const suffix = query.size > 0 ? `?${query.toString()}` : ''
     const response = await conversationFetch<ReceiptPage>(
       conversationId,
-      `/api/messages/${encodeURIComponent(conversationId)}/receipts${suffix}`
+      `/api/messages/${encodeURIComponent(conversationId)}/receipts${suffix}`,
+      { viaOhttp: true }
     )
     for (const batch of response.batches) {
       const payload = await openReceiptBatch(conversationId, batch.ciphertext, isGroup)

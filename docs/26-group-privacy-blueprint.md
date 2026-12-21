@@ -409,7 +409,7 @@ fail-closed without issuer.** Full details: `docs/37` (37.2, 37.3, §37.9). What
 already running: epoch group token + TTL/hash-at-rest (`utils/groupTokens.ts`),
 `POST /api/groups/sync` without cookies/JWT (installed before CSRF layer),
 key distribution graph surrogate group mailbox, Privacy Pass (random token +
-commitment, `docs/43` §43.4.1; blind RSA removed 2026-11-27) for anti-abuse
+commitment, `docs/45` §45.2.2; blind RSA removed 2026-11-27) for anti-abuse
 sync, OHTTP including separate process relay (optional), epoch rotation
 scheduled 24 hours/500 messages plus admin manual rotation, and credential verifier
 binary that denies everything until the operator installs the suite (empty allowlist).
@@ -542,13 +542,13 @@ load is itself a privacy property; relaxing it amplifies traffic signatures).
 ### 26.9.4 Non-negotiables
 
 - Retained are **properties**: 8 KB padding, `ENC1:`, XChaCha envelope, schema
-  `tempId` — not a specific byte version (`docs/38`, `docs/43`).
+  `tempId` — not a specific byte version (`docs/38`, `docs/45).
 - Rate limits and payload validation do **not** loosen with capacity — predictable,
   uniform load is a privacy feature; easing it increases DoS surface and makes
   traffic analysis easier, not harder.
 - Any new batching/jitter/cover-traffic feature must be **opt-in per group** first
   (maximum-privacy mode), measured for battery/latency, then default-on only with
-prove it doesn't hurt UX. `docs/35` Phase 3 adds one exception which is
+prove it doesn't hurt UX. `docs/45` §45.5 Phase 3 adds one exception which is
   intentional: **1:1 chat may be opt-in** (default remains off), provided cover
   never starts a new session — DMs without history are not sent covers.
 
@@ -632,7 +632,7 @@ Per group with M active members at λ=0.5/min, 8KB padded envelope:
   **[implemented]** Cover-traffic toggle in Group Info (CoverTrafficCard) with the
   ~5.6 MB/day estimate shown before enabling; ephemeral receipts and
   batched/jittered release remain future additions to the bundle.
-**[implemented 2026-10-20, docs/35 Phase 3]** The same toggle is available for
+**[implemented 2026-10-20, docs/45 §45.5 Phase 3]** The same toggle is available for
   **chat 1:1** via contact info panel (`DirectCoverTrafficCard`).
   `sendCoverTraffic` now uses `coverTargetAllowed()`: fixed group and burner
   OK, DM only if you have a real message (`lastMessage`) — no covers

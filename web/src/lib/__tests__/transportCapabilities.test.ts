@@ -219,7 +219,7 @@ describe('client wiring', () => {
     )
   })
 
-  it('[docs/29 §5.6] the WSS gateway uses the same negotiation helper as the relay rules', () => {
+  it('[docs/45 §45.7] the WSS gateway uses the same negotiation helper as the relay rules', () => {
     const gateway = repoFile('server/src/realtime/gateway.ts')
     const helper = repoFile('server/src/utils/transportCapability.ts')
 

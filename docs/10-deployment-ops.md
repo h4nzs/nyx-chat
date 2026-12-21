@@ -2,11 +2,12 @@
 
 ## 10.1 Topology (prod)
 
-Production topology follows **tier 5-host** `docs/43` §43.6.4 plus the `core-b`
-HA host from `docs/44` §44.3 (B2, §10.24) — six hosts in total (`scripts/mesh/hosts.tsv`).
+Production topology is **tier 5-host** plus the `core-b`
+HA host from `docs/44` §44.3 (B2, §10.24) and the separate `auditor-java` host —
+seven hosts in total (`scripts/mesh/hosts.tsv`).
 Column `Host` use the name/address of WG mesh `10.44.0.0/24`; single host deployment
 (VPS now) remains legal, but it's the equivalent of a tier 4-host with all the
-compromises written in §43.6.3 — not "correct production topology".
+compromises listed in §10.1 — not "correct production topology".
 
 | Component | Host (tier 5) | Where | Notes |
 |---|---|---|---|
@@ -22,10 +23,19 @@ compromises written in §43.6.3 — not "correct production topology".
 | TURN (WebRTC) | `edge` `10.44.0.2` | coturn `:3478/udp+tcp`, `:5349/tls` + relay range | **primary** for credential `/api/keys/turn`; Cloudflare TURN is backup only; the process systemd = owner ops (§10.9) |
 | Key Transparency | `kt` `10.44.0.3` | `10.44.0.3:8089` (HTTP read), `:8088` (gRPC write), `:8087` (gRPC auditor) — loopback only if one host | his Go binary `nyx-kt-query-v2` + LevelDB — **the only** owner of KT logs since v1 was retired (`docs/38`); binary + systemd unit sent `deploy.yml` (config + fixed log key owner ops, §10.15) |
 | PIR A/B Sidecar | `pir-a` `10.44.0.4`, `pir-b-ops` `10.44.0.5` | `:9470` / `:9471` at their respective WG addresses | binary `server/pir-sidecar`; **not** included `deploy.yml` — owner ops installed unit `nyx-pir@.service` (§10.19); two separate hosts is a XOR-PIR privacy requirement |
+| KT Auditor (Java fork) | `auditor-java` `10.44.0.7` | `kt` WG `10.44.0.3:8089` (read/config), `:8087` (gRPC Audit/TreeSize/SetAuditorHead) | fork `server/kt-auditor-java-v2` (AGPL-3.0 fork of upstream Signal Java auditor, NOTICE §4), jar + unit `nyx-kt-auditor-java-v2.service`, state `/var/lib/nyx/kt-auditor-java-v2/state.pb`; **separate host** from log and from Go auditor (`pir-b-ops`); manual install, not shipped by `deploy.yml`; no Prometheus `/metrics` exporter yet |
 | Storage | (external) | Cloudflare R2 | Encrypted blobs + KT v2 snapshot archive (`kt-snapshots/`); credentials only in the server process |
-| Observability | `pir-b-ops` `10.44.0.5` + agent on each host | NYX `127.0.0.1:9464`, sidecar `:9465`, WSS relay `:9466`, KT v2 log `:9468`, KT v2 auditor `:9469`; Prometheus center `:9090` (remote-write receiver, loopback + WG agent permission); Alertmanager `:9093` + ntfy relay `:9095`; exporter node `:9100`, postgres `:9187`, redis `:9121`, etcd `:2379`, Patroni `:8008`, PgBouncer `:9127`; Grafana | fixed exporter loopback **per host**; agent remote-writes to `pir-b-ops` via WG (§10.1.2). Configuration committed on `ops/`; manual installation |
+| Observability | `pir-b-ops` `10.44.0.5` + agent on each host | NYX `127.0.0.1:9464`, sidecar `:9465`, WSS relay `:9466`, KT v2 log `:9468`, KT v2 Go auditor `:9469` (Java auditor has no exporter yet); Prometheus center `:9090` (remote-write receiver, loopback + WG agent permission); Alertmanager `:9093` + ntfy relay `:9095`; exporter node `:9100`, postgres `:9187`, redis `:9121`, etcd `:2379`, Patroni `:8008`, PgBouncer `:9127`; Grafana | fixed exporter loopback **per host**; agent remote-writes to `pir-b-ops` via WG (§10.1.2). Configuration committed on `ops/`; manual installation |
 
-`deploy.yml` manages **web, marketing, `nyx-api`, `nyx-relay`, `nyx-sidecar`, binary + systemd log/auditor KT v2 units, and `nyx-ohttp-relay`** units on one VPS target (the relay is restarted only when the unit is `enabled`); in tier 5-host only `core` is reached by the pipeline, while `core-b`/`edge`/`kt`/`pir-*` is installed by the operator. What **never** gets sent automatically (owner ops, manual sync): `ops/nginx/nyx.conf` (§10.9), config + KT log key (§10.15), coturn, `ops/prometheus` + `ops/grafana` (§10.12), sysctl/PostgreSQL/Redis (§10.11), WireGuard/nftables (§10.1.1; config generated `scripts/mesh/gen.sh`), and `.env` (only copied locally on VPS).
+`deploy.yml` manages **web, marketing, `nyx-api`, `nyx-relay`, `nyx-sidecar`, binary + systemd log/Go-auditor KT v2 units, and `nyx-ohttp-relay`** units on one VPS target (the relay is restarted only when the unit is `enabled`); in tier 5-host only `core` is reached by the pipeline, while `core-b`/`edge`/`kt`/`pir-*`/`auditor-java` is installed by the operator. What **never** gets sent automatically (owner ops, manual sync): `ops/nginx/nyx.conf` (§10.9), config + KT log key (§10.15), coturn, `ops/prometheus` + `ops/grafana` (§10.12), sysctl/PostgreSQL/Redis (§10.11), WireGuard/nftables (§10.1.1; config generated `scripts/mesh/gen.sh`), and `.env` (only copied locally on VPS).
+
+**Sim mirrors prod.** Every change that adds a host or changes this production
+/deployment topology (host list in `scripts/mesh/hosts.tsv`, links in
+`scripts/mesh/links.tsv`, service placement, ports, or HA roles) must update
+the local simulation in the same change: `docker-compose.yml` (including
+`nyx.host` labels), `deploy/sim/`, and `scripts/sim/smoke.sh`. The sim must run
+the complete topology with every service active so integration tests can
+exercise the whole stack. Verify with `bash scripts/sim/smoke.sh`.
 
 Current dev/staging host: Debian 13, 4 cores / 8GB RAM / 4GB swap. **Host specifications are not design limitations**: the numbers in §10.11 are the default of one combined host (tier 4), not the ceiling. The principle of `docs/26` §26.9 remains: capacity is used for privacy features, not bloat.
 
@@ -45,6 +55,7 @@ default-deny.
 | `edge` → `core` | Redis 6379, OHTTP gateway `:4000/api/ohttp/gateway`, rate-limit/presence | WG (Redis plaintext inside) | `wg0` from `10.44.0.2` only |
 | `core` → `kt` | HTTP `:8089` (read), gRPC `:8088` (write) | WG | `wg0` from `10.44.0.1` |
 | `pir-b-ops` (auditor) → `kt` | gRPC `:8087` (`SetAuditorHead`), HTTP `:8089` (`Audit`/`TreeSize`) | WG | `wg0` from `10.44.0.5` |
+| `auditor-java` (auditor) → `kt` | gRPC `:8087` (`Audit`/`TreeSize`/`SetAuditorHead`), HTTP `:8089` (`/config`) | WG | `wg0` from `10.44.0.7` |
 | `core` → `pir-a`/`pir-b` | HTTP `:9470`/`:9471` (`/query`, `/admin/rebuild`) | WG + admin token | `wg0` from `10.44.0.1` |
 | `core` ↔ `core-b` | PostgreSQL `5432` (replication), Patroni `:8008`, Redis `:6379` (bootstrap), API/relay `:4000`/`:4001`, etcd `:2379`/`:2380` | WG | `wg0` between `10.44.0.1` and `10.44.0.6` |
 | `core-b` → `kt` / `pir-a` / `pir-b-ops` | KT `:8088`/`:8089`, PIR `:9470`/`:9471`, remote-write `:9090` | WG | like `core` |
@@ -109,6 +120,7 @@ scrape the loopback host and remote-write to the central Prometheus in
 | `kt` | log KT `9468`, node `9100`, etcd `2379` | `nyx-kt-query-v2`, `node`, `etcd` |
 | `pir-a` | node `9100` | `node` |
 | `pir-b-ops` | auditor `9469`, node `9100` | `nyx-kt-auditor-v2`, `node` |
+| `auditor-java` | — (Java auditor has no exporter yet) | — |
 
 Static `file_sd` files committed in `ops/prometheus/file_sd/` cover `etcd.json`
 (`10.44.0.1:2379`, `10.44.0.6:2379`, `10.44.0.3:2379`), `patroni.json`
@@ -168,17 +180,17 @@ On PR and push to `main`:
 | `e2e-chrome` | Full Chrome via apt + Rust sidecar built & started; cert hash parsed into `VITE_TRANSPORT_CERT_HASH`; **coturn installed & started** (loopback relay, `allow-loopback-peers` only in CI) with `TURN_URLS`/`TURN_STATIC_AUTH_SECRET` in the job env; runs only the WebTransport/TURN subset (`e2e/wt-specs.json`) with gate `--core --core-specs e2e/wt-specs.json` |
 | `e2e-stack` | Full Chrome via apt + `bash scripts/sim/e2e.sh`: Docker Compose brings up nginx/Vite, API, WebTransport sidecar, OHTTP relay, two PIR sidecars, KT v2 + auditor, Postgres/Redis, coturn and the `core-b` group (Postgres standby, PgBouncer, `server-b`). **Owner of the full `chrome` suite** (34 tests) and its `--project chrome` gate since 2026-11-29 |
 
-Recovery is not just per-PR: **`drills.yml`** runs scheduled (Monday 04:00 UTC) + `workflow_dispatch` and runs three drills at once — alert promtool (`SKIP_LIVE=1`), KT v2 11-step restore, and restore client (`.nyxbak` on top of a temporary Postgres dump). This is the only automatic path for `client-restore`; procedural details in `docs/39` §39.4b/§39.5. **`nightly.yml`** (02:00 UTC) runs the 1-hour fuzz campaigns, k6 load on an ephemeral stack, Firefox/WebKit smoke, axe a11y, and the HTTP contract test; **`codeql.yml`** runs CodeQL; **`dependabot-lockfile.yml`** regenerates the lockfile for Dependabot PRs.
+Recovery is not just per-PR: **`drills.yml`** runs scheduled (Monday 04:00 UTC) + `workflow_dispatch` and runs three drills at once — alert promtool (`SKIP_LIVE=1`), KT v2 11-step restore, and restore client (`.nyxbak` on top of a temporary Postgres dump). This is the only automatic path for `client-restore`; procedural details in `docs/39` §39.4b/§39.5. **`nightly.yml`** (02:00 UTC) runs the 1-hour fuzz campaigns, k6 load on an ephemeral stack, Firefox/WebKit smoke, axe a11y, and the HTTP contract test; **`supply-chain.yml`** (Monday 05:00 UTC) runs `cargo audit -D warnings` on the six Cargo.lock files; **`codeql.yml`** runs CodeQL; **`dependabot-lockfile.yml`** regenerates the lockfile for Dependabot PRs.
 
 ## 10.3 Deploy pipeline (`deploy.yml`)
 
 `deploy.yml` is **manual** (`workflow_dispatch`) — push to `main` just runs `ci.yml`, doesn't deploy anything. When run, it runs:
 
 - **Guards (fail fast, before install):** `scripts/check-wasm-artifacts.sh` (committed WASM artifact + manifest hash match `packages/wasm-artifacts.json`) and `scripts/check-vendor.sh` (vendor-matched Signal source pin match `NOTICE`) — without these two, a clean clone cannot be rebuilt.
-1. Install (frozen lockfile) → secrets assert (`VITE_TURNSTILE_SITE_KEY` — the only one asserted today) → build shared → web → marketing → server (incl. `prisma generate`) → Rust sidecar (`cargo build --release`) → KT log service binary (`bash server/kt-query/build.sh`, from vendor; §10.15).
+1. Install (frozen lockfile) → secrets assert (`VITE_TURNSTILE_SITE_KEY`, `VITE_PIR_MANIFEST_KEYS`, `VITE_PIR_RELAYS`; the PIR secrets are parsed and checked for two different relays) → build shared → web → marketing → server (incl. `prisma generate`) → Rust sidecar (`cargo build --release`) → KT log service binary (`bash server/kt-query/build.sh`, from vendor; §10.15). The production web build bakes `VITE_OHTTP_ENABLED=1`, `VITE_OHTTP_TOKEN_MODE=on`, `VITE_PIR_ENABLED=1`, `VITE_PIR_OPRF_ENABLED=1` and the two PIR secrets (§10.19).
 2. Package to `nyx-deploy.zip`: manifest root + `packages/shared` (+ `dist`) + `web/dist` + `marketing/dist` + `server/{src,dist,package.json,tsconfig.json,prisma}` + binary sidecar + `server/kt-query/{nyx-kt-query-v2,nyx-kt-auditor-v2,nyx-kt-v2-init}` + `ops/systemd/`. **Not** included: `ops/nginx/nyx.conf`, `ops/{prometheus,grafana}`, `scripts/`, `docker-compose.yml`.
 3. SCP to VPS (`root@…`) → `pm2 stop nyx-api nyx-sidecar nyx-relay` → old KT binary saved as `nyx-kt-query-v2.prev` (fast rollback) → unzip to `/root/nyx-app` (overwrite; `server/{src,dist}`, `web/`, `marketing/` deleted first).
-4. On VPS: `pnpm install --frozen-lockfile` → **copy `/root/nyx-app/.env` → `server/.env`** (product secrets live only on the VPS) → `prisma generate` → `prisma db push` (consent env; if it fails the deploy **stops before pm2 restart**, and a schema-mismatch check runs) → deploy web/marketing to `/var/www/…` → reload nginx → verify `JWT_SECRET` (≥32 chars, not `dev-secret`; warns on empty `CSRF_SECRET`/`COOKIE_DOMAIN`) → `pm2 delete` + `NODE_ENV=production pm2 start` `nyx-api` (`-i max`, `--max-old-space-size=1024`), `nyx-relay` (fork, `--max-old-space-size=512`) and `nyx-sidecar` → `pm2 save --force` → write Prometheus `file_sd` `nyx-api.json`/`nyx-relay.json` via `scripts/metrics-targets.mjs` (when `/etc/prometheus` exists).
+4. On VPS: `pnpm install --frozen-lockfile` → **copy `/root/nyx-app/.env` → `server/.env`** (product secrets live only on the VPS) → `prisma generate` → `prisma db push` (consent env; if it fails the deploy **stops before pm2 restart**, and a schema-mismatch check runs) → deploy web/marketing to `/var/www/…` → reload nginx → verify `JWT_SECRET` (≥32 chars, not `dev-secret`; warns on empty `CSRF_SECRET`/`COOKIE_DOMAIN`) and the **production privacy profile** (`OHTTP_ENABLED=1`, `PIR_ENABLED=1`, `PIR_OPRF_ENABLED=1`, OHTTP keys, `PIR_SERVERS`/`PIR_MANIFEST_KEYS`/`PIR_SIGNING_KEYS`; missing/off stops before `pm2 delete`) → `pm2 delete` + `NODE_ENV=production pm2 start` `nyx-api` (`-i max`, `--max-old-space-size=1024`), `nyx-relay` (fork, `--max-old-space-size=512`) and `nyx-sidecar` → `pm2 save --force` → write Prometheus `file_sd` `nyx-api.json`/`nyx-relay.json` via `scripts/metrics-targets.mjs` (when `/etc/prometheus` exists).
 5. KT v2 log service (§10.15): still v1 unit `enabled` shut down + removed (retired, `docs/38`), binary on-`chmod +x`, unit `/etc/systemd/system/nyx-kt-query-v2.service` (+auditor v2) refreshed from `ops/systemd/` + `systemctl daemon-reload`. If the config doesn't exist yet, `nyx-kt-v2-init` runs bootstrap. If unit **`enabled`**: `systemctl restart nyx-kt-query-v2` → wait 2 s → `is-active` + `curl 127.0.0.1:8089/healthz`; failed ⇒ deploy stopped **red** (KT log dead = new identity key not audited). If not `enabled`: just an informative message — first installation is on `ops/systemd/README.md`.
 6. OHTTP Relay (§10.18): unit `/etc/systemd/system/nyx-ohttp-relay.service` is refreshed from `ops/systemd/`. If the unit is **`enabled`**: make sure `server/dist/ohttp/relay.js` is there, `systemctl restart nyx-ohttp-relay`, then `is-active` + `curl 127.0.0.1:4100/healthz`; failed ⇒ deploy red. If not `enabled`: informative message (the relay is still served by the API if `OHTTP_RELAY_EXTERNAL` is not set). Sidecar PIR **not** participating in deployment (no system unit/pm2 yet).
 7. Optional drift check: if `/root/nyx-selfhost` exists, `scripts/sync-selfhost.sh --check` reports drift as a warning (never fails the deploy).
@@ -230,7 +242,7 @@ ls /var/lib/nyx/kt-v2-snapshots/         # verified KT snapshot archive (§10.13
 
 ### Server (`/root/nyx-app/.env`)
 
-**Required in production.** `config.ts` warns of empty mandatory vars (`PORT`, `CORS_ORIGIN`, `JWT_SECRET`) and **refuses boot** if `JWT_SECRET` is empty / has a value of `dev-secret`; `NYX_AT_REST_PEPPER` throws an error once used with no value in production. Privacy Pass does not have an issuer key since `docs/43` §43.4.1.
+**Required in production.** `config.ts` warns of empty mandatory vars (`PORT`, `CORS_ORIGIN`, `JWT_SECRET`) and **refuses boot** if `JWT_SECRET` is empty / has a value of `dev-secret`; `NYX_AT_REST_PEPPER` throws an error once used with no value in production. Privacy Pass does not have an issuer key since `docs/45` §45.2.2.
 
 | Var | Purpose |
 |---|---|
@@ -241,7 +253,7 @@ ls /var/lib/nyx/kt-v2-snapshots/         # verified KT snapshot archive (§10.13
 | `JWT_SECRET` | Token signing (≥32 chars). Production refuses to boot if empty / value `dev-secret` |
 | `CSRF_SECRET` | CSRF state secret. Empty in production → falls to `JWT_SECRET` + boot warning (weaker isolation) |
 | `NYX_AT_REST_PEPPER` | [docs/28 Tier 0] Pepper hash identifier at-rest + key seal `p1`. **Required**: `utils/atRestSecrets.ts` throws an error in production without this; leak = reversible DB dump |
-| `NYX_AT_REST_KEYRING` / `NYX_AT_REST_KEYRING_FILE` | [docs/43 §43.3.3, docs/10 §10.17] Key ring for `ENC2:<keyId>:…` (AAD). Blank = only pepper derived `p1` keys. Fill in JSON `{active,keys}` or file path 0400. No job re-seal: do not rotate as long as there is a sealed line |
+| `NYX_AT_REST_KEYRING` / `NYX_AT_REST_KEYRING_FILE` | [docs/10 §10.17] Key ring for `ENC2:<keyId>:…` (AAD). Blank = only pepper derived `p1` keys. Fill in JSON `{active,keys}` or file path 0400. No job re-seal: do not rotate as long as there is a sealed line |
 | `NODE_ENV` | `production` — **set `deploy.yml`** (`NODE_ENV=production pm2 start …`), no longer relied on from `.env`. Defining cookie `Secure`, production CSP/HSTS, guard `JWT_SECRET`, and morgan access-log shutdown (§10.20) |
 
 **Behavior & features** (blank = dead feature / visible degradation):
@@ -257,17 +269,18 @@ ls /var/lib/nyx/kt-v2-snapshots/         # verified KT snapshot archive (§10.13
 | `BACKUP_KEY_SECRET` | HMAC lock backup object R2 (fallback `JWT_SECRET` + warning; must be **STABLE** — JWT_SECRET rotation will leave old cloud backups undiscovered, `docs/31` §31.6b) |
 | `R2_ACCOUNT_ID` / `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` / `R2_BUCKET_NAME` / `R2_PUBLIC_DOMAIN` | Cloudflare R2: encrypted blobs + KT snapshot archive |
 | `GROUP_RELEASE_JITTER_MS` | [docs/37 P8] Group message release jitter (ms, default empty = off, clip 2000). Increase ACK latency? No — ACK is sent first; only the relay is delayed. Metric `nyx_group_release_delay_ms` |
-| `OHTTP_PRIVATE_KEY` / `OHTTP_PUBLIC_KEY` | [docs/35 Phase 3] P-256 gateway key pair (key id 1); `OHTTP_NEXT_*` for rotation (key id 2). Generate: `pnpm --filter nyx-server run ohttp-key:generate`. Private key only at `/root/nyx-app/.env` (0600) |
-| `OHTTP_XWING_PRIVATE_KEY` / `OHTTP_XWING_PUBLIC_KEY` | [docs/43 §43.12.4] X-Wing hybrid slot (key id 3; public 1216 bytes). Optional and must be filled in both. New clients request via `Accept: application/ohttp-keys+xwing`; The old client remains P-256. `OHTTP_XWING_NEXT_*` for rotation (key id 4). Generate: `pnpm --filter nyx-server run ohttp-key:generate -- --suite=xwing` |
+| `OHTTP_PRIVATE_KEY` / `OHTTP_PUBLIC_KEY` | [docs/45 §45.5 Phase 3] P-256 gateway key pair (key id 1); `OHTTP_NEXT_*` for rotation (key id 2). Generate: `pnpm --filter nyx-server run ohttp-key:generate`. Private key only at `/root/nyx-app/.env` (0600) |
+| `OHTTP_XWING_PRIVATE_KEY` / `OHTTP_XWING_PUBLIC_KEY` | [docs/45 §45.2.4] X-Wing hybrid slot (key id 3; public 1216 bytes). Optional and must be filled in both. New clients request via `Accept: application/ohttp-keys+xwing`; The old client remains P-256. `OHTTP_XWING_NEXT_*` for rotation (key id 4). Generate: `pnpm --filter nyx-server run ohttp-key:generate -- --suite=xwing` |
 | `OHTTP_RELAY_EXTERNAL` | [docs/37 P7] `1` = OHTTP relay is executed by a separate process; The API does not install `/api/ohttp/relay`. Need `nyx-ohttp-relay`; client uses default same-origin `/api/ohttp/relay` (nginx → `:4100`), `VITE_OHTTP_RELAY_URL` only if the relay is on another origin (§10.18) |
 | `OHTTP_TOKEN_MODE` | `on` (default) \| `off`. `off` = relay prints own token (requires session/CSRF, loopback only) — required same `OHTTP_INTERNAL_TOKEN` or `JWT_SECRET` on all workers (§10.18) |
 | `OHTTP_INTERNAL_TOKEN` | [audit F-06/N9-01] Relay secret → gateway **and** relay client tag HMAC key (≥32 characters). When `OHTTP_TOKEN_MODE=off` is empty = HMAC(`JWT_SECRET`) deterministic (without both boot fails); in mode `on` empty = no client tag. Explicit content **also in `on` mode** if the relay is its own process/systemd, with the same values ​​in API and relay (§10.18) |
 | `OHTTP_GATEWAY_TARGET` / `OHTTP_GATEWAY_TRUSTED_HOSTS` | [docs/37 P7] Gateway destination for separate process relay (required loopback unless host is named in CSV `TRUSTED_HOSTS`) — §10.18 |
-| `PP_SYNC_REQUIRED` | [docs/43 §43.4.1] `1` = anonymous sync without proof Privacy Pass valid answer `403 PP_PROOF_REQUIRED` (fail-closed). Blank = proof is only used when the client sends it. Client generated 256-bit token; the server only stores HMAC commits (`NYX_AT_REST_PEPPER` must be stable). Turn it on after all clients use the new protocol; metrics `nyx_privacy_pass_total{route,result}` + alerts `NyxPrivacyPassDenied`. Procedure: §10.22 |
+| `PP_SYNC_REQUIRED` | [docs/45 §45.2.2] `1` = anonymous sync without proof Privacy Pass valid answer `403 PP_PROOF_REQUIRED` (fail-closed). Blank = proof is only used when the client sends it. Client generated 256-bit token; the server only stores HMAC commits (`NYX_AT_REST_PEPPER` must be stable). Turn it on after all clients use the new protocol; metrics `nyx_privacy_pass_total{route,result}` + alerts `NyxPrivacyPassDenied`. Procedure: §10.22 |
+| `PP_SEND_REQUIRED` | [docs/45 §45.2.2] `1` = token-scoped `POST /api/messages` requires a valid single-use Privacy Pass send proof (one proof per send, issued for the conversation's current epoch; replay and cross-epoch proofs rejected; fail-closed `403 PP_PROOF_REQUIRED`/`PP_PROOF_SPENT`). Blank = proof is attached when the client has one. Same token/HMAC setup as `PP_SYNC_REQUIRED`; turn on after all clients are updated. A stored idempotent retry returns the message before proof redemption. The client retries once with a fresh proof on `PP_PROOF_REQUIRED`/`PP_PROOF_REJECTED`; `PP_PROOF_SPENT` is consumed locally and not retried. Redis keys: `pp:send-issued:<64-hex tag>` / `pp:send-spent:<64-hex tag>`. Metrics `nyx_privacy_pass_total{route="send",result}`. |
 | `TURNSTILE_SECRET_KEY` | Cloudflare Turnstile verify (register/PoW) |
 | `VAPID_SUBJECT` / `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | Web Push |
-| `TURN_URLS` / `TURN_STATIC_AUTH_SECRET` / `TURN_TTL` | coturn self-host **primary** (WebRTC): time-limited HMAC credentials, username uses `identityTag` (not userId). Empty → dropped to Cloudflare. `docs/30` §30.9 |
-| `ICE_STUN_URLS` | Operator's STUN (optional, separated by commas). Blank = **none** third party STUN; TURN failure becomes visible 503/502 (`docs/29` §5.7) |
+| `TURN_URLS` / `TURN_STATIC_AUTH_SECRET` / `TURN_TTL` | coturn self-host **primary** (WebRTC): time-limited HMAC credentials, username uses `identityTag` (not userId). Empty → dropped to Cloudflare (`docs/10` §10.6) |
+| `ICE_STUN_URLS` | Operator's STUN (optional, separated by commas). Blank = **none** third party STUN; TURN failure becomes visible 503/502 (`docs/45` §45.3.1) |
 | `CF_ACCOUNT_ID` / `CF_TURN_KEY_ID` / `CF_TURN_API_TOKEN` | Cloudflare TURN (WebRTC) — **backup** as of WS-E(1) |
 | `KT_V2_SERVER_URL` / `KT_TIMEOUT_MS` | gRPC test-update log KT v2; equate to `-write-addr` `nyx-kt-query-v2` (`http://127.0.0.1:8088`). Blank = log writing disabled (`docs/32` §32.8). `KT_SERVER_URL` (v1) no longer read — only triggers boot warning |
 | `KT_QUERY_URL` / `KT_QUERY_TIMEOUT_MS` | KT v2 read service (`http://127.0.0.1:8089`). Blank = `/api/keys/kt/*` answers 503 `KT_QUERY_DISABLED` and the client falls to TOFU (metric `result="disabled"`). Designate service v1 = all verdicts `unavailable` (client receives only `abiVersion: 2`) |
@@ -278,7 +291,7 @@ ls /var/lib/nyx/kt-v2-snapshots/         # verified KT snapshot archive (§10.13
 | `WSS_GATEWAY` | `api` (default) = socket.io gateway attached to API process; `relay` = only process `nyx-relay` serves it. Change AFTER nginx passes `/socket.io` to `RELAY_PORT` — §10.10.0 |
 | `RELAY_PORT` / `RELAY_HOST` | WSS relay address (default `4001` / `127.0.0.1`). Invalid port refuses boot; empty host falls into loopback |
 | `RELAY_METRICS_PORT` | Exporter metric relay (default `9466`; `0` = off). When `WSS_GATEWAY=relay`, `nyx_wss_ingress_seconds` leave here — §10.10.0 |
-| `ABUSE_REGISTRATION_GUARD` | `on` \| `shadow` \| `off`. `on` = guard burst registration (per HMACized IP, per installation, per ASN) **hold**; `shadow` = full evaluation but did not arrest anyone (measuring NAT false-positives via `nyx_registration_guard_observed_total`); default `off` (no-op). `docs/30` §30.12 |
+| `ABUSE_REGISTRATION_GUARD` | `on` \| `shadow` \| `off`. `on` = guard burst registration (per HMACized IP, per installation, per ASN) **hold**; `shadow` = full evaluation but did not arrest anyone (measuring NAT false-positives via `nyx_registration_guard_observed_total`); default `off` (no-op). `docs/10` |
 | `ABUSE_REQUIRE_ATTESTATION` | `on` = ALL new accounts require hardware attestation. The per-ASN sybil burst heuristic still requests attestation even though this `off` |
 | `ABUSE_ATTESTATION_FORMATS` / `ABUSE_ATTESTATION_BLOCKED_AAGUIDS` / `ABUSE_ATTESTATION_ROOTS` | Attestation policy: accepted formats, blocked AAGUID, trusted root fingerprint |
 | `ABUSE_ATTESTATION_ALLOW_SELF` / `ABUSE_ATTESTATION_ALLOW_NONE` / `ABUSE_ATTESTATION_ALLOW_SYNCED` / `ABUSE_ATTESTATION_ALLOW_UNATTESTED` / `ABUSE_ATTESTATION_ALLOW_UNVERIFIED_CHAIN` / `ABUSE_ATTESTATION_ALLOW_NO_AIK_EKU` | Relaxation of verification. `ALLOW_NONE=on` + `ALLOW_SYNCED=on` + `none` in `ABUSE_ATTESTATION_FORMATS` = **passkey mode**: accepts Google/Apple synchronized passkeys (`fmt: none`, `multiDevice`) used by default on Android/iOS; gate only proves the authenticator has UV. `ALLOW_UNATTESTED=on` = devices without an authenticator at all may register without proof (only if the request comes from a global policy, not from a per-ASN burst). Both paths create a `isVerified=false` account (sandbox: upload & broad search closed) and raise a boot warning. `ALLOW_SELF`/`ALLOW_UNVERIFIED_CHAIN` remain **test only** — both allow the "hardware" tier to be faked |
@@ -288,7 +301,7 @@ ls /var/lib/nyx/kt-v2-snapshots/         # verified KT snapshot archive (§10.13
 | `WEBAUTHN_ORIGIN` / `WEBAUTHN_RP_ID` | WebAuthn origin list (https, comma-separated) and RP ID; RP ID is derived from the shared parent domain when omitted |
 | `NYX_OPRF_SEED` | Optional base64url 32-byte OPRF seed; default `HMAC(NYX_AT_REST_PEPPER, "NYX_OPRF_SEED_V1")` |
 | `NYX_TRUSTED_PROXIES` | CSV of proxy IPs/CIDRs trusted for `CF-Connecting-IP` (empty = loopback only, §10.18) |
-| `OHTTP_ENABLED` | `1` mounts `/api/ohttp` router; blank = router not mounted |
+| `OHTTP_ENABLED` | `1` mounts `/api/ohttp` router; blank = router not mounted (repo/self-host default off). The production profile requires `1` (deploy guard, §10.19) |
 | `OHTTP_TRUSTED_PROXIES` | CSV of proxy IPs/CIDRs for the OHTTP relay/gateway limiters (empty = loopback) |
 | `OHTTP_RELAY_TARGET` | API-side relay target (default `http://127.0.0.1:<PORT>/api/ohttp/gateway`); separate relay process uses `OHTTP_GATEWAY_TARGET` |
 | `OHTTP_RELAY_HOST` / `OHTTP_RELAY_PORT` / `OHTTP_RELAY_ALLOW_PUBLIC_BIND` | Separate relay bind (default `127.0.0.1:4100`); non-loopback bind refused unless `ALLOW_PUBLIC_BIND=1` |
@@ -301,7 +314,7 @@ ls /var/lib/nyx/kt-v2-snapshots/         # verified KT snapshot archive (§10.13
 | `GENERAL_RATE_LIMIT_MAX` / `PRESENCE_RATE_LIMIT_MAX` | Rate-limit ceilings (defaults `300` / `2400` per minute) |
 | `SKIP_RATE_LIMIT` | Test-only bypass for rate limits; never set in production |
 | `ABUSE_ATTESTATION_ROOTS_FILE` / `ABUSE_ATTESTATION_ROOTS_META` | PEM bundle of vendor attestation roots and its `.meta.json` (drives boot warning + `NyxAttestationRootBundleStale`, §10.16) |
-| `PIR_*` | Two-server PIR (`PIR_ENABLED`, `PIR_SERVERS`, `PIR_MANIFEST_KEYS`, `PIR_SIGNING_KEYS`, `PIR_SHARD_DIR`, `PIR_ADMIN_TOKEN`, `PIR_RECORD_BYTES`, `PIR_OPRF_ENABLED`, `PIR_DIRTY_REFRESH_CRON`) — see §10.19 |
+| `PIR_*` | Two-server PIR (`PIR_ENABLED`, `PIR_SERVERS`, `PIR_MANIFEST_KEYS`, `PIR_SIGNING_KEYS`, `PIR_SHARD_DIR`, `PIR_ADMIN_TOKEN`, `PIR_RECORD_BYTES`, `PIR_OPRF_ENABLED`, `PIR_DIRTY_REFRESH_CRON`) — see §10.19. The production profile requires `PIR_ENABLED=1` and `PIR_OPRF_ENABLED=1` |
 
 > Note: `RESEND_API_KEY` and `SUPABASE_URL/SUPABASE_SERVICE_KEY` which were previously in this table **are no longer in the code** (there is no use of `process.env.*` or `.env.example`) — do not set them again.
 
@@ -317,10 +330,18 @@ ls /var/lib/nyx/kt-v2-snapshots/         # verified KT snapshot archive (§10.13
 `NYX_KT_V2_SNAPSHOT_INTERVAL` (`24h`), `NYX_KT_V2_SNAPSHOT_KEEP` (`7`),
 `NYX_KT_V2_METRICS_ADDR` (default `127.0.0.1:9468`; mandatory loopback, `0` = off).
 Unit + example env: `ops/systemd/nyx-kt-query-v2.*`; ML-DSA auditors:
-`nyx-kt-auditor-v2.*` (`NYX_KT_V2_AUDITOR_*`, metrics `:9469`). Moment
-`/etc/nyx/kt-v2/config.yaml` doesn't exist yet, `deploy.yml` is running
-`nyx-kt-v2-init` then `enable` both units (automatic bootstrap); after
-`enabled`, every deploy restart + health-check. All addresses = loopback;
+Go `nyx-kt-auditor-v2.*` (`NYX_KT_V2_AUDITOR_*`, metrics `:9469`) on
+`pir-b-ops`, and the Java fork `nyx-kt-auditor-java-v2.*` on `auditor-java`
+(`10.44.0.7`; jar from `server/kt-auditor-java-v2/build.sh`, own `state.pb`,
+no metrics exporter yet). Moment `/etc/nyx/kt-v2/config.yaml` doesn't exist yet,
+`deploy.yml` is running `nyx-kt-v2-init` then `enable` both log/Go-auditor units
+(automatic bootstrap); after `enabled`, every deploy restart + health-check.
+`nyx-kt-v2-init` accepts `-second-auditor-name` / `-second-auditor-key` to
+register a second ML-DSA auditor (`-add-second-auditor` on an existing config
+adds the key/entry without changing the log identity; run it on a host separate
+from log and `pir-b-ops`; verifier requires fresh heads from all configured
+auditors — see `docs/34` §34.8). The Java auditor unit is installed manually on
+`auditor-java` (not shipped by `deploy.yml`). All addresses = loopback or WG;
 no KT ports should be public.
 
 ### Web (`web/.env` → build-time `VITE_*`, injected `deploy.yml` from secrets)
@@ -330,15 +351,15 @@ no KT ports should be public.
 | `VITE_API_URL` | Origin REST API |
 | `VITE_TRANSPORT_URL` | Origin WebTransport (ex. `https://rt.nyx.example:33333`); empty = derived from `VITE_API_URL` **only if absolute**. With the relative `VITE_API_URL`, WebTransport is bypassed and the client directly uses WSS (§10.20) |
 | `VITE_TRANSPORT_CERT_HASH` | Sidecar certificate pin. Used when this variable is set — dev/localhost and simulation stack production build; real production leaves it blank so uses trust CA `rt.nyx.example` |
-| `VITE_TURNSTILE_SITE_KEY` | Turnstile site — the only secret that is asserted `deploy.yml` |
+| `VITE_TURNSTILE_SITE_KEY` | Turnstile site — asserted by `deploy.yml` |
 | `VITE_VAPID_PUBLIC_KEY` | Web Push public key |
 | `VITE_APP_SECRET` | Client application secret (taken from CI secrets during build) |
 | `VITE_WSS_TRANSPORTS` | Transports socket.io for WSS fallback (e.g. `websocket` behind LB without sticky) — §10.10 |
 | `VITE_WSS_URL` | Origin relay WSS if the client does not pass nginx `/socket.io`; empty = origin API — §10.10.0 |
 | `VITE_FORCE_WSS` | `1` = skip WebTransport and use WSS directly (self-host without sidecar) |
-| `VITE_OHTTP_ENABLED` / `VITE_OHTTP_RELAY_URL` / `VITE_OHTTP_TOKEN_MODE` | OHTTP client switch, optional relay override, token mode synced with the server |
-| `VITE_PIR_ENABLED` / `VITE_PIR_OPRF_ENABLED` | Two-server PIR + OPRF search flags (§10.19) |
-| `VITE_PIR_MANIFEST_KEYS` / `VITE_PIR_RELAYS` | Pinned manifest ML-DSA keys per server and the two relay URLs |
+| `VITE_OHTTP_ENABLED` / `VITE_OHTTP_RELAY_URL` / `VITE_OHTTP_TOKEN_MODE` | OHTTP client switch, optional relay override, token mode synced with the server. The production build bakes `VITE_OHTTP_ENABLED=1` and `VITE_OHTTP_TOKEN_MODE=on` |
+| `VITE_PIR_ENABLED` / `VITE_PIR_OPRF_ENABLED` | Two-server PIR + OPRF search flags (§10.19); the production build bakes both to `1` |
+| `VITE_PIR_MANIFEST_KEYS` / `VITE_PIR_RELAYS` | Pinned manifest ML-DSA keys per server and the two relay URLs; injected from GitHub secrets by `deploy.yml` and asserted (exactly two keys, two different relays) |
 | `VITE_PQ_BENCH` | `1` exposes the PQ device benchmark page in production builds (`PqDeviceBenchPage`) |
 | `INDEXNOW_API_KEY` | Ping IndexNow after build |
 
@@ -347,7 +368,7 @@ no KT ports should be public.
 ## 10.7 Secrets policy
 
 - `.env` files are gitignored; `.env.example` (root) and `server/.env.example` are the templates — each var in §10.6 has its comment there.
-- GitHub Actions secrets: `VPS_HOST/PORT/USER/SSH_KEY`, `VITE_API_URL`, `VITE_TRANSPORT_URL`, `VITE_TURNSTILE_SITE_KEY` (assert on deploy), `VITE_APP_SECRET`, `VITE_VAPID_PUBLIC_KEY`, `INDEXNOW_API_KEY`, `CI_DATABASE_URL` (optional). **`VPS_SSH_KEY`** = intact OpenSSH private key (header/footer included) whose public key is in `/root/.ssh/authorized_keys`; `VPS_PASSWORD` has been **not** read since 2026-11-29 (docs/43 §43.15.2 #9), so install that secret before the next deploy or the scp/ssh step fails. `VITE_TRANSPORT_CERT_HASH` is **not** a secret deploy — it is parsed from the sidecar banner only on job `e2e-chrome` and for local dev.
+- GitHub Actions secrets: `VPS_HOST/PORT/USER/SSH_KEY`, `VITE_API_URL`, `VITE_TRANSPORT_URL`, `VITE_TURNSTILE_SITE_KEY` (assert on deploy), `VITE_APP_SECRET`, `VITE_VAPID_PUBLIC_KEY`, `INDEXNOW_API_KEY`, `CI_DATABASE_URL` (optional). **`VPS_SSH_KEY`** = intact OpenSSH private key (header/footer included) whose public key is in `/root/.ssh/authorized_keys`; `VPS_PASSWORD` has been **not** read since 2026-11-29 (docs/45 §45.3.2 #9), so install that secret before the next deploy or the scp/ssh step fails. `VITE_TRANSPORT_CERT_HASH` is **not** a secret deploy — it is parsed from the sidecar banner only on job `e2e-chrome` and for local dev.
 - Do not commit: DB passwords (VPS: `/root/.nyx_db_pass`), VAPID private keys, R2 secret keys, sidecar private keys (`*.der`).
 - **required** keys only in production `.env` (not in DB, not in backup): `NYX_AT_REST_PEPPER` and config YAML `nyx-kt-v2` (ML-DSA keys `signing-key`/`prefix-key`/`opening-key` log KT). Leaking pepper = at-rest identifier can be reversed; leak of KT log key = log can be written by other parties.
 
@@ -438,7 +459,7 @@ IP (`103.169.207.156`). The mitigation is to make that knowledge worthless:
    ufw default deny incoming
    ufw allow 22/tcp          # or restrict to your admin IP(s)
    ufw allow 33333/udp       # WebTransport sidecar (QUIC)
-   # If a coturn is running (primary TURN, §10.6 / docs/30 §30.9): TURN must be
+   # If a coturn is running (primary TURN, §10.6 / docs/10 §10.6): TURN must be
    # can be reached from the internet — equate the relay range with min-port/max-port
    # in turnserver.conf (CI uses 49160-49200; general installation 49152-65535).
    ufw allow 3478/udp
@@ -510,7 +531,7 @@ Node process today can become N replicas later without protocol changes.
 
 The socket.io gateway does not have to attach to the API process. `server/src/realtime/relay.ts`
 running **only** `/socket.io` on own port (`RELAY_PORT`, default `4001`, bind `127.0.0.1`), so
-that the relay host in the `docs/43` §43.6 topology does not need brings REST surfaces (upload,
+that the relay host in the `docs/10` §10.1 topology does not need brings REST surfaces (upload,
 preview, admin, KT/PIR).
 
 **Placement:** `nyx-relay` is in **`core`**, not `edge`. Relay holds
@@ -597,8 +618,8 @@ silent on hosts that do not write `nyx-relay.json`.
    layer; nothing else to change.
 4. **Memory budget**: each extra Node replica adds roughly the current RSS of
 `nyx-api`. The number of replicas follows that role's host RAM — on the host 8 GB with
-   Postgres/Redis together, ~4–6 replicas load; in production topology (`docs/43`
-   §43.6) Postgres and relay are on the host itself, so the limit is not a limit
+   Postgres/Redis together, ~4–6 replicas load; in production topology (`docs/45`
+   `docs/10` §10.1) Postgres and relay are on the host itself, so the limit is not a limit
    system.
 5. The Rust WebTransport sidecar keeps its own session map per replica — if you ever
    run multiple sidecars, device targeting already tolerates unknown device IDs
@@ -608,7 +629,7 @@ silent on hosts that do not write `nyx-relay.json`.
 ## 10.11 Default tuning one host (not a limitation)
 
 The values below are default for **one combined host** (dev/staging, equivalent
-tier 4-host). In tier 5-host (`docs/43` §43.6.4) each role has its own host,
+tier 4-host). In tier 5-host (`docs/10` §10.1.1) each role has its own host,
 so the RAM percentage here is recalculated per host — not an inherited number
 entire system. Owner ops on VPS; `deploy.yml` does not manage
 sysctl/Postgres/Redis.
@@ -635,19 +656,19 @@ Restart Postgres after the change and confirm with `SHOW shared_buffers;`.
 
 **Redis**
 
-- `maxmemory 768mb` + `maxmemory-policy allkeys-lru` for the cache keyspace; rate-limit keys rely on `noeviction` semantics — keep them in a separate logical DB or ensure the LRU pool never contains them (docs/27 §27.1).
+- `maxmemory 768mb` + `maxmemory-policy allkeys-lru` for the cache keyspace; rate-limit keys rely on `noeviction` semantics — keep them in a separate logical DB or ensure the LRU pool never contains them (docs/45 §45.7).
 - Enable AOF persistence (`appendonly yes`, `appendfsync everysec`) — the bridge state is rebuildable but restarts are faster and pub/sub counter state survives.
 
 **PM2 / Node**
 
-- `deploy.yml` starts `nyx-api` with `-i max` (cluster = 1 worker per core) and `--max-old-space-size=1024`. Worst case ≈ cores × 1 GB; compare with host RAM that role — in production topologies (`docs/43` §43.6) Postgres and Redis do not share a host with the API. Raise to `1536` only if RSS is really up; don't be preemptive.
+- `deploy.yml` starts `nyx-api` with `-i max` (cluster = 1 worker per core) and `--max-old-space-size=1024`. Worst case ≈ cores × 1 GB; compare with host RAM that role — in production topologies (`docs/10` §10.1) Postgres and Redis do not share a host with the API. Raise to `1536` only if RSS is really up; don't be preemptive.
 - The Rust sidecar's tokio runtime now gets real parallelism — leave `nyx-sidecar` as a single fork instance; it no longer competes with the API cluster for the one core.
 
 
 
-## 10.12 Observability without telemetry (added 2026-10-11, docs/30 WS-G)
+## 10.12 Observability without telemetry (added 2026-10-11, docs/45 §45.7 WS-G)
 
-The principle from `docs/27` §27.7 and `docs/30` §30.1: **count events, do not
+The principle from `docs/10 §10.12 and `NOTICE: **count events, do not
 ever identity.** What enforces it is not the code writer's discipline, but rather
 `server/src/utils/metrics.ts`:
 
@@ -687,7 +708,7 @@ will be rejected metric contract layer in `scripts/drill-alerts.sh`):
 | `nyx_group_sync_total{result}` | Anonymous group sync results |
 | `nyx_ohttp_ops_total{route,result}` | OHTTP operations (config/relay/gateway/token), per route and result |
 | `nyx_ohttp_client_tag_total{status}` | OHTTP gateway requests by relay client tag (`tagged`/`untagged`/`untrusted`/`no-token`) |
-| `nyx_privacy_pass_total{route,result}` | Privacy Pass issue/sync outcomes (§10.22) |
+| `nyx_privacy_pass_total{route,result}` | Privacy Pass issue/sync/send outcomes (§10.22) |
 | `nyx_security_blocks_total{op,reason}` | Block session/device security (`device_inactive`, `session_revoked`, `identity_missing`, `hardware_mismatch`) |
 | `nyx_sweeper_duration_seconds{result}` | Durasi putaran sweeper |
 | `nyx_sweeper_last_run_timestamp_seconds{result}` | When was the last sweeper completed (including failed ones) |
@@ -707,7 +728,7 @@ will be rejected metric contract layer in `scripts/drill-alerts.sh`):
 | `nyx_abuse_guard_enabled{guard}` | 1 = guard on at boot, 0 = off (alert `NyxAbuseGuardDisabled`) |
 | `nyx_client_version_rejected_total{result}` | Request rejected version gate (§10.14): `too-old` = readable version but < minimum; `strict-no-header` = mutation without current header `CLIENT_VERSION_REQUIRE_MUTATIONS=1` |
 | `nyx_metrics_rejected_total{reason}` | Must **always be 0** in production; >0 = there is code trying to send identity to metric |
-| `nyx_wss_capability_total{capability}` | WSS path negotiated capabilities (socket.io), per capability — `none` = client advertises something unknown to gateway (`docs/29` §5.6). Flat series = no clients advertise anything, not "everything is v2" |
+| `nyx_wss_capability_total{capability}` | WSS path negotiated capabilities (socket.io), per capability — `none` = client advertises something unknown to gateway (`docs/45` §45.7). Flat series = no clients advertise anything, not "everything is v2" |
 | `nyx_wss_ingress_seconds` (histogram) | **WSS** path ingress latency: from socket.io event received until handler completes (validation + rate limit + device + publish). Comparator `nyx_transport_ingress_seconds` — see "Path latency" below. Low no label → remains rendered (value 0) since boot, so `rate(..._count[15m])` = **0**, not "No data" |
 
 **KT log auditor metrics** (`server/kt-query/cmd/nyx-kt-auditor-v2/metrics.go`, separate loopback exporter in
@@ -883,7 +904,7 @@ now titled **"… from the API side (nyx-api)"** — those metrics belong to the
 the PROCESS write log is on its new line. Two different things: one measures what is
 sent by the server, one measures what the logs actually receive.
 
-**Fuzz parser (gate §30.11 item 4) — not deploy section, run nightly:**
+**Fuzz parser (gate `docs/11` item 4) — not deploy section, run nightly:**
 `pnpm --filter nyx-web run fuzz:parsers:hour` and
 `cd server/transport-sidecar && NYX_FUZZ_SECONDS=3600 cargo run --release --bin fuzz-framing`
 (see docs/11 §11.1c). Per-PR simply `cargo test` + vitest short campaign.
@@ -898,7 +919,9 @@ rejected without touching the DB), then the full load. Since docs/44 H the
 harness authenticates only with tokens + HMAC proof: no login, cookie or CSRF. This script **writes** messages — run only to the test server,
 not production. Measured 2026-10-14 (500 VU): send p95 74.4 ms, fetch p95 68.8 ms,
 `http_req_failed` 0%. WebTransport/WSS binary paths are measured separately via the harness
-browser (`docs/11`), because k6 doesn't have WebTransport.
+browser (`docs/11`), because k6 doesn't have WebTransport. Fresh 2026-12-20 local PIR and
+OHTTP added-latency numbers, plus the missing separate load-generator blocker for the
+1×/5× rerun, are in `docs/41` §41.9.
 
 **Drill alert (gate M1) — run before trusting any rules:**
 
@@ -1379,6 +1402,29 @@ guard/attestation. Guard decision history:
 `nyx_registration_guard_observed_total`; block: `nyx_security_blocks_total`
 + `nyx_relay_errors_total{result}`.
 
+**ASN/NAT false-positive field data (pre-launch blocked).** No public traffic
+exists yet, so there is no field baseline. Before setting
+`ABUSE_REGISTRATION_GUARD=on`, run `shadow` on the production host with
+`ASN_DB_FILE` loaded for at least 14 days and record, from the scraper/central
+Prometheus:
+
+```promql
+# Hypothetical decisions per 24h, by action and reason.
+sum by (action, reason) (increase(nyx_registration_guard_observed_total[24h]))
+
+# Daily false-positive proxy: would_block / allowed (ignore days with no traffic).
+sum(increase(nyx_registration_guard_observed_total{action="would_block"}[24h]))
+/
+clamp_min(sum(increase(nyx_registration_guard_observed_total{action="allowed"}[24h])), 1)
+```
+
+Interpretation: `reason="ASN"` (`would_block`) and `reason="BURST"` (`would_attest`) with
+a high `would_block`/`allowed` ratio means the ASN threshold or NATed-network
+carve-out needs adjustment before enforcement; compare against
+`action="would_attest"` for the burst-attestation path. Keep HMACized-IP counts
+aggregate only (no raw IP). Record the baseline and any threshold change in
+`docs/45` Phase 7 before turning the guard on.
+
 **The attestation gate itself** has four alerts, for failure there are none
 never seen as a server error — just `403 ATTESTATION_REJECTED: <KODE>`
 per try, or a secretly stale root bundle:
@@ -1417,7 +1463,7 @@ still peppered: `regburst:src|inst|asn|asnfast`, `pow:user|inst|fp|ip`
 (`powRateKey`), and key limiter `express-rate-limit` (`clientIpTag`). Snapshots
 Redis therefore cannot be used to enumerate user addresses —
 changing one of them back to raw IP = invalidates WS-H audit criteria
-(`docs/30` §30.12).
+(`docs/10`).
 
 **Remaining aware:** field false-positive measurements (step 1) need
 real production traffic. Browser attestation has been tested E2E (2026-10-17) with
@@ -1434,7 +1480,7 @@ Sealed columns (`UserHiddenConversation.userId`, `Story.authorTag`,
 `PushSubscription.endpointSealed`, device id in `content` SYSTEM) is sealed with
 `ENC2:<keyId>:<base64url(nonce‖ct)>` and AAD `NYX_AT_REST_ENV_V2:<keyId>`.
 There is only one format: the bare base64url line (id key `0`) is NOT read anymore
-(docs/43 §43.3.3).
+(`docs/10` §10.17).
 
 **Format.** AAD binds the ciphertext to the key id, so moves the id on
 envelope makes decryption fail. Key id that is not in the ring → `openAtRest`
@@ -1514,7 +1560,7 @@ curl -fsS http://127.0.0.1:4100/healthz
 #    is on another origin/host.
 ```
 
-**Dual-suite X-Wing (`docs/43` §43.12.4).** Collection P-256 remains in
+**Dual-suite X-Wing (`docs/45` §45.2.4).** Collection P-256 remains in
 `GET /api/ohttp/config` for old clients. New client sends
 `Accept: application/ohttp-keys+xwing` and accepts hybrid collection (key id
 3/4) on the same URL; response using `Vary: Accept` and `Cache-Control: no-store`. Fill the slots with:
@@ -1704,6 +1750,54 @@ when on — less than 2 = boot failure), `PIR_MANIFEST_KEYS`
   `VITE_OHTTP_ENABLED=1`, `VITE_PIR_MANIFEST_KEYS`, `VITE_PIR_RELAYS`
 (two relays; one relay is rejected during strict build-mode).
 
+**Production profile (Phase 6 / G7, 2026-12-20).** The production profile
+turns the privacy defaults on; the repo/self-host defaults stay off for hosts
+without the sidecars.
+
+- Server `/root/nyx-app/.env` (copied to `server/.env` by deploy): keep
+  `OHTTP_ENABLED=1`, `OHTTP_TOKEN_MODE=on`, `OHTTP_PRIVATE_KEY`/`OHTTP_PUBLIC_KEY`
+  (plus X-Wing if used), `PIR_ENABLED=1`, `PIR_OPRF_ENABLED=1`, `PIR_SERVERS`
+  (≥2), `PIR_MANIFEST_KEYS`, `PIR_SIGNING_KEYS`, `PIR_SHARD_DIR`,
+  `PIR_ADMIN_TOKEN`; set `OHTTP_RELAY_EXTERNAL=1` when the relay is the separate
+  `nyx-ohttp-relay` unit. `deploy.yml` calls `validateProductionPrivacyProfile()`
+  (the same `loadOhttpConfig()`/`loadPirConfig()` loaders used at API boot) **before**
+  `pm2 delete`. It rejects flags off, malformed JSON, bad OHTTP keys, fewer than
+  two PIR servers, and invalid PIR manifest/signing keys; the deploy stops and
+  the old process keeps running.
+- Web build: `deploy.yml` injects `VITE_OHTTP_ENABLED=1`,
+  `VITE_OHTTP_TOKEN_MODE=on`, `VITE_PIR_ENABLED=1`, `VITE_PIR_OPRF_ENABLED=1`
+  and injects `VITE_PIR_MANIFEST_KEYS` / `VITE_PIR_RELAYS` from GitHub secrets.
+  The secrets step rejects missing/empty values, a key object that does not have
+  exactly two servers with distinct 1952-byte ML-DSA-65 base64url keys, or relays
+  that are not two different URLs.
+- Gate before flipping (operator, against production):
+  1. `pnpm --filter nyx-server run oprf:readiness -- --require-ready` must exit 0
+     with `missing=0` (every account has a usable `oprfIndex`; a missing account
+     can only be filled by logging in again). On the local sim DB on 2026-12-20
+     the same command exits 1 with `total=2 usable=1 missing=1`, so the gate does
+     reject an unready database.
+  2. `pnpm --filter nyx-web run test:e2e:pir` and
+     `pnpm --filter nyx-web run test:e2e:ohttp` must pass. Local round-trip
+     evidence from 2026-11-29 is recorded below (PIR `1 passed (2.2m)`, OHTTP
+     `1 passed (1.8m)`); these E2E suites reset their test database, so they were
+     not re-run against the live sim stack in this change.
+  3. Round-trip evidence per flag: after a real login and search, open
+     **Settings → Privacy self-check** (`/settings/privacy`). `ohttp` and
+     `search` (PIR + OPRF) must show `active` with a fresh round-trip age
+     (< 7 days), not only `configured`; `e2ee` and `ratchet` show `active`, and
+     `kt` shows `active` once monitored keys exist. Verify metrics:
+     `nyx_ohttp_client_tag_total{status="tagged"}` and
+     `nyx_pir_query_total{result="ok"}` increase while no direct
+     `/api/users/search` request appears in the network log.
+  4. Fresh scale measurement on the mesh (PIR shard size, query latency, OHTTP
+     added latency) before enabling on production traffic.
+- What is checked in this repo: the production profile flags in `deploy.yml`,
+  the web build injection and secret guard, the VPS env guard, and the local
+  sim stack configuration (server + web containers report the profile flags on).
+  Production VPS readiness, production E2E, production round-trip evidence and
+  the fresh mesh scale measurement remain operator pre-deploy steps; they are
+  not run by tests and must be recorded after the production deploy.
+
 **Shard freshness.** Shards are build artifacts, not DB views: user ones
 registering after the last build is not visible until the next rebuild — and
 The client has no fallback on miss (`[]`). Every form of writing
@@ -1790,9 +1884,12 @@ each manifest with a key pinned per server and does not compare
 create different A/B epochs momentarily — run `pir:snapshot` before testing, or
 repeat search (client fail-closed, not false results).
 
-**Rollback.** Delete `PIR_ENABLED` (router lost, 404) and `PIR_OPRF_ENABLED`
-(search back to `usernameHash` legacy), then restart the API. Sidecar is allowed
-left to die.
+**Rollback.** For an incident, delete `PIR_ENABLED` (router lost, 404) and
+`PIR_OPRF_ENABLED` (search back to `usernameHash` legacy) in `server/.env` and
+restart the API. Sidecar is allowed left to die. The normal `deploy.yml` guard
+intentionally rejects a deploy with the production profile off; a permanent
+rollback must also update the profile in `docs/45`/`deploy.yml`, not just the
+VPS env.
 
 ## 10.20 Cross-subdomain session cookies — realtime incident 10-2026-25
 
@@ -1940,7 +2037,7 @@ is off while the API appears healthy. Therefore the order in which they are turn
    token commitment; replacing pepper makes all old issued tokens invalid
    (and, as before, makes legacy sealed columns unreadable — see
    §10.17). There is no issuer key that needs to be generated.
-2. Outstanding clients already use random token protocol (`docs/43` §43.4.1)
+2. Outstanding clients already use random token protocol (`docs/45` §45.2.2)
    and retry path `PP_PROOF_REQUIRED` (`ensurePrivacyPassProof`). Old client
    those still sending Blind RSA will be rejected; do not turn on the gate before
    Client rollout is complete.

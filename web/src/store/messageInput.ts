@@ -16,6 +16,7 @@ import { useMessageStore } from './message'
 import { useConversationStore } from './conversation'
 import type { Message } from './conversation'
 import { prepareMediaForUpload } from '@lib/mediaUpload'
+import { sanitizeDisplayFilename } from '@lib/fileUtils'
 import useDynamicIslandStore, { UploadActivity } from './dynamicIsland'
 
 export type StagedFile = {
@@ -184,10 +185,11 @@ export const useMessageInputStore = createWithEqualityFn<State>((set, get) => ({
   },
 
   uploadFile: async (conversationId, file) => {
+    const displayName = sanitizeDisplayFilename(file.name)
     const { addActivity, updateActivity, removeActivity } = useDynamicIslandStore.getState()
     const activity: Omit<UploadActivity, 'id'> = {
       type: 'upload',
-      fileName: `Processing ${file.name}...`,
+      fileName: `Processing ${displayName}...`,
       progress: 0
     }
     const activityId = addActivity(activity)
@@ -226,7 +228,7 @@ export const useMessageInputStore = createWithEqualityFn<State>((set, get) => ({
         sentAt: Date.now(),
         optimistic: true,
         fileUrl: URL.createObjectURL(file),
-        fileName: file.name,
+        fileName: displayName,
         fileType: file.type,
         fileSize: file.size,
         sessionId: conversationId.startsWith('group_') ? null : conversationId,
@@ -240,7 +242,7 @@ export const useMessageInputStore = createWithEqualityFn<State>((set, get) => ({
     set({ replyingTo: null, isViewOnce: false, isHD: false })
 
     try {
-      updateActivity(activityId, { progress: 10, fileName: `Preparing ${file.name}...` })
+      updateActivity(activityId, { progress: 10, fileName: `Preparing ${displayName}...` })
       const prepared = await prepareMediaForUpload(file, { isHD })
       const fileToProcess = prepared.file
       if (prepared.warning) {
@@ -254,7 +256,7 @@ export const useMessageInputStore = createWithEqualityFn<State>((set, get) => ({
         )
       }
 
-      updateActivity(activityId, { progress: 25, fileName: `Encrypting ${file.name}...` })
+      updateActivity(activityId, { progress: 25, fileName: `Encrypting ${fileToProcess.name}...` })
 
       const { encryptFileViaWorker } = await import('@utils/crypto')
       const encryptRes = await encryptFileViaWorker(fileToProcess)
@@ -265,7 +267,7 @@ export const useMessageInputStore = createWithEqualityFn<State>((set, get) => ({
         updateMessage(conversationId, `temp_${tempId}`, { fileKey: rawFileKey })
       }
 
-      updateActivity(activityId, { progress: 30, fileName: `Uploading ${file.name}...` })
+      updateActivity(activityId, { progress: 30, fileName: `Uploading ${fileToProcess.name}...` })
 
       import('@lib/opfsStorage').then((m) => m.saveEncryptedToOPFS(rawFileKey, encryptedBlob))
 
@@ -314,9 +316,9 @@ export const useMessageInputStore = createWithEqualityFn<State>((set, get) => ({
         url: presignedRes.publicUrl,
         key: rawFileKey,
         keyToken: presignedRes.keyToken,
-        name: file.name,
-        size: file.size,
-        mimeType: file.type
+        name: fileToProcess.name,
+        size: fileToProcess.size,
+        mimeType: fileToProcess.type || file.type
       }
 
       if (isGuestBurner) {

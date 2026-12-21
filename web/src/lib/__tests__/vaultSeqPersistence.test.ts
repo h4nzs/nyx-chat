@@ -132,7 +132,7 @@ describe('ShadowVault — seq persistence (B1)', () => {
     expect(byId.get('pending')?.seq).toBeUndefined()
   })
 
-  it('seq > 0 is recovered from the raw record — new envelope AND old plaintext rows', async () => {
+  it('seq > 0 is recovered from the sealed envelope and plaintext legacy values are rejected', async () => {
     fakeMessages._rows.set('m9', {
       id: 'm9',
       conversationId: 'c1',
@@ -155,7 +155,7 @@ describe('ShadowVault — seq persistence (B1)', () => {
     await expect(shadowVault.normalizeOrderIndex()).resolves.toBe(2)
 
     const restored = await shadowVault.getMessagesByConversation('c1', 50)
-    expect(restored.find((m) => m.id === 'm9')?.seq).toBe(42)
+    expect(restored.find((m) => m.id === 'm9')?.seq).toBeUndefined()
     expect(restored.find((m) => m.id === 'm10')?.seq).toBe(43)
   })
 })

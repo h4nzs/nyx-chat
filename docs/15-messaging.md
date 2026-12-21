@@ -139,7 +139,7 @@ rules:
 ## 15.8 Ghost sync & link preview
 
 - **Ghost sync** (`fireGhostSync` in `lib/transportClient.ts`): after a group metadata reconcile (`loadConversations`), sends a silent `{ type:'GHOST_SYNC', ts }` message through the normal send path after a random delay (base 1–2 s + up to 2.5 s jitter) to reconcile membership/key state.
-- **Link preview:** no fetch while typing (docs/43 §43.16.2 T1); `POST /api/previews` (SSRF-safe `utils/secureLinkPreview.ts`, auth required) is opt-in, and the image proxy `POST /api/previews/image` takes the URL in a POST body and answers `Cache-Control: private, no-store`. Rendered by `LinkPreviewCard` from `message.linkPreview`.
+- **Link preview:** no fetch while typing (`docs/28` T1); `POST /api/previews` (SSRF-safe `utils/secureLinkPreview.ts`, auth required) is opt-in, and the image proxy `POST /api/previews/image` takes the URL in a POST body and answers `Cache-Control: private, no-store`. Rendered by `LinkPreviewCard` from `message.linkPreview`.
 - **Cover traffic** (`sendCoverTraffic`): `{ type:'COVER', ts }` silent messages, rate/size gated by `coverTargetAllowed` (T4).
 
 ## 15.9 Files to know

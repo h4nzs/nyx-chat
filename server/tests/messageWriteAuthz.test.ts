@@ -52,6 +52,22 @@ test('REST POST /messages: token + recipient filter + per-token bucket', () => {
   )
 })
 
+test('REST POST /messages: idempotent lookup precedes Privacy Pass redemption', () => {
+  const src = read('../src/routes/messages.ts')
+  const sendStart = findRoute(src, /router\.post\(\s*'\/',/)
+  const sendEnd = findRoute(src, /router\.delete\(\s*'\/:id'/, sendStart)
+  const send = src.slice(sendStart, sendEnd)
+
+  const lookup = send.indexOf('redisClient.get(dedupeKey)')
+  const stored = send.indexOf('respondWithStoredSend(storedId)')
+  const redeem = send.indexOf('ppRedeemSendToken(')
+  const claim = send.indexOf('claimRestSendSlot(dedupeKey)')
+  assert.ok(lookup > 0 && stored > 0, 'the route looks up a stored idempotent send')
+  assert.ok(lookup < redeem, 'the idempotency lookup must run before Privacy Pass redemption')
+  assert.ok(stored < redeem, 'a stored retry returns before the proof is checked')
+  assert.ok(redeem > claim, 'the send slot is reserved before proof redemption')
+})
+
 test('[Fix B] block, first-contact push and the fail-closed limiter cover every send path', () => {
   const src = read('../src/routes/messages.ts')
   const sendStart = findRoute(src, /router\.post\(\s*'\/',/)

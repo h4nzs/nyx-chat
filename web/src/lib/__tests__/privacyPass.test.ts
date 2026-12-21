@@ -47,16 +47,24 @@ vi.mock('@lib/keychainDb', () => ({
 const {
   PP_SUITE,
   consumePrivacyPassProof,
+  consumePrivacyPassSendProof,
   dropPrivacyPassTokens,
   ensurePrivacyPassProof,
+  ensurePrivacyPassSendProof,
   issuePrivacyPassTokens,
+  issuePrivacyPassSendTokens,
+  prefetchPrivacyPassSendProof,
   resetPrivacyPassForTests,
-  takePrivacyPassProof
+  takePrivacyPassProof,
+  takePrivacyPassSendProof
 } = await import('@lib/privacyPass')
 
 interface IssueBody {
   commitments?: string[]
   tokens?: string[]
+  scope?: string
+  groupToken?: string
+  memberToken?: string
 }
 
 function installIssue(
@@ -75,8 +83,8 @@ function lastIssueBody(): IssueBody {
   return JSON.parse(call?.[1]?.body ?? '{}') as IssueBody
 }
 
-function storedTokens(conversationId = 'conv-1'): string[] {
-  const stored = kv.get('nyx_pp_tokens') as Record<string, string> | undefined
+function storedTokens(conversationId = 'conv-1', key = 'nyx_pp_tokens'): string[] {
+  const stored = kv.get(key) as Record<string, string> | undefined
   const value = stored?.[conversationId]
   if (!value) return []
   return (JSON.parse(String(value).slice(5)) as { tokens: string[] }).tokens
@@ -175,5 +183,61 @@ describe('redemption', () => {
     const again = await ensurePrivacyPassProof('conv-1')
     expect(again).toBe(proof)
     expect(apiMock.mock.calls.length).toBe(callsAfterIssue)
+  })
+})
+
+describe('send quota scope', () => {
+  it('issues a send-scope proof without a group token (1:1 conversation)', async () => {
+    groupTokens.group = undefined
+    expect(await issuePrivacyPassSendTokens('conv-1', 2)).toBe(2)
+    const body = lastIssueBody()
+    expect(body.scope).toBe('send')
+    expect(body.groupToken).toBeUndefined()
+    expect(body.memberToken).toBe('MEMBER_TOKEN')
+    expect(storedTokens('conv-1', 'nyx_pp_send_tokens')).toHaveLength(2)
+    expect(storedTokens('conv-1')).toEqual([])
+  })
+
+  it('coalesces background send issuance across repeated sends', async () => {
+    let release: ((value: unknown) => void) | undefined
+    apiMock.mockImplementationOnce(
+      (_path: string, options?: { body?: string }) =>
+        new Promise((resolve) => {
+          const body = JSON.parse(options?.body ?? '{}') as IssueBody
+          release = () => resolve({ suite: PP_SUITE, accepted: body.commitments?.length ?? 0 })
+        })
+    )
+
+    prefetchPrivacyPassSendProof('conv-1')
+    prefetchPrivacyPassSendProof('conv-1')
+    prefetchPrivacyPassSendProof('conv-1')
+    await vi.waitFor(() => expect(apiMock).toHaveBeenCalledTimes(1))
+    release?.(undefined)
+    await vi.waitFor(() => expect(storedTokens('conv-1', 'nyx_pp_send_tokens')).toHaveLength(5))
+    expect(apiMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps send proofs separate from sync proofs and consumes one after send', async () => {
+    await issuePrivacyPassTokens('conv-1', 1)
+    await issuePrivacyPassSendTokens('conv-1', 1)
+    const sync = await takePrivacyPassProof('conv-1')
+    const send = await ensurePrivacyPassSendProof('conv-1')
+    expect(send).toBeTypeOf('string')
+    expect(send).not.toBe(sync)
+    await consumePrivacyPassSendProof('conv-1', send)
+    expect(storedTokens('conv-1', 'nyx_pp_send_tokens')).toEqual([])
+    expect(storedTokens('conv-1')).toHaveLength(1)
+  })
+
+  it('takes send proofs atomically for concurrent sends', async () => {
+    await issuePrivacyPassSendTokens('conv-1', 2)
+    const [first, second] = await Promise.all([
+      takePrivacyPassSendProof('conv-1'),
+      takePrivacyPassSendProof('conv-1')
+    ])
+    expect(first).toBeTypeOf('string')
+    expect(second).toBeTypeOf('string')
+    expect(first).not.toBe(second)
+    expect(storedTokens('conv-1', 'nyx_pp_send_tokens')).toEqual([])
   })
 })

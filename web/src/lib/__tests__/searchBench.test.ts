@@ -31,7 +31,7 @@ describe('searchBench: fixture', () => {
 })
 
 describe(`searchBench: ${MESSAGE_COUNT}-message index`, () => {
-  it('builds the index & searches within the docs/30 §30.10 gate budget', () => {
+  it('builds the index & searches within the docs/05 gate budget', () => {
     const result = runSearchBenchmark({ messageCount: MESSAGE_COUNT })
     console.log(formatSearchBenchmark(result))
 

@@ -4,14 +4,15 @@
 // Anti-drift gate for STATUS.md.
 //
 // STATUS.md may only contain facts that can be proven from the code. This script
-// checks five things and fails (exit 1) when any of them does not match:
+// checks six things and fails (exit 1) when any of them does not match:
 //
 //   1. app version = `package.json`;
 //   2. relay capability list = `SERVER_CAPABILITIES` in `packages/shared`;
 //   3. every privacy route is really mounted in `server/src/app.ts`;
 //   4. every privacy switch really exists in the code, and every known switch is
 //      documented, so a new one cannot slip by;
-//   5. the PIR suite and routes match `@nyx/shared` and the PIR router.
+//   5. the PIR suite and routes match `@nyx/shared` and the PIR router;
+//   6. the production profile claims in STATUS.md match `.github/workflows/deploy.yml`.
 
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import path from 'node:path'
@@ -172,6 +173,40 @@ for (const route of pirBullets
   }
 }
 
+// 6. Production profile. The section may only claim flags the deploy workflow
+// really sets and a VPS guard it really runs.
+const deploySource = read('.github/workflows/deploy.yml')
+const productionProfile = section('Production profile').join('\n')
+const productionClaims = [
+  ['VITE_OHTTP_ENABLED=1', 'VITE_OHTTP_ENABLED: "1"'],
+  ['VITE_OHTTP_TOKEN_MODE=on', 'VITE_OHTTP_TOKEN_MODE: "on"'],
+  ['VITE_PIR_ENABLED=1', 'VITE_PIR_ENABLED: "1"'],
+  ['VITE_PIR_OPRF_ENABLED=1', 'VITE_PIR_OPRF_ENABLED: "1"'],
+  ['VITE_PIR_MANIFEST_KEYS', 'VITE_PIR_MANIFEST_KEYS: ${{ secrets.VITE_PIR_MANIFEST_KEYS }}'],
+  ['VITE_PIR_RELAYS', 'VITE_PIR_RELAYS: ${{ secrets.VITE_PIR_RELAYS }}']
+]
+for (const [claim, evidence] of productionClaims) {
+  if (productionProfile.includes(claim) && !deploySource.includes(evidence)) {
+    problems.push(`STATUS.md: production profile claims "${claim}" but deploy.yml does not set it`)
+  }
+}
+if (
+  productionProfile.includes('OHTTP_ENABLED=1') &&
+  !deploySource.includes('validateProductionPrivacyProfile(process.env)')
+) {
+  problems.push(
+    'STATUS.md: production profile claims the VPS privacy config guard but deploy.yml does not call it'
+  )
+}
+if (
+  productionProfile.includes('OHTTP_ENABLED=1') &&
+  !deploySource.includes("from './dist/utils/productionProfileGuard.js'")
+) {
+  problems.push(
+    'STATUS.md: production profile claims the VPS config guard but deploy.yml does not import the validator'
+  )
+}
+
 // Result
 if (problems.length > 0) {
   console.error('❌ STATUS.md does not match the code:')
@@ -179,6 +214,7 @@ if (problems.length > 0) {
   console.error('\nFix STATUS.md (or the code) in the same commit.')
   process.exit(1)
 }
+
 console.log(
   `✅ STATUS.md matches: version ${packageVersion}, ${serverCapabilities.length} capabilities, ` +
     `${bullets('Privacy routes (installed in server/src/app.ts)').length} routes, ${documentedFlags.length} privacy switches.`

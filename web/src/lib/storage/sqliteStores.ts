@@ -5,6 +5,8 @@ import {
   normalizeMessageRow,
   type KvStore,
   type MessageRow,
+  type MessageSearchEntry,
+  type MessageSearchStore,
   type MessageStore,
   type SqlDriver,
   type SqlStatement
@@ -68,6 +70,60 @@ export function createSqliteKvStore(driver: SqlDriver): KvStore {
     async keys(): Promise<string[]> {
       const rows = await driver.all<{ key: string }>('SELECT key FROM kvStore ORDER BY key ASC')
       return rows.map((row) => row.key)
+    }
+  }
+}
+
+function ftsQuery(query: string): string {
+  return `"${query.replace(/"/g, '""')}"`
+}
+
+export function createSqliteSearchStore(driver: SqlDriver): MessageSearchStore {
+  return {
+    async listFingerprints(conversationId: string) {
+      return driver.all<{ messageId: string; fingerprint: string }>(
+        `SELECT messageId, fingerprint FROM messages_fts
+         WHERE conversationId = ? ORDER BY rowid ASC`,
+        [conversationId]
+      )
+    },
+
+    async put(entry: MessageSearchEntry): Promise<void> {
+      await driver.run('DELETE FROM messages_fts WHERE messageId = ?', [entry.messageId])
+      await driver.run(
+        `INSERT INTO messages_fts (messageId, conversationId, fingerprint, content)
+         VALUES (?, ?, ?, ?)`,
+        [entry.messageId, entry.conversationId, entry.fingerprint, entry.content]
+      )
+    },
+
+    async delete(messageId: string): Promise<void> {
+      await driver.run('DELETE FROM messages_fts WHERE messageId = ?', [messageId])
+    },
+
+    async query(conversationId: string, query: string, limit: number): Promise<string[]> {
+      const normalized = query.toLowerCase()
+      if (normalized.length === 0 || limit <= 0) return []
+      if (normalized.length >= 3) {
+        try {
+          const rows = await driver.all<{ messageId: string }>(
+            `SELECT messageId FROM messages_fts
+             WHERE messages_fts MATCH ? AND conversationId = ?
+             ORDER BY rowid ASC LIMIT ?`,
+            [ftsQuery(normalized), conversationId, limit]
+          )
+          return rows.map((row) => row.messageId)
+        } catch {
+          // Fall through to the substring scan for queries trigram cannot parse.
+        }
+      }
+      const rows = await driver.all<{ messageId: string }>(
+        `SELECT messageId FROM messages_fts
+         WHERE conversationId = ? AND instr(content, ?) > 0
+         ORDER BY rowid ASC LIMIT ?`,
+        [conversationId, normalized, limit]
+      )
+      return rows.map((row) => row.messageId)
     }
   }
 }

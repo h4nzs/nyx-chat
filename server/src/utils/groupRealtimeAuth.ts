@@ -34,7 +34,7 @@ export interface GroupRealtimeAuthDb {
 }
 
 export type GroupSystemWriteDecision =
-  | { ok: true; allowedTargets: string[] }
+  | { ok: true; allowedTargets: string[]; isAdmin: boolean }
   | { ok: false; reason: 'not_found' | 'not_group' | 'unauthorized' }
 
 export async function authorizeGroupSystemWrite(
@@ -72,5 +72,5 @@ export async function authorizeGroupSystemWrite(
     : []
   const allowedTargets = await filterConversationMembers(db, input.conversationId, rawTargets)
 
-  return { ok: true, allowedTargets }
+  return { ok: true, allowedTargets, isAdmin }
 }

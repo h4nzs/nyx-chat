@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import { test, expect } from '@playwright/test'
-import { registerUser } from './helpers/registration'
+import { openDirectChatWith, registerUser, sendChatMessage } from './helpers/registration'
 
 const OHTTP_METRICS_URL = 'http://127.0.0.1:19464/metrics'
 
@@ -125,5 +125,52 @@ test.describe('OHTTP — search via relay → gateway', () => {
     expect(hybridPin, 'the X-Wing config key must be pinned after first use').toBeTruthy()
     const classicPin = await page.evaluate(() => localStorage.getItem('nyx_ohttp_config_pin_v2'))
     expect(classicPin, 'the hybrid client must not fall back to the P-256 pin').toBeNull()
+  })
+
+  test('gateway down: send fails visibly and never falls back to a direct POST', async ({
+    page,
+    browser
+  }) => {
+    test.setTimeout(480_000)
+    const config = await page.request.get('/api/ohttp/config')
+    test.skip(
+      !process.env.NYX_STACK_BASE_URL && config.status() === 404,
+      'OHTTP is not enabled on the test server (run test:e2e:ohttp for a stack with OHTTP_ENABLED=1)'
+    )
+    expect(config.ok(), `OHTTP config key must be available: HTTP ${config.status()}`).toBe(true)
+
+    const peerUsername = `ohttpdownpeer${Date.now()}`
+    const peerContext = await browser.newContext()
+    const peerPage = await peerContext.newPage()
+    await registerUser(peerPage, 'OHTTP Down Peer', peerUsername)
+    await peerContext.close()
+
+    const username = `ohttpdown${Date.now()}`
+    await registerUser(page, 'OHTTP Down Main', username)
+    await openDirectChatWith(page, peerUsername, 20_000)
+
+    const directSends: string[] = []
+    let blockedRelayRequests = 0
+    page.context().on('request', (request) => {
+      const url = new URL(request.url())
+      if (request.method() === 'POST' && url.pathname === '/api/messages') {
+        directSends.push(`${request.method()} ${url.pathname}`)
+      }
+      if (url.pathname.startsWith('/api/ohttp/relay')) blockedRelayRequests += 1
+    })
+    await page.context().route(/\/api\/ohttp\/relay(?:-[ab])?$/, (route) => route.abort('failed'))
+
+    const text = `gateway down ${Date.now()}`
+    await sendChatMessage(page, text)
+
+    await expect(
+      page.getByRole('button', { name: /Failed to send/i }).first(),
+      'the failed message must show a visible retry state when OHTTP is down'
+    ).toBeVisible({ timeout: 30_000 })
+    await expect.poll(() => blockedRelayRequests, { timeout: 15_000 }).toBeGreaterThan(0)
+    expect(
+      directSends,
+      `send leaked to direct /api/messages after the OHTTP relay failed: ${directSends.join(', ')}`
+    ).toHaveLength(0)
   })
 })

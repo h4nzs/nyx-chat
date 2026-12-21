@@ -231,12 +231,12 @@ fi
 
 # WebTransport certificate (self-signed, created by the sidecar)
 echo "🏗️  Build sidecar transport + PIR + KT..."
-"${COMPOSE[@]}" build sidecar pir-a pir-b kt-init kt-query kt-auditor
+"${COMPOSE[@]}" build sidecar pir-a pir-b kt-init kt-query kt-auditor kt-auditor-java
 
 # The `ktauditorkey` volume only appears once the auditor stops mounting `ktdata`.
 # Run the bootstrap here so an existing stack gets its key copy without a manual
 # `--force-recreate`; the command is idempotent and never overwrites a config.
-echo "🔑 Preparing auditor key copy (separate volume)..."
+echo "🔑 Preparing auditor key copies (separate volumes for Go + Java auditors)..."
 "${COMPOSE[@]}" run --rm --no-deps kt-init
 
 echo "🚀 Starting Postgres, Redis HA, and the sidecar (to create the certificate)..."
@@ -296,7 +296,7 @@ wait_service() {
 }
 
 for svc in postgres postgres-b pgbouncer redis redis-b redis-ha sentinel-a sentinel-b sentinel-c \
-  server server-b relay kt-query kt-auditor pir-a pir-b \
+  server server-b relay kt-query kt-auditor kt-auditor-java pir-a pir-b \
   ohttp-relay ohttp-relay-a ohttp-relay-b sidecar web edge; do
   echo -n "⏳ $svc"
   if wait_service "$svc" 150; then echo " ✅"; else exit 1; fi

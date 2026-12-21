@@ -4,7 +4,7 @@
 #
 # NYX KT v2 fork of `libsignal-keytrans`: ML-DSA-65 tree-head authentication
 # and a public SHA-256 index instead of an ECVRF. The tree/proof machinery is
-# unchanged. See docs/35 §35.7 Fase 7.
+# unchanged. See `NOTICE` §2 Fase 7.
 
 [package]
 name = "libsignal-keytrans-v2"

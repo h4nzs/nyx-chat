@@ -7,7 +7,7 @@
 #
 # Source of truth: `scripts/mesh/hosts.tsv` (public addresses and ports) and
 # `scripts/mesh/links.tsv` (who may reach whom). Topology doctrine: docs/10 §10.1.1
-# and docs/43 §43.6.4.
+# and `docs/10` §10.1.1.
 #
 # The script only writes files. It installs no key on any host, runs no `wg-quick` or
 # `nft`, touches no live firewall, and sets no sysctl or NAT. See

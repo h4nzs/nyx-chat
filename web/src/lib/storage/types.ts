@@ -34,6 +34,22 @@ export interface MessageRow {
   [key: string]: unknown
 }
 
+export interface MessageSearchEntry {
+  messageId: string
+  conversationId: string
+  fingerprint: string
+  content: string
+}
+
+export interface MessageSearchStore {
+  listFingerprints(
+    conversationId: string
+  ): Promise<Array<{ messageId: string; fingerprint: string }>>
+  put(entry: MessageSearchEntry): Promise<void>
+  delete(messageId: string): Promise<void>
+  query(conversationId: string, query: string, limit: number): Promise<string[]>
+}
+
 export interface MessageStore {
   get(id: string): Promise<MessageRow | undefined>
   put(row: MessageRow): Promise<void>

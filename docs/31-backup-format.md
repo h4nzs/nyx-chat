@@ -11,7 +11,7 @@
 > phrase): `web/src/lib/backupRestore.ts` (10 test) — §31.6c. Harness benchmark 10k
 > message: `web/src/lib/backupBench.ts` — §31.6d (measured numbers, not assumptions).
 >
-> Context: `docs/29` §5.3 (backup gap), `docs/30` §30.7 (WS-C) and §30.6/§30.18
+> Context: `docs/45` §45.4 G6 (backup gap), `docs/31` §31.6c (WS-C) and §45.6
 > (multi-device aborted → backup is the only recovery path besides
 > recovery phrase, for **replacement device**).
 
@@ -148,14 +148,15 @@ returns `Uint8Array` from another realm and libsodium rejects it
 into frame `backupFormat`, and back. Test at `backupPayload.test.ts` using crypto real
 (libsodium + Argon2id + framed archive).
 
-**Table → frame type** (`BACKUP_TABLE_FRAME_TYPE`, 23 tables). Type used:
+**Table → frame type** (`BACKUP_TABLE_FRAME_TYPE`, 25 tables). Type used:
 `Account` (identity + crypto session: `identityKeys`, `preKeys`, `sessionKeys`,
 `ratchetSessions`, `pqDrSessionsV2`), `Contacts` (`contacts`), `Conversation`
 (`conversations`, `groupKeys`, `groupSenderStates`, `groupReceiverStates`,
 `groupSkippedKeys`, `groupCachedParticipants`), `Message` (`messages`,
-`messageKeys`, `skippedKeys`, `pendingHeaders`, `offlineQueue`), `Story`
-(`storyKeys`), `Settings` (`kvStore`, `profileCache`). `Tombstone` is reserved
-(placeholder), not yet produced.
+`messageKeys`, `skippedKeys`, `pendingHeaders`, `offlineQueue`,
+`sqliteMessages`), `Story` (`storyKeys`), `Settings` (`kvStore`, `profileCache`,
+`sqliteMeta`, `sqliteKv`), `Attachment` (`mediaKeys`, `attachments`; frame type
+`8`, §31.6e). `Tombstone` is reserved (placeholder), not yet produced.
 
 **Payload shape.** One frame = one *chunk*: `{ table, records: [...] }` in
 JSON. Notes in `encodeBackupValue` are recursive first, so `Uint8Array`,
@@ -358,7 +359,7 @@ new identity, same as "Import Vault") → reload. Tested on
    (with `migration:*`), progress per frame, size report.~~
 **END** ​​— see §31.6c.
 4. ~~**Phase 5 — measurement:** benchmark harness export/import 10k messages (time +
-   memory peak) as gate `docs/30` §30.7.~~ **END** — see §31.6d.
+   memory peak) as gate `docs/31`.~~ **END** — see §31.6d.
 
 Since **2026-10-29** `.nyxbak` is the **only** backup path: QR flow
 `migration:*` was removed on the same date.
@@ -384,7 +385,7 @@ merely duplication:
   exists.
 - **Smaller scope:** 16 tables (without `conversations`, `contacts`,
   `profileCache`, `groupCachedParticipants`) and `Date` disappear into strings,
-  while `.nyxbak` contains 23 tables with the marker `__type`.
+  while `.nyxbak` contains 25 tables with the marker `__type`.
 - **The import doesn't run `normalizeOrderIndex()`**, so order from
   Pre-v9 vaults can be saved but never appear in paginated queries, and
   it deletes `identityKeys` (not just `deviceId`).
@@ -458,3 +459,67 @@ CI/VPS engine; the actual number is always printed.
 - `restoreFramedBackup` still holds the entire frame + decoded record in
   memory before one write transaction (see §31.6c), so peak heap restore
   not yet down even though the archive is small.
+
+---
+
+## 31.6e Phase 4 — attachments and media keys in `.nyxbak` (completed 2026-12-20)
+
+`web/src/lib/backupAttachments.ts` extends the same `NYXB` v1 archive with the
+encrypted attachment cache in OPFS. `formatVersion` remains **1**; the new
+`mediaKeys` and `attachments` tables use frame type **8 `Attachment`**
+(`BACKUP_TABLE_FRAME_TYPE` now has 25 entries). An old client rejects the
+unknown frame type, so older builds cannot restore archives that contain
+attachments until they are updated.
+
+**Key and format.**
+
+- Attachment key = `SHA-256("nyx-backup-attachment-key-v1" || 0x00 || backupKey)`
+  (domain-separated from the archive key; the backup key still comes from the
+  recovery phrase).
+- Each OPFS file name is a 43-character base64url media key id (32 bytes, the
+  secretstream key). The id is sealed with XChaCha20-Poly1305 under the derived
+  attachment key using nonce `SHA-256(attachmentKey ||
+  "nyx-backup-attachment-nonce-v1" || 0x00 || id)[0..24]` and AAD
+  `nyxb:v1:attachment:<id>`. Deterministic nonce + sorted input makes re-export
+  byte-identical with the same key and archive salt.
+- `mediaKeys` row: `{id, nonce, sealedKey, size, parts, sha256}`. The encrypted
+  blob bytes are split into `parts` chunks of at most **4 MiB**; `attachments`
+  rows are `{id: "<id>:<part>", attachmentId, part, data}`. Maximum size per
+  attachment is **500 MiB**; base64 JSON chunking still splits frames at the
+  normal `chunkBytes` boundary.
+
+**Strict validation on restore.** `validateBackupAttachmentTables` requires
+both tables together (either may be empty), exact allowed fields, unique ids,
+valid 43-char base64url ids, exact nonce/sealed-key lengths, integer sizes in
+`1..500 MiB`, `parts == ceil(size / 4 MiB)`, 64-hex lowercase SHA-256, chunk
+id matching `attachmentId:part`, contiguous parts, exact chunk byte lengths and
+no extra/unknown chunks. `verifyBackupAttachmentTables` then opens **every**
+sealed media key (AEAD authentication + id match), verifies the first sorted
+attachment's SHA-256 and secretstream final tag (`verifyAttachmentBlob`), and
+only then clears/writes the OPFS cache. `restoreFramedBackup` also runs the
+structural validation before calling any store, so a malformed attachment table
+writes nothing.
+
+**Tests.** `web/src/lib/__tests__/backupAttachments.test.ts` (7 tests):
+key derivation; 4 MiB+ chunk split, archive size bounds, roundtrip, sample
+verification and `restoreFramedBackup` table mapping; malformed records (extra
+fields, bad nonce/sealed key/size/parts/hash, missing/duplicate/oversized
+chunks, complete-table/duplicate checks, truncated blob); tampered checksum,
+sealed key and data writing nothing; tamper/reorder/truncate archive rejection.
+`web/scripts/client-restore-drill.ts` seeds two encrypted attachments, checks
+frame type 8, restored blob count and sample verification, re-export identity,
+and zero writes on wrong phrase/corrupted archive.
+
+**Honest limitations.**
+
+- Only attachment files present in the OPFS encrypted cache at export time are
+  included; remote/uncached media is not downloaded into the backup.
+- Restore verifies the sample attachment blob with secretstream; the remaining
+  attachments are structurally validated and their media-key seals authenticated,
+  but their blob SHA-256/secretstream stream is not re-verified during write.
+- Raw OPFS page/file bytes are not inspected in the Node test harness; SQLite3MC
+  encrypts the page file and attachment bytes are already secretstream
+  ciphertext sealed with the media key.
+- The archive holds all decoded frames/records in memory during restore (same
+  limitation as §31.6c); a 500 MiB attachment is far beyond the current
+  benchmark fixture and should be treated as a hard ceiling, not a target.

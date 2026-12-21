@@ -58,7 +58,9 @@ export const BACKUP_TABLE_FRAME_TYPE: Readonly<Record<string, BackupFrameType>> 
   profileCache: BackupFrameType.Settings,
   sqliteMeta: BackupFrameType.Settings,
   sqliteKv: BackupFrameType.Settings,
-  sqliteMessages: BackupFrameType.Message
+  sqliteMessages: BackupFrameType.Message,
+  mediaKeys: BackupFrameType.Attachment,
+  attachments: BackupFrameType.Attachment
 }
 
 export const BACKUP_TABLE_ORDER: readonly string[] = Object.keys(BACKUP_TABLE_FRAME_TYPE)
@@ -86,7 +88,9 @@ export const BACKUP_TABLE_KEY_PATH: Readonly<Record<string, string>> = {
   groupCachedParticipants: 'conversationId',
   sqliteMeta: 'key',
   sqliteKv: 'key',
-  sqliteMessages: 'id'
+  sqliteMessages: 'id',
+  mediaKeys: 'id',
+  attachments: 'id'
 }
 
 const KNOWN_FRAME_TYPES = new Set<number>([
@@ -96,7 +100,8 @@ const KNOWN_FRAME_TYPES = new Set<number>([
   BackupFrameType.Message,
   BackupFrameType.Story,
   BackupFrameType.Settings,
-  BackupFrameType.Tombstone
+  BackupFrameType.Tombstone,
+  BackupFrameType.Attachment
 ])
 
 function utf8Encode(text: string): Uint8Array {

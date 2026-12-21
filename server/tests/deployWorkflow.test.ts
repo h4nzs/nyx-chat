@@ -85,3 +85,26 @@ test('deploy: permission token minimum', () => {
     'the deploy job needs no GITHUB write permission'
   )
 })
+
+test('deploy: production profile turns on PIR, OPRF and OHTTP', () => {
+  assert.match(
+    deploy,
+    /VITE_OHTTP_ENABLED:\s*"1"[\s\S]{0,300}VITE_PIR_ENABLED:\s*"1"[\s\S]{0,200}VITE_PIR_OPRF_ENABLED:\s*"1"/,
+    'the web build must bake the production privacy flags on'
+  )
+  assert.match(deploy, /VITE_PIR_MANIFEST_KEYS:\s*\$\{\{\s*secrets\.VITE_PIR_MANIFEST_KEYS/)
+  assert.match(deploy, /VITE_PIR_RELAYS:\s*\$\{\{\s*secrets\.VITE_PIR_RELAYS/)
+  assert.match(
+    deploy,
+    /validateProductionPrivacyProfile\(process\.env\)/,
+    'the VPS env guard must validate the real OHTTP/PIR config before pm2 delete'
+  )
+  assert.match(
+    deploy,
+    /from '\.\/dist\/utils\/productionProfileGuard\.js'/,
+    'the guard must import the compiled production profile validator'
+  )
+  const guard = deploy.indexOf('validateProductionPrivacyProfile(process.env)')
+  const del = deploy.indexOf('pm2 delete nyx-api')
+  assert.ok(guard > 0 && del > guard, 'config validation must run before pm2 delete')
+})

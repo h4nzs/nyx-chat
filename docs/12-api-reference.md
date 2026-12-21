@@ -133,7 +133,7 @@ handler reads `userId` (`docs/37` §37.3). Per-token Redis buckets: sync 120/min
 |---|---|---|
 | POST | `/sync` | Anonymous discovery: `{tokens[] (≤200), ids? (≤200), proofs? (≤20)}` → `{conversations, memberships, unknown, truncated}`. `proofs` = Privacy Pass token (one token = one sync, bound to `conversationId`). `PP_SYNC_REQUIRED=1` → 403 `PP_PROOF_REQUIRED` without valid proof. OHTTP allowlist body limit 64 KB |
 | POST | `/token/refresh` | `{token}` (member token) → `{expiresAt, epoch}`; 410 `TOKEN_STALE` when the era is over, 404 `TOKEN_UNKNOWN` |
-| POST | `/pp/issue` | `{groupToken, memberToken, commitments[] (1–10)}` → `{accepted, suite}`; 403 `GROUP_AUTH_REQUIRED`, 409 `PP_ISSUE_REJECTED`; limit 30/hour |
+| POST | `/pp/issue` | `{groupToken?, memberToken, commitments[] (1–10), scope?}` → `{accepted, suite}`; `scope: 'send'` issues send-quota proofs for the current epoch (1:1 conversations need no `groupToken`); 403 `GROUP_AUTH_REQUIRED`, 409 `PP_ISSUE_REJECTED`; limit 30/hour |
 | POST | `/pp/redeem` | `{conversationId, tokens[] (1–20)}` → `{accepted, spent, invalid}`; 403 `PP_TOKEN_REJECTED` if none accepted |
 | POST | `/:id/mailbox` | `{token, items[{kind, tag?, payload}]}` — 1–32 items, payload string ≤12.000 chars, kind string ≤32 chars → 201 `{written, epoch}`; 400 `MAILBOX_REJECTED`, 403 `GROUP_AUTH_REQUIRED` |
 | POST | `/:id/mailbox/pull` | `{token, cursor?, limit?}` → `{epoch, items, nextCursor, truncated}` (epoch filter + TTL 7 days, ≤200 items; 400 `INVALID_CURSOR`) |
@@ -142,6 +142,10 @@ handler reads `userId` (`docs/37` §37.3). Per-token Redis buckets: sync 120/min
 | DELETE | `/:id/membership` | Revoke by token holder: deletes own `UserHiddenConversation` row (epoch **not** bumped) → 204; 404 `TOKEN_UNKNOWN`, 410 `TOKEN_STALE` |
 
 ## messages — `/api/messages`
+
+Token-scoped sends accept optional `ppProof` (43 base64url chars, Privacy Pass send scope):
+one single-use proof per send, issued for the conversation's current epoch. Missing, unissued, or wrong-epoch proofs → `403 PP_PROOF_REQUIRED`; replay → `403 PP_PROOF_SPENT`.
+With `PP_SEND_REQUIRED=1` the proof is mandatory (fail-closed). A stored idempotent retry returns the message before proof redemption.
 
 Conversation-token authenticated (headers above), except `DELETE /:id`.
 
@@ -159,7 +163,7 @@ Conversation-token authenticated (headers above), except `DELETE /:id`.
 
 | Method | Path | Notes |
 |---|---|---|
-| POST | `/prekey-bundle` | Upload own v2 bundle: `{pqIdentityKey, signedPreKey:{pqKey}, signingKeyV2, signatureV2, encryptedPrivateKeys?, usernameHash?}` — `pqIdentityKey`/`pqKey` = X-Wing 1.216 B, `signingKeyV2` = ML-DSA-65 1.952 B, `signatureV2` = ML-DSA-65 over the bundle transcript (validated); also keeps the server's device copy in sync and, with `usernameHash?`, writes a key rotation to the KT log (`docs/30` §30.5 WS-A) |
+| POST | `/prekey-bundle` | Upload own v2 bundle: `{pqIdentityKey, signedPreKey:{pqKey}, signingKeyV2, signatureV2, encryptedPrivateKeys?, usernameHash?}` — `pqIdentityKey`/`pqKey` = X-Wing 1.216 B, `signingKeyV2` = ML-DSA-65 1.952 B, `signatureV2` = ML-DSA-65 over the bundle transcript (validated); also keeps the server's device copy in sync and, with `usernameHash?`, writes a key rotation to the KT log (`docs/32` WS-A) |
 | GET | `/prekey-bundle/:userId` | Fetch a user's bundle (Redis-cached 1 h, first/active device). Default consumes one OTPK atomically; `?otpk=read` returns identity + signed pre-key only (PIR/preview) |
 | POST | `/prekey-bundles` | Batch fetch (≤50 userIds); consumes one OTPK per device |
 | POST | `/public-keys` | Batch public keys (≤50 userIds) → `{pqPublicKey, signingKeyV2}` per device |
@@ -335,7 +339,7 @@ reportIds only; reports expire after `REPORT_RETENTION_DAYS` (default 90).
 | GET | `/mcp/server-card.json` | MCP server card |
 | GET | `/agent-skills/index.json` | AI-agent skill index |
 
-## ohttp — `/api/ohttp` (docs/35 Phase 3, docs/10 §10.18)
+## ohttp — `/api/ohttp` (docs/45 §45.5 Phase 3, docs/10 §10.18)
 
 The router is only installed when `OHTTP_ENABLED=1` (without it everything is 404). Body
 is an opaque binary (`message/ohttp-req`), maximum 8 MB; never parses JSON. Rate limit
@@ -350,8 +354,13 @@ is an opaque binary (`message/ohttp-req`), maximum 8 MB; never parses JSON. Rate
 Allowlist (`OHTTP_DEFAULT_ALLOWLIST`, `packages/shared/src/ohttp.ts`): `GET /api/users/search`,
 `GET /api/keys/prekey-bundle/:id`, `GET /api/pir/:server/manifest`,
 `POST /api/pir/:server/query`, `POST /api/groups/sync`, `POST /api/keys/kt/search`,
-`GET /api/presence/:id`, `POST /api/presence/:id/poll|typing|away`. Body limits for POST
-targets: sync 64 KB, KT search 4 KB, presence 8 KB.
+`GET /api/presence/:id`, `POST /api/presence/:id/poll|typing|away`,
+`POST /api/messages`, `GET /api/messages/:conversationId`,
+`GET|POST /api/messages/:conversationId/receipts`, `POST /api/messages/:conversationId/ack`,
+`POST /api/messages/:conversationId/view-once-opened`,
+`GET /api/conversations/:id/metadata`. Body limits for POST targets: sync 64 KB, KT
+search 4 KB, presence 8 KB, message send 128 KB, receipts 32 KB, ack and view-once
+8 KB. JWT-only routes (such as `DELETE /api/messages/:id`) are not in the allowlist.
 
 ## pir — `/api/pir` (docs/42, docs/10 §10.19)
 

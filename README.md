@@ -74,7 +74,7 @@ Classical-only downgrades are rejected.
   agreement.
 * **1:1 ratchet:** hybrid Double Ratchet with PQ forward secrecy from the KEM step. The wire ratchet
   is **SPQR v2 (ML-KEM braid)**, which adds post-compromise security. It is the only ratchet wire —
-  no v1 fallback, version negotiation, or kill switch (`docs/43` §43.3.2).
+  no v1 fallback, version negotiation, or kill switch (`docs/45` §45.1).
 * **Groups:** client-side fan-out **Sender Key** ratchet (XChaCha20-Poly1305). Sender keys are
   distributed over per-device PQ-sealed channels (`pq_box_seal`), group metadata stays out of the
   chain, and senders appear under pseudonyms. The server routes opaque blobs only.
@@ -98,7 +98,7 @@ Classical-only downgrades are rejected.
 | Groups | Sender-Key ratchet with PQ-sealed distribution |
 
 Wire and storage formats: [Crypto Protocol](docs/04-crypto-protocol.md). This pre-launch branch keeps
-a single current version and maintains no legacy readers (`docs/43`).
+a single current version and maintains no legacy readers (`docs/45).
 
 ### Trust tiers and anti-abuse (no PII)
 
@@ -303,7 +303,7 @@ NYX documents what it does **not** hide (full list in [Security Model](docs/03-s
   do not split `crypto.worker.ts` / `crypto-worker-proxy.ts`, and never change primitives, padding,
   or the formats in [`docs/04`](docs/04-crypto-protocol.md).
 * **One current version:** this pre-launch branch adds no legacy readers or compatibility shims —
-  replace an old format cleanly instead of writing a second path (`docs/43`).
+  replace an old format cleanly instead of writing a second path (`docs/45).
 * **Vendored Signal code is read-only:** `vendor/signal/` and `server/kt-query/vendor/` are copied
   **unmodified** — change behavior by moving the pin (`scripts/vendor-signal.sh`), never by patching.
 * **Lint:** `pnpm run lint` runs **oxlint**, the only linter. The CI lint job is blocking on `error`:
@@ -341,16 +341,14 @@ Full documentation: [`docs/`](docs/README.md).
 | [Media & Stories](docs/19-media-stories.md) · [Subscriptions](docs/20-subscriptions.md) | Attachments, stories · tiers, crypto payments |
 | [Marketing Site](docs/24-marketing.md) · [Repo Infra](docs/25-repo-infra-agents.md) | Astro site, root files, CI workflows |
 | [Group Privacy](docs/26-group-privacy-blueprint.md) | Pseudonyms, pairwise key distribution, blinded membership |
-| [Upgrade Plan](docs/27-total-upgrade-plan.md) | Infra rebuild, privacy tiers, calls, observability |
 | [DB-Dump Threat Model](docs/28-db-dump-threat-model.md) | What a stolen dump reveals, and how each finding was closed |
-| [Signal Parity](docs/29-signal-parity-analysis.md) · [Post-Parity Plan](docs/30-post-parity-implementation-plan.md) | NYX vs Signal · workstreams, pins, acceptance gates |
+| [Open Gap Closure Plan](docs/45-open-gap-closure-plan.md) | Single-version postulates, verified gaps vs Signal, phased plan |
 | [Backup Format](docs/31-backup-format.md) · [Key Transparency](docs/32-key-transparency-kt.md) | `.nyxbak` spec · KT writer, reader, snapshots |
 | [SPQR WASM](docs/33-spqr-wasm.md) · [KT Verifier](docs/34-key-transparency-verifier.md) | Ratchet v2 ABI · client verification, monitor, auditor |
-| [PQ Migration Plan](docs/35-post-quantum-migration-plan.md) | Inventory, v2 formats, credentials, rollout |
 | [Crypto Review Packet](docs/36-external-crypto-review-packet.md) · [Privacy Closure](docs/37-privacy-closure-plan.md) | External review material · remaining privacy gaps |
 | [Legacy Retirement](docs/38-legacy-retirement.md) · [Disaster Recovery](docs/39-disaster-recovery-runbook.md) | Retired formats and their replacements · drills |
 | [Link History](docs/40-link-history-archive.md) · [Quality & CI](docs/41-quality-ci-roadmap.md) | One-time history hand-off · gates and budgets |
-| [PIR (two servers)](docs/42-pir-two-server-sharded.md) · [Single Version](docs/43-single-version-plan.md) | XOR-PIR search · one-version policy |
+| [PIR (two servers)](docs/42-pir-two-server-sharded.md) | XOR-PIR search |
 | [Data-layer HA](docs/44-data-layer-ha-signal-adoption-plan.md) | Patroni/Redis HA, Signal adoption plan |
 
 ---

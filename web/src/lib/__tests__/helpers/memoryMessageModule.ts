@@ -16,31 +16,68 @@ function instantOf(row: Row): number {
   return 0
 }
 
+interface SearchEntry {
+  messageId: string
+  conversationId: string
+  fingerprint: string
+  content: string
+}
+
 export function memoryMessageModule(rows: Map<string, Row>) {
   const all = (): Row[] => [...rows.values()]
   const byConversation = (conversationId: string): Row[] =>
     all().filter((row) => row.conversationId === conversationId)
+  const searchEntries = new Map<string, SearchEntry>()
 
   return {
+    readSqliteSearchEntries: async (conversationId: string) =>
+      [...searchEntries.values()]
+        .filter((entry) => entry.conversationId === conversationId)
+        .map(({ messageId, fingerprint }) => ({ messageId, fingerprint })),
+    putSqliteSearchEntry: async (entry: SearchEntry) => {
+      searchEntries.set(entry.messageId, entry)
+    },
+    deleteSqliteSearchEntry: async (messageId: string) => {
+      searchEntries.delete(messageId)
+    },
+    querySqliteSearchIds: async (conversationId: string, query: string, limit: number) => {
+      const normalized = query.toLowerCase()
+      if (!normalized || limit <= 0) return []
+      return [...searchEntries.values()]
+        .filter(
+          (entry) => entry.conversationId === conversationId && entry.content.includes(normalized)
+        )
+        .slice(0, limit)
+        .map((entry) => entry.messageId)
+    },
     mirrorMessageRows: async (items: Row[]) => {
       for (const row of items) rows.set(String(row.id), row)
     },
     mirrorDeleteMessage: async (id: string) => {
       rows.delete(id)
+      searchEntries.delete(id)
     },
     mirrorDeleteMessages: async (ids: string[]) => {
-      for (const id of ids) rows.delete(id)
+      for (const id of ids) {
+        rows.delete(id)
+        searchEntries.delete(id)
+      }
     },
     mirrorDeleteConversation: async (conversationId: string) => {
       for (const [id, row] of rows) {
-        if (row.conversationId === conversationId) rows.delete(id)
+        if (row.conversationId === conversationId) {
+          rows.delete(id)
+          searchEntries.delete(id)
+        }
       }
     },
     mirrorClearMessages: async () => {
       rows.clear()
+      searchEntries.clear()
     },
     resetSqliteMessages: async () => {
       rows.clear()
+      searchEntries.clear()
     },
     closeSqliteMessages: async () => {},
     readAllSqliteMessages: async (): Promise<Row[]> => all(),
@@ -81,6 +118,8 @@ export function memoryMessageModule(rows: Map<string, Row>) {
       messages: all()
     }),
     restoreSqliteBackup: async (_key: Uint8Array, _kv: unknown[], messages: Row[]) => {
+      rows.clear()
+      searchEntries.clear()
       for (const row of messages) rows.set(String(row.id), row)
     }
   }

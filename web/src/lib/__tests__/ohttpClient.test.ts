@@ -130,7 +130,7 @@ describe('ohttpClient', () => {
     const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)
 
-    await expect(ohttpFetch('/api/messages')).rejects.toThrow('OHTTP_TARGET_NOT_ALLOWED')
+    await expect(ohttpFetch('/api/admin/cleanup')).rejects.toThrow('OHTTP_TARGET_NOT_ALLOWED')
     await expect(ohttpFetch('https://evil.example/api/users/search')).rejects.toThrow(
       'OHTTP_CROSS_ORIGIN'
     )

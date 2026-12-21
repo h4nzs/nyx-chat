@@ -5,9 +5,11 @@ attribution, and the list of shipped artifacts live in [`NOTICE`](../../NOTICE).
 
 | Directory | Upstream | Commit | Notes |
 |---|---|---|---|
-| `spqr/` | https://github.com/signalapp/SparsePostQuantumRatchet | `3a69df8f01179fce970693f072b710a8ab8dc6c2` | crate `spqr` v1.7.0 copied whole (`src`, `benches`, `proofs`, `build.rs`, upstream `Cargo.lock` as-is) |
+| `spqr/` | https://github.com/signalapp/SparsePostQuantumRatchet | `3a69df8f01179fce970693f072b710a8ab8dc6c2` | crate `spqr` v1.7.0 copied whole (`src`, `benches`, `proofs`, `build.rs`, `hax.py`, upstream `Cargo.lock` as-is; weekly proofs in `.github/workflows/proofs.yml`) |
 | `../../server/kt-query/vendor/` | https://github.com/signalapp/key-transparency-server | `836eac7b4b358e9f6fe4c88c50f5f70327d1c131` | produced by `go mod vendor`, not by this script; this pin differs from the previous one in CI/dependency files only |
-| `../../server/kt-query/cmd/nyx-kt-auditor-v2/testdata/` | https://github.com/signalapp/key-transparency-auditor | `34e6c4ac10e79f4b70505a5460817d2a81d29c26` | test vectors plus the Go port reference only; the Java code is not vendored, and the vectors are unchanged between pins |
+| `../../server/kt-query/cmd/nyx-kt-auditor-v2/testdata/` | https://github.com/signalapp/key-transparency-auditor | `34e6c4ac10e79f4b70505a5460817d2a81d29c26` | test vectors copied verbatim |
+| `../../server/kt-auditor-java-v2/` | https://github.com/signalapp/key-transparency-auditor | `34e6c4ac10e79f4b70505a5460817d2a81d29c26` | **modified fork** (NOT vendor code); ML-DSA-65 v2 audit/sign, see `NOTICE` §4 |
+| `../mp4san/` | https://github.com/privacyresearchgroup/mp4san | `ccc2bec881a730981886b144a9660b303126c6f3` | MIT; crates `mp4san`/`webpsan` v0.5.4 copied whole and built into `packages/mediasan-wasm/dist/mediasan.wasm` |
 
 Everything is used **without patches**: behavior changes must come from moving the
 pin, not from edits here (do not run `cargo` inside the vendor directory — it
@@ -21,5 +23,5 @@ artifacts:
 ```
 
 After a pin bump: run `scripts/vendor-signal.sh`, rebuild the artifacts, then
-commit `vendor/`, `dist/*.wasm`, and the `NOTICE` + `docs/30` §30.2 updates in
+commit `vendor/`, `dist/*.wasm`, and the `NOTICE` updates in
 one change.

@@ -2,7 +2,8 @@
 #
 # Not a replacement for the production deploy: it runs the same topology on one
 # host (Postgres, Redis, API, WebTransport sidecar, OHTTP relay, two XOR-PIR
-# sidecars, KT v2 log + auditor, web/nginx, coturn) with separate networks.
+# sidecars, KT v2 log + Go auditor + Java auditor on its own host, web/nginx,
+# coturn) with separate networks.
 # Start it with `bash scripts/sim/up.sh`; that script creates `.sim/env`, the
 # OHTTP/PIR keys, and the WebTransport cert hash.
 #
@@ -65,10 +66,11 @@ x-ohttp-relay: &ohttp-relay
     start_period: 5s
   networks: [edge, appnet]
 
-# Host-group label: states which host runs this service on the 5-host tier. The
+# Host-group label: states which host runs this service on the 7-host tier. The
 # value is checked by `scripts/sim/smoke.sh`, so "sim mirrors prod" is not only a
-# comment: the auditor must NOT sit in the `kt` group, PIR A/B must not share a
-# group, and API/DB must not be on `edge`.
+# comment: each auditor must NOT sit in the `kt` group, the Java auditor has its
+# own host (`auditor-java`), PIR A/B must not share a group, and API/DB must not
+# be on `edge`.
 x-host-core: &host-core
   nyx.host: core
 # Sixth host: API/nginx/relay/second Redis + Postgres replica. The sim runs one
@@ -84,6 +86,9 @@ x-host-pir-a: &host-pir-a
   nyx.host: pir-a
 x-host-pir-b-ops: &host-pir-b-ops
   nyx.host: pir-b-ops
+# Seventh host: the Java fork of the third-party auditor (separate machine).
+x-host-auditor-java: &host-auditor-java
+  nyx.host: auditor-java
 
 services:
   postgres:
@@ -616,11 +621,12 @@ services:
       [
         "sh",
         "-c",
-        "if [ ! -f /kt/config/config.yaml ]; then nyx-kt-v2-init -config-dir /kt/config -db /kt/tree/tree.db -auditor-key /kt/config/auditor.key; fi; mkdir -p /kt-auditor-key; cp /kt/config/auditor.key /kt-auditor-key/auditor.key",
+        "if [ ! -f /kt/config/config.yaml ]; then nyx-kt-v2-init -config-dir /kt/config -db /kt/tree/tree.db -auditor-key /kt/config/auditor.key -second-auditor-name nyx-java-auditor-v2 -second-auditor-key /kt/config/auditor-java.key; else nyx-kt-v2-init -config-dir /kt/config -db /kt/tree/tree.db -auditor-key /kt/config/auditor.key -second-auditor-name nyx-java-auditor-v2 -second-auditor-key /kt/config/auditor-java.key -add-second-auditor; fi; mkdir -p /kt-auditor-key /kt-auditor-java-key; cp /kt/config/auditor.key /kt-auditor-key/auditor.key; cp /kt/config/auditor-java.key /kt-auditor-java-key/auditor.key; chmod 600 /kt-auditor-key/auditor.key /kt-auditor-java-key/auditor.key",
       ]
     volumes:
       - ktdata:/kt
       - ktauditorkey:/kt-auditor-key
+      - ktauditorjavakey:/kt-auditor-java-key
     networks: [appnet]
 
   kt-query:
@@ -668,6 +674,34 @@ services:
     volumes:
       - ktauditorkey:/kt-auditor-key:ro
       - ktauditor:/state
+    depends_on:
+      kt-query:
+        condition: service_healthy
+      kt-init:
+        condition: service_completed_successfully
+    networks: [appnet]
+
+  # Second, independent auditor: the forked upstream Java implementation on a
+  # separate host (`auditor-java`). It has its own key volume and never mounts
+  # `ktdata`; its state/signature format is self-contained (protobuf state, not
+  # the Go auditor's JSON), so a broken Go auditor cannot hide a broken Java one.
+  kt-auditor-java:
+    build:
+      context: .
+      dockerfile: deploy/sim/Dockerfile.kt-auditor-java
+    restart: unless-stopped
+    labels: *host-auditor-java
+    environment:
+      NYX_KT_V2_AUDITOR_NAME: nyx-java-auditor-v2
+      NYX_KT_V2_AUDITOR_KEY_FILE: /kt-auditor-java-key/auditor.key
+      NYX_KT_V2_AUDITOR_STATE_FILE: /state/state.pb
+      NYX_KT_V2_QUERY_URL: http://kt-query:8089
+      NYX_KT_V2_AUDITOR_ADDR: kt-query:8087
+      NYX_KT_V2_AUDITOR_INTERVAL: 5s
+      NYX_KT_V2_AUDITOR_SIGNATURE_INTERVAL: 10s
+    volumes:
+      - ktauditorjavakey:/kt-auditor-java-key:ro
+      - ktauditorjava:/state
     depends_on:
       kt-query:
         condition: service_healthy
@@ -804,6 +838,8 @@ volumes:
   ktsnap:
   ktauditorkey:
   ktauditor:
+  ktauditorjavakey:
+  ktauditorjava:
 
 networks:
   edge:
