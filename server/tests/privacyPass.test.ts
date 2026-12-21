@@ -8,6 +8,8 @@ import {
   PP_TOKEN_TTL_SEC,
   ppCommitmentForToken,
   ppIssueCommitments,
+  ppIssueSendCommitments,
+  ppRedeemSendToken,
   ppRedeemToken
 } from '../src/utils/privacyPass.js'
 
@@ -124,4 +126,50 @@ test('privacy pass: duplicate / invalid commitments are not half-issued', async 
       ),
     /PP_INVALID_COMMITMENT_COUNT/
   )
+})
+
+test('privacy pass send quota: epoch-bound, single use, replay rejected', async () => {
+  const token = newToken()
+  const other = newToken()
+  const { redis, store, sets } = fakeRedis()
+
+  assert.equal(
+    await ppIssueSendCommitments(redis, 'conv-alpha', 3, [
+      commitmentOf(token),
+      commitmentOf(other)
+    ]),
+    2
+  )
+  assert.equal(await ppRedeemSendToken(redis, 'conv-alpha', 2, token), 'invalid')
+  assert.equal(await ppRedeemSendToken(redis, 'conv-alpha', 3, token), 'ok')
+  assert.equal(await ppRedeemSendToken(redis, 'conv-alpha', 3, token), 'spent')
+  assert.equal(await ppRedeemSendToken(redis, 'conv-beta', 3, other), 'invalid')
+  assert.equal(await ppRedeemSendToken(redis, 'conv-alpha', 3, other), 'ok')
+  assert.equal(await ppRedeemSendToken(redis, 'conv-alpha', 4, other), 'invalid')
+
+  assert.equal(await ppIssueSendCommitments(redis, 'conv-alpha', 4, [commitmentOf(token)]), 1)
+  assert.equal(
+    await ppRedeemSendToken(redis, 'conv-alpha', 4, token),
+    'ok',
+    'a fresh proof in the next epoch is valid'
+  )
+  await assert.rejects(
+    ppIssueSendCommitments(redis, 'conv-alpha', -1, [commitmentOf(other)]),
+    /PP_INVALID_EPOCH/
+  )
+  assert.deepEqual(
+    sets.map((entry) => entry.ttl),
+    [
+      PP_TOKEN_TTL_SEC,
+      PP_TOKEN_TTL_SEC,
+      PP_TOKEN_TTL_SEC,
+      PP_TOKEN_TTL_SEC,
+      PP_TOKEN_TTL_SEC,
+      PP_TOKEN_TTL_SEC
+    ]
+  )
+  for (const key of store.keys()) {
+    assert.match(key, /^pp:send-(issued|spent):[a-f0-9]{64}$/)
+    assert.equal(key.includes(token), false)
+  }
 })

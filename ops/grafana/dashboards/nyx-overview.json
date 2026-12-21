@@ -1,8 +1,8 @@
 {
-  "__comment": "[docs/27 §27.7 + docs/30 WS-G(1)] NYX Grafana dashboard (event-only). Every panel uses metrics already declared in server/src/utils/metrics.ts, server/kt-query/cmd/nyx-kt-auditor-v2/metrics.go, server/kt-query/cmd/nyx-kt-query-v2/metrics.go, server/transport-sidecar/src/metrics.rs, or standard host exporters (node/postgres/redis) — there is NO identity label (userId/IP/usernameHash), so this dashboard cannot be used to build a user profile. Queries are kept equal to ops/prometheus/alerts.yml so panel thresholds and alert thresholds do not drift. Install: this dashboard is provisioned from file (docs/10 §10.12) — the datasource MUST have uid 'prometheus'; a manual import (Grafana → Dashboards → Import) is only the fallback path.",
+  "__comment": "[docs/10 §10.12 + docs/45 §45.7 WS-G(1)] NYX Grafana dashboard (event-only). Every panel uses metrics already declared in server/src/utils/metrics.ts, server/kt-query/cmd/nyx-kt-auditor-v2/metrics.go, server/kt-query/cmd/nyx-kt-query-v2/metrics.go, server/transport-sidecar/src/metrics.rs, or standard host exporters (node/postgres/redis) — there is NO identity label (userId/IP/usernameHash), so this dashboard cannot be used to build a user profile. Queries are kept equal to ops/prometheus/alerts.yml so panel thresholds and alert thresholds do not drift. Install: this dashboard is provisioned from file (docs/10 §10.12) — the datasource MUST have uid 'prometheus'; a manual import (Grafana → Dashboards → Import) is only the fallback path.",
   "uid": "nyx-overview",
   "title": "NYX — Privasi, Relay & Kesehatan Host",
-  "description": "Observability without telemetry (docs/30 §30.11 WS-G). Read with docs/10 §10.12.",
+  "description": "Observability without telemetry (`docs/11` WS-G). Read with docs/10 §10.12.",
   "tags": ["nyx", "self-host", "docs30-ws-g"],
   "timezone": "browser",
   "schemaVersion": 39,

@@ -116,7 +116,7 @@ export async function observePeerIdentityKey(
     check: options.checkKeyTransparency
   })
 
-  if (kt.verdict !== null && kt.verdict !== 'unknown-subject') {
+  if (kt.verdict !== null) {
     await rememberVerdict(peerId, kt.verdict, kt.keyVersion, now)
   }
 
@@ -145,16 +145,19 @@ export async function observePeerIdentityKey(
       }
     }
 
+    const verdictFields =
+      kt.verdict === 'confirmed'
+        ? { ktVerifiedAt: now, ktKeyVersion: kt.keyVersion, ktCheckedAt: now }
+        : kt.verdict !== null
+          ? { ktLastVerdict: kt.verdict, ktCheckedAt: now }
+          : {}
     await enqueue(async () => {
       const map = await loadMap()
       if (map[peerId]) return
       map[peerId] = {
         trustedKey: pqIdentityKey,
         firstSeenAt: now,
-        ...(kt.verdict === 'confirmed'
-          ? { ktVerifiedAt: now, ktKeyVersion: kt.keyVersion, ktCheckedAt: now }
-          : {}),
-        ...(kt.verdict === 'unavailable' ? { ktLastVerdict: 'unavailable', ktCheckedAt: now } : {})
+        ...verdictFields
       }
       await saveMap(map)
     })
@@ -202,6 +205,11 @@ export async function observePeerIdentityKey(
   }
 }
 
+// Policy decision (docs/45 Phase 3): only `mismatch` blocks sending. `unavailable`
+// (KT service/network down), `unverifiable` (stale anchor or rejected proof) and
+// `unknown-subject` (no peer username yet) stay fail-open so a KT outage or a
+// missing profile cannot stop messaging. `unavailable` and `unverifiable` show
+// the KT banner; `unverifiable` must not look like a confirmed key.
 async function checkLog(input: {
   peerId: string
   pqIdentityKey: string
@@ -315,7 +323,9 @@ export async function listKtUnavailablePeers(): Promise<
 > {
   const map = await loadMap()
   return Object.entries(map)
-    .filter(([, rec]) => rec.ktLastVerdict === 'unavailable')
+    .filter(
+      ([, rec]) => rec.ktLastVerdict === 'unavailable' || rec.ktLastVerdict === 'unverifiable'
+    )
     .map(([peerId, rec]) => ({ peerId, checkedAt: rec.ktCheckedAt ?? 0 }))
 }
 

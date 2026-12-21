@@ -2,12 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect } from 'vitest'
-import {
-  MessageSearchIndex,
-  SEARCH_INDEX_MAX_MESSAGES,
-  searchRowFingerprint,
-  tokenizeSearchText
-} from '../searchIndex'
+import { MessageSearchIndex, searchRowFingerprint, tokenizeSearchText } from '../searchIndex'
 
 function matchesSubstring(
   index: MessageSearchIndex,
@@ -146,7 +141,7 @@ describe('MessageSearchIndex', () => {
     expect(index.candidates('c1', 'hello')).toEqual([])
   })
 
-  it('production limits match the documented constants', () => {
-    expect(SEARCH_INDEX_MAX_MESSAGES).toBe(20_000)
+  it('has no default 20,000-message cap (FTS is the production search path)', () => {
+    expect(new MessageSearchIndex().maxMessages).toBe(Number.POSITIVE_INFINITY)
   })
 })

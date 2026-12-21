@@ -1,0 +1,60 @@
+# Weekly Rust dependency advisory gate (docs/45 Phase 7 / G9).
+# Covers every Cargo.lock that can reach a shipped artifact or vendored crate.
+name: Supply chain
+
+on:
+  schedule:
+    # Monday 05:00 UTC, after proofs (03:00) and drills (04:00).
+    - cron: '0 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: supply-chain-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  cargo-audit:
+    name: cargo audit (${{ matrix.dir }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - dir: server/transport-sidecar
+          - dir: packages/spqr-wasm
+          - dir: packages/keytrans-v2
+          - dir: packages/keytrans-wasm-v2
+          - dir: tools/hpke-xwing-vector
+          - dir: vendor/signal/spqr
+            extra: >-
+              --no-yanked
+              --ignore RUSTSEC-2026-0007
+              --ignore RUSTSEC-2026-0385
+              --ignore RUSTSEC-2026-0620
+              --ignore RUSTSEC-2026-0649
+              --ignore RUSTSEC-2026-0650
+              --ignore RUSTSEC-2026-0659
+              --ignore RUSTSEC-2026-0190
+              --ignore RUSTSEC-2026-0097
+              --ignore RUSTSEC-2026-0486
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit@0.23.0
+      - name: Audit Cargo.lock (deny warnings)
+        working-directory: ${{ matrix.dir }}
+        # RUSTSEC-2026-0173 (proc-macro-error2) and RUSTSEC-2024-0436 (paste) are
+        # build-time proc macros with no fixed release; the vendored spqr Cargo.lock
+        # is the unmodified upstream lock (not used by the shipped WASM build, which
+        # is audited via packages/spqr-wasm) and carries its known upstream IDs.
+        run: |
+          cargo audit -D warnings \
+            --ignore RUSTSEC-2026-0173 \
+            --ignore RUSTSEC-2024-0436 \
+            ${{ matrix.extra || '' }}

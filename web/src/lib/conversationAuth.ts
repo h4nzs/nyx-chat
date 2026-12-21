@@ -220,7 +220,8 @@ async function buildHeaders(
 export async function fetchConversationMetadata<T = unknown>(conversationId: string): Promise<T> {
   return conversationFetch<T>(
     conversationId,
-    `/api/conversations/${encodeURIComponent(conversationId)}/metadata`
+    `/api/conversations/${encodeURIComponent(conversationId)}/metadata`,
+    { viaOhttp: true }
   )
 }
 

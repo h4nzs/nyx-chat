@@ -187,7 +187,7 @@ test('wiring preKeyPage.ts: the claim is one atomic UPDATE over a page', () => {
   assert.ok(!source.includes('"OneTimePreKey"'), 'the per-key table is gone')
 })
 
-test('[docs/35 Phase 4] parseOtpkMode: default consume, only `read` skips consumption', () => {
+test('[docs/45 §45.5 Phase 4] parseOtpkMode: default consume, only `read` skips consumption', () => {
   assert.equal(parseOtpkMode(undefined), 'consume', 'old clients are unchanged')
   assert.equal(parseOtpkMode('consume'), 'consume')
   assert.equal(parseOtpkMode('read'), 'read')
@@ -196,7 +196,7 @@ test('[docs/35 Phase 4] parseOtpkMode: default consume, only `read` skips consum
   assert.equal(parseOtpkMode(1), 'consume')
 })
 
-test('[docs/35 Fase 4] wiring keys.ts: read mode returns WITHOUT consuming an OTPK', () => {
+test('[docs/45 §45.7 Fase 4] wiring keys.ts: read mode returns WITHOUT consuming an OTPK', () => {
   const source = readFileSync(
     path.join(path.dirname(fileURLToPath(import.meta.url)), '../src/routes/keys.ts'),
     'utf8'

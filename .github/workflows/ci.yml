@@ -36,7 +36,7 @@ jobs:
       # Fail fast when the vendored Signal sources (vendor/signal,
       # server/kt-query/vendor) are missing, stale, or untracked — a clean clone could
       # not build, and NOTICE would misstate what is distributed.
-      - name: Vendored Signal source guard (NOTICE · docs/30 §30.2)
+      - name: Vendored Signal source guard (NOTICE)
         run: bash scripts/check-vendor.sh
       # Proof that the vendored Go module really builds and passes its tests without
       # an upstream checkout (vendor mode, no `replace`).

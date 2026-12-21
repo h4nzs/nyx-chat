@@ -3,7 +3,7 @@
   "note": "Required E2E test manifest (docs/41 §6.5). Read by web/e2e/verify-required-tests.mjs from the Playwright JSON report. Rules: `minTotal` = number of tests that must be collected for that project; `mustPass` = tests that must exist AND actually run (skip is always a violation); `allowedSkipReasons` = allowed skip reason substring/regex (a skip without a reason or with a new reason = violation, so new skips must go through a PR that changes this file).",
   "projects": {
     "chromium": {
-      "minTotal": 34,
+      "minTotal": 35,
       "mustPass": [
         {
           "file": "story.spec.ts",
@@ -99,7 +99,7 @@
       ]
     },
     "chrome": {
-      "minTotal": 34,
+      "minTotal": 35,
       "mustPass": [
         {
           "file": "story.spec.ts",
@@ -204,6 +204,10 @@
         {
           "file": "ohttp.spec.ts",
           "title": "OHTTP — search via relay → gateway › search uses an OHTTP envelope, not a direct request"
+        },
+        {
+          "file": "ohttp.spec.ts",
+          "title": "OHTTP — search via relay → gateway › gateway down: send fails visibly and never falls back to a direct POST"
         },
         {
           "file": "pqV2.spec.ts",

@@ -3,7 +3,7 @@
 
 import type { SqlDriver } from './types'
 
-export const STORAGE_SCHEMA_VERSION = 1
+export const STORAGE_SCHEMA_VERSION = 2
 
 export const STORAGE_SCHEMA_SQL = `
 PRAGMA journal_mode = WAL;
@@ -25,6 +25,26 @@ CREATE TABLE IF NOT EXISTS messages (
 
 CREATE INDEX IF NOT EXISTS idx_messages_conversation_bucket
   ON messages (conversationId, orderBucketMs);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
+  messageId UNINDEXED,
+  conversationId UNINDEXED,
+  fingerprint UNINDEXED,
+  content,
+  tokenize = 'trigram'
+);
+
+CREATE TRIGGER IF NOT EXISTS messages_fts_after_delete
+AFTER DELETE ON messages
+BEGIN
+  DELETE FROM messages_fts WHERE messageId = old.id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS messages_fts_after_content_update
+AFTER UPDATE OF payload ON messages
+BEGIN
+  DELETE FROM messages_fts WHERE messageId = old.id;
+END;
 
 PRAGMA user_version = ${STORAGE_SCHEMA_VERSION};
 `

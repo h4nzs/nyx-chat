@@ -1,6 +1,6 @@
 # TEMPLATE — `build.sh` copies this file to `Cargo.toml` and replaces
 # `__KEYTRANS_V2_PATH__` with the `libsignal-keytrans-v2` crate path (NYX fork,
-# see docs/35 §35.7 Phase 7). Default = `packages/keytrans-v2`, so a clean clone
+# see `NOTICE` §2 Phase 7). Default = `packages/keytrans-v2`, so a clean clone
 # needs no checkout outside the repo. The generated Cargo.toml is not
 # committed because it holds that path.
 [package]

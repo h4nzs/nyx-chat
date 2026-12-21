@@ -13,6 +13,9 @@ import {
   OHTTP_XWING_KEY_ID,
   OHTTP_KT_SEARCH_MAX_BODY_BYTES,
   OHTTP_MAX_MESSAGE_BYTES,
+  OHTTP_MESSAGE_MAX_BODY_BYTES,
+  OHTTP_RECEIPT_MAX_BODY_BYTES,
+  OHTTP_SMALL_MAX_BODY_BYTES,
   OHTTP_SYNC_MAX_BODY_BYTES,
   OhttpError,
   assertOhttpKeyPair,
@@ -242,6 +245,65 @@ test('allowlist: only narrow targets may pass the gateway', () => {
   assert.equal(isOhttpTargetAllowed('POST', '/api/presence/c1'), false)
   assert.equal(isOhttpTargetAllowed('GET', '/api/presence/c1/poll'), false)
   assert.equal(isOhttpTargetAllowed('POST', '/api/presence/c1/typing/extra'), false)
+
+  assert.equal(isOhttpTargetAllowed('POST', '/api/messages'), true)
+  assert.equal(isOhttpTargetAllowed('GET', '/api/messages'), false)
+  assert.equal(isOhttpTargetAllowed('POST', '/api/messages/c1'), false)
+  assert.equal(isOhttpTargetAllowed('GET', '/api/messages/c1'), true)
+  assert.equal(isOhttpTargetAllowed('GET', '/api/messages/c1?limit=250'), true)
+  assert.equal(isOhttpTargetAllowed('GET', '/api/messages/c1/ack'), false)
+  assert.equal(isOhttpTargetAllowed('POST', '/api/messages/c1/receipts'), true)
+  assert.equal(isOhttpTargetAllowed('GET', '/api/messages/c1/receipts'), true)
+  assert.equal(isOhttpTargetAllowed('POST', '/api/messages/c1/view-once-opened'), true)
+  assert.equal(isOhttpTargetAllowed('POST', '/api/messages/c1/ack'), true)
+  assert.equal(isOhttpTargetAllowed('POST', '/api/messages/c1/ack/extra'), false)
+  assert.equal(isOhttpTargetAllowed('DELETE', '/api/messages/m1'), false)
+  assert.equal(isOhttpTargetAllowed('GET', '/api/conversations/c1/metadata'), true)
+  assert.equal(isOhttpTargetAllowed('POST', '/api/conversations/c1/metadata'), false)
+  assert.equal(isOhttpTargetAllowed('GET', '/api/conversations/c1/membership-token'), false)
+})
+
+test('gateway: message, receipt and small bodies have their own limits', async () => {
+  for (const [path, limit] of [
+    ['/api/messages', OHTTP_MESSAGE_MAX_BODY_BYTES],
+    ['/api/messages/c1/receipts', OHTTP_RECEIPT_MAX_BODY_BYTES],
+    ['/api/messages/c1/ack', OHTTP_SMALL_MAX_BODY_BYTES]
+  ] as const) {
+    const config = await makeConfig()
+    const client = await encapsulateOhttpRequest(config.publicConfigs[0]!, {
+      ...sampleRequest,
+      method: 'POST',
+      path,
+      content: new Uint8Array(limit + 1).fill(0x61)
+    })
+    let dispatched = false
+    const encapsulatedResponse = await handleOhttpGateway(config, client.body, async () => {
+      dispatched = true
+      return { status: 200, headers: [], content: new Uint8Array() }
+    })
+    const response = await client.openResponse(encapsulatedResponse)
+    assert.equal(dispatched, false)
+    assert.equal(response.status, 413)
+  }
+})
+
+test('gateway: message body near the 1 MB limit reaches the dispatcher', async () => {
+  const config = await makeConfig()
+  const content = new Uint8Array(OHTTP_MESSAGE_MAX_BODY_BYTES - 1024).fill(0x61)
+  const client = await encapsulateOhttpRequest(config.publicConfigs[0]!, {
+    ...sampleRequest,
+    method: 'POST',
+    path: '/api/messages',
+    content
+  })
+  let received = 0
+  const encapsulatedResponse = await handleOhttpGateway(config, client.body, async (request) => {
+    received = request.content.length
+    return { status: 201, headers: [], content: new Uint8Array() }
+  })
+  const response = await client.openResponse(encapsulatedResponse)
+  assert.equal(received, content.length)
+  assert.equal(response.status, 201)
 })
 
 test('gateway: sync body over 64 KB rejected with encrypted 413', async () => {
@@ -496,6 +558,9 @@ test('token carriage: short-lived, ohttp scope, only for allowlisted GET targets
   assert.equal(isOhttpScopeRequestAllowed('GET', '/api/keys/prekey-bundle/u1'), true)
   assert.equal(isOhttpScopeRequestAllowed('POST', '/api/users/search'), false)
   assert.equal(isOhttpScopeRequestAllowed('GET', '/api/messages'), false)
+  assert.equal(isOhttpScopeRequestAllowed('POST', '/api/messages'), true)
+  assert.equal(isOhttpScopeRequestAllowed('GET', '/api/messages/c1'), true)
+  assert.equal(isOhttpScopeRequestAllowed('GET', '/api/conversations/c1/metadata'), true)
   assert.equal(isOhttpScopeRequestAllowed('GET', '/api/admin/cleanup'), false)
   assert.equal(isOhttpScopeRequestAllowed('POST', '/api/groups/sync'), true)
   assert.equal(isOhttpScopeRequestAllowed('POST', '/api/groups/sync/other'), false)

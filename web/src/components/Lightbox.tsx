@@ -47,7 +47,8 @@ export default function Lightbox({ message, onClose }: LightboxProps) {
             `/api/messages/${encodeURIComponent(message.conversationId)}/view-once-opened`,
             {
               method: 'POST',
-              body: JSON.stringify({ messageId: message.id, targetRecipient: message.senderId })
+              body: JSON.stringify({ messageId: message.id, targetRecipient: message.senderId }),
+              viaOhttp: true
             }
           )
         )

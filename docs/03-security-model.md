@@ -125,5 +125,5 @@ CSRF, or installation ID). Details: `docs/37` §37.3.2.
 1. Do **not** split `crypto.worker.ts`, `crypto-worker-proxy.ts`, or related crypto files — fix in place.
 2. Do not change **properties**: hybrid/PQ primitives, 8 KB padding, and one envelope shape
    (`04-crypto-protocol.md`). Old format without active writer **removed** (`38-legacy-retirement.md`),
-   not maintained with a second reader line; the delete phase is at `43-single-version-plan.md`.
+   not maintained with a second reader line; the delete phase is at `45-open-gap-closure-plan.md`.
 3. Keep key material out of React state, localStorage (except documented biometric vault), and logs — `sanitizeErrorLog` scrubs base64/JSON before logging.

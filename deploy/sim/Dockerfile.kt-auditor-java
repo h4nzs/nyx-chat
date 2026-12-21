@@ -1,0 +1,28 @@
+# syntax=docker/dockerfile:1.7
+# Forked upstream Java KT v2 auditor (ML-DSA-65, see NOTICE §4).
+# Build needs Maven Central for Maven + dependencies; the runtime image only
+# contains the shaded jar.
+FROM eclipse-temurin:27-jdk AS build
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends curl ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /src
+COPY server/kt-auditor-java-v2 ./
+# Fetch the pinned Maven distribution directly (the wrapper's shell script
+# checksum step is brittle in buildkit). Same version/sha as
+# .mvn/wrapper/maven-wrapper.properties.
+RUN curl -fsSL https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.10.0/apache-maven-3.10.0-bin.zip -o /tmp/maven.zip \
+ && echo "1f6d9909266510f039f59aa0e13dcd2c66da85f043e56276e41f2918f8bddaff  /tmp/maven.zip" | sha256sum -c - \
+ && mkdir -p /opt/maven \
+ && (cd /opt/maven && jar xf /tmp/maven.zip) \
+ && chmod +x /opt/maven/apache-maven-3.10.0/bin/mvn \
+ && /opt/maven/apache-maven-3.10.0/bin/mvn -B -DskipTests package
+
+FROM eclipse-temurin:27-jre
+
+COPY --from=build /src/target/kt-auditor-java-v2-0.1.0.jar /opt/kt-auditor-java-v2.jar
+COPY LICENSE /opt/LICENSE
+
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=50", "-jar", "/opt/kt-auditor-java-v2.jar"]

@@ -1,0 +1,23 @@
+# TEMPLATE — `build.sh` copies this file to `Cargo.toml` and replaces
+# `__MEDIASAN_ROOT__` with the vendored `mp4san` repository path
+# (`NOTICE` pin: ccc2bec881a730981886b144a9660b303126c6f3, crates `mp4san`/`webpsan` v0.5.4).
+# The generated Cargo.toml is not committed because it holds that path.
+[package]
+name = "nyx-mediasan-wasm"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+mp4san = { path = "__MEDIASAN_ROOT__/mp4san" }
+webpsan = { path = "__MEDIASAN_ROOT__/webpsan" }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"

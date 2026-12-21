@@ -34,6 +34,7 @@ import {
   PP_MAX_ISSUE_PER_REQUEST,
   PP_SUITE,
   ppIssueCommitments,
+  ppIssueSendCommitments,
   ppRedeemToken
 } from '../utils/privacyPass.js'
 
@@ -80,9 +81,10 @@ const mailboxPullBodySchema = z.object({
 })
 
 const ppIssueBodySchema = z.object({
-  groupToken: tokenSchema,
+  groupToken: tokenSchema.optional(),
   memberToken: tokenSchema,
-  commitments: z.array(ppValueSchema).min(1).max(PP_MAX_ISSUE_PER_REQUEST)
+  commitments: z.array(ppValueSchema).min(1).max(PP_MAX_ISSUE_PER_REQUEST),
+  scope: z.enum(['sync', 'send']).optional()
 })
 
 const ppRedeemBodySchema = z.object({
@@ -211,7 +213,9 @@ router.post('/token/refresh', zodValidate({ body: refreshBodySchema }), async (r
 
 router.post('/pp/issue', zodValidate({ body: ppIssueBodySchema }), async (req, res, next) => {
   try {
-    const { groupToken, memberToken, commitments } = req.body as z.infer<typeof ppIssueBodySchema>
+    const { groupToken, memberToken, commitments, scope } = req.body as z.infer<
+      typeof ppIssueBodySchema
+    >
 
     if (
       !(await tokenBucketAllows(
@@ -239,15 +243,23 @@ router.post('/pp/issue', zodValidate({ body: ppIssueBodySchema }), async (req, r
       }
     })
     if (!conversation) return res.status(404).json({ error: 'TOKEN_UNKNOWN' })
-    if (evaluateMemberToken(row, conversation.groupState?.groupEpoch ?? 0) === 'stale') {
+    const epoch = conversation.groupState?.groupEpoch ?? 0
+    if (evaluateMemberToken(row, epoch) === 'stale') {
       return res.status(410).json({ error: 'TOKEN_STALE' })
     }
-    if (!credentialGroupTokenValid(conversation.groupState, groupToken)) {
+    // 1:1 conversations have no groupState, so the enrolled member token alone authorizes issuance.
+    if (
+      conversation.groupState &&
+      (!groupToken || !credentialGroupTokenValid(conversation.groupState, groupToken))
+    ) {
       incCounter(PRIVACY_PASS, { route: 'issue', result: 'denied' })
       return res.status(403).json({ error: 'GROUP_AUTH_REQUIRED' })
     }
 
-    const accepted = await ppIssueCommitments(redisClient, row.conversationId, commitments)
+    const accepted =
+      scope === 'send'
+        ? await ppIssueSendCommitments(redisClient, row.conversationId, epoch, commitments)
+        : await ppIssueCommitments(redisClient, row.conversationId, commitments)
     if (accepted !== commitments.length) {
       incCounter(PRIVACY_PASS, { route: 'issue', result: 'denied' })
       return res.status(409).json({ error: 'PP_ISSUE_REJECTED', accepted })

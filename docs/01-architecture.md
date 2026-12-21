@@ -41,7 +41,7 @@ nyx-chat/
 
 ## 1.2 Runtime architecture
 
-Production topology is **tier 5-host** (`docs/10` §10.1, `docs/43` §43.6.4). A single VPS is the tier 4 equivalent with the compromises written in `docs/43` §43.6.3. `core-b` adds a second API/relay and a PostgreSQL standby (`ops/ha`).
+Production topology is **tier 5-host** (`docs/10` §10.1, `docs/10` §10.1.1). A single VPS is the tier 4 equivalent with the compromises written in `docs/10` §10.1. `core-b` adds a second API/relay and a PostgreSQL standby (`ops/ha`).
 
 ```mermaid
 flowchart TB

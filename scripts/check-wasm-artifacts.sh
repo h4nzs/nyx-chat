@@ -3,7 +3,8 @@
 #
 # Why it exists: `web/src/workers/crypto.worker.ts` imports
 # `packages/spqr-wasm/dist/spqr.wasm?url` and the KT v2 verifier loads
-# `packages/keytrans-wasm-v2/dist/keytrans-v2.wasm`. A forgotten commit makes the web
+# `packages/keytrans-wasm-v2/dist/keytrans-v2.wasm`. The media sanitizer loads
+# `packages/mediasan-wasm/dist/mediasan.wasm?url`. A forgotten commit makes the web
 # build fail deep inside Vite with "Could not resolve .../spqr.wasm?url". This script
 # fails FAST with the cause and the fix.
 #
@@ -28,6 +29,7 @@ cd "$(dirname "$0")/.."
 DEFAULT_ARTIFACTS="
 packages/spqr-wasm/dist/spqr.wasm:100000
 packages/keytrans-wasm-v2/dist/keytrans-v2.wasm:100000
+packages/mediasan-wasm/dist/mediasan.wasm:100000
 "
 ARTIFACTS="${NYX_WASM_ARTIFACTS:-$DEFAULT_ARTIFACTS}"
 

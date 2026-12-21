@@ -6,6 +6,7 @@ import { asMessageId, asConversationId, asUserId } from '@nyx/shared'
 import type { Message, RawServerMessage } from '@nyx/shared'
 import { getSodium } from '@lib/sodiumInitializer'
 import { shadowVault } from '@lib/shadowVaultDb'
+import { sanitizeDisplayFilename } from '@lib/fileUtils'
 import {
   isPlainObject,
   isFileMetadata,
@@ -99,7 +100,7 @@ export async function decryptMessageObject(
     content: rawMsg.content,
     fileUrl: rawMsg.fileUrl,
     fileKey: rawMsg.fileKey,
-    fileName: rawMsg.fileName,
+    fileName: rawMsg.fileName ? sanitizeDisplayFilename(rawMsg.fileName) : rawMsg.fileName,
     fileType: rawMsg.fileType,
     fileSize: rawMsg.fileSize,
     sessionId: rawMsg.sessionId,
@@ -244,7 +245,9 @@ export async function decryptMessageObject(
                     ...finalMessage,
                     fileUrl: metadata.url,
                     fileKey: metadata.key,
-                    fileName: metadata.name,
+                    fileName: metadata.name
+                      ? sanitizeDisplayFilename(metadata.name)
+                      : metadata.name,
                     fileSize: metadata.size,
                     fileType: metadata.mimeType,
                     content: null,
@@ -584,7 +587,7 @@ export async function decryptMessageObject(
               ...finalMessage,
               fileUrl: metadata.url,
               fileKey: metadata.key,
-              fileName: metadata.name,
+              fileName: metadata.name ? sanitizeDisplayFilename(metadata.name) : metadata.name,
               fileSize: metadata.size,
               fileType: metadata.mimeType,
               content: null,

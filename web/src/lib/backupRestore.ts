@@ -17,8 +17,21 @@ import {
   readBackupChunk,
   type BackupValueCodec
 } from './backupPayload'
+import {
+  readBackupAttachmentTables,
+  validateBackupAttachmentTables,
+  verifyBackupAttachmentTables,
+  writeBackupAttachments,
+  type BackupAttachmentSodium,
+  type BackupAttachmentStorage
+} from './backupAttachments'
 
 export type BackupProgress = (done: number, total: number) => void
+
+export interface BackupStoreContext {
+  key: Uint8Array
+  crypto: BackupCryptoBackend
+}
 
 export function normalizeBackupPhrase(phrase: string): string {
   return phrase.trim().toLowerCase()
@@ -27,9 +40,14 @@ export function normalizeBackupPhrase(phrase: string): string {
 export interface BackupStore {
   readTables(
     tables?: readonly string[],
-    onProgress?: BackupProgress
+    onProgress?: BackupProgress,
+    context?: BackupStoreContext
   ): Promise<Record<string, unknown[]>>
-  writeTables(recordsByTable: Record<string, unknown[]>, onProgress?: BackupProgress): Promise<void>
+  writeTables(
+    recordsByTable: Record<string, unknown[]>,
+    onProgress?: BackupProgress,
+    context?: BackupStoreContext
+  ): Promise<void>
 }
 
 export interface CreateBackupReport {
@@ -64,7 +82,10 @@ export interface CreateBackupOptions {
 
 export async function createFramedBackup(opts: CreateBackupOptions): Promise<CreateBackupReport> {
   const tables = opts.tables ?? BACKUP_TABLE_ORDER
-  const recordsByTable = await opts.store.readTables(tables, opts.onProgress)
+  const recordsByTable = await opts.store.readTables(tables, opts.onProgress, {
+    key: opts.key,
+    crypto: opts.crypto
+  })
 
   const frames = buildBackupFrames({
     recordsByTable,
@@ -133,7 +154,11 @@ export async function restoreFramedBackup(
     opts.onProgress?.(i + 1, frames.length)
   }
 
-  await opts.store.writeTables(recordsByTable)
+  validateBackupAttachmentTables(recordsByTable)
+  await opts.store.writeTables(recordsByTable, undefined, {
+    key: opts.key,
+    crypto: opts.crypto
+  })
 
   return {
     formatVersion,
@@ -184,12 +209,46 @@ export function assertRestorableBackupTables(recordsByTable: Record<string, unkn
   }
 }
 
+function opfsAttachmentStorage(): BackupAttachmentStorage {
+  return {
+    list: async () => (await import('./opfsStorage')).listEncryptedFromOPFS(),
+    write: async (id, data) => {
+      const opfs = await import('./opfsStorage')
+      await opfs.writeEncryptedToOPFS(id, data)
+    },
+    clear: async () => {
+      const opfs = await import('./opfsStorage')
+      await opfs.clearEncryptedOPFS()
+    },
+    replaceAll: async (entries) => {
+      const opfs = await import('./opfsStorage')
+      await opfs.replaceEncryptedOPFS(entries)
+    }
+  }
+}
+
 export async function liveBackupStore(): Promise<BackupStore> {
   const sqlite = await import('./storage/sqliteMessages')
 
   return {
-    readTables: async (tables = BACKUP_TABLE_ORDER, onProgress) => {
-      const dump = await sqlite.readSqliteBackup()
+    readTables: async (tables = BACKUP_TABLE_ORDER, onProgress, context) => {
+      const wantsSqlite = tables.some(
+        (table) => table === 'sqliteMeta' || table === 'sqliteKv' || table === 'sqliteMessages'
+      )
+      const wantsAttachments = tables.includes('mediaKeys') || tables.includes('attachments')
+      const dump = wantsSqlite ? await sqlite.readSqliteBackup() : null
+      let attachmentTables: { mediaKeys: unknown[]; attachments: unknown[] } | undefined
+      if (wantsAttachments) {
+        if (!context) {
+          throw new BackupFormatError('Backup key and crypto are required to export attachments')
+        }
+        attachmentTables = await readBackupAttachmentTables({
+          storage: opfsAttachmentStorage(),
+          key: context.key,
+          crypto: context.crypto
+        })
+      }
+
       const out: Record<string, unknown[]> = {}
       for (let i = 0; i < tables.length; i++) {
         const table = tables[i]!
@@ -199,6 +258,10 @@ export async function liveBackupStore(): Promise<BackupStore> {
           out[table] = dump ? dump.kv : []
         } else if (table === 'sqliteMessages') {
           out[table] = dump ? dump.messages : []
+        } else if (table === 'mediaKeys') {
+          out[table] = attachmentTables?.mediaKeys ?? []
+        } else if (table === 'attachments') {
+          out[table] = attachmentTables?.attachments ?? []
         } else {
           out[table] = []
         }
@@ -207,8 +270,25 @@ export async function liveBackupStore(): Promise<BackupStore> {
       return out
     },
 
-    writeTables: async (recordsByTable, onProgress) => {
+    writeTables: async (recordsByTable, onProgress, context) => {
       assertRestorableBackupTables(recordsByTable)
+      const hasAttachmentTables =
+        Object.prototype.hasOwnProperty.call(recordsByTable, 'mediaKeys') ||
+        Object.prototype.hasOwnProperty.call(recordsByTable, 'attachments')
+      let validatedAttachments: Awaited<ReturnType<typeof verifyBackupAttachmentTables>> = null
+      if (hasAttachmentTables) {
+        if (!context) {
+          throw new BackupFormatError('Backup key and crypto are required to restore attachments')
+        }
+        const sodium = await import('./sodiumInitializer').then((m) => m.getSodium())
+        validatedAttachments = await verifyBackupAttachmentTables({
+          recordsByTable,
+          key: context.key,
+          crypto: context.crypto,
+          sodium: sodium as unknown as BackupAttachmentSodium
+        })
+      }
+
       const meta = (recordsByTable.sqliteMeta ?? []).find(
         (row): row is { key: string; value: Uint8Array } =>
           !!row && typeof row === 'object' && (row as { key?: unknown }).key === 'dbKey'
@@ -220,6 +300,7 @@ export async function liveBackupStore(): Promise<BackupStore> {
       if (hasSqliteRows && !meta) {
         throw new BackupFormatError('Backup contains SQLite data without a database key')
       }
+      let previousSqlite: Awaited<ReturnType<typeof sqlite.readSqliteBackup>> | null = null
       if (meta) {
         const key = meta.value
         if (!(key instanceof Uint8Array) || key.length !== 32) {
@@ -230,7 +311,21 @@ export async function liveBackupStore(): Promise<BackupStore> {
           id: string
           conversationId: string
         }>
+        previousSqlite = await sqlite.readSqliteBackup().catch(() => null)
         await sqlite.restoreSqliteBackup(key, kvRows, messageRows)
+      }
+
+      if (validatedAttachments) {
+        try {
+          await writeBackupAttachments(validatedAttachments, opfsAttachmentStorage())
+        } catch (error) {
+          if (previousSqlite) {
+            await sqlite
+              .restoreSqliteBackup(previousSqlite.key, previousSqlite.kv, previousSqlite.messages)
+              .catch(() => {})
+          }
+          throw error
+        }
       }
 
       onProgress?.(Object.keys(recordsByTable).length, Object.keys(recordsByTable).length)

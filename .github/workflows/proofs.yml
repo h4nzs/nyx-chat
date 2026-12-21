@@ -1,0 +1,129 @@
+name: Proofs
+
+# Weekly formal-proof gate for the vendored SPQR crate (NOTICE §1).
+# Mirrors upstream .github/workflows/{proverif,hax}.yml at pin 3a69df8f0117 with
+# pinned tools/actions. A failure fails the scheduled run.
+on:
+  schedule:
+    # 03:00 UTC Monday, before the Monday 04:00 UTC drills.
+    - cron: '0 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: proofs-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  proverif-models:
+    name: ProVerif models (spqr-cka + spqr-dr)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install opam + ProVerif 2.05
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y opam libgtk2.0-dev
+          opam init --disable-sandboxing -y
+          opam install -y proverif.2.05
+      - name: Run ProVerif models
+        working-directory: vendor/signal/spqr/proofs/proverif
+        run: |
+          eval $(opam env)
+          proverif -lib cryptolib.pvl spqr-cka.pv
+          proverif -lib cryptolib.pvl spqr-dr.pv
+
+  proverif-extracted:
+    name: ProVerif extracted CKA (hax 0.5.0)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install and configure hax
+        uses: hacspec/hax-actions@1f01b89579f425ad7c1e66aebbd5df7e688cb576
+        with:
+          hax_repository: github:pereq-dev/hax
+          hax_reference: cargo-hax-v0.5.0
+      - name: Checkout hax ProVerif libraries
+        uses: actions/checkout@v7
+        with:
+          repository: pereq-dev/hax
+          ref: cargo-hax-v0.5.0
+          path: hax
+      - name: Install protoc + ProVerif 2.05
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y protobuf-compiler opam libgtk2.0-dev
+          opam init --disable-sandboxing -y
+          opam install -y proverif.2.05
+      - name: Extract ProVerif model
+        working-directory: vendor/signal/spqr
+        run: ./hax.py extract-proverif
+      - name: Run ProVerif extracted proof
+        working-directory: vendor/signal/spqr
+        run: |
+          eval $(opam env)
+          ./hax.py prove-proverif PROVERIF_LIBS=$GITHUB_WORKSPACE/hax/hax-lib/proof-libs/proverif
+
+  fstar:
+    name: F* type-checking (hax 0.5.0, F* v2026.03.24)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      HAX_VERSION: 0.5.0
+    steps:
+      - uses: actions/checkout@v7
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - name: Install and configure hax + F*
+        uses: hacspec/hax-actions@1f01b89579f425ad7c1e66aebbd5df7e688cb576
+        with:
+          fstar: v2026.03.24
+          hax_repository: github:pereq-dev/hax
+          hax_reference: cargo-hax-v${{ env.HAX_VERSION }}
+      - name: Install protoc
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
+      - name: Extract F*
+        working-directory: vendor/signal/spqr
+        run: |
+          rm -f proofs/fstar/extraction/*.fst*
+          ./hax.py extract
+      - name: Type-check extracted F*
+        working-directory: vendor/signal/spqr
+        run: |
+          set -o pipefail
+          ./hax.py prove 2>&1 | tee /tmp/prove.log
+          if grep -a 'Query-stats.*failed' /tmp/prove.log; then exit 1; fi
+
+  fstar-gf16-aarch64:
+    name: F* GF16 aarch64 type-checking (hax 0.5.0)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    env:
+      HAX_VERSION: 0.5.0
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install and configure hax + F*
+        uses: hacspec/hax-actions@1f01b89579f425ad7c1e66aebbd5df7e688cb576
+        with:
+          fstar: v2026.03.24
+          hax_repository: github:pereq-dev/hax
+          hax_reference: cargo-hax-v${{ env.HAX_VERSION }}
+      - name: Install protoc
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
+      - name: Extract F* encoding module
+        working-directory: vendor/signal/spqr
+        run: |
+          rm -f proofs/fstar/extraction/*.fst*
+          ./hax.py extract --encoding
+      - name: Type-check extracted F*
+        working-directory: vendor/signal/spqr
+        run: |
+          set -o pipefail
+          ./hax.py prove 2>&1 | tee /tmp/prove.log
+          if grep -a 'Query-stats.*failed' /tmp/prove.log; then exit 1; fi

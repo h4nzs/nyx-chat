@@ -66,7 +66,8 @@ import {
 } from '../utils/blocking.js'
 import { messageRequestState, type MessageRequestDb } from '../utils/messageRequests.js'
 import { filterDeliveryRecipients, type DeliveryFilterDb } from '../utils/deliveryRecipients.js'
-import { incCounter, VIEW_ONCE_FINALIZE } from '../utils/metrics.js'
+import { incCounter, PRIVACY_PASS, VIEW_ONCE_FINALIZE } from '../utils/metrics.js'
+import { ppRedeemSendToken } from '../utils/privacyPass.js'
 import { redisClient } from '../lib/redis.js'
 import { sendPushNotifications } from '../utils/sendPushNotification.js'
 
@@ -271,6 +272,10 @@ router.post(
         pushPayloads: z
           .record(z.string().regex(/^[A-Za-z0-9_-]{1,64}$/), z.string().max(8192))
           .optional(),
+        ppProof: z
+          .string()
+          .regex(/^[A-Za-z0-9_-]{43}$/, 'invalid privacy pass proof')
+          .optional(),
         idempotencyKey: z.string().min(16).max(128).optional()
       })
       .refine((data) => data.content, { message: 'Message must contain content' })
@@ -283,6 +288,18 @@ router.post(
         prisma as unknown as ConversationTokenDb,
         req
       )
+      const respondWithStoredSend = async (storedId: string): Promise<boolean> => {
+        const existing = await prisma.message.findUnique({ where: { id: storedId } })
+        if (!existing) return false
+        const safe = toRawServerMessage(await openMessageForClient(existing))
+        safe.repliedToId = (await resolveRepliedToId(existing.repliedToId)) ?? undefined
+        if (tempId !== undefined) {
+          safe.tempId = typeof tempId === 'string' ? parseInt(tempId, 10) : tempId
+        }
+        res.status(201).json(safe)
+        return true
+      }
+
       const {
         conversationId,
         content,
@@ -293,7 +310,8 @@ router.post(
         deleteSecret,
         repliedToId,
         senderPseudonym,
-        pushPayloads
+        pushPayloads,
+        ppProof
       } = req.body
       assertConversationMatches(reader, conversationId)
 
@@ -330,36 +348,20 @@ router.post(
         typeof req.body.idempotencyKey === 'string'
           ? restSendDedupeKey(conversationId, reader.membershipId, req.body.idempotencyKey)
           : null
+      // Resolve an existing idempotent send before spending the (single-use) proof,
+      // so a retry after a lost response returns the stored message instead of 403.
       if (dedupeKey) {
-        const claim = await claimRestSendSlot(dedupeKey)
-        if (claim === 'reserved') {
-          dedupeReserved = true
-        } else if (claim === 'unavailable') {
-          dedupeKey = null
-        } else {
+        let storedId = await redisClient.get(dedupeKey).catch(() => null)
+        if (storedId === 'pending') {
           await new Promise((resolve) => setTimeout(resolve, 200))
-          const storedId = await redisClient.get(dedupeKey).catch(() => null)
-          if (storedId && storedId !== 'pending') {
-            const existing = await prisma.message.findUnique({ where: { id: storedId } })
-            if (existing) {
-              const safe = toRawServerMessage(await openMessageForClient(existing))
-              safe.repliedToId = (await resolveRepliedToId(existing.repliedToId)) ?? undefined
-              if (tempId !== undefined) {
-                safe.tempId = typeof tempId === 'string' ? parseInt(tempId, 10) : tempId
-              }
-              return res.status(201).json(safe)
-            }
-            await redisClient.del(dedupeKey).catch(() => {})
-            const reclaimed = await claimRestSendSlot(dedupeKey)
-            if (reclaimed === 'reserved') {
-              dedupeReserved = true
-            } else if (reclaimed === 'unavailable') {
-              dedupeKey = null
-            }
-          }
-          if (!dedupeReserved && dedupeKey) {
-            return res.status(503).set('Retry-After', '1').json({ error: 'SEND_IN_PROGRESS' })
-          }
+          storedId = await redisClient.get(dedupeKey).catch(() => null)
+        }
+        if (storedId === 'pending') {
+          return res.status(503).set('Retry-After', '1').json({ error: 'SEND_IN_PROGRESS' })
+        }
+        if (storedId) {
+          if (await respondWithStoredSend(storedId)) return
+          await redisClient.del(dedupeKey).catch(() => {})
         }
       }
 
@@ -428,6 +430,56 @@ router.post(
               )
             )
           : undefined
+
+      if (dedupeKey) {
+        const claim = await claimRestSendSlot(dedupeKey)
+        if (claim === 'reserved') {
+          dedupeReserved = true
+        } else if (claim === 'unavailable') {
+          dedupeKey = null
+        } else {
+          await new Promise((resolve) => setTimeout(resolve, 200))
+          const storedId = await redisClient.get(dedupeKey).catch(() => null)
+          if (storedId && storedId !== 'pending') {
+            if (await respondWithStoredSend(storedId)) return
+            await redisClient.del(dedupeKey).catch(() => {})
+            const reclaimed = await claimRestSendSlot(dedupeKey)
+            if (reclaimed === 'reserved') {
+              dedupeReserved = true
+            } else if (reclaimed === 'unavailable') {
+              dedupeKey = null
+            }
+          }
+          if (!dedupeReserved && dedupeKey) {
+            return res.status(503).set('Retry-After', '1').json({ error: 'SEND_IN_PROGRESS' })
+          }
+        }
+      }
+
+      const sendProofRequired = process.env.PP_SEND_REQUIRED === '1'
+      if (ppProof || sendProofRequired) {
+        const outcome = ppProof
+          ? await ppRedeemSendToken(
+              redisClient,
+              conversationId,
+              conversation.groupState?.groupEpoch ?? 0,
+              ppProof
+            )
+          : 'invalid'
+        incCounter(PRIVACY_PASS, {
+          route: 'send',
+          result: outcome === 'ok' ? 'ok' : 'denied'
+        })
+        if (outcome !== 'ok') {
+          if (dedupeKey && dedupeReserved) {
+            await redisClient.del(dedupeKey).catch(() => {})
+            dedupeReserved = false
+          }
+          return res
+            .status(403)
+            .json({ error: outcome === 'spent' ? 'PP_PROOF_SPENT' : 'PP_PROOF_REQUIRED' })
+        }
+      }
 
       if (Array.isArray(requestedRecipients)) {
         const membershipInputs: Array<{ userId: string; token: string; tokenEpoch: number }> = []

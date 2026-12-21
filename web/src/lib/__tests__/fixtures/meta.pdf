@@ -1,0 +1,22 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /Metadata 5 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>
+endobj
+4 0 obj
+<< /Author (SECRET_AUTHOR) /Creator (SECRET_CREATOR) /Producer (SECRET_PRODUCER) /Title (SECRET_TITLE) >>
+endobj
+5 0 obj
+<< /Type /Metadata /Subtype /XML /Length 90 >>
+stream
+<x:xmpmeta><dc:creator>SECRET_XMP_CREATOR</dc:creator></x:xmpmeta>
+endstream
+endobj
+trailer
+<< /Root 1 0 R /Info 4 0 R >>
+%%EOF

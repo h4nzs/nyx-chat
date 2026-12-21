@@ -1,6 +1,6 @@
 # `scripts/mesh` — pembangkit config WireGuard + nftables
 
-The multi-host production topology (`docs/43` §43.6.4) connects five hosts via
+The multi-host production topology (`docs/10` §10.1.1) connects seven hosts via
 WireGuard `10.44.0.0/24` with default firewall-deny. Script here
 translate **two data files** into config per host:
 

@@ -1,0 +1,8 @@
+# The toolchain is pinned for the committed WASM artifacts. See
+# packages/spqr-wasm/rust-toolchain.toml for the full reason: CI checks the
+# hash of dist/mediasan.wasm against packages/wasm-artifacts.json, and that
+# only means something when the compiler is identical.
+[toolchain]
+channel = "1.95.0"
+targets = ["wasm32-unknown-unknown"]
+profile = "minimal"

@@ -1,7 +1,7 @@
 # packages/spqr-wasm — pembungkus WASM ratchet SPQR (docs/33)
 
 Thin packaging for crate [`spqr`](https://github.com/signalapp/SparsePostQuantumRatchet)
-(SparsePostQuantumRatchet, AGPL-3.0) pinned in `docs/30` §30.2. The artifact
+(SparsePostQuantumRatchet, AGPL-3.0) pinned in `NOTICE`. The artifact
 used `web/src/lib/spqrRatchet.ts` as **message-key generator** ratchet path
 v2 (PQ forward security **and** post-compromise security).
 

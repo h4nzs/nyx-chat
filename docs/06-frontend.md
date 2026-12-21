@@ -34,7 +34,7 @@ React 19, Vite 8, TypeScript (strict + `noUncheckedIndexedAccess`), Zustand v5, 
 | `commandPalette.ts` | Command palette |
 | `contextMenu.ts` | Right-click menu state |
 | `dynamicIsland.ts` | Activity notifications |
-| `messageSearch.ts` | Message search |
+| `messageSearch.ts` | Message search (FTS5 trigram over encrypted SQLite) |
 | `verification.ts` | Safety-number verification status |
 | `systemStore.ts` | System status/maintenance banner |
 
@@ -50,7 +50,7 @@ Rules: prefer granular selectors (`useShallow`), never call `set()` in loops (ba
 
 | Store | Purpose |
 |---|---|
-| SQLite over OPFS (`storage/schema.ts`, `sqliteMessages.ts`, `appStorage.ts`) | Messages vault, keychain tables, story keys, offline queue, profile cache |
+| SQLite over OPFS (`storage/schema.ts`, `sqliteStores.ts`, `sqliteMessages.ts`, `appStorage.ts`) | Messages vault, keychain tables, story keys, offline queue, profile cache, FTS5 search index |
 | OPFS (`opfsStorage.ts`) | Encrypted attachment cache (500 MB total, oldest trimmed first) |
 | `blobCache.ts` (RAM) | Decrypted `blob:` URLs for media rendering |
 | `sessionStorage` | Scoped auto-unlock key + readiness flag, one-shot registration/update markers |

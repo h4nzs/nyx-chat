@@ -124,6 +124,59 @@ withSkip('Key Transparency v2 (WASM)', () => {
     expect(result.value).toEqual(fixture.value)
   })
 
+  it('verifies signed heads from every configured auditor', () => {
+    const fixture = loadFixture('search-two-auditors')
+    expect(fixture.config.auditorKeys).toHaveLength(2)
+    const result = verifier.verifySearch({
+      config: fixture.config,
+      searchKey: fixture.searchKey,
+      condensedResponse: fixture.condensedResponse,
+      fullTreeHead: fixture.fullTreeHead,
+      now: fixture.now
+    })
+    expect(result.value).toEqual(fixture.value)
+  })
+
+  it('verifies a search proof produced through the ported upstream cmd/kt-client', () => {
+    const fixture = loadFixture('search-upstream-client')
+    expect(fixture.config.auditorKeys).toHaveLength(2)
+    const result = verifier.verifySearch({
+      config: fixture.config,
+      searchKey: fixture.searchKey,
+      condensedResponse: fixture.condensedResponse,
+      fullTreeHead: fixture.fullTreeHead,
+      now: fixture.now
+    })
+    expect(result.value).toEqual(fixture.value)
+  })
+
+  it('rejects a proof that omits a head for a configured auditor', () => {
+    const fixture = loadFixture('search-missing-auditor')
+    expect(fixture.config.auditorKeys).toHaveLength(2)
+    expect(() =>
+      verifier.verifySearch({
+        config: fixture.config,
+        searchKey: fixture.searchKey,
+        condensedResponse: fixture.condensedResponse,
+        fullTreeHead: fixture.fullTreeHead,
+        now: fixture.now
+      })
+    ).toThrow(/auditor tree heads/i)
+  })
+
+  it('rejects an auditor head older than seven days even when the log head is fresh', () => {
+    const fixture = loadFixture('search-stale-auditor')
+    expect(() =>
+      verifier.verifySearch({
+        config: fixture.config,
+        searchKey: fixture.searchKey,
+        condensedResponse: fixture.condensedResponse,
+        fullTreeHead: fixture.fullTreeHead,
+        now: fixture.now
+      })
+    ).toThrow()
+  })
+
   it('rejects a wrong log key', () => {
     const fixture = loadFixture('search-audited')
     const wrongKey = fixture.config.signatureKey.slice()
