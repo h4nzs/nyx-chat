@@ -235,10 +235,12 @@ async function ohttpJson<T>(
   headers: Record<string, string>,
   body: string | null
 ): Promise<T> {
+  const headerEntries: [string, string][] = Object.entries(headers)
+  if (body !== null) headerEntries.push(['content-type', 'application/json'])
   const result = await ohttpFetch(path, {
     method,
-    headers: Object.entries(headers),
-    body: body ? new TextEncoder().encode(body) : undefined,
+    headers: headerEntries,
+    body: body !== null ? new TextEncoder().encode(body) : undefined,
     withToken: false
   })
   const text = new TextDecoder().decode(result.body)

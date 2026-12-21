@@ -115,6 +115,12 @@ vi.mock('@lib/conversationAuth', () => ({
     conversationFetchMock(...(args as [string, string, { body: string }])),
   fetchConversationMetadata: vi.fn()
 }))
+vi.mock('@lib/privacyPass', () => ({
+  takePrivacyPassSendProof: vi.fn().mockResolvedValue(undefined),
+  prefetchPrivacyPassSendProof: vi.fn(),
+  ensurePrivacyPassSendProof: vi.fn().mockResolvedValue(undefined),
+  dropPrivacyPassSendTokens: vi.fn().mockResolvedValue(undefined)
+}))
 vi.mock('@lib/shadowVaultDb', () => ({
   shadowVault: { upsertMessages: vi.fn() },
   saveStoryKey: vi.fn()
@@ -154,6 +160,7 @@ describe('Optimistic send terminal-state guarantee (H1)', () => {
       { id: 'u2', userId: 'u2', devices: [{ id: 'd2', pqPublicKey: 'pq-b64' }] }
     ]
     await useMessageStore.getState().sendMessage(convId, { content: 'hello' })
+    await vi.advanceTimersByTimeAsync(0)
 
     expect(conversationFetchMock).toHaveBeenCalledTimes(1)
     expect((restPayload as { pushPayloads?: Record<string, string> } | null)?.pushPayloads).toEqual(

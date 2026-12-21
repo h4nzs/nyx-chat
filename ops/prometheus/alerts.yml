@@ -714,7 +714,7 @@ groups:
           severity: high
         annotations:
           summary: "Anonymous sync denied by Privacy Pass >20% for 15 minutes"
-          description: "The PP_SYNC_REQUIRED gate rejects sync without valid proof. Check the client version (must use a random token + commitment, §45.2.2), NYX_AT_REST_PEPPER stability across workers/restarts, and nyx_privacy_pass_total{route=\"issue\"} — a client that cannot issue proof will never pass. Procedure in docs/10 \u00a710.22."
+          description: "The PP_SYNC_REQUIRED gate rejects sync without valid proof. Check the client version (must use a random token + commitment, docs/45 §45.2.2), NYX_AT_REST_PEPPER stability across workers/restarts, and nyx_privacy_pass_total{route=\"issue\"} — a client that cannot issue proof will never pass. Procedure in docs/10 \u00a710.22."
 
       # A failed history-archive consume means the user loses history the old device
       # was promised, and the encrypted object stays in R2 until the 30-minute TTL.
