@@ -14,7 +14,6 @@ async function main() {
   // WSS_GATEWAY=relay means nyx-relay serves socket.io; the default keeps
   // single-process deployments working.
   const { attachWssInApi } = await import('./realtime/relay.js')
-  const { startMessageSweeper } = await import('./jobs/messageSweeper.js')
   const { startSystemSweeper } = await import('./jobs/systemSweeper.js')
   // Daily KT snapshot upload; the R2 credentials live only in this process.
   const { startKtSnapshotUploader } = await import('./jobs/ktSnapshot.js')
@@ -61,7 +60,6 @@ async function main() {
   } else {
     console.log('🔀 WSS_GATEWAY=relay — the socket.io gateway is served by the nyx-relay process.')
   }
-  startMessageSweeper()
   startSystemSweeper()
   startKtSnapshotUploader()
   startPirSnapshotRefresher()

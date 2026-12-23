@@ -121,7 +121,7 @@ describe('bucketTemporalArgs', () => {
 
   it('expiresAt not named by the caller is not filled in', () => {
     const args = bucketTemporalArgs(
-      'GroupMailboxItem',
+      'UserHiddenConversation',
       'create',
       { data: { expiresAt: new Date('2026-11-24T10:07:33.000Z') } },
       NOW
@@ -130,7 +130,7 @@ describe('bucketTemporalArgs', () => {
     }
     assert.deepEqual(args.data.expiresAt, new Date('2026-11-24T10:00:00.000Z'))
 
-    const empty = bucketTemporalArgs('GroupMailboxItem', 'create', { data: {} }, NOW) as {
+    const empty = bucketTemporalArgs('UserHiddenConversation', 'create', { data: {} }, NOW) as {
       data: Record<string, unknown>
     }
     assert.equal(empty.data.expiresAt, undefined)

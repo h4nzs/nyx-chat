@@ -12,6 +12,12 @@ export const PP_MAX_ISSUE_PER_REQUEST = 10
 export const PP_ISSUE_LIMIT = { limit: 30, windowSeconds: 60 * 60 } as const
 export const PP_TOKEN_BYTES = 32
 export const PP_COMMITMENT_BYTES = 32
+// Mailbox send proofs rotate daily (opaque handle + epoch), so redemption needs
+// no conversation id. The client and server compute the same UTC day index.
+export const PP_MAILBOX_EPOCH_MS = 24 * 60 * 60 * 1000
+export function ppMailboxEpoch(nowMs: number = Date.now()): number {
+  return Math.floor(nowMs / PP_MAILBOX_EPOCH_MS)
+}
 
 const B64URL_RE = /^[A-Za-z0-9_-]+$/
 
@@ -139,5 +145,60 @@ export async function ppRedeemSendToken(
   if (!(await redis.get(`pp:send-issued:${tag}`))) return 'invalid'
 
   const stored = await redis.set(`pp:send-spent:${tag}`, '1', { EX: PP_TOKEN_TTL_SEC, NX: true })
+  return stored === 'OK' ? 'ok' : 'spent'
+}
+
+// Sealed mailbox send proofs take the opaque recipient handle instead of a
+// conversation id, plus the UTC-day epoch. Replay keys are handle+epoch+commitment.
+const MAILBOX_HANDLE_RE = /^[A-Za-z0-9_-]{43}$/
+function ppMailboxSendTag(recipientTag: string, commitment: Uint8Array, epoch: number): string {
+  return pepperedIdentifier(`pp-mailbox-send:${recipientTag}:${epoch}:${b64url(commitment)}`)
+}
+
+export async function ppIssueHandleSendCommitments(
+  redis: PpIssueRedis,
+  recipientTag: string,
+  epoch: number,
+  commitments: readonly string[]
+): Promise<number> {
+  if (!MAILBOX_HANDLE_RE.test(recipientTag)) throw new Error('PP_INVALID_HANDLE')
+  if (!Number.isSafeInteger(epoch) || epoch < 0) throw new Error('PP_INVALID_EPOCH')
+  if (commitments.length === 0 || commitments.length > PP_MAX_ISSUE_PER_REQUEST) {
+    throw new Error('PP_INVALID_COMMITMENT_COUNT')
+  }
+
+  const seen = new Set<string>()
+  let accepted = 0
+  for (const value of commitments) {
+    const commitment = decodePpCommitment(value)
+    if (!commitment) throw new Error('PP_INVALID_COMMITMENT')
+    const key = `pp:mailbox-send-issued:${ppMailboxSendTag(recipientTag, commitment, epoch)}`
+    if (seen.has(key)) return accepted
+    seen.add(key)
+    const stored = await redis.set(key, '1', { EX: PP_TOKEN_TTL_SEC, NX: true })
+    if (!stored) return accepted
+    accepted += 1
+  }
+  return accepted
+}
+
+export async function ppRedeemHandleSendToken(
+  redis: PpRedeemRedis,
+  recipientTag: string,
+  epoch: number,
+  token: string
+): Promise<PpRedeemResult> {
+  if (!MAILBOX_HANDLE_RE.test(recipientTag)) return 'invalid'
+  if (!Number.isSafeInteger(epoch) || epoch < 0) return 'invalid'
+  const commitment = ppCommitmentForToken(token)
+  if (!commitment) return 'invalid'
+
+  const tag = ppMailboxSendTag(recipientTag, commitment, epoch)
+  if (!(await redis.get(`pp:mailbox-send-issued:${tag}`))) return 'invalid'
+
+  const stored = await redis.set(`pp:mailbox-send-spent:${tag}`, '1', {
+    EX: PP_TOKEN_TTL_SEC,
+    NX: true
+  })
   return stored === 'OK' ? 'ok' : 'spent'
 }

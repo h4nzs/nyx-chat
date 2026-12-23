@@ -90,6 +90,10 @@ const ParticipantActions = ({
         },
         body: JSON.stringify({ encryptedMetadata, targetRecipients: targets })
       })
+      const { sendGroupMetadataNotice } = await import('@lib/groupMetadataEvents')
+      await sendGroupMetadataNotice(conversationId).catch((e) =>
+        console.warn('[T1] Metadata notice after role change failed:', e)
+      )
       useConversationStore.getState().updateParticipantRole(conversationId, participant.id, newRole)
       if (newRole === 'ADMIN') {
         import('@utils/crypto').then(({ distributeAdminToken }) =>

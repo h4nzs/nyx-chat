@@ -75,11 +75,11 @@ SRC_URL="$(cd "$ROOT/server" && set -a && . ./.env && printf '%s' "${DATABASE_UR
 
 rm -rf "$WORK" && mkdir -p "$WORK"
 src_counts=$(psql "$SRC_URL" -At -c \
-  'SELECT (SELECT count(*) FROM "User"), (SELECT count(*) FROM "Conversation"), (SELECT count(*) FROM "Message"), (SELECT count(*) FROM "Device");')
+  'SELECT (SELECT count(*) FROM "User"), (SELECT count(*) FROM "Conversation"), (SELECT count(*) FROM "MailboxItem"), (SELECT count(*) FROM "Device");')
 [ -n "$src_counts" ] || { echo "FAILED: cannot read the source database"; exit 1; }
 t0=$(date +%s%N)
 pg_dump "$SRC_URL" -Fc -f "$WORK/prod.dump" 2>"$WORK/dump.err" || { bad "pg_dump failed: $(cat "$WORK/dump.err")"; exit 1; }
-ok "pg_dump $(du -h "$WORK/prod.dump" | cut -f1) in $(( ($(date +%s%N) - t0) / 1000000 )) ms — source: $src_counts (users|conversations|messages|devices)"
+ok "pg_dump $(du -h "$WORK/prod.dump" | cut -f1) in $(( ($(date +%s%N) - t0) / 1000000 )) ms — source: $src_counts (users|conversations|mailboxItems|devices)"
 
 # 3. cluster
 hdr "3. Temporary cluster (initdb, not a live database)"
@@ -111,7 +111,7 @@ src_tables=$(psql "$SRC_URL" -At -c \
   'SELECT count(*) FROM information_schema.tables WHERE table_schema = $$public$$ AND table_type = $$BASE TABLE$$;')
 [ "$drl_tables" = "$src_tables" ] && ok "tables: $drl_tables (source $src_tables)" || bad "tables: $drl_tables ≠ source $src_tables"
 drl_counts=$(psql "$DRILL_URL" -At -c \
-  'SELECT (SELECT count(*) FROM "User"), (SELECT count(*) FROM "Conversation"), (SELECT count(*) FROM "Message"), (SELECT count(*) FROM "Device");')
+  'SELECT (SELECT count(*) FROM "User"), (SELECT count(*) FROM "Conversation"), (SELECT count(*) FROM "MailboxItem"), (SELECT count(*) FROM "Device");')
 [ "$drl_counts" = "$src_counts" ] && ok "rows identical to source: $drl_counts" || bad "rows differ: $drl_counts ≠ source $src_counts"
 
 # 6. fixture
@@ -127,10 +127,14 @@ SELECT json_build_object(
     ) c),
   'messages', (
     SELECT coalesce(json_agg(row_to_json(m)), '[]'::json) FROM (
-      SELECT id, "conversationId", "senderId",
-             translate(rtrim(encode(content, 'base64'), '='), '+/', '-_') AS content,
-             seq, type::text AS type, "createdAt"
-      FROM "Message" ORDER BY "createdAt"
+      SELECT seq::text AS id,
+             (SELECT id FROM "Conversation" ORDER BY "createdAt" LIMIT 1) AS "conversationId",
+             NULL::text AS "senderId",
+             payload AS content,
+             (row_number() OVER (ORDER BY seq))::int AS seq,
+             'USER'::text AS type,
+             to_char(to_timestamp("createdAtBucket" * 900), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "createdAt"
+      FROM "MailboxItem" ORDER BY seq
     ) m),
   'devices', (
     SELECT coalesce(json_agg(row_to_json(d)), '[]'::json) FROM (

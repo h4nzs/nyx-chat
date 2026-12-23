@@ -15,7 +15,6 @@ export interface CopySection {
 
 export interface DumpAuditContext {
   userIds?: string[]
-  messageIds?: string[]
   deviceNames?: string[]
   pushEndpoints?: string[]
 }
@@ -33,22 +32,10 @@ const IDENTITY_TARGETS: ReadonlyArray<{
   label: string
 }> = [
   {
-    table: 'ReceiptBatch',
-    column: 'readerTag',
-    secrets: 'userIds',
-    label: 'receipt batch (per-conversation tag)'
-  },
-  {
     table: 'UserHiddenConversation',
     column: 'userId',
     secrets: 'userIds',
     label: 'membership (sealed routing identity)'
-  },
-  {
-    table: 'Message',
-    column: 'senderId',
-    secrets: 'userIds',
-    label: 'sender (NULL in 1:1 / group pseudonym v2)'
   },
   { table: 'Story', column: 'authorTag', secrets: 'userIds', label: 'story author (sealed)' },
   { table: 'BlockedUser', column: 'blockerTag', secrets: 'userIds', label: 'block edge (sealed)' },
@@ -70,13 +57,6 @@ const IDENTITY_TARGETS: ReadonlyArray<{
     column: 'endpointSealed',
     secrets: 'pushEndpoints',
     label: 'endpoint push (ter-seal)'
-  },
-  // Column names must be DB (@map) names: Prisma field names make the reply-edge check vacuous.
-  {
-    table: 'Message',
-    column: 'replied_to_id',
-    secrets: 'messageIds',
-    label: 'reply edge (ter-seal)'
   }
 ]
 
@@ -145,10 +125,7 @@ export function leakedSecrets(
 
 // A tag must appear under exactly one conversation; two would link members across them.
 const CONVERSATION_SCOPED_TAGS: ReadonlyArray<{ table: string; column: string }> = [
-  { table: 'UserHiddenConversation', column: 'readerTag' },
-  { table: 'ReceiptBatch', column: 'readerTag' },
-  { table: 'GroupMailboxItem', column: 'tag' },
-  { table: 'Message', column: 'senderId' }
+  { table: 'UserHiddenConversation', column: 'readerTag' }
 ]
 
 // A missing column is unverifiable, not a pass.
@@ -243,10 +220,7 @@ export function auditDumpForIdentityLeaks(dump: string, ctx: DumpAuditContext): 
   }
 
   // Authority secrets must be 64-hex SHA-256; no plaintext rows exist.
-  for (const [table, column] of [
-    ['GroupState', 'authSecret'],
-    ['Message', 'deleteSecret']
-  ] as const) {
+  for (const [table, column] of [['GroupState', 'authSecret']] as const) {
     if (!hasColumn(sections, table, column)) {
       findings.push({
         rule: `${table}.${column}-hashed`,

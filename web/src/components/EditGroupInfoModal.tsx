@@ -73,6 +73,10 @@ export default function EditGroupInfoModal({
         },
         body: JSON.stringify({ encryptedMetadata, targetRecipients: editRecipients })
       })
+      const { sendGroupMetadataNotice } = await import('@lib/groupMetadataEvents')
+      await sendGroupMetadataNotice(conversationId).catch((e) =>
+        console.warn('[T1] Metadata notice after edit failed:', e)
+      )
       toast.success(t('modals:edit_group.success'))
       onClose()
     } catch (error: unknown) {

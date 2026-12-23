@@ -53,7 +53,7 @@ interface FakeOptions {
   memberships?: number
   expiredObjectKeys?: string[]
   purgeFailsFor?: string[]
-  failStep?: 'refresh_token' | 'session_key' | 'story' | 'group_mailbox'
+  failStep?: 'refresh_token' | 'session_key' | 'story' | 'mailbox'
 }
 
 function makeDb(options: FakeOptions = {}): { db: CleanupDb; rec: Recorder } {
@@ -98,11 +98,21 @@ function makeDb(options: FakeOptions = {}): { db: CleanupDb; rec: Recorder } {
         return { count: 1 }
       }
     },
-    groupMailboxItem: {
+    mailboxItem: {
       async deleteMany(args) {
-        if (options.failStep === 'group_mailbox') throw new Error('mailbox table missing')
+        if (options.failStep === 'mailbox') throw new Error('mailbox table missing')
         rec.mailboxWhere = args.where as Where
         return { count: options.mailboxItems ?? 0 }
+      }
+    },
+    mailboxCredential: {
+      async deleteMany() {
+        return { count: 0 }
+      }
+    },
+    mailboxGrant: {
+      async deleteMany() {
+        return { count: 0 }
       }
     },
     report: {

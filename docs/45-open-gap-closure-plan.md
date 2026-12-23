@@ -1,6 +1,6 @@
 # 45 — Open Gap Closure Plan (post Signal audit)
 
-Status: **active** (2026-12-19; Phases 1–7 verified 2026-12-21). Replaces `docs/27`, `docs/29`, `docs/30`,
+Status: **active** (2026-12-19; Phases 1–7 verified 2026-12-21; Phase 8 in progress 2026-12-21; crypto policy tiers agreed 2026-12-21). Replaces `docs/27`, `docs/29`, `docs/30`,
 `docs/35`, and `docs/43`. Those documents were deleted because their plans are
 implemented, cancelled as non-goal, or absorbed here. The surviving policy is
 `docs/38` (one version, no legacy readers); this document owns the
@@ -8,7 +8,7 @@ single-version postulates (§45.1), the standing decisions (§45.2), and every
 still-open item (§45.3, §45.4).
 
 Repo facts below were verified against the working tree on 2026-12-21
-(`HEAD` `de625ea0`; the phase work landed in `7e8e065a`). A claim that is not
+(`HEAD` `f5ff237b`; the phase work landed in `7e8e065a`). A claim that is not
 verified is marked as such.
 
 ---
@@ -19,8 +19,10 @@ verified is marked as such.
    at-rest format. No legacy readers, no dual writers, no migration.
 2. **Infra is not limited.** Host count and service separation follow security
    needs, not a former 1 core / 8 GB VPS.
-3. **Classical-only is not maintained.** Crypto stays hybrid or pure PQ as
-   already decided (§45.2.1). Classic-only remainders are replaced, not kept.
+3. **Classical-only is not maintained on Tier A.** Core crypto stays hybrid or
+   pure PQ. Tier B privacy/anti-abuse credentials may use a standard classical
+   primitive only through a time-limited exception (§45.2.1). Classical-only
+   remainders are replaced, not kept.
 4. **"Frozen" is no excuse.** What is preserved are properties, not bytes: no
    plaintext on the server, no identity on transport, uniform padding,
    fail-closed verification.
@@ -32,19 +34,48 @@ verified is marked as such.
 
 ## 45.2 Standing decisions
 
-### 45.2.1 Crypto policy (confirmed unchanged, 2026-12-19)
+### 45.2.1 Crypto policy: PQ-first with narrow Tier B exceptions
 
-No new classical primitives on the crypto path. X-Wing KEM, ML-DSA-65
-signatures, SPQR braid ratchet, ML-DSA-65 KT. OHTTP is dual-suite (X-Wing via
+Agreed 2026-12-21; replaces the blanket no-new-classical rule.
+
+**Tier A — core: PQ or hybrid only.** Message encryption, identity, key
+exchange, ratchet, KT signatures, and at-rest keys. X-Wing KEM (X25519 +
+ML-KEM-768), ML-DSA-65 signatures, SPQR braid ratchet, ML-DSA-65 KT. X25519
+appears only inside X-Wing. OHTTP is dual-suite (X-Wing via
 `Accept: application/ohttp-keys+xwing`, P-256 kept for the legacy collection
-until clients do X-Wing). Privacy Pass is a random 256-bit token plus
-commitment, not Blind RSA. The `check-pq-only` gate stays.
+until clients do X-Wing). No classical-only primitive on Tier A; the
+`check-pq-only` gate stays and rejects unlisted classical-only symbols.
+
+**Tier B — privacy/anti-abuse credentials: exception only.** A classical
+primitive is allowed only when all of these hold:
+
+- no standardized and deployed PQ construction exists for that primitive, and
+  no simpler design avoids it;
+- the exception states the concrete impact if quantum breaks it (for example
+  quota/token forgery or spam; never message confidentiality or long-term
+  identity);
+- keys are separate from Tier A, short-lived, and rotatable;
+- no silent downgrade: a separate version or flag selects the classical
+  suite, it can be disabled, and the existing path is not weakened;
+- the surface is marked "not quantum-safe" in docs/status/UI;
+- the gate allowlist names the exact file and symbol with `rationale`,
+  `owner`, `reviewBy` (ISO date), `threatModel`, and `removalGate`; an expired
+  entry fails CI.
+
+As of 2026-12-21 the Tier B allowlist is empty; no classical privacy
+credential is approved yet. Work item 8I updates the gate and manifest to this
+schema; Privacy Pass is the first candidate (8F). The KT SHA-256 index (no VRF,
+G3) stays as the current Tier A choice; a classical VRF is outside this Tier B
+scope and needs its own written decision. Tier B transport/platform
+dependencies outside Tier A (TLS/QUIC, WebRTC DTLS-SRTP, WebAuthn, VAPID,
+WebTransport certificate) remain classical/hybrid at their existing boundary.
 
 ### 45.2.2 Crypto audit state
 
 Blind RSA removed and replaced (random token + commit). Classic device identity
-removed: one device identity is X-Wing + ML-DSA-65 only. Queue `check-pq-only`
-baseline is empty of new Tier A symbols.
+removed: one device identity is X-Wing + ML-DSA-65 only. `check-pq-only` scans
+with an exact file+symbol allowlist (no baseline `--write`); no Tier A
+classical-only symbol is present, and the Tier B allowlist is also empty.
 
 ### 45.2.3 Topology and co-location
 
@@ -127,7 +158,7 @@ presence without account socket; dump-replay drill.
 | 10 | Production-scale evidence | Fresh local 2026-12-20 PIR/OHTTP latency numbers published (`docs/41` §41.9, `docs/42`); k6 1×/5× and 5-host topology not rerun (no separate load generator; local host saturated). 5× load test failed by host saturation, not auth; existing numbers remain in `docs/44` §44.16.7 | `docs/41` §41.9, `docs/42`, `docs/44` §44.16.7 |
 | 11 | Scheduled/automatic backup | Manual `.nyxbak` only | §45.6 |
 | 12 | MLS | Postponed until PQ ciphersuite | `docs/26` §26.8.2 |
-| 13 | Features active in code but off by default | KT read/write, OHTTP server, PIR/OPRF, push VAPID, client-version gate, abuse guard, `PP_SYNC_REQUIRED`, `PP_SEND_REQUIRED`, group jitter | `docs/10` §10.18–§10.19, §45.4 |
+| 13 | Features active in code but off by default | KT read/write, OHTTP server, PIR/OPRF, push VAPID, client-version gate, abuse guard, `PP_SYNC_REQUIRED`, group jitter | `docs/10` §10.18–§10.19, §45.4 |
 
 ### 45.3.3 Infrastructure limits still open (from the old topology plan)
 
@@ -149,16 +180,17 @@ transfer to NYX integration code (see `NOTICE`).
 
 | ID | Priority | Finding (evidence) | Fix in this plan |
 |---|---|---|---|
-| G1 | P0 | **OHTTP did not cover message send/read/receipts.** Implemented in Phase 1: the allowlist now covers the token-scoped message/receipt/ack/view-once/metadata/presence routes and every `conversationFetch` call site passes `viaOhttp: true` (guarded by a unit test); gateway-down E2E is in `ohttp.spec.ts`. Residual: the JWT-authenticated socket/WebTransport still binds IP to account while online. Latency re-measurement still needs a running sim stack. | Phase 1 (implemented; latency pending) |
+| G1 | P0 | **OHTTP did not cover message send/read/receipts.** Implemented in Phase 1: the allowlist now covers the token-scoped message/receipt/ack/view-once/metadata/presence routes and every `conversationFetch` call site passes `viaOhttp: true` (guarded by a unit test); gateway-down E2E is in `ohttp.spec.ts`. Residual: the JWT-authenticated socket/WebTransport still binds IP to account while online (tracked as G11/Phase 8). Latency re-measured locally 2026-12-23 against the sim stack (30 iterations): mean added round trip 88.1 ms (GET prekey +106.4 ms, groups/sync +69.8 ms; loopback/shared-host baseline, not WAN). | Phase 1 (implemented; local latency measured); socket residual in Phase 8 |
 | G2 | P0 | **Video and documents were uploaded raw.** Implemented in Phase 2: `mediaSanitizer.ts` uses the vendored `mp4san`/`webpsan` WASM module for MP4/WebP and strips PDF/OOXML/ODF metadata; `fileUtils.ts` strips bidi/control characters from display filenames. Legacy Office/RTF documents are rejected rather than uploaded raw. Residual: the PDF (regex) and OOXML/ODF (ZIP rewriter) sanitizers are hand-written JavaScript parsers, not Signal-grade; dedicated fuzz targets (`sanitizePdfDocument`, `sanitizeZipDocument`) and hostile-structure tests were added, and external review is still required. | Phase 2 (done; custom parsers unreviewed) |
 | G3 | P0 | **KT v2 has no VRF.** `packages/keytrans-v2/src/index.rs` derives the index as `SHA-256("nyx-kt-v2-index" || search_key)`. That is an intentional PQ-only trade-off; the residual is now stated in `docs/32` and `docs/34` §34.8 (a party holding `search_key` can compute log indexes and watch entries without the log service). Phase 3 added: explicit fail-open policy next to `checkLog` (verdicts `unavailable`, `unverifiable`, `unknown-subject` are recorded on the pin and remain non-blocking; only `mismatch` blocks), verifier tests for two auditors / missing head / stale (>7 days) head, optional second auditor key in `nyx-kt-v2-init` (`-add-second-auditor` for existing configs), and a written decision not to add PIR/OPRF lookup now (docs/34 §34.8). Follow-up (2026-12-20): forked upstream Java auditor `server/kt-auditor-java-v2` (ML-DSA-65 v2, own protobuf state) on separate host `auditor-java` (`10.44.0.7`, ops unit + env template); ported upstream `cmd/kt-client` to v2 (`nyx-kt-client-v2`) with WASM fixture `search-upstream-client`; sim stack now has seven hosts and `smoke.sh` verifies both distinct auditors' heads are accepted. Residual: production install of the Java unit is manual (not shipped by `deploy.yml`); Java auditor has no Prometheus metrics exporter yet. | Phase 3 (done in code + sim; production host install manual) |
 | G4 | P1 | **SPQR proofs are not run in CI.** Fixed in Phase 5 (2026-12-20): `.github/workflows/proofs.yml` runs weekly + `workflow_dispatch` ProVerif 2.05 on the handwritten models, hax 0.5.0 extracted ProVerif with `PROVERIF_LIBS`, and F* v2026.03.24 type-checking (x86_64 + arm64 GF16), pinned to upstream action/tool versions; `vendor/signal/spqr/hax.py` is now vendored and listed in `scripts/vendor-signal.sh`/`NOTICE`. Proofs cover the crate, not NYX integration. First dispatched run (2026-12-21) passed the ProVerif models job and failed the hax jobs because vendored `hax.py` is mode `100644` (`./hax.py: Permission denied`, exit 126); workflow now invokes `python3 hax.py` (guard test `server/tests/proofsWorkflow.test.ts`). | Phase 5 (done; green rerun after push pending) |
 | G5 | P1 | **Local search is in-memory and capped.** Fixed in Phase 4 (2026-12-20): schema v2 adds `messages_fts` (FTS5 `trigram` tokenizer, shadow tables in `main`) inside the encrypted SQLite database; `store/messageSearch.ts` syncs changed decrypted rows by fingerprint into FTS and queries it, with no 20,000-message default cap. Built-in `trigram` replaces the Signal tokenizer port (Unicode/case-fold/CJK substring parity with the old substring search). `searchIndex.ts` remains only as a parity/bench reference with no default cap. Tests: schema invariant, parity, wrong/no-key reopen (`ftsSearch.test.ts`, `ftsEncryption.test.ts`). | Phase 4 (done) |
 | G6 | P1 | **`.nyxbak` carries SQLite tables only.** Fixed in Phase 4 (2026-12-20): `mediaKeys` and `attachments` join `BACKUP_TABLE_FRAME_TYPE` (25 tables, frame type 8 `Attachment`), sealed under a key derived from the backup key, chunked at 4 MiB, capped at 500 MiB each, and strictly validated on restore (exact fields/types/ids/parts/digest, all media keys opened, sample blob SHA-256 + secretstream final tag). `client-restore-drill` seeds, exports, restores and re-exports two attachments byte-identically. Old clients reject frame type 8, so they cannot restore new archives until updated. Hosted backup/SVR/TEE stay rejected. | Phase 4 (done) |
 | G7 | P1 | **PIR/OPRF/OHTTP are off in server defaults and PIR is off in client defaults.** `PIR_ENABLED` and `OHTTP_ENABLED` default off (`server/src/pir/config.ts:25`, `server/src/ohttp/config.ts:101`); `VITE_PIR_ENABLED` off, `VITE_OHTTP_ENABLED` on; PIR needs at least 2 servers. Enable order is OPRF → `oprfIndex` population → PIR → OHTTP. Fixed in Phase 6 (2026-12-20): the production profile in `deploy.yml` bakes `VITE_OHTTP_ENABLED=1`, `VITE_OHTTP_TOKEN_MODE=on`, `VITE_PIR_ENABLED=1`, `VITE_PIR_OPRF_ENABLED=1`, injects and asserts the two PIR secrets, and the VPS env guard requires `OHTTP_ENABLED=1`, `PIR_ENABLED=1`, `PIR_OPRF_ENABLED=1` plus OHTTP/PIR keys before restart; `/settings/privacy` reports `active` only after fresh round trips (not merely configured). Repo/self-host defaults stay off. Operator pre-deploy gates (production `oprf:readiness`, `test:e2e:pir`/`ohttp`, round-trip evidence, fresh mesh scale measurement) are documented in `docs/10` §10.19; local 2026-11-29 round trips are green, and the 2026-12-20 sim readiness run fails closed with `missing=1`. | Phase 6 (code/profile done; production operator gates pending) |
-| G8 | P1 | **Conversation tokens are bearer without a per-sender quota.** Fixed in Phase 5 (2026-12-20): `server/src/utils/privacyPass.ts` adds a separate `'send'` scope with Redis nullifiers `pp:send-issued:<64-hex tag>` / `pp:send-spent:<64-hex tag>` (the HMAC tag covers conversation id, epoch, and commitment) and 24 h TTL; `POST /api/groups/pp/issue` accepts `scope: 'send'` with batches of up to 10 single-use proofs for the current epoch, and 1:1 conversations via the enrolled member token (no `groupState`); `POST /api/messages` accepts `ppProof` (one proof per send; replay and cross-epoch proofs rejected) and fails closed with `403 PP_PROOF_REQUIRED`/`PP_PROOF_SPENT` when `PP_SEND_REQUIRED=1`. A stored idempotent retry returns the message before proof redemption. Client stock is separate (`nyx_pp_send_tokens`): `PP_PROOF_REQUIRED`/`PP_PROOF_REJECTED` retry once with a fresh proof, while `PP_PROOF_SPENT` only removes the spent local proof and fails without spending another token. | Phase 5 (done) |
+| G8 | P1 | **Conversation tokens are bearer without a per-sender quota.** Fixed in Phase 5 (2026-12-20): `server/src/utils/privacyPass.ts` adds a separate `'send'` scope with Redis nullifiers `pp:send-issued:<64-hex tag>` / `pp:send-spent:<64-hex tag>` and 24 h TTL; `POST /api/groups/pp/issue` accepts `scope: 'send'` with single-use proofs. After Phase 8G the old `POST /api/messages` route is gone; `POST /api/mailbox/post` always consumes the handle/epoch-scoped proof, rejects replay/cross-epoch proofs and fails closed with `403 PP_PROOF_REQUIRED`/`PP_PROOF_SPENT` (8F removed the `PP_SEND_REQUIRED` toggle). A stored idempotent retry returns `duplicate: true` before proof redemption. Client stock is separate (`nyx_pp_send_tokens`): retries once with a fresh proof on `PP_PROOF_REQUIRED`/`PP_PROOF_REJECTED`, and does not retry `PP_PROOF_SPENT`. | Phase 5 (done; mailbox route in 8C) |
 | G9 | P2 | **Supply chain and native fuzzing.** Fixed cargo-audit part in Phase 7 (2026-12-20): `.github/workflows/supply-chain.yml` runs weekly + on demand `cargo audit -D warnings` with `cargo-audit@0.23.0` on all six Cargo.lock files; non-vendored locks were refreshed with `cargo update`, WASM artifacts/manifest rebuilt, and only documented no-fix proc-macro IDs (`RUSTSEC-2026-0173`, `RUSTSEC-2024-0436`) plus known upstream IDs in the unmodified vendored `vendor/signal/spqr` lock are ignored. Local `cargo-audit 0.23.0` run passed all six; the dispatched CI run 50783908709 succeeded on all six locks, and third-party actions are now pinned to full commit SHAs (`server/tests/supplyChainWorkflow.test.ts`). Residual: native fuzzing still covers the sidecar framing only. | Phase 7 (cargo audit done; CI green) |
 | G10 | P2 | **External audit not started.** `docs/36` was refreshed on 2026-12-20 and narrowed to NYX-specific surfaces (OHTTP message path, PIR/OPRF, Privacy Pass/conversation tokens, at-rest search/backup, media sanitization, KT v2 fork, SPQR); `docs/audit/README.md` was created as the engagement/findings tracker, with the findings table empty. The packet has not been sent and no reviewer is engaged (operator action, no external reviewer access from this workspace). | Phase 7 (packet refreshed + tracker; review not sent) |
+| G11 | P0 | **Sender, recipient, and IP metadata are still visible on the message path.** Verified 2026-12-21 (historical route, since removed in 8G): `POST /api/messages` authenticated with conversation tokens carrying sealed `userId` values, accepted `targetRecipients`/`targetDeliveryTokens`, stored `Message.conversationId`/`senderId`, and relayed by account id. Phase 8C/8D/8G replaced that route with opaque `MailboxItem` rows and sealed post/pull over OHTTP; rows have no sender/recipient account or conversation column. 8E core implemented 2026-12-23: direct 1:1 mailbox tokens come from the shared initial session seed (not conversation+user), handles rotate daily (`nyx-mailbox-v2:<epoch>` from the grant token), `MailboxGrant` stores only hash/expiry, anonymous `/api/mailbox/grant` renews without member token/account lookup, pulls require the live grant and delete grants on ban/logout-all/kick/leave/purge, and clients batch current+retained handles with sealed `COVER` items. Offline-invite bootstrap moved to anonymous OHTTP `POST /api/groups/invites/claim`: Redis entries are keyed by a device-key claim tag and the client proves possession with ML-DSA-65, so the API sees no account JWT or account lookup at claim time. Remaining: WSS/WebTransport calls, presence/typing and sidecar IP are account-bound, and the claim still shows a pseudonymous public-key tag to the API. | Phase 8 (8C/8D/8G done; 8E core done) |
 
 ### 45.4.1 Adopt / reject boundary
 
@@ -167,13 +199,17 @@ second KT auditor implementation and auditor freshness, SPQR proof CI, FTS5 in
 the encrypted SQLite (Phase 4 uses built-in `trigram`; the Signal tokenizer
 was not ported because `trigram` already matches the old Unicode/CJK substring
 behavior), attachment backup with derived media key, Privacy Pass send quotas,
-`cargo audit` and native fuzzing.
+`cargo audit` and native fuzzing; Phase 8's hybrid sealed sender (opaque
+mailbox for messages, rotating recipient handles, KT-backed sender assertion,
+Privacy Pass send proofs, OHTTP pull).
 
 Reject (do not propose again): SVR2/SVR3, hosted backup, TEE; multi-device,
 provisioning, device-transfer, storage service; phone numbers, CDS SGX,
-account-bound sender certificates; full zkgroup/pairing with classical
-crypto; protobuf/gRPC rewrite; RingRTC native stack; onion/mixnet; SFU
-multi-party; splitting `crypto.worker.ts`.
+account-bound sender certificates; full zkgroup/pairing integration (Tier B
+exceptions stay primitive-scoped under §45.2.1); protobuf/gRPC rewrite;
+RingRTC native stack; onion/mixnet; SFU
+multi-party; splitting `crypto.worker.ts`; Signal's `SenderCertificate`/UAK/
+zkgroup, or libsignal `sealed_sender.rs` code and wire format.
 
 ## 45.5 Implementation plan
 
@@ -193,7 +229,9 @@ the snapshot in the same change.
   `GET /api/conversations/:id/metadata`, `GET /api/presence/:conversationId`,
   `POST /api/presence/:conversationId/poll|typing|away`. There is no
   `GET|PATCH /api/messages/:id` route; `DELETE /api/messages/:id` uses
-  `requireAuth` and stays out of the allowlist.
+  `requireAuth` and stays out of the allowlist. (Historical: all `/api/messages`
+  routes were removed in Phase 8G; sealed traffic uses `POST /api/mailbox/post`
+  and `POST /api/mailbox/pull` over OHTTP.)
 - [x] Pass `viaOhttp: true` at every token-scoped `conversationFetch` call site
   (`store/message.ts`, `deliveryReceipts.ts`, `payloadAck.ts`, `Lightbox.tsx`,
   `main.tsx`, group metadata). Keep fail-closed behaviour: no direct retry
@@ -204,8 +242,11 @@ the snapshot in the same change.
 - [x] Tests: allowlist accept/reject per route; unit test that every token-scoped
   call passes the flag; gateway-down E2E added to `web/e2e/ohttp.spec.ts`
   (send fails visibly, no direct `POST /api/messages`).
-- [ ] Latency re-measured with `scripts/measure-ohttp-latency.mjs` — requires a
-  running sim stack; `--self-test` passes, numbers still pending.
+- [x] Latency re-measured with `scripts/measure-ohttp-latency.mjs` (2026-12-23,
+  local sim stack, 30 iterations): GET prekey direct mean 12.3 ms / OHTTP 118.7 ms
+  (+106.4 ms), POST groups/sync direct 11.7 ms / OHTTP 81.5 ms (+69.8 ms), mean
+  added round trip **88.1 ms**; loopback/shared-host baseline, production WAN
+  still unmeasured.
 - Docs: `docs/12` allowlist list, `STATUS.md` `VITE_OHTTP_ENABLED` row,
   `docs/44` §44.17.
 
@@ -316,12 +357,14 @@ the snapshot in the same change.
   **Done:** separate `'send'` scope in `server/src/utils/privacyPass.ts` and
   `web/src/lib/privacyPass.ts`; `/api/groups/pp/issue` supports `scope: 'send'`
   (batch of single-use proofs for the current epoch; 1:1 via member token),
-  `POST /api/messages` accepts `ppProof` and stores issued/spent nullifiers as
+  the sealed send route accepts `ppProof` and stores issued/spent nullifiers as
   `pp:send-issued:<64-hex tag>` / `pp:send-spent:<64-hex tag>` (the HMAC tag
-  binds conversation, epoch, and commitment; replay and cross-epoch proofs are
-  rejected). Stored idempotent retries return the message before proof
-  redemption; the client retries once on `PP_PROOF_REQUIRED`/`PP_PROOF_REJECTED`
-  but not on `PP_PROOF_SPENT`; `PP_SEND_REQUIRED=1` fails closed.
+  binds the recipient handle, epoch, and commitment; replay and cross-epoch
+  proofs are rejected). After Phase 8G this runs on `POST /api/mailbox/post`
+  (the old `POST /api/messages` route is removed). Stored idempotent retries
+  return `duplicate: true` before proof redemption; the client retries once on
+  `PP_PROOF_REQUIRED`/`PP_PROOF_REJECTED` but not on `PP_PROOF_SPENT`. Since 8F
+  the proof is always required; the old `PP_SEND_REQUIRED` toggle is gone.
 - [x] Rename native fuzz coverage for SPQR/KT protobuf parsers if crate tests
   do not already cover them. **Done:** crate tests already cover both surfaces
   (`vendor/signal/spqr/src/chain.rs` malformed serialized state/next key;
@@ -384,6 +427,548 @@ the snapshot in the same change.
   registration traffic. Shadow-mode runbook and PromQL queries are in `docs/10`
   §10.16; collect a ≥14-day shadow baseline before enabling the guard.
 
+### Phase 8 — Sealed sender and unlinkable delivery (G11, planned)
+
+**Design decision (2026-12-21): combine, do not replace.** Keep NYX's
+PQ/hybrid identity, SPQR/group envelope, OHTTP, Privacy Pass, KT, at-rest
+sealing, 8 KB padding, 15-minute buckets, and the mailbox/pseudonym model.
+Add one outer sealed layer over the existing E2EE content and move chat
+delivery into the same opaque mailbox used for group key envelopes. Do not
+copy Signal's libsignal sealed-sender implementation, protobuf wire format,
+Unidentified Access Keys, zkgroup, or server-issued account-bound sender
+certificates.
+
+**Verified starting point (2026-12-21; the old `/api/messages` route was
+removed in Phase 8G and is kept here as design history).**
+
+- `POST /api/messages` was token-authenticated and reached OHTTP, but the
+  request still carries `conversationId`, `targetRecipients` (account ids),
+  optional `targetDeliveryTokens`, and `senderPseudonym`; the route resolves
+  `senderUserId` for block/message-request checks, relays to account ids with
+  `sendJsonToUser`, and pushes by account id/conversation id
+  (`server/src/routes/messages.ts`). 1:1 `Message.senderId` is `NULL` and
+  group rows store the pseudonym, but `Message.conversationId` and the
+  membership rows remain server-side.
+- `UserHiddenConversation` maps `tokenHash` to `userId` sealed as `ENC2`;
+  the server holds the at-rest key, so "the route never resolves userId" is
+  a code-path property, not cryptographic blindness against the running
+  service (`server/src/utils/conversationAuth.ts`,
+  `server/src/utils/routingIdentity.ts`, `server/src/utils/atRestSecrets.ts`).
+- The group mailbox is key-distribution only (`KEY_REQUEST`,
+  `KEY_ENVELOPE`, `META`, `COVER`), has `conversationId` in the row/path,
+  and its post/pull routes are deliberately absent from
+  `OHTTP_DEFAULT_ALLOWLIST` (`packages/shared/src/ohttp.ts`,
+  `server/src/utils/groupMailbox.ts`, `web/src/lib/groupMailbox.ts`).
+  Tags are `HMAC(grantToken, "nyx-mailbox-v2:<UTC day epoch>")`; pseudonyms and delivery
+  tokens live in encrypted group metadata and rotate with epochs, but the
+  server's membership rows still hold sealed user ids.
+- OHTTP hides client IP from the API host; the relay sees IP + ciphertext
+  and the API gateway sees the decrypted path/headers/body
+  (`server/src/ohttp/relayApp.ts`, `server/src/ohttp/gateway.ts`). The
+  long-lived WSS/WebTransport connection still authenticates with the
+  account access JWT or `/api/auth/transport-ticket` (`{id, deviceId}`,
+  15 s) and the sidecar sees IP (`server/src/routes/auth.ts`,
+  `web/src/lib/transportClient.ts`, `server/transport-sidecar/src/main.rs`).
+- Privacy Pass `'send'` is a random 32-byte token + SHA-256 commitment,
+  epoch-bound and always required on sealed send since 8F; issuance is
+  authenticated by the member/group token and the calls are not blind
+  credentials (`server/src/utils/privacyPass.ts`,
+  `server/src/routes/groups.ts`, `web/src/lib/privacyPass.ts`).
+- Existing coarse metadata is kept: 8 KB mailbox padding, `messageTimeBucket`
+  15-minute buckets, cover traffic and group release jitter.
+
+**Signal → NYX mapping (from `~/signal` at the current checkout).**
+
+| Signal artifact | What it does | NYX decision |
+|---|---|---|
+| `CertificateGenerator`, `CertificateController`, `DeliveryCertificate` | Server signs a short-lived sender certificate (sender UUID, device id, identity key, expiry; optional E164). | Do not copy. Account-bound server certs are a §45.6 non-goal and were rejected in `docs/44` §44.16.1 (H3). Use a sender assertion inside the sealed payload: sender account id + device/identity key + ML-DSA-65 signature, verified by the recipient against its KT pin/trust store. No server-issued cert reveals who asked for it. |
+| `Unidentified-Access-Key` (16 bytes) and Group Send Endorsement tokens | Authorize an anonymous send to one recipient/group. | Keep Privacy Pass `'send'` as the anti-abuse credential and recipient delivery handles for addressing; do not add UAK or zkgroup. |
+| `MessageController` anonymous `PUT /{destination}` + `MessagesAnonymousGrpcService` | Resolve destination from URL/body, accept a sealed envelope with no source account. | NYX outer route addresses a rotating recipient handle, not an account id; server returns an ack only, never resolves sender account. |
+| `sealed_sender.rs` SSv1/SSv2 + `SealedSenderMultiRecipientMessage` | Curve25519/ECDH + AES-CTR-HMAC protobuf (v1), X25519 KEM + AES-GCM-SIV flat format (v2). | Do not vendor or port. New `NYX-SS1` format using existing PQ primitives (`sealForDevice`/PQ box, worker AEAD) and existing group sender keys; no protobuf, no classical crypto. |
+| Signal server queues (`MessagesManager`) | Per-recipient delivery queues; still know recipient/time/IP. | Generalize NYX `GroupMailboxItem` into an opaque mailbox; hide sender/conversation in row and route, batch pulls over OHTTP. Recipient/time/IP residual is reduced, not fully eliminated. |
+
+**Target design.**
+
+```
+sender: inner = existing E2EE content + sender assertion (+ group envelope)
+        outer = NYX-SS1(recipientHandle, keyWrap, ciphertext, padding bucket)
+        POST /api/mailbox/post   (OHTTP + Privacy Pass send proof, no JWT/token headers)
+relay: sees IP + OHTTP blob only
+API:   stores MailboxItem(recipientTag, ciphertext, bucket, expiresAt)
+       no senderId, no conversationId, no targetRecipients, no userId lookup
+recipient: batched POST /api/mailbox/pull over OHTTP by rotating tags
+           verify sender assertion against KT → open existing E2EE content
+```
+
+Group fan-out wraps the single group ciphertext key for each recipient's
+device; it does not duplicate the ciphertext per recipient. The same mailbox
+carries group key envelopes and chat envelopes so there is one delivery
+mechanism, not two.
+
+**Research findings and solutions (2026-12-21).**
+
+Research checked `~/signal` (server/client sealed sender, certificate and
+Privacy Pass code, `libsignal` `sealed_sender.rs`), Signal documentation, RFC
+9458 (OHTTP), RFC 9576/9577/9578/9474 (Privacy Pass), RFC 9298 (MASQUE),
+Signal Private Group System papers, and metadata-privacy papers/systems
+(PoPETS 2024 SoK, Loopix, Nym, Groove, Express, PIR, Signal ORAM). No
+reference gives full no-graph/no-trace metadata privacy by itself. Each system
+hides some metadata and pays in latency, trust, or operational cost.
+
+| Finding | Solution to put into Phase 8 | Reference and constraint |
+|---|---|---|
+| Mailbox is key-only, carries `conversationId`, and post/pull are not in the OHTTP allowlist. | Use one `MailboxItem` with no `conversationId`; add `POST /api/mailbox/post` and `POST /api/mailbox/pull` to `OHTTP_DEFAULT_ALLOWLIST` with body limits and `withToken: false`; batch several recipient tags per pull. Strip the relay's stable IP-derived `x-nyx-ohttp-client-tag` before the API for sealed routes and rate-limit at the relay or by Privacy Pass/handle. Delete the old group mailbox route at cutover (one writer). | OHTTP is for discrete request/response and needs relay/gateway non-collusion (RFC 9458; IETF OHTTP WG). Current code forwards a stable HMAC(IP) tag to the API (`server/src/ohttp/relayApp.ts`, `server/src/utils/clientIp.ts`, `clientRateLimitTag`), so raw OHTTP alone does not stop request linkage. |
+| `UserHiddenConversation` stores `userId` as `ENC2`; the server has the key. | Split sealed `MailboxCredential` rows from account membership: store only token hash, epoch, expiry and tag, with no `userId` or FK. Group admin/kick/rotate already use capability hashes and epoch; sync/mailbox auth needs only token possession. Move 1:1 block/message-request checks to client-side filtering plus report-reveal, or a separate abuse table that cannot be joined to mailbox rows. Document account-deletion/logout-all revocation (client presents local token list, or TTL + epoch). Do not copy Signal `zkgroup`/KVAC now: no concrete requirement passes the "simpler design" test, and it adds complex classical anonymous credentials; any use needs a Tier B exception under §45.2.1. The 2026 PQ private-group proposal is research, not deployed or audited. | Signal Private Group System stores encrypted membership entries and uses anonymous credentials/ZK proofs so the groups server checks an entry without knowing the account (CCS 2020; Signal blog). It is classical-only and heavy; the 2026 PQ proposal replaces it with key-rerandomizable signatures but is not a shipped library. NYX should remove the stored account join first, not import zkgroup. |
+| `POST /api/messages` still has `targetRecipients`/`targetDeliveryTokens` and resolves `senderUserId`. | Replace the outer write with per-item `POST /api/mailbox/post`: rotating recipient handle, `NYX-SS1` ciphertext, `ppProof`, bucket and idempotency. Server receives no conversation id, no account-id target list, stores no sender, and does not call blocker/message-request/account lookups or `sendJsonToUser(userId)`. One group ciphertext plus a key wrap per recipient device. Push is content-free wake-up through an opaque capability, or off in strict mode. | Signal anonymous `MessageController` accepts a sealed envelope without the sender account, but its multi-recipient path still resolves every recipient account and its server still sees recipient/timestamp; NDSS 2021 "Improving Signal's Sealed Sender" shows recipient/timing and receipts still leak. Copy only the separation of sender from envelope, not the queue/recipient model. |
+| WSS/WebTransport uses access JWT or `{id, deviceId}` transport ticket; sidecar sees IP+account. | Messaging uses OHTTP pull/poll first, with no live account socket. Replace account JWT/transport ticket on the message path with an opaque random delivery capability: server stores hash → channel, no `userId`; issue over OHTTP/Privacy Pass, rotate per session/epoch; keep single-active-device and ban checks at issuance/rotation. If low-latency WebTransport is still needed, put it behind a separate MASQUE/CONNECT-UDP or TLS-proxy trust domain with no account JWT; the proxy sees client IP and the API sees proxy egress IP, so this is not no-trace. Calls, presence/typing and push stay account-bound and are marked as leaks. | OHTTP is not a streaming protocol; the IETF OHTTP WG points to CONNECT/MASQUE or transport proxies for general traffic. Signal TLS Proxy hides client IP from Signal behind a proxy that sees client IP and traffic timing, and exists for censorship resistance, not anonymity. RFC 9298 and Cloudflare Privacy Proxy have the same non-collusion assumption. |
+| Residual: recipient handle, relay IP and coarse timing remain visible. | Phase 8 reduces linkage (rotating handles, batched pulls, 8 KB padding, 15-minute buckets, cover traffic, no stable API IP tag) but does not achieve full metadata privacy. Evaluate the remaining options in decision gate 8H. | Existing two-server XOR-PIR (`docs/42`) has fixed records up to 16 KB, 2 KB default, dirty refresh every 3 min / daily 04:15 and local p95 11.252 ms; extending it to mailboxes still hides only reads, not write targets, needs independent non-colluding operators, and does not fit instant delivery. ORAM/TEE is rejected; Signal's ORAM is an enclave contact-discovery component. Mixnet (Nym/Loopix/Groove) hides network IP/timing, but the destination still sees account/recipient if the app exposes it, and adds seconds-to-32 s latency plus cover bandwidth (Groove: ~32 s at 1M users/50 buddies, ~100 MB/month, +50 mW). |
+| Privacy Pass is a quota token, not an unlinkable credential. | Keep current token scheme only with the membership split and OHTTP issuance so the server has no stored account link. A standard Blind RSA/VOPRF pilot is allowed only as a Tier B exception under §45.2.1 and 8I, after 8F tests whether the simpler token-only design is enough; if approved, use a dedicated short-lived rotating key, separate suite/flag, no silent fallback, and a "not quantum-safe" label. | RFC 9578 defines VOPRF P-384 and Blind RSA 2048; RFC 9474 §7.7 says Blind RSA is not post-quantum ready. A 2025 PQC survey reports no deployed PQC Privacy Pass. Signal's `PrivacyPassIssuerClient` uses Blind RSA 2048 for content-proxy tokens, not for sealed sender. |
+
+**8A frozen contract (2026-12-21).** This is the contract for 8B–8G; code is
+not implemented yet. `packages/shared/src/sealedSender.ts` will be the single
+source for the wire fields when 8B lands.
+
+| Actor | Sees | Does not see / required boundary |
+|---|---|---|
+| OHTTP relay | Client IP, timing, encrypted OHTTP blob and size | Inner path/body, recipient tag, sender or content. It rate-limits by IP and never forwards a stable `x-nyx-ohttp-client-tag` to the API on sealed routes. |
+| OHTTP gateway | Decrypted `POST /api/mailbox/post` / `pull` path, headers and body (`recipientTag`, `NYX-SS1` bytes) | Plaintext content, sender account, conversation id or account credential. Logs and metrics are content-free. Holds only under relay/gateway non-collusion (RFC 9458). |
+| API (Express) | `MailboxItem` rows (`recipientTag`, `kind`, sealed payload, bucket, expiry, `seq`) and tags presented in a pull | Sender/recipient account or conversation id. It must not resolve `userId`, call blocker/message-request lookups, `sendJsonToUser(userId)`, or push by `userId`/`conversationId` on the sealed path. |
+| Redis | Mailbox rate-limit keys and account-bound presence/call state | Sealed payload, sender account or conversation link for mailbox items. Sealed routes use handle/PP hashes, not a stable account tag. Calls, presence and typing remain account-bound residual. |
+| Postgres | `MailboxItem` with no account or conversation columns; `MailboxCredential` with no `userId`/FK | A join from a mailbox row to `User`, or a sender/conversation column. Old `Message`/`GroupMailboxItem` rows are removed at cutover. Account tables stay for login, keys and admin capability. |
+| Push service | Device push endpoint and wake-up timing | Message content, sender account, conversation id. Push is a content-free wake-up only; recipient device and timing remain residual. |
+| WebTransport/WSS sidecar | IP and account JWT/transport ticket while used for calls, presence or typing | Sealed message delivery. Messaging uses OHTTP pull first; a kept low-latency transport is a separate MASQUE/TLS-proxy trust domain, not no-trace. |
+
+**Current link before cutover.** `UserHiddenConversation` stores
+`conversationId`, `tokenHash`, `tokenEpoch`, `readerTag` and sealed `userId`
+(`ENC2`). The service holds the at-rest key, so a presented token resolves the
+account and conversation. `GroupMailboxItem` adds `conversationId` and carries
+only key envelopes. OHTTP hides the client IP from the API, but the relay
+forwards a stable HMAC(IP) `x-nyx-ohttp-client-tag` to the API; the relay sees
+IP plus the encrypted OHTTP blob, and the gateway decapsulates the inner HTTP
+request. The separation only holds if relay and gateway do not collude. 8C
+moves mailbox post/pull into the OHTTP allowlist and removes the stable tag;
+8E splits `MailboxCredential` from account membership.
+
+**Frozen `NYX-SS1` v1 wire contract.** The outer envelope is binary,
+big-endian, with this exact layout:
+
+| Field | Size / value |
+|---|---|
+| magic | 4 bytes ASCII `NYS1` (`0x4e595331`) |
+| version | `u8 = 1`; any other value is rejected |
+| kind | `u8`: `1=MESSAGE`, `2=KEY_REQUEST`, `3=KEY_ENVELOPE`, `4=META`, `5=COVER`, `6=RECEIPT`, `7=VIEW_ONCE` |
+| recipientHandle | 32 raw bytes (HMAC-SHA256 handle; displayed on the wire as 43-char base64url) |
+| bucket | `u64` UTC 15-minute bucket index: `floor(unixMs / 900000)` |
+| sealedLen | `u32` length of `sealed` |
+| sealed | `pq_box_seal_v2` envelope (magic `NYS2`) sealing the inner canonical JSON to the recipient device X-Wing key |
+
+`MailboxItem.payload` is `base64url` (no padding) of these outer bytes. The
+server may parse only the unencrypted outer header to validate `kind`,
+`recipientHandle`, `bucket`, `sealedLen` and limits; it must never unseal it.
+
+Inner payload is canonical UTF-8 JSON (fixed key order, no whitespace) inside
+the PQ seal:
+
+```json
+{
+  "v": 1,
+  "senderUserId": "<uuid>",
+  "senderDeviceKey": "<base64url X-Wing public key, 1216 bytes>",
+  "senderSigningKeyV2": "<base64url ML-DSA-65 public key, 1952 bytes>",
+  "conversationId": "<uuid>",
+  "content": "<existing E2EE content string>",
+  "groupEnvelope": "<optional existing v5 group envelope>",
+  "sig": "<base64url ML-DSA-65 signature>"
+}
+```
+
+`groupEnvelope` is present only for groups and keeps the existing v5 rules.
+The signature is ML-DSA-65 over this exact transcript:
+
+```
+ASCII("NYX-SS1-SENDER-ASSERTION-V1")
+|| u8(kind)
+|| u32be(len(conversationId)) || UTF8(conversationId)
+|| u32be(32) || recipientHandle
+|| u32be(len(content)) || UTF8(content)
+|| u64be(bucket)
+```
+
+The recipient opens the PQ seal with its local X-Wing key, checks that the
+outer handle is its own active handle, rejects a future bucket or a bucket
+older than two buckets, rejects a replay, matches `senderUserId` plus
+`senderDeviceKey`/`senderSigningKeyV2` against the KT pin (`peerIdentityTrust`
+/ `ktBundleProofV2`), and verifies `sig`. Malformed, wrong-recipient, tampered
+or oversized input fails closed. A valid signature whose sender/KT anchor is
+unknown or unavailable is shown as unverified and is fail-closed for trust.
+
+**Frozen size limits.**
+
+| Limit | Value |
+|---|---|
+| `NYX-SS1` outer envelope (decoded bytes) | 128 KiB |
+| `MESSAGE` `MailboxItem` payload (decoded bytes) | 128 KiB |
+| non-`MESSAGE` item payload (control/key/receipt/cover/view-once) | 32 KiB |
+| items per `POST /api/mailbox/post` | 32 |
+| tags per `POST /api/mailbox/pull` | 32 |
+| items per pull | 200 |
+| pull response bytes | 1 MiB |
+| mailbox TTL | 7 days |
+| OHTTP post body | 1 MiB |
+| OHTTP pull body | 64 KiB |
+
+The 32 KiB control-item cap fits the sender keys + ML-DSA signature + PQ seal
+(minimum about 10 KiB, and a group key envelope about 17 KiB); `MESSAGE` needs
+its own 128 KiB cap because an 8 KiB padded E2EE ciphertext is already about
+10.9 KiB as base64url, before the signature and PQ seal. Post uses the current
+15-minute bucket; a mismatch is rejected (`stale_bucket`).
+
+**Frozen error codes.**
+
+- Local verification: `SEALED_SENDER_UNSUPPORTED_VERSION`,
+  `SEALED_SENDER_MALFORMED`, `SEALED_SENDER_OVERSIZED`,
+  `SEALED_SENDER_WRONG_RECIPIENT`, `SEALED_SENDER_BAD_BUCKET`,
+  `SEALED_SENDER_BUCKET_EXPIRED`, `SEALED_SENDER_REPLAY`,
+  `SEALED_SENDER_SIGNATURE_INVALID`, and `SEALED_SENDER_UNVERIFIED` (shown
+  unverified, fail-closed for trust).
+- API: `MAILBOX_REJECTED` with `reason` in `too_many_items`,
+  `empty_batch`, `unknown_kind`, `bad_tag`, `payload_too_large`,
+  `payload_not_base64url`, `header_mismatch`, `stale_bucket`; plus
+  `PP_PROOF_REQUIRED`, `PP_PROOF_SPENT`, `PP_PROOF_REJECTED`,
+  `RATE_LIMITED`, `INVALID_CURSOR`, `too_many_tags`. Unknown pull tags return
+  an empty page, never a lookup error.
+- Pull body is `{ tags, after?, limit? }`; response is `{ items, nextCursor,
+  truncated }`. Items carry `seq`, `recipientTag`, `kind`, `payload`,
+  `createdAtBucket`; no `conversationId`, `senderId`, `userId` or epoch.
+
+**Cutover removals (one writer, no dual path).** At 8G, remove the
+`GroupMailboxItem` table and `/api/groups/:id/mailbox[/pull]` routes; remove
+`conversationId`, `targetRecipients`, `targetDeliveryTokens` and
+`senderPseudonym` from the outer message request; stop writing `Message` rows
+and drop the legacy `Message` conversation/sender history table at cutover;
+move receipts/view-once to mailbox kinds and remove the old receipt/view-once
+writers; remove sealed routing `UserHiddenConversation.userId` from the
+mailbox path in favour of `MailboxCredential` (tokenHash, epoch, expiresAt,
+recvTag only, no `userId`/FK); and never forward
+`x-nyx-ohttp-client-tag` to the API on sealed routes. No permanent dual send
+path.
+
+**Exact residual.** Full no-graph/no-trace is not yet achieved. Recipient
+handles, relay IP, coarse 15-minute timing, push wake-up timing, and
+account-bound calls/presence/typing remain visible; OHTTP depends on relay and
+gateway non-collusion. 8H is the decision gate for stronger privacy.
+
+**Work items.**
+
+- [x] **8A — Threat model and frozen contract.** Update `docs/03` (§3.7.1),
+  `docs/28`, `docs/37` §37.3.2 and this document with the actor matrix
+  (relay, API, gateway, Redis, Postgres, push service, sidecar), the current
+  membership-row link, the OHTTP relay/gateway split, and the exact residual
+  "full no-graph/no-trace is not yet achieved". Freeze `NYX-SS1` fields,
+  error codes, size limits and which existing tables/fields are removed at
+  cutover. One writer only (§45.1): no permanent dual send path. **Implemented
+  2026-12-21 (contract only):** the actor matrix, current link, OHTTP split,
+  `NYX-SS1` layout, limits, error codes, cutover removals and residual are in
+  the 8A contract above and in `docs/03` §3.7.1, `docs/28` §28.12 and
+  `docs/37` §37.3.2. Code starts at 8B.
+- [x] **8B — Sender assertion and sealed envelope.** Add
+  `packages/shared/src/sealedSender.ts` (versioned `NYX-SS1` encoder/decoder)
+  and a client module in `web/src/lib/` using existing worker primitives.
+  Inner payload: sender account id, device/identity key, ML-DSA-65 signature
+  over conversation id + kind + recipient handle + ciphertext + bucket,
+  sender's existing group envelope for groups, and the existing E2EE
+  `content`.
+  Recipient verifies the signature and KT pin (`peerIdentityTrust` /
+  `ktBundleProofV2`); unknown/unverifiable sender is shown as unverified,
+  fail-closed for trust. Reject wrong recipient, tampered header, expired
+  bucket, replay, oversized payload. Add test vectors and a parser fuzz target
+  (`web/src/lib/fuzzParsers.ts` + hostile tests). **Implemented 2026-12-21:**
+  `packages/shared/src/sealedSender.ts` (outer/inner codec, assertion
+  transcript/sign/verify, bucket freshness, replay tag, 32 KiB control limit),
+  `web/src/lib/sealedSender.ts` (worker-backed create/open, handle check,
+  bucket/replay checks, fail-closed KT trust), frozen vectors + hostile tests
+  in `web/src/lib/__tests__/sealedSender.test.ts`, and `parseSealedSenderOuter` /
+  `parseSealedSenderInner` fuzz targets. The control-item limit was raised from
+  8 KiB to 32 KiB because the minimum signed inner envelope is already about
+  10 KiB; 8C uses the corrected 32 KiB limit.
+- [x] **8C — Generalize the mailbox to message delivery.** Extend/replace
+  `GroupMailboxItem` with an opaque item table (`recipientTag`, `kind`,
+  `payload`, `createdAtBucket`, `expiresAt`, `seq`; no `conversationId`,
+  `senderId`, or `userId`). Add OHTTP-allowlisted batched
+  `POST /api/mailbox/post` and `POST /api/mailbox/pull` (recipient handles in
+  the body, no group/conversation id in the path), with the 8A body/item
+  limits (32 KiB control item, 128 KiB `MESSAGE` item, 32 items/post),
+  `withToken: false`, and per-tag rate limits. Strip `x-nyx-ohttp-client-tag` before the API on sealed routes;
+  enforce IP rate limits at the relay, not by a stable tag the API can log.
+  Posting requires a valid `ppProof` on the sealed path; re-scope send proofs
+  from `conversationId`/epoch to the opaque recipient handle/epoch so
+  redemption needs no conversation id (replay and idempotency stay
+  handle-scoped). Key envelopes move to the same table and route. Rewrite
+  the client send path (`web/src/store/message.ts`) and remove
+  `targetRecipients`/`targetDeliveryTokens`/`senderPseudonym` from the sealed
+  outer request. Stop creating sender-attributed chat rows on write;
+  server-retained history becomes opaque mailbox retention, and encrypted
+  local SQLite is the source of truth for older history. Receipts/view-once
+  move to the same recipient tags.
+  **Implemented 2026-12-22:** `MailboxItem`, `/api/mailbox/post|pull`, OHTTP
+  allowlist/body limits, sealed-route relay-tag stripping, per-tag rate limits,
+  handle-scoped Privacy Pass send proofs, client `web/src/lib/mailbox.ts`, and
+  group key-envelope move. The client send path (`web/src/store/message.ts`,
+  `web/src/lib/mailboxDelivery.ts`) seals each message to recipient tags and
+  removes `targetRecipients`/`targetDeliveryTokens`/`senderPseudonym` from
+  `MessageSendPayload` and the old POST `/api/messages` writer. Receipts and
+  view-once opens are sealed `RECEIPT`/`VIEW_ONCE` mailbox items. The old
+  sender-attributed HTTP message, receipt, view-once and delete routes were
+  removed; `Message` rows are no longer written by chat sends.
+  **Cutover completed 2026-12-22:** Prisma drops `Message`, `ReceiptBatch` and
+  `MessageType`; the old `GET /api/messages/:id` history and receipt/ack routes
+  and client calls are gone. Local encrypted SQLite history is the sole source
+  for older history, and mailbox items are the only server-retained chat path
+  (credentials + content-free push wake-up included).
+- [x] **8D — Unlink IP from account on messaging.** Add a message receive
+  path that uses OHTTP pull first (works without a live account socket);
+  push is a content-free wake-up only. RFC 9458 is for discrete
+  request/response: do not tunnel WebTransport/WebSocket through OHTTP.
+  Replace the account JWT/transport ticket for message delivery with an
+  opaque delivery capability (random capability hash → mailbox channel, no
+  `userId`), issued over OHTTP and rotated per session/epoch;
+  single-active-device and ban checks stay at capability issuance/rotation,
+  not by resolving the account at delivery time. If low-latency WebTransport
+  is kept, place it behind a separate MASQUE/CONNECT-UDP or TLS-proxy trust
+  domain without an account JWT; the proxy still sees client IP and timing,
+  and the API sees proxy egress IP, so document it as non-collusion, not
+  no-trace. If the capability is deferred, keep WebTransport for
+  calls/presence only and document that it remains account-bound. Add tests
+  that sealed send/pull never call `/api/auth/transport-ticket`, never carry
+  `Authorization`/cookies, never forward the stable relay IP tag to the API,
+  and do not call `sendJsonToUser`/`sendPushNotifications` with `userId` or
+  `conversationId` from the sealed path.
+  **Implemented 2026-12-22:** sealed post/pull use OHTTP with
+  `withToken: false`, direct anonymous fetch only when OHTTP is disabled, no
+  auth/cookies, no transport-ticket calls, and the gateway strips
+  `x-nyx-ohttp-client-tag` on sealed routes. `pollOwnMailboxOnce` pulls messages,
+  key envelopes, receipts and view-once opens over OHTTP without a live account
+  socket; the sealed route has no `sendJsonToUser`/push call. Opaque
+  `MailboxCredential` issuance/rotation is live over OHTTP (`POST
+  /api/mailbox/credential`): random token per tag/epoch, server stores only
+  `tokenHash`, `tag`, `epoch`, `expiry` and optional sealed push subscription
+  (no `userId`/FK on the row); pull requires a valid credential per requested
+  tag and reissue revokes the previous token. Credential issuance now accepts
+  only a derived `grantToken` backed by `MailboxGrant` (token hash, expiry;
+  no tag, epoch, account or conversation columns; 24 h TTL). Direct 1:1 tags
+  derive from the shared initial session seed, handles rotate per UTC day,
+  anonymous `POST /api/mailbox/grant` renews with only the grant token, pulls
+  require the live grant (deleted on ban/logout-all/kick/leave/purge), and
+  clients batch current+retained handles with sealed `COVER` items. The
+  offline-invite bootstrap handoff moved to anonymous OHTTP
+  `POST /api/groups/invites/claim` with a device-key claim tag and ML-DSA-65
+  proof of possession (no JWT, no account lookup at claim time); the API still
+  sees the pseudonymous claim tag/public key, which remains the limited claim
+  residual. Push wake-up is content-free
+  (`MAILBOX_WAKEUP_PAYLOAD`) and is disabled by `MAILBOX_PUSH_WAKEUP=off` or
+  `PRIVACY_STRICT_MODE=1`. The non-collusion proxy boundary and low-latency
+  WebTransport capability remain deferred to 8E; WebTransport stays
+  account-bound for calls/presence.
+- [x] **8E — Reduce recipient/timing/membership linkability.** Derive
+  recipient handles from the member delivery token + epoch + domain
+  separation (never a raw or static tag); add batched pulls across handles,
+  cover items, bucket writes, and keep release jitter. Split sealed mailbox
+  credentials from account membership: a `MailboxCredential` row stores only
+  token hash, epoch, expiry and tag, with no `userId`, no FK and no join path
+  to `User`; group admin/kick/rotate use capability hash + epoch. Keep
+  account-scoped rows only where a product feature (login, settings, keys,
+  admin capability) needs them; move 1:1 block/message-request enforcement
+  to client-side filtering plus report-reveal, or a separate abuse table that
+  cannot be joined to mailbox rows. Define account-delete/logout-all
+  revocation: client submits its local token list, or rely on short TTL +
+  epoch; record the trade-off. Make at-rest, Redis, gateway and API access
+  logs content-free for sealed routes. Do not add zkgroup-style membership
+  credentials; keep that rejected under §45.2.1 and 8I.
+  **Implemented 2026-12-23 (8E core):** direct 1:1 mailbox tokens derive from
+  the shared initial session seed sealed per device via `SessionKey` (not
+  `conversationId+userId`); tags are `HMAC(grantToken, "nyx-mailbox-v2:<UTC day
+  epoch>")` with 3 retained handles; `MailboxGrant` stores only hash/expiry;
+  anonymous `POST /api/mailbox/grant` renews without member token/account
+  lookup; pulls supply credential+grantToken and check the live grant row;
+  ban/logout-all/kick/leave/group-purge delete grants immediately; client
+  batches current+2 previous handles (up to 32 tags/pull) and sends sealed
+  `COVER` mailbox items. Expired grants/credentials are cleaned by
+  `jobs/cleanup.ts`. Residuals: the API still sees the pseudonymous claim
+  tag/public key at invite claim time; push timing and account-bound
+  calls/presence/typing remain open.
+  Schema change requires `prisma db push` (not run in this workspace).
+- [x] **8F — Anti-abuse without sender identity.** Require Privacy Pass
+  send proofs on sealed send; quota by rotated handle + relay-side IP limit;
+  block rotates the recipient handle. Add recipient-side block/report and a
+  report-reveal flow where the recipient can present the sender assertion so
+  the server can act on abuse without seeing it for normal messages. Current
+  Privacy Pass issuance is authenticated directly with member/group tokens,
+  and the server stores commitments; with a token-only credential the server
+  still has no account mapping, but a server that logs requests could still
+  correlate. First test whether the token-only `MailboxCredential` split plus
+  OHTTP issuance is enough. If issuance linkability remains and the Tier B
+  exception passes §45.2.1, a standard Blind RSA (RFC 9474) / Privacy Pass
+  (RFC 9578) pilot is allowed under 8I: dedicated short-lived rotating key,
+  separate suite/flag, no silent fallback, explicit "not quantum-safe" label,
+  and a threat model that limits the quantum impact to quota/token forgery or
+  spam. If the exception is not approved, keep the current random token +
+  commitment and document the linkability limit. Keep the send proof
+  always required on sealed send.
+  **Implemented 2026-12-23:** `POST /api/mailbox/post` always requires a
+  handle+epoch Privacy Pass proof (no `PP_SEND_REQUIRED` toggle), applies a
+  per-handle daily quota (`MAILBOX_POST_DAILY_QUOTA`, 300/day) beside the
+  per-minute tag limit, and the OHTTP relay keeps its per-IP rate limit.
+  Blocking a peer rotates the blocker's own receive handle in every direct
+  and group chat with that peer (`web/src/lib/mailboxRotation.ts`,
+  `directMailbox.ts`, `groupMailboxRotation.ts`). Group rotation keeps the
+  creator-issued membership token for auth, updates only the member's
+  `mailboxGrantHash` through `POST /:id/membership-token`, stores the new
+  handle in a sealed local override, and delivers it to every other member
+  through sealed `COVER` mailbox control items (the blocked peer is skipped).
+  Offline members receive the control item on their next pull, so the rotation
+  does not depend on realtime broadcast; if the handoff post fails, the handle
+  and grant hash roll back. Control posts are chunked at the 32-item mailbox
+  limit (a 500-member group needs at most 16 posts; the 30/min per-handle post
+  limit is the operational ceiling), and a later-chunk failure sends a
+  `token:null` correction to already-notified chunks before rethrowing.
+  Group metadata updates (edit/avatar/role/owner-transfer/rotation) also post a
+  small sealed `META` trigger to every current member except the sender, so
+  offline members fetch the latest signed metadata on their next pull instead
+  of keeping the old handle; fetches retry while the app runs and app reload
+  also syncs membership metadata. Removed/kicked members and revoked grants are
+  not notified, and notices expire after 7 days. Unblocking clears the override
+  and sends the same sealed control item to every member. Recipients can block/report a sealed
+  sender from a direct message; report-reveal sends the stored signed assertion
+  to
+  `POST /api/reports/reveal`, which verifies ML-DSA-65 before storing the
+  sealed report. Issuance remains authenticated by member/group tokens with
+  commitment storage; a server that logs requests can still correlate
+  issuance, so the Blind RSA/VOPRF pilot stays unapproved under 8I and the
+  token-only linkability limit is documented.
+- [x] **8G — Cutover, tests, and docs.** Delete the old outer message path
+  and dual fields after parity tests; update `docs/03`, `docs/10`, `docs/12`,
+  `docs/28`, `docs/37`, `docs/44`, `docs/45` and `STATUS.md` (only checked
+  facts). Add E2E with two accounts through OHTTP mailbox (gateway-down
+  fails closed, relay sees no plaintext, DB row has no sender/recipient
+  account/conversation, API receives no stable relay IP tag), group epoch
+  rotation with sealed messages, and a schema guard that sealed tables have
+  no account columns and no join to `User`.   External crypto review packet
+  (`docs/36`) adds `NYX-SS1`, sender assertion, mailbox credential split and
+  OHTTP tag handling.
+  **Implemented 2026-12-22:** old `GroupMailboxItem` table and
+  `/api/groups/:id/mailbox[/pull]` routes are deleted; POST `/api/messages`,
+  view-once-opened, receipts and DELETE routes are removed; OHTTP allowlist
+  drops POST message/receipt/view-once; client sends through the sealed
+  mailbox. `Message`, `ReceiptBatch` and `MessageType` are dropped from the
+  schema; GET history/ack and client `payloadAck` are removed; local encrypted
+  SQLite is the sole older-history source. Audit scripts, dump audit targets,
+  E2E/docs and STATUS are updated for the cutover; the live DB still needs
+  `prisma db push` on deploy (not run in this workspace).
+- [ ] **8H — Decision gate: metadata-private delivery (not scheduled).**
+  Only if the product goal changes from metadata-minimizing to full
+  no-graph/no-trace. Compare and document: (a) extend two-server XOR-PIR
+  (`docs/42`) to epoch-based mailbox reads (read privacy only; write target
+  still visible; needs independent operators; snapshot/record costs);
+  (b) ORAM/TEE (already rejected; Signal ORAM is enclave contact discovery);
+  (c) mixnet (Nym/Loopix/Groove hides network IP/timing, but destination still
+  sees application account/recipient and caller latency rises to seconds or
+  tens of seconds with continuous cover traffic; unsuitable for calls);
+  (d) MASQUE/TLS proxy hides IP from API only under proxy non-collusion and
+  still leaks timing to the proxy. Requires an explicit written decision and
+  budget before code; §45.6 non-goal stays in force until then.
+- [x] **8I — Tier B exception gate and credential decision.** Update
+  `scripts/check-pq-only.mjs` and `scripts/pq-only-exceptions.json` to the
+  §45.2.1 policy: allowlist exact file + symbol with `tier`, `rationale`,
+  `owner`, `reviewBy` (ISO date), `threatModel`, and `removalGate`; reject
+  unlisted symbols, missing metadata, stale entries, and expired `reviewBy`;
+  make `--write` unable to bypass the allowlist. Add a self-test covering
+  valid Tier B acceptance, missing owner/review date/threat model, expired
+  review, unknown symbol, and Tier A rejection. Update `docs/36` and
+  `README.md` claims from "no classical" to the Tier A/B boundary without
+  giving Tier B any quantum-resistance claim. Run the Tier B pilot only if
+  8F proves the simpler token-only design is insufficient; otherwise keep
+  the allowlist empty and record why. No zkgroup or other classical
+  membership credential is approved by this item. **Implemented 2026-12-21:**
+  the gate uses the allowlist and self-test, the baseline `--write` shortcut is
+  removed, and `docs/36`/`README.md` state the Tier A/B boundary. The allowlist
+  stays empty; the Tier B pilot is not approved because 8F has not yet proved
+  the token-only design insufficient.
+
+**Residuals that stay open after Phase 8.**
+
+- Full recipient blindness and traffic-analysis resistance still need
+  private retrieval (PIR/ORAM) or a mixnet; both remain outside the current
+  non-goal. Phase 8 hides the sender account on send and at rest, reduces
+  recipient/timing linkability, and hides IP from the API through OHTTP; it
+  does not make the server oblivious to recipient handle, relay IP or coarse
+  timing.
+- `docs/42` XOR-PIR is not a ready live-mailbox solution: records max 16 KB,
+  dirty snapshots rebuild every ~3 min (daily 04:15 full), and PIR hides only
+  which slot is read, not who writes to it; both servers are currently NYX,
+  so the non-collusion assumption is weak until another operator runs one.
+  Mixnet designs hide network IP/timing but destination software still sees
+  account/recipient unless the app also hides them; measured costs (Groove
+  ~32 s latency, ~100 MB/month, +50 mW; Loopix seconds plus cover traffic)
+  make them incompatible with NYX realtime calls and default UX.
+- Signal's own sealed sender is not no-trace: recipient/timestamp remain
+  visible to the chat server, multi-recipient envelopes resolve every
+  recipient account server-side, and a 2026 source audit reports operational
+  leaks (request logs, push timestamps, weekly account-naming connection on
+  iOS). Copying Signal cannot reach the NYX no-graph/no-trace goal.
+- OHTTP guarantees hold only if relay and gateway do not collude (RFC 9458).
+  The API currently receives a stable HMAC(IP) relay tag for rate limiting,
+  so Phase 8 must strip or rotate that tag for sealed routes; otherwise
+  requests from one IP remain linkable even when the raw IP is hidden.
+- Calls, presence/typing and push wake-up still need account/device routing
+  and therefore can bind IP to account or reveal recipient device to the
+  push service; mark them clearly and keep message delivery independent.
+- A malicious server can still log Privacy Pass issuance (not blind), open
+  sealed at-rest `userId` values with its key, and correlate timing; these
+  are explicit limits until a blind credential and private membership design
+  are decided. No standardized/deployed PQ Privacy Pass exists; classical
+  Blind RSA/VOPRF is allowed only as a Tier B exception under §45.2.1 and
+  8I, after the simpler token-only design is checked.
+- Mixnet/ORAM, multi-device sync, and Signal libsignal/zkgroup code stay
+  rejected; no Signal source is copied in Phase 8. A PQ private-group design
+  (2026/453) is research only and would be needed before zkgroup-style
+  membership credentials could be reconsidered; zkgroup has no concrete
+  requirement yet and would need a Tier B exception.
+
+**Research references (checked 2026-12-21).**
+
+- Signal sealed sender: <https://signal.org/blog/sealed-sender/> and local
+  `~/signal/Signal-Server/.../MessageController.java`,
+  `.../auth/CertificateGenerator.java`,
+  `~/signal/libsignal/rust/protocol/src/sealed_sender.rs`.
+- Signal Private Group System: <https://signal.org/blog/signal-private-group-system/>;
+  CCS 2020 paper <https://dl.acm.org/doi/10.1145/3372297.3417887>; PQ proposal
+  <https://eprint.iacr.org/2026/453>.
+- Signal Privacy Pass usage (content-proxy tokens): local
+  `~/signal/Signal-Server/.../auth/PrivacyPassIssuerClient.java` and
+  `.../grpc/CredentialsGrpcService.java`.
+- OHTTP: RFC 9458 <https://www.rfc-editor.org/rfc/rfc9458.html>; IETF OHTTP WG
+  <https://datatracker.ietf.org/wg/ohttp/about/>. Privacy Pass: RFC 9576
+  <https://www.rfc-editor.org/rfc/rfc9576.html>, RFC 9578
+  <https://www.rfc-editor.org/rfc/rfc9578.html>, Blind RSA RFC 9474
+  <https://www.rfc-editor.org/rfc/rfc9474.html>.
+- Signal TLS Proxy: <https://signal.org/blog/proxy-please/>; MASQUE RFC 9298
+  <https://www.rfc-editor.org/rfc/rfc9298.html>; Cloudflare Privacy Proxy
+  <https://developers.cloudflare.com/privacy-proxy/concepts/how-it-works>.
+- Metadata-protecting communication SoK (PoPETS 2024):
+  <https://petsymposium.org/popets/2024/popets-2024-0030.pdf>; Nym messaging
+  threat model: <https://nym.com/docs/network/threat-model/examples/messaging>;
+  Loopix: <https://www.usenix.org/system/files/conference/usenixsecurity17/sec17-piotrowska.pdf>;
+  Groove: <https://www.usenix.org/system/files/osdi22-barman.pdf>; Express:
+  <https://www.usenix.org/system/files/sec21-eskandarian.pdf>; Signal ORAM:
+  <https://signal.org/blog/building-faster-oram>.
+- Signal sealed sender limits: NDSS 2021 "Improving Signal's Sealed Sender"
+  <https://www.ndss-symposium.org/wp-content/uploads/ndss2021_1C-4_24180_paper.pdf>;
+  source-code metadata study (2026-12-12):
+  <https://opencryptology.org/2026/3262/text>.
+- PQC survey noting no deployed PQC Privacy Pass: PQC SA D1.1 (2025-11-30)
+  <https://pqcsa.eu/deliverables/d1-1-survey-pqc.pdf>; privately verifiable
+  Privacy Pass analysis <https://eprint.iacr.org/2025/1847>.
+
 ### 45.5.1 Measures of done
 
 - G1: no token-scoped message/read/receipt/metadata call leaves the client
@@ -406,14 +991,22 @@ the snapshot in the same change.
 - G10: `docs/36` refreshed, `docs/audit/README.md` tracker exists, findings
   closed only with re-executable evidence; sending/scheduling review is an
   operator step.
+- G11: sealed send/read leaves no sender account in the request, row, log or
+  relay; the recipient verifies the sender assertion against KT; recipient
+  handles rotate per epoch; message delivery works over OHTTP without an
+  account JWT; old outer fields are deleted. Phase 8 is planned, not
+  implemented.
+- Policy: Tier A has zero unlisted classical-only symbols; every Tier B
+  entry names file/symbol with `rationale`, `owner`, `reviewBy`,
+  `threatModel`, and `removalGate`, and no entry is expired (8I).
 
 ## 45.6 Non-goals (permanent unless a written decision changes them)
 
 Multi-device/device linking history sync; hosted backup, SVR, TEE; phone
-numbers and SGX contact discovery; account-bound sender certificates;
-zkgroup/pairing with classical crypto; RingRTC; protobuf/gRPC rewrite; crypto
-payment rails; onion/mixnet; SFU multi-party; splitting `crypto.worker.ts` or
-the message pipeline.
+numbers and SGX contact discovery; account-bound sender certificates; full
+zkgroup/pairing integration (Tier B exceptions stay primitive-scoped under
+§45.2.1); RingRTC; protobuf/gRPC rewrite; crypto payment rails; onion/mixnet;
+SFU multi-party; splitting `crypto.worker.ts` or the message pipeline.
 
 ## 45.7 Reference map for deleted documents
 

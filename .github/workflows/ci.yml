@@ -278,7 +278,7 @@ jobs:
       - name: Lint
         run: pnpm run lint
       - name: PQ-only guard
-        run: node scripts/check-pq-only.mjs
+        run: node scripts/check-pq-only.mjs --self-test && node scripts/check-pq-only.mjs
       # STATUS.md may only state facts that can be derived from the code (version,
       # relay capabilities, privacy routes, privacy switches). Narrative docs point
       # there; without this gate the status table goes stale again.

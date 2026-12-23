@@ -237,12 +237,23 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
 
     try {
       const { shadowVault } = await import('@lib/shadowVaultDb')
+      const {
+        collectMyDeliveryTokens,
+        getMyGroupToken,
+        hydrateBootstrapDeliveryTokens,
+        hydrateGroupMailboxOverrides
+      } = await import('@lib/groupPseudonyms')
+      await hydrateBootstrapDeliveryTokens()
+      await hydrateGroupMailboxOverrides()
+      const { claimGroupInvites } = await import('@lib/groupInvites')
+      await claimGroupInvites().catch((error) => {
+        console.warn('[Invite] Claiming offline group invites failed:', error)
+      })
 
       const localConversations = await shadowVault.getAllConversations()
       const localIds = localConversations.map((c) => c.id)
 
       let rawConversations: Conversation[] = []
-      const { collectMyDeliveryTokens, getMyGroupToken } = await import('@lib/groupPseudonyms')
       const myTokens = collectMyDeliveryTokens()
       if (myTokens.length > 0) {
         const { syncGroupMemberships } = await import('@lib/groupSync')
@@ -550,6 +561,7 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
       }
       let initialSession: InitialSession | undefined
       let localSession: { sessionId: string; sessionKey: Uint8Array } | undefined
+      let mailboxTokens: Record<string, string> | undefined
       try {
         const { buildInitialSessionForConversation } = await import('@utils/crypto')
         const built = await buildInitialSessionForConversation([peerId])
@@ -560,6 +572,8 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
             initiatorCiphertextsPerDevice: built.initiatorCiphertextsPerDevice
           }
           localSession = { sessionId: built.sessionId, sessionKey: built.sessionKey }
+          const { deriveDirectMailboxTokenMap } = await import('@lib/directMailbox')
+          mailboxTokens = await deriveDirectMailboxTokenMap(built.sessionKey, [user.id, peerId])
         }
       } catch (e) {
         console.warn('[Session] Initial session key cannot be prepared:', e)
@@ -570,7 +584,8 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
         body: JSON.stringify({
           userIds: [peerId],
           isGroup: false,
-          initialSession
+          initialSession,
+          ...(mailboxTokens ? { mailboxTokens } : {})
         })
       })
 
@@ -578,6 +593,8 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
         try {
           const { storeSessionKeySecurely } = await import('@utils/crypto')
           await storeSessionKeySecurely(conv.id, localSession.sessionId, localSession.sessionKey)
+          const { storeDirectMailboxSeed } = await import('@lib/directMailbox')
+          await storeDirectMailboxSeed(conv.id, localSession.sessionKey)
         } catch (e) {
           console.warn('[Session] Failed to save the initial session key locally:', e)
         }
@@ -902,6 +919,15 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
     let decryptedMetadata = undefined
     if (data.encryptedMetadata) {
       const existing = get().conversations.find((c) => c.id === id)
+      const pseudoMap = getPseudonymMap(id)
+      const existingById = new Map<string, Participant>()
+      for (const participant of existing?.participants ?? []) {
+        const legacyId = String(participant.id)
+        existingById.set(String(getParticipantUserId(participant)), participant)
+        existingById.set(legacyId, participant)
+        const mappedId = pseudoMap?.[legacyId]
+        if (mappedId) existingById.set(mappedId, participant)
+      }
       if (existing?.decryptedMetadata && existing.encryptedMetadata === data.encryptedMetadata) {
         decryptedMetadata = existing.decryptedMetadata
         if (
@@ -909,14 +935,19 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
           (decryptedMetadata as { participants?: string[] }).participants!.length > 0
         ) {
           data.participants = (decryptedMetadata as { participants?: string[] }).participants!.map(
-            (pid: string) => ({
-              id: asUserId(pid),
-              name:
-                pid === useAuthStore.getState().user?.id
-                  ? useAuthStore.getState().user?.name || ''
-                  : '',
-              role: 'MEMBER' as const
-            })
+            (pid: string) => {
+              const old = existingById.get(pid)
+              return {
+                ...old,
+                id: old?.id ?? asUserId(pid),
+                name:
+                  old?.name ||
+                  (pid === useAuthStore.getState().user?.id
+                    ? useAuthStore.getState().user?.name || ''
+                    : ''),
+                role: old?.role ?? ('MEMBER' as const)
+              } as Participant
+            }
           )
         }
       } else {
@@ -932,11 +963,15 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
             const metaParticipants = (dec as { participants?: string[] }).participants
             if (Array.isArray(metaParticipants) && metaParticipants.length > 0) {
               const currentUser = useAuthStore.getState().user
-              data.participants = metaParticipants.map((pid: string) => ({
-                id: asUserId(pid),
-                name: pid === currentUser?.id ? currentUser.name || '' : '',
-                role: 'MEMBER' as const
-              }))
+              data.participants = metaParticipants.map((pid: string) => {
+                const old = existingById.get(pid)
+                return {
+                  ...old,
+                  id: old?.id ?? asUserId(pid),
+                  name: old?.name || (pid === currentUser?.id ? currentUser.name || '' : ''),
+                  role: old?.role ?? ('MEMBER' as const)
+                } as Participant
+              })
               import('@lib/keychainDb').then((m) =>
                 m.saveCachedGroupParticipants(id, metaParticipants)
               )
@@ -1186,20 +1221,24 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
 
   syncParticipantsFromMetadata: (conversationId, members) => {
     const roster = parseGroupMembers(members)
+    const pseudoMap = getPseudonymMap(conversationId)
     set((state) => ({
       conversations: state.conversations.map((c) => {
         if (c.id !== conversationId) return c
-        const existingById = new Map<string, Participant>(
-          c.participants.map((p) => [p.id as string, p])
-        )
+        const existingById = new Map<string, Participant>()
+        for (const participant of c.participants) {
+          const legacyId = String(participant.id)
+          existingById.set(String(getParticipantUserId(participant)), participant)
+          existingById.set(legacyId, participant)
+          const mappedId = pseudoMap?.[legacyId]
+          if (mappedId) existingById.set(mappedId, participant)
+        }
         const participants = roster.map((m) => {
           const existing = existingById.get(m.userId)
           return {
+            ...existing,
             id: existing?.id ?? asUserId(m.userId),
             name: existing?.name || '',
-            username: existing?.username,
-            avatarUrl: existing?.avatarUrl,
-            encryptedProfile: existing?.encryptedProfile,
             role: m.role as Participant['role']
           } as Participant
         })

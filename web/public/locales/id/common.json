@@ -197,6 +197,7 @@
   "uploading_to_cloud": "Mengunggah ke Cloud...",
   "avatar_uploaded": "Avatar terunggah! (Perbarui profil diperlukan)",
   "user_blocked": "Pengguna diblokir",
+  "user_blocked_handle_rotation_failed": "Pengguna diblokir, tetapi rotasi handle kotak surat gagal. Pesan masih bisa tiba di handle lama.",
   "user_unblocked": "Blokir pengguna dibuka",
   "story_processing_media": "Memproses media...",
   "story_encrypting": "Mengenkripsi...",

@@ -10,6 +10,8 @@ import { z } from 'zod'
 import { zodValidate } from '../utils/validate.js'
 import { sealAtRest } from '../utils/atRestSecrets.js'
 import { buildDiscordReportPayload, type ReportKind } from '../utils/reportDiscord.js'
+import { createRevealedSenderReport, type ReportRevealStore } from '../utils/reportReveal.js'
+import { SEALED_SENDER_KINDS } from '@nyx/shared'
 
 const router: Router = Router()
 const REPORT_TTL_MS = env.reportRetentionDays * 24 * 60 * 60 * 1000
@@ -69,6 +71,61 @@ router.post(
 
       void notifyDiscord(report.id, 'USER', report.createdAt)
       res.json({ success: true, reportId: report.id })
+    } catch (error) {
+      next(error)
+    }
+  }
+)
+
+// Recipient-side report-reveal: the sender assertion is verified before the
+// account is stored, so normal sealed sends never reveal the sender.
+router.post(
+  '/reveal',
+  generalLimiter,
+  requireAuth,
+  zodValidate({
+    body: z
+      .object({
+        kind: z.enum(SEALED_SENDER_KINDS),
+        conversationId: z.string().min(1).max(64),
+        recipientHandle: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+        content: z.string().min(1).max(200_000),
+        bucket: z.number().int().min(0),
+        senderUserId: z.string().min(1).max(64),
+        senderSigningKeyV2: z.string().min(1).max(4000),
+        sig: z.string().min(1).max(6000),
+        reason: z.string().max(2000).optional()
+      })
+      .strict()
+  }),
+  async (req, res, next) => {
+    try {
+      const body = req.body as {
+        kind: (typeof SEALED_SENDER_KINDS)[number]
+        conversationId: string
+        recipientHandle: string
+        content: string
+        bucket: number
+        senderUserId: string
+        senderSigningKeyV2: string
+        sig: string
+        reason?: string
+      }
+      const reporter = req.user!
+      const revealed = await createRevealedSenderReport(
+        prisma as unknown as ReportRevealStore,
+        body,
+        {
+          reporterId: reporter.id,
+          expiresAt: reportExpiresAt(),
+          seal: sealAtRest
+        }
+      )
+      if (!revealed.ok) {
+        return res.status(400).json({ error: revealed.error })
+      }
+      void notifyDiscord(revealed.report.id, 'USER', revealed.report.createdAt)
+      res.json({ success: true, reportId: revealed.report.id })
     } catch (error) {
       next(error)
     }

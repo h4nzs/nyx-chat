@@ -5,11 +5,7 @@ import type { RedisClientType } from 'redis'
 import type { PrismaClient } from '@prisma/client'
 import { TransportOpCode, PushSubscribePayloadSchema, PushVerifyPayloadSchema } from '@nyx/shared'
 import type { KeyRequestPayload, KeyFulfillmentPayload, GroupKeyRequestPayload } from '@nyx/shared'
-import crypto from 'crypto'
 
-import { encodeMessageContent } from '../utils/messageContent.js'
-import { reserveMessageSeq, type SeqPrismaClient } from '../utils/messageSequence.js'
-import { messageTimeBucket } from '../utils/temporalBucket.js'
 import { sendPushVerificationChallenge } from '../utils/sendPushNotification.js'
 import {
   consumePushChallenge,
@@ -19,22 +15,14 @@ import {
 import { isAllowedPushEndpoint, PUSH_MAX_SUBSCRIPTIONS_PER_DEVICE } from '../utils/pushEndpoint.js'
 import { sanitizeForLog } from '../utils/logger.js'
 import { getSodium } from '../lib/sodium.js'
-import { credentialTokenMatches, sealAtRest } from '../utils/atRestSecrets.js'
+import { sealAtRest } from '../utils/atRestSecrets.js'
 import { identityTag, openIdentityMembers, sealIdentity } from '../utils/redisIdentity.js'
-import { tagCandidates } from '../utils/routingIdentity.js'
 import { authorizeGroupSystemWrite, type GroupRealtimeAuthDb } from '../utils/groupRealtimeAuth.js'
 import {
-  filterConversationParticipants,
   hasConversationMembership,
   isConversationParticipant,
   type ConversationParticipantDb
 } from '../utils/conversationParticipants.js'
-import { deleteR2File } from '../utils/r2.js'
-import {
-  openSenderId,
-  sealSystemContentDeviceKeys,
-  senderIdForStorage
-} from '../utils/senderIdentity.js'
 import { sanitizeGroupMetadataBlob } from '../utils/groupMetadataBlob.js'
 import { relayCallSignal } from '../utils/callRelayTokens.js'
 import { incCounter, SECURITY_BLOCKS } from '../utils/metrics.js'
@@ -353,63 +341,19 @@ export async function handleKeySync(
         if (drHeader) emitPayload.drHeader = drHeader
         if (adminToken) emitPayload.adminToken = true
 
-        const groupKeyAt = messageTimeBucket()
-        await ctx.prisma
-          .$transaction(async (tx) => {
-            const seq = await reserveMessageSeq(tx as unknown as SeqPrismaClient, conversationId)
-            await tx.message.create({
-              data: {
-                conversationId,
-                senderId: await senderIdForStorage({ isGroup: true, userId, senderPseudonym }),
-                type: 'SYSTEM',
-                seq,
-                createdAt: groupKeyAt,
-                content: encodeMessageContent(
-                  await sealSystemContentDeviceKeys(
-                    JSON.stringify({
-                      type: 'GROUP_KEY',
-                      key: encryptedKey,
-                      senderDeviceKey,
-                      ...(typeof senderSigningKeyV2 === 'string' && senderSigningKeyV2
-                        ? { senderSigningKeyV2 }
-                        : {}),
-                      targetDeviceKey: targetDeviceId,
-                      ...(typeof (data as { targetDeviceKey?: unknown }).targetDeviceKey ===
-                        'string' && (data as { targetDeviceKey?: string }).targetDeviceKey
-                        ? {
-                            targetIdentityKey: (data as { targetDeviceKey?: string })
-                              .targetDeviceKey
-                          }
-                        : {}),
-                      ...(adminToken ? { adminToken: true } : {})
-                    })
-                  ),
-                  'SYSTEM'
-                ),
-                expiresAt: new Date(groupKeyAt.getTime() + 7 * 24 * 60 * 60 * 1000)
-              }
-            })
-          })
-          .catch((e: unknown) => console.warn('[KeySync] Failed to persist group key envelope:', e))
-
         await emitEventToUser(ctx, requesterId, 'session:new_key', emitPayload, targetDeviceId)
         break
       }
 
       case 'metadata:updated': {
-        const {
-          conversationId,
-          encryptedMetadata,
-          targetRecipients,
-          senderPseudonym,
-          adminCapabilityToken
-        } = data as {
-          conversationId: string
-          encryptedMetadata: string
-          targetRecipients: string[]
-          senderPseudonym?: string
-          adminCapabilityToken?: string
-        }
+        const { conversationId, encryptedMetadata, targetRecipients, adminCapabilityToken } =
+          data as {
+            conversationId: string
+            encryptedMetadata: string
+            targetRecipients: string[]
+            senderPseudonym?: string
+            adminCapabilityToken?: string
+          }
         if (!conversationId || !encryptedMetadata || !Array.isArray(targetRecipients)) return
         if (!(await ctx.checkRateLimit(userId, 'metadata_updated', 60, 60))) return
 
@@ -429,27 +373,6 @@ export async function handleKeySync(
         const allowedTargets = metadataAuth.allowedTargets
 
         const safeMetadata = sanitizeGroupMetadataBlob(encryptedMetadata)
-
-        const metaAt = messageTimeBucket()
-        await ctx.prisma.$transaction(async (tx) => {
-          const seq = await reserveMessageSeq(tx as unknown as SeqPrismaClient, conversationId)
-          await tx.message.create({
-            data: {
-              id: `sys_meta_${crypto.randomUUID()}`,
-              conversationId,
-              senderId: await senderIdForStorage({ isGroup: true, userId, senderPseudonym }),
-              type: 'SYSTEM',
-              seq,
-              createdAt: metaAt,
-              content: encodeMessageContent(
-                JSON.stringify({ type: 'METADATA_UPDATED', encryptedMetadata: safeMetadata }),
-                'SYSTEM'
-              ),
-              isViewOnce: false,
-              expiresAt: new Date(metaAt.getTime() + 7 * 24 * 60 * 60 * 1000)
-            }
-          })
-        })
 
         // One multicast frame for the whole roster, not one publish each.
         if (allowedTargets.length > 0) {
@@ -477,87 +400,7 @@ export async function handleKeySync(
       }
 
       case 'message:unsend': {
-        const { messageId, conversationId, targetRecipients, deleteSecret, r2Key } = data as {
-          messageId: string
-          conversationId: string
-          targetRecipients?: string[]
-          deleteSecret?: string
-          r2Key?: string
-        }
-        if (!messageId || !conversationId) return
-        const msg = await ctx.prisma.message.findUnique({
-          where: { id: messageId },
-          select: { conversationId: true, senderId: true, deleteSecret: true }
-        })
-        if (!msg) return
-        if (msg.conversationId !== conversationId) return
-
-        const openedSenderId = await openSenderId(msg.senderId)
-        const isSender = openedSenderId !== null && openedSenderId === userId
-        const hasValidSecret =
-          typeof deleteSecret === 'string' &&
-          !!msg.deleteSecret &&
-          credentialTokenMatches(msg.deleteSecret, deleteSecret)
-        if (!isSender && !hasValidSecret) {
-          console.warn(
-            '[Security] Unauthorized unsend attempt by',
-            sanitizeForLog(userId),
-            'for message',
-            sanitizeForLog(messageId)
-          )
-          return
-        }
-        const deletedBy = openedSenderId ?? undefined
-
-        if (typeof r2Key === 'string' && r2Key.length > 0) {
-          const owned = await ctx.prisma.uploadedObject
-            .findFirst({
-              where: { objectKey: r2Key, ownerTag: { in: await tagCandidates(userId) } },
-              select: { id: true }
-            })
-            .catch(() => null)
-          if (owned) {
-            try {
-              await deleteR2File(r2Key)
-              await ctx.prisma.uploadedObject
-                .deleteMany({ where: { objectKey: r2Key } })
-                .catch(() => {})
-            } catch (e) {
-              console.warn('[R2] unsend delete failed:', sanitizeForLog(String(e)))
-            }
-          }
-        }
-
-        // deleteMany: idempotent — REST may already have deleted the row.
-        await ctx.prisma.message.deleteMany({ where: { id: messageId } })
-
-        const requested =
-          Array.isArray(targetRecipients) && targetRecipients.length > 0
-            ? targetRecipients
-            : openedSenderId
-              ? [openedSenderId]
-              : []
-        const participants = new Set(
-          await filterConversationParticipants(
-            ctx.prisma as unknown as ConversationParticipantDb,
-            conversationId,
-            requested
-          ).catch(() => [] as string[])
-        )
-        const notified = Array.from(
-          new Set(
-            requested.filter(
-              (targetId): targetId is string =>
-                typeof targetId === 'string' && targetId !== userId && participants.has(targetId)
-            )
-          )
-        )
-        if (notified.length > 0) {
-          await ctx.broadcastToUsers(notified, TransportOpCode.KEY_SYNC, {
-            event: 'message:deleted_remotely',
-            data: { messageId, conversationId, deletedBy }
-          })
-        }
+        // Sealed UNSEND mailbox items replace the old account-bound unsend.
         break
       }
 
@@ -793,48 +636,7 @@ export async function handleKeySync(
       }
 
       case 'message:deleted': {
-        const {
-          conversationId,
-          id: messageId,
-          targetRecipients
-        } = data as { conversationId: string; id: string; targetRecipients?: string[] }
-        if (!conversationId || !messageId) return
-
-        const message = await ctx.prisma.message.findUnique({ where: { id: messageId } })
-        // The sealed senderId must be opened before authorization can compare it.
-        const openedSenderId = await openSenderId(message?.senderId)
-        if (!message || openedSenderId !== userId) return
-        if (message.conversationId !== conversationId) return
-
-        await ctx.prisma.message.delete({ where: { id: messageId } })
-
-        const requested =
-          Array.isArray(targetRecipients) && targetRecipients.length > 0
-            ? targetRecipients
-            : openedSenderId
-              ? [openedSenderId]
-              : []
-        const participants = new Set(
-          await filterConversationParticipants(
-            ctx.prisma as unknown as ConversationParticipantDb,
-            conversationId,
-            requested
-          ).catch(() => [] as string[])
-        )
-        const recipients = Array.from(
-          new Set(
-            requested.filter(
-              (targetId): targetId is string =>
-                typeof targetId === 'string' && targetId !== userId && participants.has(targetId)
-            )
-          )
-        )
-        for (const targetId of recipients) {
-          await emitEventToUser(ctx, targetId, 'message:deleted', {
-            conversationId,
-            id: messageId
-          })
-        }
+        // Sealed clients delete locally; no server message row exists.
         break
       }
 

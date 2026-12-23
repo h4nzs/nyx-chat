@@ -161,7 +161,7 @@ test('T2 FINAL: distribute_keys explicitly rejected (legacy path removed; distri
   assert.ok(!relay, 'there must be NO relay to the target')
 })
 
-test('T2 OFFLINE-KEY: fulfilled_key is persisted as a SYSTEM message (offline recipients still get the key)', async () => {
+test('T2 OFFLINE-KEY: fulfilled_key relays live without persisting a Message row', async () => {
   const { ctx, calls } = makeCtx()
   const createdMessages: Record<string, unknown>[] = []
   const origPrisma = ctx.prisma as unknown as Record<string, unknown>
@@ -223,34 +223,7 @@ test('T2 OFFLINE-KEY: fulfilled_key is persisted as a SYSTEM message (offline re
     'the relay carries the v2 verification key'
   )
 
-  assert.equal(createdMessages.length, 1, 'there must be 1x message.create (persist)')
-  const persisted = createdMessages[0]!
-  assert.equal(persisted['type'], 'SYSTEM')
-  assert.equal(persisted['conversationId'], 'c1')
-  assert.equal(
-    persisted['senderId'],
-    'BBBBBBBBBBBBBBBBBBBBBB',
-    'senderId = pseudonym, not the auth userId'
-  )
-  const content = JSON.parse(Buffer.from(persisted['content'] as Uint8Array).toString('utf8')) as {
-    type: string
-    key: string
-    senderSigningKeyV2?: string
-    targetDeviceKey?: string
-    targetIdentityKey?: string
-  }
-  assert.equal(content.type, 'GROUP_KEY')
-  assert.equal(content.key, 'sealed-envelope-b64', 'the envelope is persisted intact (opaque)')
-  assert.equal(content.senderSigningKeyV2, 'sig-mldsa65-b64', 'SYSTEM content stores the v2 key')
-  assert.ok(
-    typeof content.targetDeviceKey === 'string' && content.targetDeviceKey.length > 0,
-    'the target device is kept for recipient filtering'
-  )
-  assert.ok(
-    typeof content.targetIdentityKey === 'string' && content.targetIdentityKey.length > 0,
-    'the target identity key is kept for recipient filtering'
-  )
-  assert.ok(persisted['expiresAt'] instanceof Date, '7d TTL is set')
+  assert.equal(createdMessages.length, 0, 'the old Message table is gone; no row is persisted')
 })
 
 test('group:fulfilled_key rejects a requester who is not in the conversation', async () => {
@@ -456,14 +429,31 @@ test('group:request_key relays only when requester and target are participants',
   assert.ok(failed, 'requester is told the request failed')
 })
 
-test('wiring: message push uses one batch lookup, not one per recipient', () => {
-  const source = readSrc('../src/routes/messages.ts')
-  assert.match(
-    source,
-    /sendPushNotifications\(pushRecipients/,
-    'the token route calls the batch helper'
+test('wiring: old REST message send is gone and sealed mailbox route sends no push or direct event', () => {
+  const app = readSrc('../src/app.ts')
+  assert.doesNotMatch(
+    app,
+    /routes\/messages|'\/api\/messages'/,
+    'old messages router is not mounted'
   )
-  assert.doesNotMatch(source, /sendPushNotification\(targetId/, 'no per-member lookup')
+  const mailbox = readSrc('../src/routes/mailbox.ts')
+  assert.doesNotMatch(
+    mailbox,
+    /sendPushNotifications|sendJsonToUser|emitEventToUser/,
+    'sealed path has no direct user delivery'
+  )
+  const credential = readSrc('../src/routes/mailboxCredential.ts')
+  assert.doesNotMatch(
+    credential,
+    /sendJsonToUser|emitEventToUser/,
+    'capability route has no direct event'
+  )
+  const wakeup = readSrc('../src/utils/mailboxPush.ts')
+  assert.doesNotMatch(
+    wakeup,
+    /conversationId|userId/,
+    'wake-up payload carries no account or conversation'
+  )
 })
 
 test('broadcastToUsers: one nyx:downstream publish with unique user_ids', async () => {
@@ -549,49 +539,15 @@ test('T3a singular: the sender does not receipt their own message (senderId === 
   assert.equal(upsertCalls.length, 0, 'self-read (sender = same pseudonym) must be skipped')
 })
 
-test('message:deleted notifies only conversation participants and matches conversationId', async () => {
+test('message:deleted is a no-op after the Message table removal', async () => {
   const base = makeCtx()
-  const participants = await prismaWithParticipants(['u1', 'u2'])
-  const deletes: string[] = []
-  const prisma = new Proxy(participants as unknown as Record<string, unknown>, {
-    get(target, prop: string) {
-      if (prop === 'message') {
-        return {
-          findUnique: async () => ({ id: 'm1', conversationId: 'c1', senderId: 'u1' }),
-          delete: async ({ where }: { where: { id: string } }) => {
-            deletes.push(where.id)
-            return {}
-          }
-        }
-      }
-      return target[prop]
-    }
-  }) as unknown as RealtimeContext['prisma']
-  base.ctx.prisma = prisma
-
   await handleKeySync(base.ctx, 'u1', 'd1', {
     event: 'message:deleted',
     msgId: '',
-    data: { conversationId: 'c1', id: 'm1', targetRecipients: ['u2', 'u-stranger'] }
+    data: { conversationId: 'c1', id: 'm1', targetRecipients: ['u2'] }
   })
-
   const notified = base.calls.sendJsonToUser.filter(
     (call) => (call[2] as { event?: string } | undefined)?.event === 'message:deleted'
   )
-  assert.deepEqual(
-    notified.map((call) => call[0]),
-    ['u2'],
-    'a non-participant target must not receive the event'
-  )
-  assert.equal(deletes.length, 1)
-
-  const wrong = makeCtx()
-  wrong.ctx.prisma = prisma
-  await handleKeySync(wrong.ctx, 'u1', 'd1', {
-    event: 'message:deleted',
-    msgId: '',
-    data: { conversationId: 'other-conversation', id: 'm1', targetRecipients: ['u2'] }
-  })
-  assert.equal(deletes.length, 1, 'a conversation mismatch must not delete the message')
-  assert.equal(wrong.calls.sendJsonToUser.length, 0)
+  assert.equal(notified.length, 0, 'no legacy delete event is relayed')
 })

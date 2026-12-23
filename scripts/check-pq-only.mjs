@@ -1,17 +1,16 @@
+#!/usr/bin/env node
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { readFileSync, readdirSync, statSync, writeFileSync, existsSync } from 'node:fs'
+import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const repo = path.join(here, '..')
-const baselinePath = path.join(here, 'pq-only-baseline.json')
 const exceptionsPath = path.join(here, 'pq-only-exceptions.json')
-// No classic primitive is left on the crypto path, so the `hybrid-v2-identity` tier
-// is gone. The remaining tier only covers legacy code.
-const EXCEPTION_TIERS = new Set(['legacy-v1-fallback', 'tier-b'])
+const ALLOWED_TIER = 'tier-b'
+const REQUIRED_TEXT_FIELDS = ['rationale', 'owner', 'threatModel', 'removalGate']
 
 const ROOTS = ['web/src', 'server/src', 'packages/shared/src']
 const SKIP_DIRS = new Set(['node_modules', 'dist', '__tests__', 'target', 'vendor'])
@@ -31,6 +30,7 @@ const PATTERNS = [
   ['RSABSSA', /RSABSSA/g],
   ['ECVRF', /ECVRF|ecvrf/g]
 ]
+const KNOWN_SYMBOLS = new Set(PATTERNS.map(([name]) => name))
 
 function collectFiles(relativeDir, out) {
   const absolute = path.join(repo, relativeDir)
@@ -74,80 +74,157 @@ function scan() {
   return sorted
 }
 
-function readBaseline() {
-  return JSON.parse(readFileSync(baselinePath, 'utf8'))
+const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
+
+function isIsoDate(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
+  const date = new Date(`${value}T00:00:00.000Z`)
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
 }
 
-function readExceptions() {
-  return JSON.parse(readFileSync(exceptionsPath, 'utf8'))
+function validateEntry(file, symbol, entry, today, problems) {
+  if (!isObject(entry)) {
+    problems.push(`${file}: ${symbol}: exception must be an object`)
+    return
+  }
+  if (entry.tier !== ALLOWED_TIER) {
+    problems.push(
+      `${file}: ${symbol}: tier must be ${ALLOWED_TIER} (Tier A has no classical-only exceptions)`
+    )
+  }
+  for (const field of REQUIRED_TEXT_FIELDS) {
+    if (typeof entry[field] !== 'string' || entry[field].trim() === '') {
+      problems.push(`${file}: ${symbol}: missing ${field}`)
+    }
+  }
+  if (typeof entry.reviewBy !== 'string' || entry.reviewBy.trim() === '') {
+    problems.push(`${file}: ${symbol}: missing reviewBy`)
+  } else if (!isIsoDate(entry.reviewBy)) {
+    problems.push(`${file}: ${symbol}: reviewBy must be an ISO date (YYYY-MM-DD)`)
+  } else if (entry.reviewBy < today) {
+    problems.push(`${file}: ${symbol}: reviewBy ${entry.reviewBy} is expired (today ${today})`)
+  }
 }
 
-function validateExceptions(baseline, exceptions) {
+function validateManifest(actual, exceptions, today) {
   const problems = []
-  for (const file of Object.keys(baseline)) {
-    const entry = exceptions[file]
-    if (!entry) {
-      problems.push(`${file}: has no entry in pq-only-exceptions.json`)
+  if (!isObject(exceptions)) {
+    return ['pq-only-exceptions.json: root must be an object keyed by file']
+  }
+
+  for (const file of Object.keys(exceptions).sort()) {
+    const entries = exceptions[file]
+    if (!isObject(entries)) {
+      problems.push(`${file}: exceptions must be an object keyed by symbol`)
       continue
     }
-    if (!EXCEPTION_TIERS.has(entry.tier)) {
-      problems.push(`${file}: unknown tier (${entry.tier})`)
-    }
-    if (!entry.rationale || entry.rationale.trim() === '') {
-      problems.push(`${file}: empty rationale`)
-    }
-    if (!entry.removalGate || entry.removalGate.trim() === '') {
-      problems.push(`${file}: empty removalGate`)
+    for (const symbol of Object.keys(entries).sort()) {
+      if (!KNOWN_SYMBOLS.has(symbol)) {
+        problems.push(`${file}: ${symbol}: unknown symbol`)
+      }
+      if (!actual[file]?.[symbol]) {
+        problems.push(`${file}: ${symbol}: stale exception (not found in scanned source)`)
+      }
+      validateEntry(file, symbol, entries[symbol], today, problems)
     }
   }
-  for (const file of Object.keys(exceptions)) {
-    if (!baseline[file]) problems.push(`${file}: stale exception entry (not in the baseline)`)
-  }
-  return problems
-}
 
-function diff(expected, actual) {
-  const problems = []
-  const files = new Set([...Object.keys(expected), ...Object.keys(actual)])
-  for (const file of [...files].sort()) {
-    const exp = expected[file] ?? {}
-    const act = actual[file] ?? {}
-    const symbols = new Set([...Object.keys(exp), ...Object.keys(act)])
-    for (const symbol of [...symbols].sort()) {
-      const before = exp[symbol] ?? 0
-      const after = act[symbol] ?? 0
-      if (after > before) {
-        problems.push(`${file}: ${symbol} ${before} -> ${after} (new classic-only)`)
-      } else if (after < before) {
-        problems.push(`${file}: ${symbol} ${before} -> ${after} (stale baseline, run --write)`)
+  for (const file of Object.keys(actual).sort()) {
+    for (const symbol of Object.keys(actual[file]).sort()) {
+      if (!exceptions[file]?.[symbol]) {
+        problems.push(
+          `${file}: ${symbol}: unlisted classical-only symbol (Tier A is PQ/hybrid only)`
+        )
       }
     }
   }
   return problems
 }
 
-const mode = process.argv.includes('--write') ? 'write' : 'check'
-const actual = scan()
-
-if (mode === 'write') {
-  writeFileSync(baselinePath, `${JSON.stringify(actual, null, 2)}\n`)
-  console.log(
-    `PQ-only baseline written: ${path.relative(repo, baselinePath)} (${Object.keys(actual).length} files)`
+function countEntries(exceptions) {
+  return Object.values(exceptions).reduce(
+    (count, entries) => count + (isObject(entries) ? Object.keys(entries).length : 0),
+    0
   )
+}
+
+function todayIso() {
+  return new Date().toISOString().slice(0, 10)
+}
+
+function selfTest() {
+  const today = '2026-12-21'
+  const actual = { 'web/src/demo.ts': { RSABSSA: 1 } }
+  const validEntry = {
+    tier: 'tier-b',
+    rationale: 'quota token pilot',
+    owner: 'security-owner',
+    reviewBy: '2027-01-31',
+    threatModel: 'quantum break allows quota forgery only',
+    removalGate: 'replace when a standardized PQ construction ships'
+  }
+  const withEntry = (entry) => ({ 'web/src/demo.ts': { RSABSSA: entry } })
+
+  const cases = [
+    ['valid Tier B acceptance', actual, withEntry(validEntry), null],
+    ['missing owner', actual, withEntry({ ...validEntry, owner: '' }), 'missing owner'],
+    [
+      'missing review date',
+      actual,
+      withEntry({ ...validEntry, reviewBy: undefined }),
+      'missing reviewBy'
+    ],
+    [
+      'missing threat model',
+      actual,
+      withEntry({ ...validEntry, threatModel: '   ' }),
+      'missing threatModel'
+    ],
+    ['expired review', actual, withEntry({ ...validEntry, reviewBy: '2026-12-20' }), 'expired'],
+    [
+      'unknown symbol',
+      actual,
+      { ...withEntry(validEntry), 'web/src/demo.ts': { UNKNOWN_SYMBOL: validEntry } },
+      'unknown symbol'
+    ],
+    ['unlisted source symbol', actual, {}, 'unlisted classical-only symbol'],
+    ['stale exception', {}, withEntry(validEntry), 'stale exception'],
+    [
+      'Tier A rejection',
+      actual,
+      withEntry({ ...validEntry, tier: 'tier-a' }),
+      'tier must be tier-b'
+    ]
+  ]
+
+  const failures = []
+  for (const [name, source, manifest, expected] of cases) {
+    const problems = validateManifest(source, manifest, today)
+    const passed =
+      expected === null
+        ? problems.length === 0
+        : problems.some((problem) => problem.includes(expected))
+    if (!passed) failures.push(`${name}: ${problems.join('; ') || 'no problems reported'}`)
+  }
+  if (failures.length > 0) {
+    console.error('PQ-only guard self-test failed:')
+    for (const failure of failures) console.error(`  - ${failure}`)
+    process.exit(1)
+  }
+  console.log(`PQ-only guard self-test passed (${cases.length} cases).`)
+}
+
+if (process.argv.includes('--self-test')) {
+  selfTest()
   process.exit(0)
 }
 
-if (!existsSync(baselinePath)) {
-  console.error('PQ-only baseline is missing. Run: node scripts/check-pq-only.mjs --write')
-  process.exit(1)
-}
-
-const baseline = readBaseline()
-const problems = diff(baseline, actual)
-if (problems.length > 0) {
-  console.error('PQ-only guard failed:')
-  for (const problem of problems) console.error(`  - ${problem}`)
-  console.error('Add a replacement PQ implementation, not a new baseline without a reason.')
+if (process.argv.includes('--write')) {
+  console.error(
+    'PQ-only guard: --write is disabled. Add an exact file+symbol entry to ' +
+      `${path.relative(repo, exceptionsPath)} with tier, rationale, owner, reviewBy, ` +
+      'threatModel, and removalGate; unlisted symbols cannot be baselined.'
+  )
   process.exit(1)
 }
 
@@ -156,19 +233,20 @@ if (!existsSync(exceptionsPath)) {
   process.exit(1)
 }
 
-const exceptions = readExceptions()
-const exceptionProblems = validateExceptions(baseline, exceptions)
-if (exceptionProblems.length > 0) {
-  console.error('PQ-only guard failed (exception manifest):')
-  for (const problem of exceptionProblems) console.error(`  - ${problem}`)
+const actual = scan()
+const exceptions = JSON.parse(readFileSync(exceptionsPath, 'utf8'))
+const problems = validateManifest(actual, exceptions, todayIso())
+if (problems.length > 0) {
+  console.error('PQ-only guard failed:')
+  for (const problem of problems) console.error(`  - ${problem}`)
+  console.error(
+    'Remove the classical-only use or add a complete, unexpired Tier B allowlist entry.'
+  )
   process.exit(1)
 }
 
-const tiers = Object.values(exceptions).reduce((counts, entry) => {
-  counts[entry.tier] = (counts[entry.tier] ?? 0) + 1
-  return counts
-}, {})
+const symbols = Object.values(actual).reduce((count, found) => count + Object.keys(found).length, 0)
 console.log(
-  `PQ-only guard passed (${Object.keys(actual).length} legacy/exception files; ` +
-    `New Tier A: 0; Tier B: ${tiers['tier-b'] ?? 0}; legacy v1: ${tiers['legacy-v1-fallback'] ?? 0}).`
+  `PQ-only guard passed (${Object.keys(actual).length} files, ${symbols} classical-only symbols; ` +
+    `Tier A: 0; Tier B allowlisted: ${countEntries(exceptions)}).`
 )

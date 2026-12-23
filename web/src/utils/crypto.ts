@@ -1187,7 +1187,8 @@ export async function sendGroupSenderKeyDistribution(
             senderSigningKeyV2: entry.senderSigningKeyV2
           }
         }),
-        opts.forcePairwiseUserIds
+        opts.forcePairwiseUserIds,
+        { userId: myUserId, signingSecretKey: mySigningV2.secretKey }
       )
     } catch (e) {
       console.warn('[Distribution] Mailbox is unavailable, using the old path:', e)
@@ -1675,6 +1676,10 @@ export async function rotateGroupKey(
           myPseudoForMeta ?? useAuthStore.getState().user?.id,
           getMyAdminToken(conversationId)
         )
+        const { sendGroupMetadataNotice } = await import('@lib/groupMetadataEvents')
+        await sendGroupMetadataNotice(conversationId).catch((noticeError) =>
+          console.warn('[T1] Metadata notice after rotation failed:', noticeError)
+        )
       }
     } catch (e) {
       console.error('[T1] Metadata re-encryption on rotation failed:', e)
@@ -2055,6 +2060,10 @@ async function doEncryptMessage(
                     .filter((uid) => uid !== useAuthStore.getState().user?.id),
                   myPseudoForMeta ?? useAuthStore.getState().user?.id,
                   getMyAdminToken(conversationId)
+                )
+                const { sendGroupMetadataNotice } = await import('@lib/groupMetadataEvents')
+                await sendGroupMetadataNotice(conversationId).catch((noticeError) =>
+                  console.warn('[T1] Metadata notice after pseudonym rotation failed:', noticeError)
                 )
               })
               .catch((e) => console.warn('[T1] Background pseudonym-map rotation failed:', e))

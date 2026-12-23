@@ -28,12 +28,7 @@ export interface MessageSendPayload {
   pushPayloads?: Record<string, string> // { userId: encryptedPushPayload }
   repliedToId?: string
   isViewOnce?: boolean
-  targetRecipients?: string[] // opaque mailbox recipients
   deleteSecret?: string // blind authorization for deletion
-  /** Opaque per-group sender pseudonym. Absent = legacy. */
-  senderPseudonym?: string
-  /** userId -> delivery token, piggybacked on invite messages. */
-  targetDeliveryTokens?: Record<string, string>
 }
 
 export interface PushSubscribePayload {
@@ -164,7 +159,7 @@ export interface ServerToClientEvents {
     conversationId: string
     deletedBy: string
   }) => void
-  /** messageSweeper deletes expired messages in bulk. */
+  /** Legacy expiry notice retained for socket compatibility; mailbox cleanup no longer emits it. */
   'message:deleted_batch': (payload: { conversationId: string; messageIds: string[] }) => void
   'burner:receive': (payload: { roomId: string; ciphertext: string }) => void
   'burner:terminated': (payload: { roomId: string }) => void

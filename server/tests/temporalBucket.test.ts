@@ -85,20 +85,17 @@ test('B3: messageTimeBucket — 15-minute multiple & derived expiresAt is consis
   assert.equal(expiresAt.getTime() - ttlMs, b.getTime())
 })
 
-test('B3 wiring: the message path uses messageTimeBucket, not new Date() for createdAt', () => {
-  const rest = readFileSync(path.join(here, '../src/routes/messages.ts'), 'utf8')
-  assert.match(rest, /createdAt: messageAt/, 'REST uses coarse createdAt')
+test('B3 wiring: the old REST message write is gone', () => {
+  const app = readFileSync(path.join(here, '../src/app.ts'), 'utf8')
+  assert.doesNotMatch(app, /routes\/messages/, 'old messages router is not mounted')
 })
 
 test('B5 schema: ALL ids NON-time-ordered (uuid, no cuid left)', () => {
   const schema = readSchema()
-  const message = modelBody(schema, 'Message')
-  assert.match(message, /id\s+String\s+@id\s+@default\(uuid\(\)\)/, 'Message.id uuid')
   for (const model of [
     'User',
     'Conversation',
     'Device',
-    'ReceiptBatch',
     'SessionKey',
     'RefreshToken',
     'PushSubscription',
@@ -111,27 +108,10 @@ test('B5 schema: ALL ids NON-time-ordered (uuid, no cuid left)', () => {
   assert.doesNotMatch(schema, /@default\(cuid\(\)\)/, 'no time-ordered cuid may remain (D11)')
 })
 
-test('[docs/44 A] ReceiptBatch.createdAt is bucketed, expiresAt is derived', () => {
+test('[docs/44 A] legacy Message and ReceiptBatch tables are gone', () => {
   const schema = readSchema()
-  const batch = modelBody(schema, 'ReceiptBatch')
-  assert.doesNotMatch(
-    batch,
-    /createdAt\s+DateTime\s+@default\(now\(\)\)/,
-    'createdAt filled explicitly'
-  )
-  assert.match(
-    batch,
-    /expiresAt\s+DateTime\s*$/m,
-    'expiresAt has no default (derived in the route)'
-  )
-
-  const routes = readFileSync(path.join(here, '../src/routes/messages.ts'), 'utf8')
-  assert.match(routes, /createdAt = messageTimeBucket\(\)/, 'route writes a coarse createdAt')
-  assert.match(
-    routes,
-    /expiresAt: receiptExpiry\(createdAt\)/,
-    'expiry derives from the bucketed time'
-  )
+  assert.doesNotMatch(schema, /model ReceiptBatch\b/, 'receipt batch table removed')
+  assert.doesNotMatch(schema, /model Message\b/, 'message table removed')
 })
 
 test('[43.16.3] Story keeps a coarse createdAt; view-once state has no timestamps', () => {
@@ -166,12 +146,10 @@ test('[43.16.3] Story keeps a coarse createdAt; view-once state has no timestamp
     /model MessageViewOnceOpen/,
     'no per-reader rows are stored in Postgres'
   )
-  const viewOnce = readFileSync(path.join(here, '../src/utils/viewOnceState.ts'), 'utf8')
-  assert.doesNotMatch(viewOnce, /openedAt|createdAt/, 'no arrival timestamp survives the move')
 })
 
 test('B5 wiring: SYSTEM metadata ids no longer use Date.now()', () => {
   const wt = readFileSync(path.join(here, '../src/network/realtimeHandlers.ts'), 'utf8')
   assert.doesNotMatch(wt, /msg_sys_meta_\$\{Date\.now\(\)\}/, 'old time-ordered ids removed')
-  assert.match(wt, /sys_meta_\$\{crypto\.randomUUID\(\)\}/, 'random id (non-time-ordered)')
+  assert.doesNotMatch(wt, /sys_meta_/, 'SYSTEM metadata rows are no longer persisted')
 })

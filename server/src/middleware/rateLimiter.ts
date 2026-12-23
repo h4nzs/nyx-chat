@@ -16,7 +16,10 @@ const skipRules = (req: Request) => {
 
 const ACK_PATH = /^\/messages\/[^/]+\/ack\/?$/
 const skipGeneralRules = (req: Request) =>
-  skipRules(req) || req.path.startsWith('/presence') || ACK_PATH.test(req.path)
+  skipRules(req) ||
+  req.path.startsWith('/presence') ||
+  req.path.startsWith('/mailbox') ||
+  ACK_PATH.test(req.path)
 
 interface RedisLimiterOptions {
   prefix: string

@@ -23,7 +23,6 @@ import {
 
 const ALICE = '11111111-1111-4111-8111-111111111111'
 const BOB = '22222222-2222-4222-8222-222222222222'
-const MSG = '33333333-3333-4333-8333-333333333333'
 const SEAL_ALICE = 'c2VhbGVkLWJ5dGVzLWZvci1hbGljZQ'
 const SEAL_MSG = 'c2VhbGVkLWJ5dGVzLWZvci1tZXNzYWdl'
 const HASH = 'a'.repeat(64)
@@ -51,20 +50,8 @@ COPY public."GroupState" ("conversationId", "authSecret") FROM stdin;
 conv-1\t${HASH}
 \\.
 
-COPY public."Message" (id, "conversationId", "senderId", replied_to_id, "deleteSecret") FROM stdin;
-${MSG}\tconv-1\t\\N\t\t${HASH}
-\\.
-
-COPY public."ReceiptBatch" (id, "conversationId", "readerTag", ciphertext) FROM stdin;
-st-1\tconv-1\t${HASH}\topaque-receipt
-\\.
-
 COPY public."UserHiddenConversation" (id, "userId", "conversationId", "tokenHash", "tokenEpoch", "expiresAt", "readerTag") FROM stdin;
 m-1\t${SEAL_ALICE}\tconv-1\t${HASH}\t0\t2026-01-01T00:00:00Z\ttag-a1
-\\.
-
-COPY public."GroupMailboxItem" (id, "conversationId", tag) FROM stdin;
-box-1\tconv-1\ttag-a1
 \\.
 
 COPY public."Story" (id, "authorTag") FROM stdin;
@@ -82,12 +69,10 @@ push-1\t${SEAL_MSG}
 
 const LEAKY_DUMP = CLEAN_DUMP.replace(`st-1\tconv-1\t${HASH}`, `st-1\tconv-1\t${ALICE}`)
   .replace(`m-1\t${SEAL_ALICE}`, `m-1\t${ALICE}`)
-  .replace(`${MSG}\tconv-1\t\\N`, `${MSG}\tconv-1\t${BOB}`)
   .replace(`conv-1\t${HASH}`, `conv-1\tplaintext-auth-secret`)
 
 const CTX = {
   userIds: [ALICE, BOB],
-  messageIds: [MSG],
   deviceNames: ['Chrome on macOS'],
   pushEndpoints: ['https://fcm.googleapis.com/send/abc']
 }
@@ -99,11 +84,8 @@ test('parseCopySections: reads tables, columns (no quotes), rows & NULL', () => 
     'BlockedUser',
     'Conversation',
     'Device',
-    'GroupMailboxItem',
     'GroupState',
-    'Message',
     'PushSubscription',
-    'ReceiptBatch',
     'Story',
     'User',
     'UserHiddenConversation'
@@ -132,7 +114,7 @@ test('columnValues: skips NULL, takes existing column values', () => {
 test('clean dump audit → PASS (no false positive)', () => {
   const findings = auditDumpForIdentityLeaks(CLEAN_DUMP, CTX)
   assert.equal(auditPassed(findings), true, formatAuditReport(findings))
-  assert.equal(findings.length, 12)
+  assert.equal(findings.length, 8)
 })
 
 test('leaking dump audit → FAIL, exactly on the leaking column', () => {
@@ -143,27 +125,15 @@ test('leaking dump audit → FAIL, exactly on the leaking column', () => {
     .filter((f) => !f.ok)
     .map((f) => f.rule)
     .sort()
-  assert.deepEqual(failed, [
-    'GroupState.authSecret-hashed',
-    'Message.senderId',
-    'ReceiptBatch.readerTag',
-    'UserHiddenConversation.userId'
-  ])
-})
-
-test('reply edge audit: replied_to_id sealed, not the original message id', () => {
-  const dump = CLEAN_DUMP.replace(`\\N\t\t${HASH}`, `\\N\t${MSG}\t${HASH}`)
-  const findings = auditDumpForIdentityLeaks(dump, CTX)
-  const reply = findings.find((f) => f.rule === 'Message.replied_to_id')!
-  assert.equal(reply.ok, false, 'the original message id in the reply edge must be caught')
+  assert.deepEqual(failed, ['GroupState.authSecret-hashed', 'UserHiddenConversation.userId'])
 })
 
 test('parseCopySections: an EMPTY table does not swallow the next table', () => {
   const dump = `COPY public."Empty" (id) FROM stdin;
 \\.
 
-COPY public."ReceiptBatch" (id, "readerTag") FROM stdin;
-st-1\t${ALICE}
+COPY public."UserHiddenConversation" (id, "userId", "readerTag") FROM stdin;
+u-1\t${ALICE}\t${HASH}
 \\.
 
 COPY public."AlsoEmpty" (id) FROM stdin;
@@ -176,26 +146,22 @@ u-1
   const sections = parseCopySections(dump)
   assert.deepEqual(
     sections.map((s) => `${s.table}:${s.rows.length}`),
-    ['Empty:0', 'ReceiptBatch:1', 'AlsoEmpty:0', 'User:1']
+    ['Empty:0', 'UserHiddenConversation:1', 'AlsoEmpty:0', 'User:1']
   )
-  assert.deepEqual(columnValues(sections, 'ReceiptBatch', 'readerTag'), [ALICE])
+  assert.deepEqual(columnValues(sections, 'UserHiddenConversation', 'userId'), [ALICE])
 })
 
 test('audit: a leak AFTER an empty table is still caught', () => {
   const dump = `COPY public."Empty" (id) FROM stdin;
 \\.
 
-COPY public."Message" (id, "conversationId", "senderId", replied_to_id, "deleteSecret") FROM stdin;
-m-1\tconv-1\t${BOB}\t\\N\t${HASH}
+COPY public."UserHiddenConversation" (id, "userId", "conversationId", "tokenHash", "tokenEpoch", "expiresAt", "readerTag") FROM stdin;
+m-1\t${BOB}\tconv-1\t${HASH}\t0\t2026-01-01T00:00:00Z\ttag-b1
 \\.
 `
   const findings = auditDumpForIdentityLeaks(dump, CTX)
-  const sender = findings.find((f) => f.rule === 'Message.senderId')!
-  assert.equal(
-    sender.ok,
-    false,
-    'a raw userId in Message.senderId must FAIL even after an empty table'
-  )
+  const leak = findings.find((f) => f.rule === 'UserHiddenConversation.userId')!
+  assert.equal(leak.ok, false, 'a raw userId in membership must FAIL even after an empty table')
 })
 
 test('anti-vacuum audit: target column absent from the dump → FAIL, not green', () => {
@@ -228,7 +194,9 @@ test('parse failure audit → dump-parseable finding FAILS (not silently passed)
 
 test('leakedSecrets: only matching values, no false duplicates', () => {
   const sections = parseCopySections(LEAKY_DUMP)
-  assert.deepEqual(leakedSecrets(sections, 'ReceiptBatch', 'readerTag', [ALICE, BOB]), [ALICE])
+  assert.deepEqual(leakedSecrets(sections, 'UserHiddenConversation', 'userId', [ALICE, BOB]), [
+    ALICE
+  ])
   assert.deepEqual(
     leakedSecrets(sections, 'Story', 'authorTag', [ALICE]),
     [],
@@ -381,7 +349,7 @@ test('cross-conversation tags: missing column is UNVERIFIABLE, never a pass', ()
 test('auditDumpComprehensive: runs identity + time buckets + residual edges', () => {
   const findings = auditDumpComprehensive(CLEAN_DUMP + deviceTimestampDump(), CTX)
   const rules = findings.map((f) => f.rule)
-  assert.ok(rules.includes('Message.senderId'), 'the identity check runs too')
+  assert.ok(rules.includes('UserHiddenConversation.userId'), 'the identity check runs too')
   assert.ok(
     rules.some((rule) => rule.startsWith('Device.') && rule.endsWith('-bucket')),
     'time buckets also run'

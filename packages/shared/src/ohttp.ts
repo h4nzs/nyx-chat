@@ -423,10 +423,18 @@ export const OHTTP_DEFAULT_ALLOWLIST: readonly OhttpAllowRule[] = [
   // manifest can be cached on its own.
   { method: 'GET', path: /^\/api\/pir\/[a-z0-9_-]{1,16}\/manifest$/ },
   { method: 'POST', path: /^\/api\/pir\/[a-z0-9_-]{1,16}\/query$/ },
-  // Anonymous group sync: the token is in the body, with no cookie or JWT. It is
-  // the only write path that carries no identity. Mailbox post/pull is
-  // deliberately absent and stays on its own path.
+  // Anonymous group sync: the token is in the body, with no cookie or JWT.
   { method: 'POST', path: /^\/api\/groups\/sync$/ },
+  // Anonymous offline invite bootstrap claim: device-key tag + proof, no account.
+  { method: 'POST', path: /^\/api\/groups\/invites\/claim$/ },
+  // Opaque sealed-sender mailbox: tags/handles in the body, no conversation
+  // id or account credential. These are the sealed routes; the gateway must
+  // not forward the relay's stable IP-derived client tag to the API.
+  { method: 'POST', path: /^\/api\/mailbox\/post$/ },
+  { method: 'POST', path: /^\/api\/mailbox\/pull$/ },
+  { method: 'POST', path: /^\/api\/mailbox\/grant$/ },
+  { method: 'POST', path: /^\/api\/mailbox\/credential$/ },
+  { method: 'POST', path: /^\/api\/mailbox\/push$/ },
   // KT proof for one contact. The username hash moved into the body so server
   // and edge never see "account X looks up contact Y".
   { method: 'POST', path: /^\/api\/keys\/kt\/search$/ },
@@ -437,17 +445,6 @@ export const OHTTP_DEFAULT_ALLOWLIST: readonly OhttpAllowRule[] = [
   { method: 'POST', path: /^\/api\/presence\/[A-Za-z0-9_-]{1,64}\/poll$/ },
   { method: 'POST', path: /^\/api\/presence\/[A-Za-z0-9_-]{1,64}\/typing$/ },
   { method: 'POST', path: /^\/api\/presence\/[A-Za-z0-9_-]{1,64}\/away$/ },
-  // Conversation-token routes: no cookie or JWT, the token travels in the four
-  // X-Nyx headers. JWT-only routes (DELETE /api/messages/:id) stay excluded.
-  { method: 'POST', path: /^\/api\/messages$/ },
-  { method: 'GET', path: /^\/api\/messages\/[A-Za-z0-9_-]{1,64}$/ },
-  { method: 'POST', path: /^\/api\/messages\/[A-Za-z0-9_-]{1,64}\/receipts$/ },
-  { method: 'GET', path: /^\/api\/messages\/[A-Za-z0-9_-]{1,64}\/receipts$/ },
-  {
-    method: 'POST',
-    path: /^\/api\/messages\/[A-Za-z0-9_-]{1,64}\/view-once-opened$/
-  },
-  { method: 'POST', path: /^\/api\/messages\/[A-Za-z0-9_-]{1,64}\/ack$/ },
   { method: 'GET', path: /^\/api\/conversations\/[A-Za-z0-9_-]{1,64}\/metadata$/ }
 ]
 
@@ -463,21 +460,41 @@ export const OHTTP_PRESENCE_MAX_BODY_BYTES = 8 * 1024
 export const OHTTP_MESSAGE_MAX_BODY_BYTES = 1024 * 1024
 export const OHTTP_RECEIPT_MAX_BODY_BYTES = 32 * 1024
 export const OHTTP_SMALL_MAX_BODY_BYTES = 8 * 1024
+export const OHTTP_MAILBOX_POST_MAX_BODY_BYTES = 1024 * 1024
+export const OHTTP_MAILBOX_PULL_MAX_BODY_BYTES = 64 * 1024
+export const OHTTP_MAILBOX_CREDENTIAL_MAX_BODY_BYTES = 8 * 1024
+export const OHTTP_INVITE_CLAIM_MAX_BODY_BYTES = 16 * 1024
+export const OHTTP_SEALED_PATHS = [
+  '/api/groups/invites/claim',
+  '/api/mailbox/post',
+  '/api/mailbox/pull',
+  '/api/mailbox/grant',
+  '/api/mailbox/credential',
+  '/api/mailbox/push'
+] as const
+
+export function isOhttpSealedPath(path: string): boolean {
+  const pathname = path.split('?')[0] ?? ''
+  return (OHTTP_SEALED_PATHS as readonly string[]).includes(pathname)
+}
 
 /** Paths with a body limit of their own. */
 export function ohttpBodyLimitFor(path: string): number | null {
   const pathname = path.split('?')[0] ?? ''
   if (pathname === '/api/groups/sync') return OHTTP_SYNC_MAX_BODY_BYTES
+  if (pathname === '/api/groups/invites/claim') return OHTTP_INVITE_CLAIM_MAX_BODY_BYTES
   if (pathname === '/api/keys/kt/search') return OHTTP_KT_SEARCH_MAX_BODY_BYTES
   if (/^\/api\/presence\/[A-Za-z0-9_-]{1,64}\/(?:poll|typing|away)$/.test(pathname)) {
     return OHTTP_PRESENCE_MAX_BODY_BYTES
   }
-  if (pathname === '/api/messages') return OHTTP_MESSAGE_MAX_BODY_BYTES
-  if (/^\/api\/messages\/[A-Za-z0-9_-]{1,64}\/receipts$/.test(pathname)) {
-    return OHTTP_RECEIPT_MAX_BODY_BYTES
-  }
-  if (/^\/api\/messages\/[A-Za-z0-9_-]{1,64}\/(?:ack|view-once-opened)$/.test(pathname)) {
-    return OHTTP_SMALL_MAX_BODY_BYTES
+  if (pathname === '/api/mailbox/post') return OHTTP_MAILBOX_POST_MAX_BODY_BYTES
+  if (pathname === '/api/mailbox/pull') return OHTTP_MAILBOX_PULL_MAX_BODY_BYTES
+  if (
+    pathname === '/api/mailbox/grant' ||
+    pathname === '/api/mailbox/credential' ||
+    pathname === '/api/mailbox/push'
+  ) {
+    return OHTTP_MAILBOX_CREDENTIAL_MAX_BODY_BYTES
   }
   return null
 }

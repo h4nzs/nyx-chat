@@ -112,7 +112,7 @@ Router-level `requireAuth` for all routes.
 | GET | `/:id/metadata` | Conversation metadata for a token holder (raw body kept for token proof) |
 | POST | `/` | Create (1:1 or group). Group create **must** carry `adminSecretHash` (SHA-256 hex of the admin capability token) — missing → 400. Sandbox: 3/day for unverified → `SANDBOX_LIMIT` |
 | GET | `/:id/membership-token` | Own token epoch status (creates nothing) |
-| POST | `/:id/membership-token` | Body `{token}` → `{tokenEpoch}`; enrolls/refreshes the caller's conversation token. `409 GROUP_TOKEN_MANAGED_BY_METADATA` for groups whose token comes from metadata |
+| POST | `/:id/membership-token` | Body `{token, mailboxGrantToken?}` → `{tokenEpoch}`; enrolls/refreshes the caller's conversation token and stores its `mailboxGrantHash`. Direct 1:1 passes the grant token; groups accept `mailboxGrantToken` only together with the matching creator-issued `token`, so self-rotation moves the mailbox handle without replacing membership. `409 GROUP_TOKEN_MANAGED_BY_METADATA` when a group token does not match |
 | POST | `/:id/message-request/accept` / `/:id/message-request/decline` | Accept/decline a message request → `{status: 'ACCEPTED'\|'DECLINED'}`; `404 MESSAGE_REQUEST_NOT_FOUND` |
 | PUT | `/:id/details` | Update `{encryptedMetadata}` — requires group auth (`X-Group-Token`) **and** admin capability (`X-Admin-Token`, `requireAdminCapability`; NULL hash = fail-closed). Optionally fans out `targetRecipients` metadata update |
 | POST | `/:id/participants` | Add participants `{userIds, deliveryTokens}` (authorization via group admin/member gate) |
@@ -132,32 +132,29 @@ handler reads `userId` (`docs/37` §37.3). Per-token Redis buckets: sync 120/min
 | Method | Path | Notes |
 |---|---|---|
 | POST | `/sync` | Anonymous discovery: `{tokens[] (≤200), ids? (≤200), proofs? (≤20)}` → `{conversations, memberships, unknown, truncated}`. `proofs` = Privacy Pass token (one token = one sync, bound to `conversationId`). `PP_SYNC_REQUIRED=1` → 403 `PP_PROOF_REQUIRED` without valid proof. OHTTP allowlist body limit 64 KB |
+| POST | `/invites/claim` | Anonymous offline invite bootstrap over OHTTP: `{claimTag, signingKeyV2, signature}` where `claimTag = base64url(SHA-256("NYX-GROUP-INVITE-CLAIM-TAG-V1" || signingKeyV2))` and `signature` is ML-DSA-65 over `NYX-GROUP-INVITE-CLAIM-V1:<claimTag>`. No cookies, JWT or account lookup; 403 `INVITE_CLAIM_REJECTED` on bad proof. Returns `{invites:[{conversation, deliveryToken}]}`. OHTTP body limit 16 KB and relay client tag dropped |
 | POST | `/token/refresh` | `{token}` (member token) → `{expiresAt, epoch}`; 410 `TOKEN_STALE` when the era is over, 404 `TOKEN_UNKNOWN` |
 | POST | `/pp/issue` | `{groupToken?, memberToken, commitments[] (1–10), scope?}` → `{accepted, suite}`; `scope: 'send'` issues send-quota proofs for the current epoch (1:1 conversations need no `groupToken`); 403 `GROUP_AUTH_REQUIRED`, 409 `PP_ISSUE_REJECTED`; limit 30/hour |
 | POST | `/pp/redeem` | `{conversationId, tokens[] (1–20)}` → `{accepted, spent, invalid}`; 403 `PP_TOKEN_REJECTED` if none accepted |
-| POST | `/:id/mailbox` | `{token, items[{kind, tag?, payload}]}` — 1–32 items, payload string ≤12.000 chars, kind string ≤32 chars → 201 `{written, epoch}`; 400 `MAILBOX_REJECTED`, 403 `GROUP_AUTH_REQUIRED` |
-| POST | `/:id/mailbox/pull` | `{token, cursor?, limit?}` → `{epoch, items, nextCursor, truncated}` (epoch filter + TTL 7 days, ≤200 items; 400 `INVALID_CURSOR`) |
 | GET | `/:id/epoch` | Admin capability → `{epoch, rotatedAt, createdAt, messageSeq}` — basis for PCS rotation decisions at clients (`docs/37` §37.3.6) |
 | POST | `/:id/epoch` | Admin capability → `{token, epoch, expiresAt}` — rotates the group token/era. Raw tokens are only returned to capability holders |
 | DELETE | `/:id/membership` | Revoke by token holder: deletes own `UserHiddenConversation` row (epoch **not** bumped) → 204; 404 `TOKEN_UNKNOWN`, 410 `TOKEN_STALE` |
 
-## messages — `/api/messages`
+## mailbox — `/api/mailbox` (docs/45 Phase 8)
 
-Token-scoped sends accept optional `ppProof` (43 base64url chars, Privacy Pass send scope):
-one single-use proof per send, issued for the conversation's current epoch. Missing, unissued, or wrong-epoch proofs → `403 PP_PROOF_REQUIRED`; replay → `403 PP_PROOF_SPENT`.
-With `PP_SEND_REQUIRED=1` the proof is mandatory (fail-closed). A stored idempotent retry returns the message before proof redemption.
-
-Conversation-token authenticated (headers above), except `DELETE /:id`.
+The old `/api/messages` history/ack/receipts/view-once routes are removed;
+local encrypted SQLite is the sole source of older history. Sealed sender
+delivery uses opaque mailbox items and per-tag delivery capabilities.
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/:conversationId?before=&limit=` | Pending store-and-forward messages (only non-null ciphertext, last 14 days, max 250/page, `seq` cursor `before`). `60/min` per token. For PENDING/DECLINED message requests returns `{items: [], hasMore: false, nextCursor: null, messageRequest}` |
-| POST | `/` | Send (blind relay): `{conversationId, content (≤65.536 chars), sessionId?, tempId?, expiresIn? (≤MAX_MESSAGE_TTL_SECONDS), isViewOnce?, deleteSecret? (32–128), repliedToId?, senderPseudonym?, targetRecipients? (≤500), targetDeliveryTokens?, pushPayloads?, idempotencyKey? (16–128)}` → 201 raw server message. `404 Conversation not found`; `403 MESSAGE_REQUEST_REQUIRED`; `403 SEND_REJECTED` (blocked pair); `429`/`503 SEND_IN_PROGRESS` on idempotent send race |
-| POST | `/:conversationId/view-once-opened` | `{messageId, targetRecipient?}` — mark view-once as opened |
-| POST | `/:conversationId/receipts` | Send delivery/read receipts (conversation token; separate receipt rate limit) |
-| GET | `/:conversationId/receipts` | Read receipts (page size up to `MAX_RECEIPTS_PAGE`) |
-| POST | `/:conversationId/ack` | `{ackedSeq}` — acknowledge delivery up to a sequence number |
-| DELETE | `/:id` | `requireAuth`; blind delete — header `X-Delete-Token` must match `deleteSecret` (constant-time); `?r2Key=` cleans the R2 blob |
+| POST | `/post` | `{items:[{recipientTag, kind, payload}], ppProof, ppTag?, ppEpoch?, idempotencyKey?}` — opaque sealed item; `ppProof` is always required and scoped to a rotated handle + daily epoch (`403 PP_PROOF_REQUIRED/SPENT/REJECTED`); per-handle 30/min + 300/day quota and relay-side per-IP limit; wakes credentials by tag with a content-free push (unless `MAILBOX_PUSH_WAKEUP=off` or `PRIVACY_STRICT_MODE=1`) |
+| POST | `/grant` | `{grantToken}` — renews the opaque 24 h grant over OHTTP; looks up only `UserHiddenConversation.mailboxGrantHash` (no account/member token/tag) and upserts `MailboxGrant` by hash. 404 `TOKEN_UNKNOWN` means the membership row/grant was revoked or expired (client falls back to authenticated enrollment) |
+| POST | `/credential` | `{grantToken, tag, pushSubscription?}` — issues/rotates one capability per daily handle epoch (TTL capped at grant expiry, previous token revoked) over OHTTP. `tag = HMAC-SHA256(grantToken, "nyx-mailbox-v2:<epoch>")` for current or 2 retained epochs. 403 `MAILBOX_TAG_MISMATCH`, 404 `TOKEN_UNKNOWN` (client calls `/grant` and retries). Server stores only credential hash/tag/epoch/expiry + sealed push subscription; grants store hash/expiry only |
+| POST | `/pull` | `{tags[], cursor?, limit?, credentials:[{tag, credential, grantToken}]}` — validates each credential and checks the live `MailboxGrant` row, so deleting a grant (ban/logout-all/kick) rejects pulls immediately; tags across handles are batched up to 32 |
+| POST | `/push` | `{tag, credential, subscription\|null}` — bind/clear content-free push subscription for a valid capability |
+
+OHTTP-wrapped sealed mailbox routes are listed below; direct calls only when OHTTP is disabled.
 
 ## keys — `/api/keys`
 
@@ -321,6 +318,7 @@ reportIds only; reports expire after `REPORT_RETENTION_DAYS` (default 90).
 |---|---|---|
 | POST | `/` | Report a bug `{title, description}` (title ≤200, description ≤10.000) → `{success: true, reportId}` |
 | POST | `/user` | Report a user `{reportedUserId, reason?}` (reason ≤2000) → `{success: true, reportId}` |
+| POST | `/reveal` | Recipient report-reveal `{kind, conversationId, recipientHandle, content, bucket, senderUserId, senderSigningKeyV2, sig, reason?}` → verifies the ML-DSA-65 sender assertion, then stores a sealed user report → `{success: true, reportId}`; invalid proof answers `400 SEALED_SENDER_SIGNATURE_INVALID` |
 
 ## system — `/api/system`
 
@@ -353,14 +351,14 @@ is an opaque binary (`message/ohttp-req`), maximum 8 MB; never parses JSON. Rate
 
 Allowlist (`OHTTP_DEFAULT_ALLOWLIST`, `packages/shared/src/ohttp.ts`): `GET /api/users/search`,
 `GET /api/keys/prekey-bundle/:id`, `GET /api/pir/:server/manifest`,
-`POST /api/pir/:server/query`, `POST /api/groups/sync`, `POST /api/keys/kt/search`,
+`POST /api/pir/:server/query`, `POST /api/groups/sync`,
+`POST /api/groups/invites/claim`, `POST /api/keys/kt/search`,
 `GET /api/presence/:id`, `POST /api/presence/:id/poll|typing|away`,
-`POST /api/messages`, `GET /api/messages/:conversationId`,
-`GET|POST /api/messages/:conversationId/receipts`, `POST /api/messages/:conversationId/ack`,
-`POST /api/messages/:conversationId/view-once-opened`,
-`GET /api/conversations/:id/metadata`. Body limits for POST targets: sync 64 KB, KT
-search 4 KB, presence 8 KB, message send 128 KB, receipts 32 KB, ack and view-once
-8 KB. JWT-only routes (such as `DELETE /api/messages/:id`) are not in the allowlist.
+`POST /api/mailbox/post`, `POST /api/mailbox/pull`, `POST /api/mailbox/grant`,
+`POST /api/mailbox/credential`, `POST /api/mailbox/push`, `GET /api/conversations/:id/metadata`. Body limits for
+POST targets: sync 64 KB, invite claim 16 KB, KT search 4 KB, presence 8 KB,
+mailbox post 1 MB, mailbox pull 64 KB, mailbox credential/grant/push 8 KiB.
+JWT-only routes are not in the allowlist.
 
 ## pir — `/api/pir` (docs/42, docs/10 §10.19)
 

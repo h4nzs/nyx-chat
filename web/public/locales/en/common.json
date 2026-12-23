@@ -197,6 +197,7 @@
   "uploading_to_cloud": "Uploading to Cloud...",
   "avatar_uploaded": "Avatar uploaded! (Profile update required)",
   "user_blocked": "User blocked",
+  "user_blocked_handle_rotation_failed": "User blocked, but mailbox handle rotation failed. Messages may still arrive on the old handle.",
   "user_unblocked": "User unblocked",
   "story_processing_media": "Processing media...",
   "story_encrypting": "Encrypting...",

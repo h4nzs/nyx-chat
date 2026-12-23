@@ -5,7 +5,6 @@ import { memo, useEffect, useRef } from 'react'
 import type { Message, Participant } from '@store/conversation'
 import { useAuthStore } from '@store/auth'
 import { useMessageInputStore } from '@store/messageInput'
-import { transportClient } from '@lib/transportClient'
 import { toAbsoluteUrl } from '@utils/url'
 import { useModalStore } from '@store/modal'
 import { motion } from 'framer-motion'
@@ -28,7 +27,7 @@ import {
 } from 'react-icons/fi'
 import { getUserColor } from '@utils/color'
 import { FaCheck, FaCheckDouble } from 'react-icons/fa'
-import { useMessageStore, deleteMessageOnServer } from '@store/message'
+import { useMessageStore } from '@store/message'
 import { useShallow } from 'zustand/react/shallow'
 import toast from 'react-hot-toast'
 import MessageBubble from './MessageBubble'
@@ -111,7 +110,6 @@ interface MessageItemProps {
 const MessageItem = ({
   message,
   isGroup,
-  participants,
   isHighlighted,
   onImageClick,
   isFirstInSequence,
@@ -296,19 +294,7 @@ const MessageItem = ({
             isSilent: true
           })
 
-          if (transportClient?.connected) {
-            const targetRecipients =
-              participants?.filter((p) => p.id !== meId)?.map((p) => p.id) || []
-            transportClient.sendEvent('message:unsend', {
-              messageId: message.id,
-              conversationId: message.conversationId,
-              targetRecipients,
-              deleteSecret: message.deleteSecret,
-              r2Key
-            })
-          }
-
-          deleteMessageOnServer(message, { attachmentOnly: true }).catch(() => {})
+          void r2Key
         }
       }
     )
@@ -441,6 +427,37 @@ const MessageItem = ({
         icon: <FiInfo />,
         onClick: () => copyToClipboard(message.id)
       },
+      ...(!mine && !isGroup
+        ? [
+            {
+              label: t('chat:actions.block_sender'),
+              icon: <FiShield />,
+              destructive: true,
+              onClick: () => {
+                useAuthStore
+                  .getState()
+                  .blockUser(String(message.senderId))
+                  .then(() => toast.success(t('chat:actions.sender_blocked')))
+                  .catch(() => toast.error(t('chat:actions.report_failed')))
+              }
+            },
+            {
+              label: t('chat:actions.report_sender'),
+              icon: <FiAlertTriangle />,
+              onClick: async () => {
+                const reason = window.prompt(t('chat:actions.report_prompt'))
+                if (!reason) return
+                try {
+                  const { reportSealedSenderMessage } = await import('@lib/sealedSenderReport')
+                  await reportSealedSenderMessage(String(message.id), reason)
+                  toast.success(t('chat:actions.report_sent'))
+                } catch {
+                  toast.error(t('chat:actions.report_failed'))
+                }
+              }
+            }
+          ]
+        : []),
       ...(mine && !message.optimistic
         ? [
             {

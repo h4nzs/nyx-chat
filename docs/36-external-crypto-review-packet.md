@@ -50,21 +50,30 @@ cannot be verified from this material.
 
 **Out of scope (intentionally):**
 
-- **Tier B**, which remains classical/hybrid: TLS/QUIC, WebRTC DTLS-SRTP,
-  WebAuthn, Web Push VAPID, WebTransport certificate. This is a documented
-  boundary, not a defect to “post-quantum” in this review.
+- **Tier B — privacy/anti-abuse credentials and platform dependencies**, which
+  are not quantum-safe: TLS/QUIC, WebRTC DTLS-SRTP, WebAuthn, Web Push VAPID,
+  WebTransport certificate. A classical privacy/anti-abuse credential is allowed
+  only through a time-limited allowlist exception (`rationale`, `owner`,
+  `reviewBy`, `threatModel`, `removalGate`), must use separate short-lived keys,
+  and must not weaken Tier A. The allowlist is empty as of 2026-12-21. This is a
+  documented boundary, not a defect to “post-quantum” in this review, and Tier B
+  gets no quantum-resistance claim.
 - **Deployment topology and operations** (host separation, firewall, Prometheus
   rules, key custody runbooks) except where they change a cryptographic claim.
 - **Removed concepts:** blind RSA and anonymous issuance were removed
-  2026-10-23; BRaccoon/blind UOV is research with no production code. KT v1 and
-  legacy v1 wire/read paths are retired (`docs/38`) and are not review targets.
+  2026-10-23; BRaccoon/blind UOV is research with no production code. No Tier B
+  exception is approved as of 2026-12-21; a Blind RSA/VOPRF pilot would need an
+  allowlist entry and must not silently downgrade Tier A. KT v1 and legacy v1
+  wire/read paths are retired (`docs/38`) and are not review targets.
 - **Mobile native clients and MLS** — not implemented; see `docs/45` §45.6.
 
 ## 36.3 Requested claims to verify
 
 1. **No classical-only path in Tier A.** X25519 appears only inside X-Wing as a
    hedge, not as a standalone DH; new data does not use
-   `crypto_box_seal`/`crypto_sign_ed25519_*`.
+   `crypto_box_seal`/`crypto_sign_ed25519_*`. The PQ-only guard enforces this for
+   the twelve tracked classical-only symbols; a Tier B entry is never accepted as
+   Tier A and must carry all required metadata with an unexpired `reviewBy`.
 2. **X3DH v2 binds the transcript.** Identity keys, signed pre-key, OTPK, and
    the ML-DSA signature enter key derivation with domain separation; unknown-key-share
    and key-substitution attempts fail.
@@ -117,7 +126,7 @@ cannot be verified from this material.
 | Privacy Pass and conversation tokens | `cd server && pnpm exec tsx --test tests/privacyPass.test.ts tests/conversationAuth.test.ts tests/restSendIdempotency.test.ts tests/messageWriteAuthz.test.ts`; `cd web && pnpm exec vitest run src/lib/__tests__/privacyPass.test.ts` | send/sync quota, nullifiers, replay, retry behavior, route authorization |
 | At-rest, media, backup | `cd server && pnpm exec tsx --test tests/atRestSecrets.test.ts tests/dumpAudit.test.ts`; `cd web && pnpm exec vitest run src/lib/__tests__/mediaSanitizer.test.ts src/lib/__tests__/backupRestore.test.ts src/lib/__tests__/backupAttachments.test.ts src/lib/storage/__tests__/ftsSearch.test.ts src/lib/storage/__tests__/ftsEncryption.test.ts`; `bash scripts/client-restore-drill.sh` | `ENC1:`, dump resistance, sanitizer vectors, sealed attachment backup/restore, FTS5 encryption boundary |
 | SPQR proofs | `vendor/signal/spqr/proofs/` via `.github/workflows/proofs.yml` (weekly) | ProVerif, hax-extracted ProVerif, F* type-check; crate-level proofs, not NYX integration |
-| PQ-only guard | `node scripts/check-pq-only.mjs` | rejects new Tier A classical-only symbols; legacy exceptions carry `removalGate` |
+| PQ-only guard and self-test | `node scripts/check-pq-only.mjs --self-test && node scripts/check-pq-only.mjs` | rejects unlisted Tier A classical-only symbols; only exact file+symbol Tier B entries with `tier`, `rationale`, `owner`, `reviewBy`, `threatModel`, `removalGate` pass; missing, expired, unknown, or stale entries fail; `--write` cannot bypass the allowlist; allowlist empty 2026-12-21 |
 | Supply chain | `.github/workflows/supply-chain.yml` (weekly); local `cargo audit -D warnings` with `cargo-audit 0.23.0` | six Cargo.lock files audited; exceptions are advisory IDs documented in the workflow |
 
 Reviewers should run the commands themselves rather than accept a test count from
@@ -150,8 +159,10 @@ measured on 2026-12-20 on a shared local host and are published in `docs/41`
   documented in `docs/34` §34.8. The Java auditor is a forked upstream
   implementation and is not shipped by `deploy.yml`; install is manual.
 - **X-Wing is hybrid, not pure ML-KEM.** It includes X25519 as a hedge.
-- **Tier B remains classical/hybrid** (TLS/QUIC, WebRTC, WebAuthn, VAPID,
-  WebTransport certificates).
+- **Tier B is not quantum-safe.** Platform dependencies (TLS/QUIC, WebRTC
+  DTLS-SRTP, WebAuthn, VAPID, WebTransport certificates) remain classical/hybrid.
+  No classical privacy/anti-abuse credential is approved; the allowlist is empty
+  as of 2026-12-21.
 - **Backup is manual.** `.nyxbak` export/restore is tested, including sealed
   attachments, but there is no scheduled automatic backup.
 - **Custom document parsers are not Signal-grade.** PDF metadata scrubbing uses

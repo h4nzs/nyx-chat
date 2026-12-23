@@ -654,6 +654,13 @@ layers seal 39.3 ms, relay 79.9 ms, open 5.3 ms). Mean added round trip across
 the two targets: **153 ms**. These are loopback/shared-host numbers, not
 production latency.
 
+**OHTTP rerun (2026-12-23, local sim stack, 30 iterations).** GET prekey-bundle
+inner 401 direct mean 12.3 ms / OHTTP 118.7 ms (+106.4 ms; seal 32.2 ms, relay
+80.8 ms, open 5.7 ms); POST groups/sync inner 200 direct mean 11.7 ms / OHTTP
+81.5 ms (+69.8 ms; seal 23.7 ms, relay 54.9 ms, open 2.9 ms). Mean added round
+trip across the two targets: **88.1 ms**. This is still a loopback/shared-host
+baseline, not production WAN latency; the relay leg remains the dominant cost.
+
 **k6 1×/5× and 5-host topology (not rerun here).** No separate load generator is
 reachable from this workspace, and the local sim host has 4 cores with load
 average ≈9, so a 500/2,500 VU run would measure host saturation rather than the

@@ -18,23 +18,11 @@ function modelBody(schema: string, model: string): string {
 
 test('D2: receipts and membership never persist a raw identity', () => {
   const handlers = read('../src/network/realtimeHandlers.ts')
-  const routes = read('../src/routes/messages.ts')
   const schema = read('../prisma/schema.prisma')
 
-  assert.match(
-    routes,
-    /readerTag: reader\.readerTag/,
-    'receipt reader tag comes from the token membership'
-  )
-  assert.doesNotMatch(routes, /readerTag:\s*body\./, 'client cannot choose the reader tag')
+  assert.doesNotMatch(schema, /model Message\b/, 'legacy Message table is gone')
+  assert.doesNotMatch(schema, /model ReceiptBatch\b/, 'legacy ReceiptBatch table is gone')
   assert.doesNotMatch(schema, /model MessageStatus/, 'per-message receipt rows are gone')
-
-  const viewOnce = read('../src/utils/viewOnceState.ts')
-  assert.match(
-    viewOnce,
-    /conversationScopedTag\(conversationId, userId\)/,
-    'view-once tags stay opaque'
-  )
   assert.doesNotMatch(
     schema,
     /model MessageViewOnce/,
@@ -77,11 +65,7 @@ test('D2: receipts and membership never persist a raw identity', () => {
     /userHiddenConversation\.deleteMany/,
     'without FK, cleanup on account deletion must be explicit (purgeSealedUserRows)'
   )
-  for (const file of [
-    '../src/network/realtimeHandlers.ts',
-    '../src/routes/messages.ts',
-    '../src/routes/conversations.ts'
-  ]) {
+  for (const file of ['../src/network/realtimeHandlers.ts', '../src/routes/conversations.ts']) {
     assert.doesNotMatch(
       read(file),
       /userHiddenConversation\.upsert\(/,
@@ -93,17 +77,11 @@ test('D2: receipts and membership never persist a raw identity', () => {
 test('D3: authority secrets stored as hashes (tokens)', () => {
   const conversations = read('../src/routes/conversations.ts')
   const groupAccess = read('../src/utils/groupAccess.ts')
-  const messages = read('../src/routes/messages.ts')
 
   assert.match(
     conversations,
     /authSecret: hashCredentialToken\(authSecret\)/,
     'group authSecret = SHA-256 hash'
-  )
-  assert.match(
-    messages,
-    /deleteSecret: deleteSecret \? hashCredentialToken\(deleteSecret\) : null/,
-    'message deleteSecret = SHA-256 hash'
   )
   assert.doesNotMatch(
     conversations,
@@ -114,11 +92,6 @@ test('D3: authority secrets stored as hashes (tokens)', () => {
     groupAccess,
     /credentialTokenMatches\(conversation\.groupState\?\.authSecret/,
     'authSecret is compared via credentialTokenMatches'
-  )
-  assert.doesNotMatch(
-    read('../src/routes/messages.ts'),
-    /safeEqualStrings\(message\.deleteSecret/,
-    'deleteSecret via the dual-mode helper'
   )
 })
 

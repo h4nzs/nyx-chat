@@ -40,16 +40,12 @@ export default function Lightbox({ message, onClose }: LightboxProps) {
       useMessageStore
         .getState()
         .updateMessage(message.conversationId, message.id, { isViewed: true })
-      void import('@lib/conversationAuth')
-        .then(({ conversationFetch }) =>
-          conversationFetch(
+      void import('@lib/mailboxDelivery')
+        .then(({ sendSealedViewOnceOpened }) =>
+          sendSealedViewOnceOpened(
             message.conversationId,
-            `/api/messages/${encodeURIComponent(message.conversationId)}/view-once-opened`,
-            {
-              method: 'POST',
-              body: JSON.stringify({ messageId: message.id, targetRecipient: message.senderId }),
-              viaOhttp: true
-            }
+            message.id,
+            String(message.senderId ?? '')
           )
         )
         .catch((error: unknown) => {

@@ -1,17 +1,9 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// Membership proof, cheapest first: verified membership row → receipt batch → device session key. Never a client declaration.
+// Membership proof, cheapest first: verified membership row → device session key. Never a client declaration.
 
-import { conversationScopedTag } from './atRestSecrets.js'
 import { filterConversationMembers, type ConversationMembershipLookup } from './routingIdentity.js'
-
-export interface ParticipantReceiptLookup {
-  findMany(args: {
-    where: Record<string, unknown>
-    select: { readerTag?: boolean }
-  }): Promise<Array<{ readerTag?: string | null }>>
-}
 
 export interface ParticipantSessionKeyLookup {
   findMany(args: {
@@ -21,7 +13,6 @@ export interface ParticipantSessionKeyLookup {
 }
 
 export interface ConversationParticipantDb extends ConversationMembershipLookup {
-  receiptBatch: ParticipantReceiptLookup
   sessionKey: ParticipantSessionKeyLookup
 }
 
@@ -29,35 +20,21 @@ function isCandidate(userId: unknown): userId is string {
   return typeof userId === 'string' && userId.length > 0 && userId.length <= 64
 }
 
-// Fallback proof in one query per table, whatever the candidate count.
-async function proveByReceiptOrSessionKey(
+// Fallback proof in one query, whatever the candidate count.
+async function proveBySessionKey(
   db: ConversationParticipantDb,
   conversationId: string,
   userIds: readonly string[]
 ): Promise<Set<string>> {
   if (userIds.length === 0) return new Set()
-
-  const tagToUser = new Map<string, string>()
-  for (const userId of userIds) {
-    tagToUser.set(conversationScopedTag(conversationId, userId), userId)
-  }
-
-  const [receipts, sessionKeys] = await Promise.all([
-    db.receiptBatch.findMany({
-      where: { conversationId, readerTag: { in: Array.from(tagToUser.keys()) } },
-      select: { readerTag: true }
-    }),
-    db.sessionKey.findMany({
+  const sessionKeys = await db.sessionKey
+    .findMany({
       where: { conversationId, device: { userId: { in: Array.from(userIds) } } },
       select: { device: { select: { userId: true } } }
     })
-  ])
+    .catch(() => [] as Array<{ device?: { userId?: string | null } | null }>)
 
   const proven = new Set<string>()
-  for (const row of receipts) {
-    const userId = row.readerTag ? tagToUser.get(row.readerTag) : undefined
-    if (userId) proven.add(userId)
-  }
   for (const row of sessionKeys) {
     const userId = row.device?.userId
     if (typeof userId === 'string') proven.add(userId)
@@ -77,7 +54,7 @@ export async function isConversationParticipant(
       verifiedOnly: true
     })
     if (members.length > 0) return true
-    const proven = await proveByReceiptOrSessionKey(db, conversationId, [userId])
+    const proven = await proveBySessionKey(db, conversationId, [userId])
     return proven.has(userId)
   } catch {
     return false
@@ -122,6 +99,6 @@ export async function filterConversationParticipants(
   }
 
   const pending = wanted.filter((userId) => !members.has(userId))
-  const proven = await proveByReceiptOrSessionKey(db, conversationId, pending)
+  const proven = await proveBySessionKey(db, conversationId, pending)
   return wanted.filter((userId) => members.has(userId) || proven.has(userId))
 }

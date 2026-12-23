@@ -276,7 +276,8 @@ ls /var/lib/nyx/kt-v2-snapshots/         # verified KT snapshot archive (§10.13
 | `OHTTP_INTERNAL_TOKEN` | [audit F-06/N9-01] Relay secret → gateway **and** relay client tag HMAC key (≥32 characters). When `OHTTP_TOKEN_MODE=off` is empty = HMAC(`JWT_SECRET`) deterministic (without both boot fails); in mode `on` empty = no client tag. Explicit content **also in `on` mode** if the relay is its own process/systemd, with the same values ​​in API and relay (§10.18) |
 | `OHTTP_GATEWAY_TARGET` / `OHTTP_GATEWAY_TRUSTED_HOSTS` | [docs/37 P7] Gateway destination for separate process relay (required loopback unless host is named in CSV `TRUSTED_HOSTS`) — §10.18 |
 | `PP_SYNC_REQUIRED` | [docs/45 §45.2.2] `1` = anonymous sync without proof Privacy Pass valid answer `403 PP_PROOF_REQUIRED` (fail-closed). Blank = proof is only used when the client sends it. Client generated 256-bit token; the server only stores HMAC commits (`NYX_AT_REST_PEPPER` must be stable). Turn it on after all clients use the new protocol; metrics `nyx_privacy_pass_total{route,result}` + alerts `NyxPrivacyPassDenied`. Procedure: §10.22 |
-| `PP_SEND_REQUIRED` | [docs/45 §45.2.2] `1` = token-scoped `POST /api/messages` requires a valid single-use Privacy Pass send proof (one proof per send, issued for the conversation's current epoch; replay and cross-epoch proofs rejected; fail-closed `403 PP_PROOF_REQUIRED`/`PP_PROOF_SPENT`). Blank = proof is attached when the client has one. Same token/HMAC setup as `PP_SYNC_REQUIRED`; turn on after all clients are updated. A stored idempotent retry returns the message before proof redemption. The client retries once with a fresh proof on `PP_PROOF_REQUIRED`/`PP_PROOF_REJECTED`; `PP_PROOF_SPENT` is consumed locally and not retried. Redis keys: `pp:send-issued:<64-hex tag>` / `pp:send-spent:<64-hex tag>`. Metrics `nyx_privacy_pass_total{route="send",result}`. |
+| `MAILBOX_PUSH_WAKEUP` | [docs/45 8D] `on` (default): mailbox post sends a content-free push wake-up (`MAILBOX_WAKEUP_PAYLOAD`) to bound capability subscriptions. `off`: no wake-up |
+| `PRIVACY_STRICT_MODE` | [docs/45 8D] `1`: disables mailbox push wake-up even with VAPID keys configured |
 | `TURNSTILE_SECRET_KEY` | Cloudflare Turnstile verify (register/PoW) |
 | `VAPID_SUBJECT` / `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | Web Push |
 | `TURN_URLS` / `TURN_STATIC_AUTH_SECRET` / `TURN_TTL` | coturn self-host **primary** (WebRTC): time-limited HMAC credentials, username uses `identityTag` (not userId). Empty → dropped to Cloudflare (`docs/10` §10.6) |
@@ -1091,17 +1092,7 @@ story expired (media R2 deleted before its row). Each step is isolated: one
 Failed tables do not hold other steps, and their failure is reported per
 step.
 
-**Message cleanup (every minute).** `jobs/messageSweeper.ts` is running
-`* * * * *` with `noOverlap`: delete past messages `expiresAt`
-**and** all messages older than **14 days** (fixed retention, no
-per-message settings), then notifies the client via an event
-`message:deleted_batch` so that the row disappears from the UI without waiting for a reload.
-This job doesn't show up in the daily sweeper metrics — if retention is stuck, that's the only thing
-symptom is a growing table `Message`. The sequence is `expiresAt` the longest
-first (NULL = row >14 days, precedence) and one run drains up to 20 pages
-× 500 lines (10,000 messages/minute); if the limit is reached, the log writes
-`Message Sweeper reached the limit … pages`. The continuing backlog matters
-burst expiration > 10k/min — increase the limit, don't rely on the next run.
+**Mailbox cleanup.** The old minute `messageSweeper` and `Message` / `ReceiptBatch` tables are removed (Phase 8G). `MailboxItem` rows expire by `expiresAt` (server `MAILBOX_TTL_MS`, 7 days) and expired `MailboxCredential` and `MailboxGrant` rows (both 24 h TTL) are removed by the daily `jobs/cleanup.ts` mailbox step; schema changes for `MailboxGrant` (tag/epoch removed) and `UserHiddenConversation.mailboxGrantHash` need `prisma db push` on deploy; local encrypted SQLite keeps older history.
 
 - Endpoint response contains count per type + `errors`. **HTTP 500 if available
   failed step** — don't read 200 as "all clear".

@@ -37,6 +37,7 @@ type UhcRow = {
   tokenHash: string
   tokenEpoch: number
   readerTag?: string
+  mailboxGrantHash?: string | null
   expiresAt: Date
 }
 
@@ -68,6 +69,8 @@ function makeFake(rows: UhcRow[] = []): {
           if (data.tokenHash !== undefined) row.tokenHash = data.tokenHash as string
           if (data.tokenEpoch !== undefined) row.tokenEpoch = data.tokenEpoch as number
           if (data.expiresAt !== undefined) row.expiresAt = data.expiresAt as Date
+          if (data.mailboxGrantHash !== undefined)
+            row.mailboxGrantHash = data.mailboxGrantHash as string | null
         }
         return row
       },
@@ -105,7 +108,12 @@ function makeFake(rows: UhcRow[] = []): {
               row.userId !== null &&
               candidates.includes(row.userId)
           )
-          .map((row) => ({ id: row.id, userId: row.userId, tokenHash: row.tokenHash }))
+          .map((row) => ({
+            id: row.id,
+            userId: row.userId,
+            tokenHash: row.tokenHash,
+            mailboxGrantHash: row.mailboxGrantHash ?? null
+          }))
       },
       createMany: async ({ data }) => {
         log.push('createMany')
@@ -116,12 +124,23 @@ function makeFake(rows: UhcRow[] = []): {
         log.push('updateMany')
         let count = 0
         for (const row of rows) {
-          if (!where.id.in.includes(row.id)) continue
-          row.expiresAt = data.expiresAt
+          if (where.id?.in && !where.id.in.includes(row.id)) continue
+          if (where.userId?.in && (row.userId === null || !where.userId.in.includes(row.userId)))
+            continue
+          if (data.expiresAt !== undefined) row.expiresAt = data.expiresAt as Date
+          if (data.mailboxGrantHash !== undefined) {
+            row.mailboxGrantHash = data.mailboxGrantHash as string | null
+          }
+          if (data.tokenEpoch && typeof data.tokenEpoch === 'object') {
+            row.tokenEpoch += (data.tokenEpoch as { increment: number }).increment
+          }
           count += 1
         }
         return { count }
       }
+    },
+    mailboxGrant: {
+      deleteMany: async () => ({ count: 0 })
     }
   }
   return { prisma, rows, log }
@@ -471,15 +490,12 @@ test('purgeSealedUserRows: clears sealed memberships, stories, and blocks', asyn
 
 test('Tier 1.2 wiring: no raw userId write to UserHiddenConversation', () => {
   const handlers = read('../src/network/realtimeHandlers.ts')
-  const messages = read('../src/routes/messages.ts')
   const conversations = read('../src/routes/conversations.ts')
-  const sweeper = read('../src/jobs/messageSweeper.ts')
   const users = read('../src/routes/users.ts')
   const presence = read('../src/utils/conversationPresence.ts')
 
   for (const [name, src] of [
     ['realtimeHandlers', handlers],
-    ['messages', messages],
     ['conversations', conversations]
   ] as const) {
     assert.doesNotMatch(
@@ -496,22 +512,9 @@ test('Tier 1.2 wiring: no raw userId write to UserHiddenConversation', () => {
 
   assert.equal(
     (handlers.match(/upsertMemberships?\(/g) || []).length +
-      (messages.match(/upsertMemberships?\(/g) || []).length +
       (conversations.match(/upsertMemberships?\(/g) || []).length,
-    3,
-    'three membership write paths use the helper (chat send moved to REST)'
-  )
-
-  assert.match(
-    messages,
-    /tokenEpoch: conversation\.groupState\?\.groupEpoch \?\? 0/,
-    'messages: a new membership row uses the current group epoch'
-  )
-
-  assert.match(
-    sweeper,
-    /resolveUser: \(stored\) => resolveRoutingUser\(stored\)/,
-    'the sweeper opens routing identity before notifying'
+    2,
+    'handlers and conversations remain as membership write paths'
   )
   assert.match(
     users,

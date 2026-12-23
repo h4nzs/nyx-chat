@@ -314,7 +314,7 @@ jobs:
               ['UserHiddenConversation', 'tokenHash'],
               ['UserHiddenConversation', 'tokenEpoch'],
               ['Conversation', 'adminSecretHash'],
-              ['GroupMailboxItem', 'id'],
+              ['MailboxItem', 'seq'],
             ];
 
             const pool = new Pool({ connectionString: url });
@@ -329,7 +329,7 @@ jobs:
                   process.exit(1);
                 }
               }
-              console.log('✅ Skema terverifikasi: tokenHash, tokenEpoch, adminSecretHash, GroupMailboxItem');
+              console.log('✅ Skema terverifikasi: tokenHash, tokenEpoch, adminSecretHash, MailboxItem');
             } finally {
               await pool.end();
             }

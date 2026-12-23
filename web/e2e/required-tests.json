@@ -1,90 +1,86 @@
 {
   "version": 1,
-  "note": "Required E2E test manifest (docs/41 §6.5). Read by web/e2e/verify-required-tests.mjs from the Playwright JSON report. Rules: `minTotal` = number of tests that must be collected for that project; `mustPass` = tests that must exist AND actually run (skip is always a violation); `allowedSkipReasons` = allowed skip reason substring/regex (a skip without a reason or with a new reason = violation, so new skips must go through a PR that changes this file).",
+  "note": "Required E2E test manifest (docs/41 \u00a76.5). Read by web/e2e/verify-required-tests.mjs from the Playwright JSON report. Rules: `minTotal` = number of tests that must be collected for that project; `mustPass` = tests that must exist AND actually run (skip is always a violation); `allowedSkipReasons` = allowed skip reason substring/regex (a skip without a reason or with a new reason = violation, so new skips must go through a PR that changes this file).",
   "projects": {
     "chromium": {
-      "minTotal": 35,
+      "minTotal": 34,
       "mustPass": [
         {
           "file": "story.spec.ts",
-          "title": "Story › posting, key recipients, no key, block, expiry"
-        },
-        {
-          "file": "receipts.spec.ts",
-          "title": "Encrypted receipt batches (docs/44 A) › group receipts are opaque, participant-gated, and fetched offline"
+          "title": "Story \u203a posting, key recipients, no key, block, expiry"
         },
         {
           "file": "offlineQueue.spec.ts",
-          "title": "Offline queue (SQLite) › send while offline → reconnect → exactly once"
+          "title": "Offline queue (SQLite) \u203a send while offline \u2192 reconnect \u2192 exactly once"
         },
         {
           "file": "auth.spec.ts",
-          "title": "Authentication & Onboarding › Register with Proof of Work"
+          "title": "Authentication & Onboarding \u203a Register with Proof of Work"
         },
         {
           "file": "auth.spec.ts",
-          "title": "Authentication & Onboarding › Login with correct password"
+          "title": "Authentication & Onboarding \u203a Login with correct password"
         },
         {
           "file": "auth.spec.ts",
-          "title": "Authentication & Onboarding › Fail login with incorrect password"
+          "title": "Authentication & Onboarding \u203a Fail login with incorrect password"
         },
         {
           "file": "profile.spec.ts",
-          "title": "Profile & Identity Settings › Update profile display name and bio"
+          "title": "Profile & Identity Settings \u203a Update profile display name and bio"
         },
         {
           "file": "security.spec.ts",
-          "title": "Security & Sessions › View active sessions and verify current device"
+          "title": "Security & Sessions \u203a View active sessions and verify current device"
         },
         {
           "file": "settings.spec.ts",
-          "title": "Settings & Emergency Eject › Emergency eject clears session data"
+          "title": "Settings & Emergency Eject \u203a Emergency eject clears session data"
         },
         {
           "file": "recovery.spec.ts",
-          "title": "Account recovery (recovery v2) › phrase restores the account and the server accepts the ML-DSA signature"
+          "title": "Account recovery (recovery v2) \u203a phrase restores the account and the server accepts the ML-DSA signature"
         },
         {
           "file": "deviceLinking.spec.ts",
-          "title": "Device linking (QR) › new device is linked by QR and approved by the old device"
+          "title": "Device linking (QR) \u203a new device is linked by QR and approved by the old device"
         },
         {
           "file": "groupLifecycle.spec.ts",
-          "title": "Group lifecycle (API contract) › admin rotate/kick/purge enforce gates and token eras"
+          "title": "Group lifecycle (API contract) \u203a admin rotate/kick/purge enforce gates and token eras"
         },
         {
           "file": "groupEra.spec.ts",
-          "title": "Group era (crypto UI) › old-era messages stay readable after epoch rotation"
+          "title": "Group era (crypto UI) \u203a old-era messages stay readable after epoch rotation"
         },
         {
           "file": "groupFaults.spec.ts",
-          "title": "Group era (fault injection) › rotation fails while the network is down, reload mid-rotation, and mailbox held"
+          "title": "Group era (fault injection) \u203a rotation fails while the network is down, reload mid-rotation, and mailbox held"
         },
         {
           "file": "backupRestore.spec.ts",
-          "title": "Backup & restore .nyxbak › export from Settings then restore with the same phrase"
+          "title": "Backup & restore .nyxbak \u203a export from Settings then restore with the same phrase"
         },
         {
           "file": "panic.spec.ts",
-          "title": "Panic password › panic password clears local state, does not open a session"
+          "title": "Panic password \u203a panic password clears local state, does not open a session"
         },
         {
           "file": "clientVersion.spec.ts",
-          "title": "Client version gate (426) › CLIENT_TOO_OLD shows a full-screen block with no way out"
+          "title": "Client version gate (426) \u203a CLIENT_TOO_OLD shows a full-screen block with no way out"
         },
         {
           "file": "clientVersion.spec.ts",
-          "title": "Client version gate (426) › CLIENT_VERSION_REQUIRED can be dismissed to keep reading"
+          "title": "Client version gate (426) \u203a CLIENT_VERSION_REQUIRED can be dismissed to keep reading"
         },
         {
           "file": "errorBoundary.spec.ts",
-          "title": "page chunk fails to download → recovery screen, not a blank page"
+          "title": "page chunk fails to download \u2192 recovery screen, not a blank page"
         }
       ],
       "allowedSkipReasons": [
         "WebTransport is not available in this environment",
-        "WebTransport is active — the fallback path cannot be triggered in this environment",
+        "WebTransport is active \u2014 the fallback path cannot be triggered in this environment",
         "WebTransport/uplink sidecar is unavailable",
         "TURN self-host",
         "Object storage",
@@ -99,136 +95,132 @@
       ]
     },
     "chrome": {
-      "minTotal": 35,
+      "minTotal": 34,
       "mustPass": [
         {
           "file": "story.spec.ts",
-          "title": "Story › posting, key recipients, no key, block, expiry"
-        },
-        {
-          "file": "receipts.spec.ts",
-          "title": "Encrypted receipt batches (docs/44 A) › group receipts are opaque, participant-gated, and fetched offline"
+          "title": "Story \u203a posting, key recipients, no key, block, expiry"
         },
         {
           "file": "offlineQueue.spec.ts",
-          "title": "Offline queue (SQLite) › send while offline → reconnect → exactly once"
+          "title": "Offline queue (SQLite) \u203a send while offline \u2192 reconnect \u2192 exactly once"
         },
         {
           "file": "auth.spec.ts",
-          "title": "Authentication & Onboarding › Register with Proof of Work"
+          "title": "Authentication & Onboarding \u203a Register with Proof of Work"
         },
         {
           "file": "auth.spec.ts",
-          "title": "Authentication & Onboarding › Login with correct password"
+          "title": "Authentication & Onboarding \u203a Login with correct password"
         },
         {
           "file": "auth.spec.ts",
-          "title": "Authentication & Onboarding › Fail login with incorrect password"
+          "title": "Authentication & Onboarding \u203a Fail login with incorrect password"
         },
         {
           "file": "transport.spec.ts",
-          "title": "Real-time Transport (WebTransport) › send message → receive at peer (end-to-end latency)"
+          "title": "Real-time Transport (WebTransport) \u203a send message \u2192 receive at peer (end-to-end latency)"
         },
         {
           "file": "transport.spec.ts",
-          "title": "Real-time Transport (WebTransport) › unsend: sender deletes → message gone on both sides"
+          "title": "Real-time Transport (WebTransport) \u203a unsend: sender deletes \u2192 message gone on both sides"
         },
         {
           "file": "chat.spec.ts",
-          "title": "Chat Functionality › Start a new conversation and send a message"
+          "title": "Chat Functionality \u203a Start a new conversation and send a message"
         },
         {
           "file": "profile.spec.ts",
-          "title": "Profile & Identity Settings › Update profile display name and bio"
+          "title": "Profile & Identity Settings \u203a Update profile display name and bio"
         },
         {
           "file": "security.spec.ts",
-          "title": "Security & Sessions › View active sessions and verify current device"
+          "title": "Security & Sessions \u203a View active sessions and verify current device"
         },
         {
           "file": "settings.spec.ts",
-          "title": "Settings & Emergency Eject › Emergency eject clears session data"
+          "title": "Settings & Emergency Eject \u203a Emergency eject clears session data"
         },
         {
           "file": "recovery.spec.ts",
-          "title": "Account recovery (recovery v2) › phrase restores the account and the server accepts the ML-DSA signature"
+          "title": "Account recovery (recovery v2) \u203a phrase restores the account and the server accepts the ML-DSA signature"
         },
         {
           "file": "deviceLinking.spec.ts",
-          "title": "Device linking (QR) › new device is linked by QR and approved by the old device"
+          "title": "Device linking (QR) \u203a new device is linked by QR and approved by the old device"
         },
         {
           "file": "groupLifecycle.spec.ts",
-          "title": "Group lifecycle (API contract) › admin rotate/kick/purge enforce gates and token eras"
+          "title": "Group lifecycle (API contract) \u203a admin rotate/kick/purge enforce gates and token eras"
         },
         {
           "file": "groupEra.spec.ts",
-          "title": "Group era (crypto UI) › old-era messages stay readable after epoch rotation"
+          "title": "Group era (crypto UI) \u203a old-era messages stay readable after epoch rotation"
         },
         {
           "file": "groupFaults.spec.ts",
-          "title": "Group era (fault injection) › rotation fails while the network is down, reload mid-rotation, and mailbox held"
+          "title": "Group era (fault injection) \u203a rotation fails while the network is down, reload mid-rotation, and mailbox held"
         },
         {
           "file": "backupRestore.spec.ts",
-          "title": "Backup & restore .nyxbak › export from Settings then restore with the same phrase"
+          "title": "Backup & restore .nyxbak \u203a export from Settings then restore with the same phrase"
         },
         {
           "file": "panic.spec.ts",
-          "title": "Panic password › panic password clears local state, does not open a session"
+          "title": "Panic password \u203a panic password clears local state, does not open a session"
         },
         {
           "file": "regression.spec.ts",
-          "title": "Regression: burner flows › burner conversation destroyed on host stays deleted after reload (regression: reappears)"
+          "title": "Regression: burner flows \u203a burner conversation destroyed on host stays deleted after reload (regression: reappears)"
         },
         {
           "file": "clientVersion.spec.ts",
-          "title": "Client version gate (426) › CLIENT_TOO_OLD shows a full-screen block with no way out"
+          "title": "Client version gate (426) \u203a CLIENT_TOO_OLD shows a full-screen block with no way out"
         },
         {
           "file": "clientVersion.spec.ts",
-          "title": "Client version gate (426) › CLIENT_VERSION_REQUIRED can be dismissed to keep reading"
+          "title": "Client version gate (426) \u203a CLIENT_VERSION_REQUIRED can be dismissed to keep reading"
         },
         {
           "file": "errorBoundary.spec.ts",
-          "title": "page chunk fails to download → recovery screen, not a blank page"
+          "title": "page chunk fails to download \u2192 recovery screen, not a blank page"
         },
         {
           "file": "call.spec.ts",
-          "title": "Calls (real coturn relay) › coturn credentials from the server actually relay media"
+          "title": "Calls (real coturn relay) \u203a coturn credentials from the server actually relay media"
         },
         {
           "file": "ktLive.spec.ts",
-          "title": "KT live (ABI 2) › config ABI 2, head, anchor, and public proofs can be fetched"
+          "title": "KT live (ABI 2) \u203a config ABI 2, head, anchor, and public proofs can be fetched"
         },
         {
           "file": "ohttp.spec.ts",
-          "title": "OHTTP — search via relay → gateway › search uses an OHTTP envelope, not a direct request"
+          "title": "OHTTP \u2014 search via relay \u2192 gateway \u203a search uses an OHTTP envelope, not a direct request"
         },
         {
           "file": "ohttp.spec.ts",
-          "title": "OHTTP — search via relay → gateway › gateway down: send fails visibly and never falls back to a direct POST"
+          "title": "OHTTP \u2014 search via relay \u2192 gateway \u203a gateway down: send fails visibly and never falls back to a direct POST"
         },
         {
           "file": "pqV2.spec.ts",
-          "title": "PQ v2 (X3DH/group/burner) — VITE_PQ_V2 gate › 1:1 uses X3DH v2 on the wire and the peer can read it"
+          "title": "PQ v2 (X3DH/group/burner) \u2014 VITE_PQ_V2 gate \u203a 1:1 uses X3DH v2 on the wire and the peer can read it"
         },
         {
           "file": "pqV2.spec.ts",
-          "title": "PQ v2 (X3DH/group/burner) — VITE_PQ_V2 gate › group uses ML-DSA signatures (sigV=2 + senderKeyId)"
+          "title": "PQ v2 (X3DH/group/burner) \u2014 VITE_PQ_V2 gate \u203a group uses ML-DSA signatures (sigV=2 + senderKeyId)"
         },
         {
           "file": "pqV2.spec.ts",
-          "title": "PQ v2 (X3DH/group/burner) — VITE_PQ_V2 gate › PQ-only burner init without an X25519 key"
+          "title": "PQ v2 (X3DH/group/burner) \u2014 VITE_PQ_V2 gate \u203a PQ-only burner init without an X25519 key"
         },
         {
           "file": "spqr.spec.ts",
-          "title": "Ratchet v2 (braid SPQR) › all messages are v2 and both sides can read them"
+          "title": "Ratchet v2 (braid SPQR) \u203a all messages are v2 and both sides can read them"
         }
       ],
       "allowedSkipReasons": [
         "WebTransport/uplink sidecar is unavailable",
-        "WebTransport is active — the fallback path cannot be triggered in this environment",
+        "WebTransport is active \u2014 the fallback path cannot be triggered in this environment",
         "TURN self-host",
         "Object storage",
         "opt-in: run",

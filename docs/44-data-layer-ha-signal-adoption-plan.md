@@ -69,7 +69,7 @@ schema escape hatch; only ciphertext and opaque metadata are variable.
 | Group | Models | Nature |
 |---|---|---|
 | Identity and keys | `User`, `Device`, `PreKeyPage`, `PreKeyBundle`, `RefreshToken`, `Authenticator` | Small rows, frequent updates, unique constraints matter |
-| Messaging | `Conversation`, `Message`, `ReceiptBatch`, `GroupMailboxItem` | Append-heavy, 14-day retention, one receipt row per batch instead of per recipient; view-once state lives in Redis |
+| Messaging | `Conversation`, `MailboxItem`, `MailboxCredential` | Phase 8 cutover: opaque sealed mailbox + per-tag capabilities; `Message`/`ReceiptBatch`/`GroupMailboxItem` dropped; local encrypted SQLite is the history source |
 | Side data | `SessionKey`, `PushSubscription`, `UserHiddenConversation`, `BlockedUser`, `Story`, `UploadedObject`, `Report` | Mixed TTL, sealed identifiers, some permanent rows |
 
 The database is a **14-day store-and-forward buffer**, not an archive:
@@ -1471,6 +1471,11 @@ gateway leg was inflated while the sim API container was restarting (the harness
 retries a transient 5xx and prints how many samples it retried). Group sync runs
 in the background and tolerates 128 ms; interactive search and KT pay it per
 request. Rerun with `node scripts/measure-ohttp-latency.mjs --iterations 20`.
+
+**Rerun (2026-12-23, local sim stack, 30 iterations).** GET prekey-bundle direct
+mean 12.3 ms / OHTTP 118.7 ms (+106.4 ms); POST groups/sync direct mean 11.7 ms /
+OHTTP 81.5 ms (+69.8 ms); mean added round trip **88.1 ms**. Same loopback
+caveat: this is a local baseline, not a WAN measurement.
 
 **Runtime availability (2026-12-12, hardened).** `ohttpServerAvailable()` probes
 `/api/ohttp/config` once and **throws on any failure, including 404**: a blocked or

@@ -28,7 +28,7 @@ router.get('/api-catalog', (_req: Request, res: Response) => {
         status: [{ href: 'https://api.nyx.example/health' }]
       },
       {
-        anchor: 'https://api.nyx.example/api/messages',
+        anchor: 'https://api.nyx.example/api/mailbox',
         'service-doc': [{ href: 'https://nyx.example/api-docs' }],
         status: [{ href: 'https://api.nyx.example/health' }]
       }

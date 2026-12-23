@@ -255,6 +255,12 @@ const GroupInfoPanel = ({
         }
       )
 
+      const { sendGroupMetadataNotice: notifyMetadataUpdate } =
+        await import('@lib/groupMetadataEvents')
+      await notifyMetadataUpdate(conversation.id).catch((e) =>
+        console.warn('[T1] Metadata notice after avatar update failed:', e)
+      )
+
       if (updated?.encryptedMetadata) {
         const current = useConversationStore
           .getState()
@@ -347,6 +353,10 @@ const GroupInfoPanel = ({
           },
           body: JSON.stringify({ encryptedMetadata, targetRecipients: leaveRecipients })
         })
+        const { sendGroupMetadataNotice } = await import('@lib/groupMetadataEvents')
+        await sendGroupMetadataNotice(conversation.id).catch((e) =>
+          console.warn('[T1] Metadata notice after owner leave failed:', e)
+        )
         if (successor) {
           await distributeAdminToken(conversation.id, successor.userId).catch((e) =>
             console.warn('[RBAC] Failed to transfer admin token on owner leave:', e)

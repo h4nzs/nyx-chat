@@ -570,11 +570,11 @@ const AppContent = () => {
     let stop: (() => void) | undefined
     void (async () => {
       try {
-        const { startGroupMailboxLoop } = await import('@lib/groupMailbox')
+        const { startMailboxDeliveryLoop } = await import('@lib/mailboxDelivery')
         if (cancelled) return
-        stop = startGroupMailboxLoop()
+        stop = startMailboxDeliveryLoop()
       } catch (error) {
-        console.warn('[Mailbox] Group mailbox loop cannot start:', error)
+        console.warn('[Mailbox] Sealed mailbox loop cannot start:', error)
       }
     })()
 

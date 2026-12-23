@@ -36,7 +36,9 @@ import usersRouter from './routes/users.js'
 import conversationsRouter from './routes/conversations.js'
 // Anonymous sync/token routes: no cookie or JWT.
 import groupsRouter from './routes/groups.js'
-import messagesRouter from './routes/messages.js'
+// Opaque sealed-sender mailbox: no cookie or JWT, reachable through OHTTP.
+import mailboxRouter from './routes/mailbox.js'
+import mailboxCredentialRouter from './routes/mailboxCredential.js'
 // Token-authenticated; mounted without requireAuth because the route checks the proof.
 import presenceRouter from './routes/presence.js'
 import uploadsRouter from './routes/uploads.js'
@@ -250,6 +252,8 @@ app.use(
 
 // Token-authenticated routes sit before CSRF; never mount cookie routes here.
 app.use('/api/groups', groupsRouter)
+app.use('/api/mailbox', mailboxRouter)
+app.use('/api/mailbox', mailboxCredentialRouter)
 
 app.use((req, res, next) => {
   res.setTimeout(30000, () => {
@@ -406,7 +410,6 @@ app.use('/api/auth', authRouter)
 app.use('/api/auth', webauthnRouter)
 app.use('/api/users', usersRouter)
 app.use('/api/conversations', conversationsRouter)
-app.use('/api/messages', messagesRouter)
 app.use('/api/presence', presenceLimiter, presenceRouter)
 app.use('/api/uploads', uploadsRouter)
 app.use('/api/backup', backupRouter)

@@ -29,6 +29,7 @@ import { blockedPairExists, type BlockedUserDb } from '../utils/blocking.js'
 import {
   createMessageRequests,
   decideMessageRequest,
+  messageRequestState,
   type MessageRequestDb
 } from '../utils/messageRequests.js'
 import {
@@ -50,6 +51,12 @@ import {
 } from '../utils/groupAccess.js'
 import { identityTag } from '../utils/redisIdentity.js'
 import { sanitizeGroupMetadataBlob } from '../utils/groupMetadataBlob.js'
+import { storeGroupInviteBootstrap, type GroupInviteRedis } from '../utils/groupInviteBootstrap.js'
+import {
+  issueMailboxGrant,
+  issueMailboxGrantByHash,
+  type MailboxGrantDb
+} from '../utils/mailboxCredential.js'
 import {
   assertConversationMatches,
   authenticateConversationRequest,
@@ -68,7 +75,7 @@ import {
   type MembershipBatchPrisma,
   type MembershipTokenEnrollDb
 } from '../utils/routingIdentity.js'
-import type { Conversation } from '@nyx/shared'
+import { deriveGroupInviteClaimTag, type Conversation } from '@nyx/shared'
 import {
   addParticipantsBodySchema,
   createConversationBodySchema,
@@ -106,23 +113,71 @@ router.get('/:id/metadata', async (req: Request, res, next) => {
 
 router.use(requireAuth)
 
+router.get('/:id/message-request', async (req, res, next) => {
+  try {
+    if (!req.user) throw new ApiError(401, 'Authentication required.')
+    const status = await messageRequestState(
+      prisma as unknown as MessageRequestDb,
+      req.params.id as string,
+      req.user.id
+    )
+    res.json({ status })
+  } catch (error) {
+    next(error)
+  }
+})
+
 const groupDb = prisma as unknown as GroupAccessDb
+
+async function rememberMailboxGrant(memberToken: string): Promise<void> {
+  try {
+    await issueMailboxGrant(prisma as unknown as MailboxGrantDb, { memberToken })
+  } catch (error) {
+    // Grant renewal via membership-token heals a missed write on first use.
+    console.warn('[OpaqueMailbox] Failed to store mailbox grant:', error)
+  }
+}
+
+async function rememberMailboxGrantByHash(mailboxGrantHash: string): Promise<void> {
+  try {
+    await issueMailboxGrantByHash(prisma as unknown as MailboxGrantDb, {
+      tokenHash: mailboxGrantHash
+    })
+  } catch (error) {
+    console.warn('[OpaqueMailbox] Failed to store mailbox grant:', error)
+  }
+}
+
+async function deleteConversationMailboxGrants(conversationId: string): Promise<void> {
+  const rows = await prisma.userHiddenConversation.findMany({
+    where: { conversationId },
+    select: { mailboxGrantHash: true }
+  })
+  const hashes = rows
+    .map((row) => row.mailboxGrantHash)
+    .filter((hash): hash is string => typeof hash === 'string' && hash.length > 0)
+  if (hashes.length > 0) {
+    await prisma.mailboxGrant.deleteMany({ where: { tokenHash: { in: hashes } } })
+  }
+}
 
 router.post('/', zodValidate({ body: createConversationBodySchema }), async (req, res, next) => {
   try {
     if (!req.user) throw new ApiError(401, 'Authentication required.')
     const creatorId = req.user.id
-    const { userIds, isGroup, encryptedMetadata, initialSession, deliveryTokens } = req.body as {
-      userIds: string[]
-      isGroup?: boolean
-      encryptedMetadata?: string | null
-      initialSession?: {
-        sessionId: string
-        initialKeysPerDevice: Record<string, string>
-        initiatorCiphertextsPerDevice: Record<string, string>
+    const { userIds, isGroup, encryptedMetadata, initialSession, deliveryTokens, mailboxTokens } =
+      req.body as {
+        userIds: string[]
+        isGroup?: boolean
+        encryptedMetadata?: string | null
+        initialSession?: {
+          sessionId: string
+          initialKeysPerDevice: Record<string, string>
+          initiatorCiphertextsPerDevice: Record<string, string>
+        }
+        deliveryTokens?: Record<string, string>
+        mailboxTokens?: Record<string, string>
       }
-      deliveryTokens?: Record<string, string>
-    }
 
     const allUserIds = Array.from(new Set([...userIds, creatorId]))
     if (isGroup === true && missingDeliveryTokens(allUserIds, deliveryTokens).length > 0) {
@@ -132,6 +187,7 @@ router.post('/', zodValidate({ body: createConversationBodySchema }), async (req
     for (const uid of allUserIds) {
       if (typeof deliveryTokenMap[uid] !== 'string') deliveryTokenMap[uid] = newOpaqueToken()
     }
+    const mailboxTokenMap = isGroup === true ? deliveryTokenMap : (mailboxTokens ?? {})
 
     const rawAdminSecretHash = req.body.adminSecretHash
     if (isGroup === true && typeof rawAdminSecretHash !== 'string') {
@@ -243,6 +299,9 @@ router.post('/', zodValidate({ body: createConversationBodySchema }), async (req
           allUserIds.map((uid) => ({
             userId: uid,
             token: deliveryTokenMap[uid]!,
+            ...(typeof mailboxTokenMap[uid] === 'string'
+              ? { mailboxToken: mailboxTokenMap[uid] }
+              : {}),
             tokenEpoch: convo.groupState?.groupEpoch ?? 0,
             verifiedByTarget: uid === creatorId
           }))
@@ -265,6 +324,12 @@ router.post('/', zodValidate({ body: createConversationBodySchema }), async (req
         await releaseDailyCounter(redisClient, pairKey, pairCount)
       }
       throw dbError
+    }
+
+    for (const uid of allUserIds) {
+      const token = mailboxTokenMap[uid]
+      if (!token) continue
+      await rememberMailboxGrant(token)
     }
 
     const safeConversation = toConversation(
@@ -309,14 +374,26 @@ router.post('/:id/membership-token', async (req, res, next) => {
       return res.status(400).json({ error: 'INVALID_TOKEN_SHAPE' })
     }
 
+    const rawMailboxGrantToken = (req.body as { mailboxGrantToken?: unknown }).mailboxGrantToken
+    const mailboxGrantToken =
+      typeof rawMailboxGrantToken === 'string' && MEMBERSHIP_TOKEN_SHAPE.test(rawMailboxGrantToken)
+        ? rawMailboxGrantToken
+        : undefined
     const enrolled = await enrollMembershipToken(prisma as unknown as MembershipTokenEnrollDb, {
       userId: req.user.id,
       conversationId: req.params.id as string,
-      token
+      token,
+      ...(mailboxGrantToken ? { mailboxGrantToken } : {})
     })
     if (!enrolled) return res.status(404).json({ error: 'Conversation not found' })
     if (enrolled.isGroup && !enrolled.verified) {
       return res.status(409).json({ error: 'GROUP_TOKEN_MANAGED_BY_METADATA' })
+    }
+
+    if (enrolled.mailboxGrantHash) {
+      await rememberMailboxGrantByHash(enrolled.mailboxGrantHash)
+    } else if (enrolled.isGroup) {
+      await rememberMailboxGrant(token)
     }
 
     res.json({ tokenEpoch: enrolled.tokenEpoch })
@@ -464,6 +541,39 @@ router.post(
       throw new ApiError(503, 'PARTICIPANT_MEMBERSHIP_UNAVAILABLE')
     }
 
+    const devices = await prisma.device.findMany({
+      where: { userId: { in: requestedUserIds } },
+      select: { userId: true, signingKeyV2: true }
+    })
+    const claimTagsByUser = new Map<string, string[]>()
+    for (const device of devices) {
+      const claimTag = deriveGroupInviteClaimTag(device.signingKeyV2)
+      const tags = claimTagsByUser.get(device.userId) ?? []
+      if (!tags.includes(claimTag)) tags.push(claimTag)
+      claimTagsByUser.set(device.userId, tags)
+    }
+
+    for (const uid of requestedUserIds) {
+      const deliveryToken = deliveryTokenMap[uid]
+      if (!deliveryToken) continue
+      const claimTags = claimTagsByUser.get(uid) ?? []
+      if (claimTags.length === 0) {
+        console.warn('[OpaqueMailbox] Invitee has no device key for invite bootstrap')
+      }
+      for (const claimTag of claimTags) {
+        try {
+          await storeGroupInviteBootstrap(redisClient as unknown as GroupInviteRedis, {
+            claimTag,
+            conversationId,
+            deliveryToken
+          })
+        } catch (bootstrapError) {
+          console.warn('[OpaqueMailbox] Failed to store invite bootstrap:', bootstrapError)
+        }
+      }
+      await rememberMailboxGrant(deliveryToken)
+    }
+
     await emitEventToUsers(requestedUserIds, 'conversation:new', safeConv)
 
     const addRecipients = req.body?.targetRecipients as string[] | undefined
@@ -555,6 +665,7 @@ router.delete('/:id/group', async (req, res, next) => {
     const purgeGate = await authorizeGroupPurge(groupDb, id, req.headers as Record<string, unknown>)
     if (!purgeGate.ok) return res.status(purgeGate.status).json({ error: purgeGate.error })
 
+    await deleteConversationMailboxGrants(id)
     await prisma.conversation.delete({ where: { id } })
     res.status(204).end()
   } catch (error) {

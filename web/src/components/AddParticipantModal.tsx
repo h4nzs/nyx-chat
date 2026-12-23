@@ -94,13 +94,8 @@ const AddParticipantModal = ({
       )
       try {
         const { rotateGroupKey } = await import('@utils/crypto')
-        await rotateGroupKey(
-          conversationId,
-          'membership_change',
-          true,
-          undefined,
-          new Set(selectedUserIds)
-        )
+        // Let the key envelope go through the mailbox so offline invitees can pull it later.
+        await rotateGroupKey(conversationId, 'membership_change', true)
       } catch (rotationError) {
         console.warn('[T1] Active rotation after add failed (will retry lazily):', rotationError)
       }

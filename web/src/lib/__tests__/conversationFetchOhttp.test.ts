@@ -122,17 +122,9 @@ describe('conversationFetch call sites', () => {
 
   it('covers every known token-scoped module', () => {
     const files = new Set(calls.map((call) => call.file))
-    for (const expected of [
-      'store/message.ts',
-      'lib/deliveryReceipts.ts',
-      'lib/payloadAck.ts',
-      'lib/presenceChannel.ts',
-      'lib/conversationAuth.ts',
-      'components/Lightbox.tsx',
-      'main.tsx'
-    ]) {
+    for (const expected of ['lib/presenceChannel.ts', 'lib/conversationAuth.ts']) {
       expect(files.has(expected), expected).toBe(true)
     }
-    expect(calls.length).toBeGreaterThanOrEqual(10)
+    expect(calls.length).toBeGreaterThanOrEqual(5)
   })
 })

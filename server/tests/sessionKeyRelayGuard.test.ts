@@ -140,23 +140,6 @@ test('N3-01: a participant via membership row may write for their own device', a
   )
 })
 
-test('N3-01: 1:1 may use receipt proof (no membership row)', async () => {
-  const { db } = await makeDb({
-    receipts: ['u-a', 'u-b'],
-    devices: { 'dev-a1': 'u-a', 'dev-b1': 'u-b' },
-    enrolledDeviceIds: ['dev-b1']
-  })
-
-  const decision = await authorizeSessionKeyRelay(db, {
-    conversationId: CONV,
-    callerId: 'u-a',
-    sessionId: 'sess-1',
-    keys: keysFor('dev-a1', 'dev-b1')
-  })
-
-  assert.equal(decision.ok, true)
-})
-
 test("N3-01: another person's device never in the conversation is rejected", async () => {
   const { db } = await makeDb({
     members: ['u-a', 'u-b'],

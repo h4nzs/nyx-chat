@@ -9,7 +9,7 @@ export type CleanupStep =
   | 'session_key'
   | 'account'
   | 'story'
-  | 'group_mailbox'
+  | 'mailbox'
   | 'report'
   | 'deleted_account'
   | 'push_subscription'
@@ -64,7 +64,13 @@ export interface CleanupDb {
     findMany(args?: unknown): Promise<Array<{ mediaObjectKey: string | null }>>
     deleteMany(args?: unknown): Promise<{ count: number }>
   }
-  groupMailboxItem: {
+  mailboxItem: {
+    deleteMany(args?: unknown): Promise<{ count: number }>
+  }
+  mailboxCredential: {
+    deleteMany(args?: unknown): Promise<{ count: number }>
+  }
+  mailboxGrant: {
     deleteMany(args?: unknown): Promise<{ count: number }>
   }
   report: {
@@ -198,10 +204,14 @@ export async function runCleanup(
     }
     if (report.accounts > 0) log(`[Cleanup] ${report.accounts} dormant accounts destroyed.`)
   })
-  await step('group_mailbox', async () => {
-    const deleted = await db.groupMailboxItem.deleteMany({ where: { expiresAt: { lte: now } } })
+  await step('mailbox', async () => {
+    const deleted = await db.mailboxItem.deleteMany({ where: { expiresAt: { lte: now } } })
     report.mailboxItems = deleted.count
-    if (deleted.count > 0) log(`[Cleanup] ${deleted.count} expired group mailbox items deleted.`)
+    if (report.mailboxItems > 0) {
+      log(`[Cleanup] ${report.mailboxItems} expired mailbox items deleted.`)
+    }
+    await db.mailboxCredential.deleteMany({ where: { expiresAt: { lte: now } } })
+    await db.mailboxGrant.deleteMany({ where: { expiresAt: { lte: now } } })
   })
   await step('report', async () => {
     const deleted = await db.report.deleteMany({ where: { expiresAt: { lte: now } } })

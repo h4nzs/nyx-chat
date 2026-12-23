@@ -115,7 +115,7 @@ test('F-02: the group creator (admin capability token) can still distribute the 
     }
   })
 
-  assert.equal(creates(), 1)
+  assert.equal(creates(), 0, 'sealed delivery does not persist a Message row')
   assert.equal(
     sent.filter((c) => (c.data as { event?: string }).event === 'session:new_key').length,
     1
@@ -147,14 +147,18 @@ test('F-02: an admin capability token does not bypass the requester membership c
   )
 })
 
-test('F-02: group members may write key envelopes', async () => {
-  const { ctx, creates } = makeGroupWriteCtx({ member: true })
+test('F-02: group members may relay key envelopes without persistence', async () => {
+  const { ctx, creates, sent } = makeGroupWriteCtx({ member: true })
   await handleKeySync(ctx, 'u-member', 'd1', {
     event: 'group:fulfilled_key',
     msgId: 'evt-6',
     data: { requesterId: 'u-other', conversationId: 'c1', encryptedKey: 'opaque' }
   })
-  assert.equal(creates(), 1)
+  assert.equal(creates(), 0, 'no Message row is persisted')
+  assert.equal(
+    sent.filter((c) => (c.data as { event?: string }).event === 'session:new_key').length,
+    1
+  )
 })
 
 test('REG-2: 1:1 session:fulfill_response is relayed when the requester has a session key', async () => {

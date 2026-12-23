@@ -45,12 +45,7 @@ test('deploy: prisma db push does not swallow failures', () => {
 
 test('deploy: verify required columns after push', () => {
   assert.match(deploy, /nyx-verify-schema\.mjs/, 'information_schema verification missing')
-  for (const needle of [
-    'UserHiddenConversation',
-    'tokenHash',
-    'adminSecretHash',
-    'GroupMailboxItem'
-  ]) {
+  for (const needle of ['UserHiddenConversation', 'tokenHash', 'adminSecretHash', 'MailboxItem']) {
     assert.ok(deploy.includes(needle), `schema verification must check ${needle}`)
   }
 })

@@ -5,6 +5,10 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
 import { enrollMembershipToken, routingCandidates } from '../src/utils/routingIdentity.js'
+import {
+  hashMailboxGrantForGrantToken,
+  hashMailboxGrantForMemberToken
+} from '../src/utils/mailboxCredential.js'
 import { clearAtRestSecretCacheForTests } from '../src/utils/atRestSecrets.js'
 import { hashGroupToken } from '../src/utils/groupTokens.js'
 
@@ -28,12 +32,18 @@ function makeDb(
     id: string
     tokenEpoch: number
     tokenHash?: string
+    mailboxGrantHash?: string | null
     conversation: { groupState: { conversationId: string } | null } | null
   } | null
 ) {
   const updates: Array<{
     id: string
-    data: { tokenHash?: string; expiresAt?: Date; verifiedByTarget?: boolean }
+    data: {
+      tokenHash?: string
+      expiresAt?: Date
+      verifiedByTarget?: boolean
+      mailboxGrantHash?: string | null
+    }
   }> = []
   const lookups: Array<{ conversationId: string; userId: { in: string[] } }> = []
   const db = {
@@ -44,7 +54,12 @@ function makeDb(
       },
       async update(args: {
         where: { id: string }
-        data: { tokenHash?: string; expiresAt?: Date; verifiedByTarget?: boolean }
+        data: {
+          tokenHash?: string
+          expiresAt?: Date
+          verifiedByTarget?: boolean
+          mailboxGrantHash?: string | null
+        }
       }) {
         updates.push({ id: args.where.id, data: args.data })
         return {}
@@ -68,7 +83,12 @@ test('enrolls the hash of a member-minted token and keeps the epoch', async () =
       token: TOKEN
     })
 
-    assert.deepEqual(result, { tokenEpoch: 4, isGroup: false, verified: true })
+    assert.deepEqual(result, {
+      tokenEpoch: 4,
+      isGroup: false,
+      verified: true,
+      mailboxGrantHash: null
+    })
     assert.equal(updates.length, 1)
     assert.equal(updates[0]!.id, 'membership-1')
     assert.equal(updates[0]!.data.tokenHash, hashGroupToken(TOKEN))
@@ -115,11 +135,63 @@ test('proves a group member that enrolls the token it was given', async () => {
       token: TOKEN
     })
 
-    assert.deepEqual(result, { tokenEpoch: 4, isGroup: true, verified: true })
+    assert.deepEqual(result, {
+      tokenEpoch: 4,
+      isGroup: true,
+      verified: true,
+      mailboxGrantHash: hashMailboxGrantForMemberToken(TOKEN)
+    })
     assert.deepEqual(
       updates,
-      [{ id: 'membership-1', data: { verifiedByTarget: true } }],
-      'only the proof flag changes; the token hash stays creator-issued'
+      [
+        {
+          id: 'membership-1',
+          data: {
+            verifiedByTarget: true,
+            mailboxGrantHash: hashMailboxGrantForMemberToken(TOKEN)
+          }
+        }
+      ],
+      'only the proof flag and grant hash change; the token hash stays creator-issued'
+    )
+  })
+})
+
+test('group member rotation updates only the mailbox grant hash', async () => {
+  await withPepper('p-membership-token', async () => {
+    const { db, updates } = makeDb({
+      id: 'membership-1',
+      tokenEpoch: 4,
+      tokenHash: hashGroupToken(TOKEN),
+      conversation: { groupState: { conversationId: 'c1' } }
+    })
+    const ROTATED_GRANT = 'B'.repeat(43)
+
+    const result = await enrollMembershipToken(db, {
+      userId: 'u-a',
+      conversationId: 'group-1',
+      token: TOKEN,
+      mailboxGrantToken: ROTATED_GRANT
+    })
+
+    assert.deepEqual(result, {
+      tokenEpoch: 4,
+      isGroup: true,
+      verified: true,
+      mailboxGrantHash: hashMailboxGrantForGrantToken(ROTATED_GRANT)
+    })
+    assert.deepEqual(
+      updates,
+      [
+        {
+          id: 'membership-1',
+          data: {
+            verifiedByTarget: true,
+            mailboxGrantHash: hashMailboxGrantForGrantToken(ROTATED_GRANT)
+          }
+        }
+      ],
+      'the creator-issued membership token hash stays unchanged'
     )
   })
 })

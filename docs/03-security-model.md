@@ -69,19 +69,18 @@ Every device row stores `fingerprint` (SHA-256 of browser signals, stored as `HM
 |---|---|
 | Biometric unlock stores the recovery phrase in localStorage under a WebAuthn-PRF-derived key | Convenience vs blast radius — accepted by maintainer |
 | `'wasm-unsafe-eval'` remains in `script-src`; `'unsafe-inline'` remains only in `style-src` | Required for libsodium WASM and the inline loader `<style>` block. `'unsafe-inline'` was **removed from `script-src`** on 2026-11-01 (audit F-10 residual): the built `index.html` has zero inline `<script>` and the PWA registers through the external `registerSW.js`. `'unsafe-eval'` stays removed. |
-| Read routes require **conversation-token proof**, not just a UUID | `GET /api/messages/:conversationId`, `GET /api/conversations/:id/metadata`, receipts, view-once and presence routes require a conversation-token proof (`server/src/utils/conversationAuth.ts`). There is no `/api/conversations/sync?ids=` route; the server never resolves the account on those routes. Proof is token possession, not "this message was addressed to you" (§3.7.1 D2) |
+| Read routes require **conversation-token proof**, not just a UUID | `GET /api/conversations/:id/metadata` and presence routes require a conversation-token proof (`server/src/utils/conversationAuth.ts`); `/api/mailbox/pull` requires the per-tag `MailboxCredential` and `/api/mailbox/post` uses the sealed sender envelope plus Privacy Pass. There is no `/api/conversations/sync?ids=` route; the server never resolves the account on those routes. Proof is token possession, not "this message was addressed to you" (§3.7.1 D2) |
 | Mailbox `tag` is visible to the server | Needed so a fulfiller can find its own envelope; server can match a presented token to an item, but not to an account (§3.7.1 D3) |
 | Sidecar caches JWT/device checks at session start | Per-message device validation happens in Node (redisBridge) instead |
 
-### 3.7.1 Explicit limits of the Opaque Mailbox (D2, D3)
+### 3.7.1 Explicit limits of the Opaque Mailbox (D2, D3, D4)
 
 These are the two places where "the server cannot see the social graph" is
 deliberately weaker than the headline claim. They are **accepted trade-offs,
 not bugs** — treat any change here as a protocol decision, not a refactor.
 
 **D2 — reading a conversation requires the conversation token, not only its UUID.**
-`GET /api/messages/:conversationId`, `GET /api/conversations/:id/metadata`,
-receipts, view-once and presence routes require a conversation-token proof
+`GET /api/conversations/:id/metadata` and presence routes require a conversation-token proof; mailbox reads require a per-tag capability (`/api/mailbox/pull`)
 (`server/src/utils/conversationAuth.ts`, `docs/44` §44.16): headers
 `x-nyx-conversation-token`, `x-nyx-token-epoch`, `x-nyx-token-time` and
 `x-nyx-token-proof`, where the proof is
@@ -112,18 +111,63 @@ What this does **not** claim:
   message length. The gate removes the existence/volume oracle, not the need
   for E2EE.
 
-**D3 — a mailbox `tag` links one item to one token, not to a person.**
-`GroupMailboxItem.tag = base64url(HMAC-SHA256(memberToken, "nyx-mailbox-v1"))`
-(computed client-side in `web/src/lib/groupMailbox.ts`; the server only stores
-it and checks the 43-char base64url format in `server/src/utils/groupMailbox.ts`).
-When a client pulls, the server can compute that HMAC from the presented token
-and see which items are addressed to it — for that pull. It cannot reverse a tag
-into a user (raw member tokens are never stored; only their SHA-256 sits in
-`UserHiddenConversation.tokenHash`), and it cannot build a
-requester→fulfiller graph because mailbox rows carry no sender column. Residual:
-one token used repeatedly lets the server group the items that single token
-read; there is no account link, and post/pull run `anonymous: true` (no cookie,
-CSRF, or installation ID). Details: `docs/37` §37.3.2.
+**D3 — a mailbox `tag` links one item to one rotating handle, not to a person.**
+The grant token is `G = HMAC-SHA256(memberToken, "nyx-mailbox-grant-v1")`; the
+recipient tag is `base64url(HMAC-SHA256(G, "nyx-mailbox-v2:<UTC-day epoch>"))`,
+rotated daily (current + two previous handles retained for pulls). Group
+member tokens are creator-issued delivery tokens; direct 1:1 member tokens are
+derived from the shared initial session seed in sealed per-device `SessionKey`
+rows, never from `conversationId+userId`, so a server cannot compute 1:1 tags
+from membership rows. `MailboxGrant` stores only the grant hash and expiry (no
+tag, epoch, account or conversation columns); `UserHiddenConversation` stores
+only an opaque `mailboxGrantHash`. Anonymous `POST /api/mailbox/grant` accepts
+only `grantToken` and looks up that hash, so daily renewal sees no member token
+or account lookup; pull validation requires both the credential and the live
+grant row, and deleting the grant on ban/logout-all/kick/leave makes pulls fail
+immediately. Residual: the server still sees presented tags/credential hashes
+during a pull and can group items read together in one epoch; post/pull run
+`anonymous: true`; the offline-invite bootstrap handoff uses anonymous OHTTP
+`POST /api/groups/invites/claim` with a device-key claim tag and ML-DSA-65
+proof, so no account JWT or account lookup is used at claim time. The API
+still sees the pseudonymous claim tag/public key. Details: `docs/37` §37.3.2.
+
+**D4 — Phase 8 sealed mailbox (8C/8D/8G/8E/8F implemented; full no-graph open).**
+`UserHiddenConversation` still stores sealed `userId` (`ENC2`) plus
+`conversationId`, `tokenHash` and an opaque `mailboxGrantHash`; the service
+holds the at-rest key for routing, but credential issuance/renewal uses only
+`MailboxGrant` (grant hash + expiry, no tag/account/conversation column, 24 h
+TTL). Handles rotate daily; clients batch pulls across current and retained
+handles, and sealed `COVER` mailbox items are posted through the same path.
+Ban, logout-all, group kick/leave and group purge delete the matching grant
+rows so valid credentials are rejected immediately. Every sealed post requires
+a handle+epoch Privacy Pass proof (per-handle daily quota plus relay per-IP
+limit); blocking rotates the blocker's own receive handle in direct and group
+chats (group rotation keeps the creator-issued membership token, moves only the
+mailbox handle and its grant hash, and hands the new handle to other members
+through sealed `COVER` mailbox items while skipping the blocked peer), and
+report-reveal verifies the sender assertion before any account is stored.
+OHTTP hides client IP from the API, but relay/gateway separation only holds
+under non-collusion (RFC 9458).
+
+| Actor in Phase 8 | Sees | Does not see / boundary |
+|---|---|---|
+| OHTTP relay | IP, timing, encrypted OHTTP blob/size | Inner path/body, handle, sender/content. Rate-limits by IP; no stable tag to API on sealed routes. |
+| OHTTP gateway | Decrypted mailbox path/headers/body (`recipientTag`, `NYX-SS1`) | Plaintext, sender, conversation or account credential; content-free logs. |
+| API | `MailboxItem` rows and presented pull tags | Sender/recipient account or conversation id; no account lookup, account push or `sendJsonToUser` on the sealed path. |
+| Redis | Mailbox rate-limit keys; account-bound presence/calls | Sealed payload or mailbox account link; presence/calls stay residual. |
+| Postgres | `MailboxItem`, `MailboxCredential`, `MailboxGrant` (no account/conversation columns; grant has no tag) | Join from mailbox rows to `User`; legacy `Message`/`ReceiptBatch`/`GroupMailboxItem` are removed. `UserHiddenConversation` still stores sealed `userId`/`conversationId` plus opaque `mailboxGrantHash` for routing and revocation; direct 1:1 tags come from the shared session seed, not that row. |
+| Push service | Push endpoint and wake-up timing | Content, sender or conversation id; wake-up only. |
+| Sidecar | IP and account JWT/ticket for calls/presence/typing | Sealed message delivery; separate proxy domain is not no-trace. |
+
+Target: one opaque `MailboxItem` with `recipientTag`, `kind`, `payload`,
+`createdAtBucket`, `expiresAt`, `seq`; `POST /api/mailbox/post` and
+`POST /api/mailbox/pull` in the OHTTP allowlist, no account credential, no
+sender/conversation in the row or route, and rotating recipient handles. The
+frozen `NYX-SS1` fields, error codes, limits and cutover removals are in
+`docs/45` Phase 8 (8A). **Exact residual: full no-graph/no-trace is not yet
+achieved.** Recipient handles, relay IP, coarse 15-minute timing, push timing
+and account-bound calls/presence/typing remain visible; OHTTP still depends on
+relay/gateway non-collusion.
 
 ## 3.8 Crypto code rules (invariants)
 

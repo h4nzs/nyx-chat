@@ -34,7 +34,6 @@ import {
 import { routingIdentity } from '../src/utils/routingIdentity.js'
 import { hashGroupToken } from '../src/utils/groupTokens.js'
 import { messageTimeBucket } from '../src/utils/temporalBucket.js'
-import { encodeMessageContent } from '../src/utils/messageContent.js'
 
 function argValue(flag: string): string | undefined {
   const index = process.argv.indexOf(flag)
@@ -97,12 +96,10 @@ async function runLive(): Promise<number> {
   const bobId = randomUUID()
   const carolId = randomUUID()
   const convId = randomUUID()
-  const msgId = randomUUID()
   const deviceId = randomUUID()
   const deviceName = `Chrome on macOS (${runId})`
   const installRaw = `install-anchor-${runId}`
   const pushEndpoint = `https://fcm.googleapis.com/fcm/send/${runId}`
-  const messageIds = [msgId]
 
   const seededUserIds = [aliceId, bobId, carolId]
   const dumpFile = path.join(tmpdir(), `nyx-privacy-dump-${runId}.sql`)
@@ -160,32 +157,6 @@ async function runLive(): Promise<number> {
         }
       })
     }
-
-    await prisma.message.create({
-      data: {
-        id: msgId,
-        conversationId: convId,
-        senderId: null,
-        content: encodeMessageContent(
-          Buffer.from('opaque-ciphertext').toString('base64url'),
-          'USER'
-        ),
-        seq: 1,
-        createdAt: messageTimeBucket(new Date()),
-        deleteSecret: 'b'.repeat(64),
-        repliedToId: await sealAtRest('parent-message-id')
-      }
-    })
-    const receiptAt = messageTimeBucket(new Date())
-    await prisma.receiptBatch.create({
-      data: {
-        conversationId: convId,
-        readerTag: conversationScopedTag(convId, bobId),
-        ciphertext: Buffer.from('opaque-receipt-batch').toString('base64url'),
-        createdAt: receiptAt,
-        expiresAt: new Date(receiptAt.getTime() + 14 * 86400_000)
-      }
-    })
 
     await prisma.story.create({
       data: {
@@ -259,7 +230,6 @@ async function runLive(): Promise<number> {
 
     const ctx: DumpAuditContext = {
       userIds: seededUserIds,
-      messageIds,
       deviceNames: [deviceName, installRaw],
       pushEndpoints: [pushEndpoint]
     }
@@ -296,8 +266,6 @@ async function runLive(): Promise<number> {
     return auditPassed(findings) ? 0 : 1
   } finally {
     await unlink(dumpFile).catch(() => {})
-    await prisma.receiptBatch.deleteMany({ where: { conversationId: convId } }).catch(() => {})
-    await prisma.message.deleteMany({ where: { id: msgId } }).catch(() => {})
     await prisma.userHiddenConversation
       .deleteMany({ where: { conversationId: convId } })
       .catch(() => {})

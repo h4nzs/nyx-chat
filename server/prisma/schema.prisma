@@ -175,7 +175,6 @@ model Conversation {
   createdAt DateTime @default(now())
   // No @updatedAt; lib/temporalBuckets.ts fills it.
   updatedAt DateTime @default(now())
-  messages  Message[]
   sessionKeys SessionKey[]
   hiddenBy  UserHiddenConversation[]
   messageRequests MessageRequest[]
@@ -199,10 +198,6 @@ model GroupState {
   adminSecretHash   String?
 }
 
-enum MessageType {
-  USER
-  SYSTEM
-}
 
 // Stored, shown to admins and sent to the banned account; never free text.
 enum BanReason {
@@ -214,57 +209,8 @@ enum BanReason {
   OTHER
 }
 
-model Message {
-  // uuid v4, not cuid: cuid embeds a monotonic time prefix that a dump could sort.
-  id             String       @id @default(uuid())
-  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
-  conversationId String
-  // No FK to User: group messages store a conversation-scoped pseudonym, and 1:1 is always NULL.
-  senderId       String?
-  // bytea: base64url ciphertext is decoded at the API edge (utils/messageContent.ts).
-  content        Bytes?
-  type           MessageType  @default(USER)
-  deleteSecret   String? // Blind delete proof; the server cannot link it to a user.
-
-  sessionId           String?
-  encryptedSessionKey String?
-  // Monotonic per-conversation order from Conversation.messageSeq.
-  seq                 Int             @default(0)
-  createdAt           DateTime        @default(now())
-  expiresAt           DateTime?
-  // Recipient/open state lives in Redis (utils/viewOnceState.ts), not in per-recipient rows.
-  isViewOnce          Boolean         @default(false)
-
-  // Sealed: a dump holds no reply edges. Reads reopen it via resolveRepliedToId().
-  repliedToId String? @map("replied_to_id")
-
-  // History always orders by seq, so (conversationId, seq) is the only page index.
-  @@index([conversationId, seq(sort: Desc)])
-  @@index([senderId])
-  @@index([sessionId])
-  @@index([createdAt])
-  @@index([repliedToId])
-  @@index([expiresAt]) // Sweeper: expiresAt <= now, every minute.
-}
-
 // One row per acknowledgement batch, not per message and reader, sealed with the conversation key.
 // The server learns that someone acknowledged, never which messages or which reader.
-model ReceiptBatch {
-  id             String   @id @default(uuid())
-  // Monotonic cursor: a (createdAt, id) cursor could skip a row in the same 15-minute bucket.
-  seq            BigInt   @unique @default(autoincrement())
-  conversationId String
-  readerTag      String
-  // base64url XChaCha envelope; shape checks live in utils/receiptBatches.ts.
-  ciphertext     String   @db.Text
-  // Bucketed in routes/messages.ts; expiresAt = createdAt + 14 days, same as Message.
-  createdAt      DateTime
-  expiresAt      DateTime
-
-  @@index([conversationId, seq])
-  @@index([expiresAt])
-}
-
 // Accept-before-deliver state for a 1:1 first contact. PENDING holds relay, push and
 // history; the sender never learns the state, only one error code.
 enum MessageRequestStatus {
@@ -296,6 +242,8 @@ model UserHiddenConversation {
   // SHA-256 of the client-held member token; the raw token is never stored, so a dump cannot be replayed.
   tokenHash      String       @unique
   tokenEpoch     Int          @default(0)
+  // Hash of the opaque mailbox grant token; lets anonymous renewal find the row without member/account fields.
+  mailboxGrantHash String?    @unique
   // Same conversationScopedTag() used by receipt batches and view-once sets, so requests name one value.
   readerTag      String       @unique
   // Invite-created rows are delivery addresses, not proof: require the target to have used the token.
@@ -308,20 +256,42 @@ model UserHiddenConversation {
   @@index([conversationId])
 }
 
-// Group key distribution without a social graph: no sender or userId column, only the
-// recipient token's HMAC tag. Pull and post are authenticated by token possession. TTL 7 days.
-model GroupMailboxItem {
-  id             String   @id @default(uuid())
-  conversationId String
-  epoch          Int
-  kind           String // KEY_REQUEST | KEY_ENVELOPE | META | COVER
-  tag            String? // HMAC-SHA256 of the recipient token (base64url, 43 chars)
-  payload        String // opaque ciphertext (base64url)
-  createdAt      DateTime @default(now())
-  expiresAt      DateTime
+// Opaque sealed-sender mailbox (docs/45 8C): no conversationId, senderId, userId
+// or FK to User. recipientTag is the rotating handle; payload is a NYX-SS1 outer
+// envelope (server reads only its header). TTL 7 days; cursor is seq.
+model MailboxItem {
+  seq             BigInt   @id @default(autoincrement())
+  recipientTag    String   @db.VarChar(43)
+  kind            String // NYX-SS1 kind: MESSAGE | KEY_REQUEST | KEY_ENVELOPE | META | COVER | RECEIPT | VIEW_ONCE
+  payload         String   @db.Text
+  createdAtBucket Int // floor(unixMs / 900000), copied from the outer header
+  expiresAt       DateTime
 
-  @@index([conversationId, createdAt])
-  @@index([conversationId, tag])
+  @@index([recipientTag, seq])
+  @@index([expiresAt])
+}
+
+// Opaque mailbox delivery capability (docs/45 8D/8E): row has no userId and
+// no FK to User. Issuance still resolves the membership account (8E open).
+model MailboxCredential {
+  id               String   @id @default(uuid())
+  tokenHash        String   @unique
+  tag              String   @unique @db.VarChar(43)
+  epoch            Int      @default(0)
+  expiresAt        DateTime
+  // Sealed JSON: Web Push subscription (endpoint + keys), no account id.
+  pushSubscription String?  @db.Text
+
+  @@index([expiresAt])
+}
+
+// Opaque credential grant (docs/45 8E): bearer token hash only, no tag,
+// account or conversation columns; deletion revokes the credential immediately.
+model MailboxGrant {
+  id        String   @id @default(uuid())
+  tokenHash String   @unique
+  expiresAt DateTime
+
   @@index([expiresAt])
 }
 

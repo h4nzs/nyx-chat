@@ -65,12 +65,12 @@ function initWebMCP(): void {
             required: ['conversationId']
           },
           execute: async (args: { conversationId: string; limit?: number }) => {
-            const { conversationFetch } = await import('./lib/conversationAuth')
-            return conversationFetch(
+            const { shadowVault } = await import('./lib/shadowVaultDb')
+            const items = await shadowVault.getMessagesByConversation(
               args.conversationId,
-              '/api/messages/' + encodeURIComponent(args.conversationId),
-              { viaOhttp: true }
+              args.limit ?? 50
             )
+            return { items, hasMore: false, nextCursor: null }
           }
         },
         {

@@ -1038,7 +1038,19 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
       const toastId = toast.loading(i18n.t('common:blocking_user', 'Blocking user...'))
       try {
         await authFetch(`/api/users/${userId}/block`, { method: 'POST' })
-        toast.success(i18n.t('common:user_blocked', 'User blocked'), { id: toastId })
+        const { rotateOwnMailboxHandlesForBlockedUser } = await import('@lib/mailboxRotation')
+        const rotationFailures = await rotateOwnMailboxHandlesForBlockedUser(userId)
+        if (rotationFailures.length > 0) {
+          toast.error(
+            i18n.t(
+              'common:user_blocked_handle_rotation_failed',
+              'User blocked, but mailbox handle rotation failed. Messages may still arrive on the old handle.'
+            ),
+            { id: toastId }
+          )
+        } else {
+          toast.success(i18n.t('common:user_blocked', 'User blocked'), { id: toastId })
+        }
         set((state) => ({ blockedUserIds: [...state.blockedUserIds, userId] }))
       } catch (error: unknown) {
         toast.error(i18n.t('errors:block_failed', { error: apiErrorText(error) }), { id: toastId })
@@ -1050,6 +1062,8 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
       const toastId = toast.loading(i18n.t('common:unblocking_user', 'Unblocking user...'))
       try {
         await authFetch(`/api/users/${userId}/block`, { method: 'DELETE' })
+        const { clearOwnMailboxHandlesForUnblockedUser } = await import('@lib/mailboxRotation')
+        await clearOwnMailboxHandlesForUnblockedUser(userId).catch(() => {})
         toast.success(i18n.t('common:user_unblocked_plain', 'User unblocked'), { id: toastId })
         set((state) => ({ blockedUserIds: state.blockedUserIds.filter((id) => id !== userId) }))
       } catch (error: unknown) {

@@ -65,8 +65,8 @@ async function reset() {
   console.log('   (use NYX_E2E_DATABASE_URL to point E2E at a separate DB — see docs/11)')
   try {
     await prisma.$transaction([
-      prisma.receiptBatch.deleteMany(),
-      prisma.message.deleteMany(),
+      prisma.mailboxItem.deleteMany(),
+      prisma.mailboxCredential.deleteMany(),
       prisma.userHiddenConversation.deleteMany(),
       prisma.conversation.deleteMany(),
       prisma.story.deleteMany(),

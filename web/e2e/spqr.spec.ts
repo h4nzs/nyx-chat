@@ -78,21 +78,18 @@ test.describe('Ratchet v2 (braid SPQR)', () => {
       const conversations = useConversationStore.getState().conversations as { id: string }[]
       const conversation = conversations[0]
       if (!conversation) return { error: 'NO_CONVERSATION' as const, headers: [] }
-
       // @ts-ignore — absolute Vite dev-server path (runtime-only)
-      const { conversationFetch } = await import('/src/lib/conversationAuth.ts')
-      let payload: unknown
-      try {
-        payload = (await conversationFetch(
-          conversation.id,
-          `/api/messages/${conversation.id}?limit=50`
-        )) as unknown
-      } catch (error) {
-        return { error: String(error) as string, headers: [] }
+      const { shadowVault } = (await import('/src/lib/shadowVaultDb.ts')) as {
+        shadowVault: {
+          getMessagesByConversation: (id: string, limit: number) => Promise<unknown[]>
+        }
       }
-      const list = Array.isArray(payload)
-        ? payload
-        : ((payload as { items?: unknown[] }).items ?? [])
+      let list: unknown[]
+      try {
+        list = await shadowVault.getMessagesByConversation(conversation.id, 50)
+      } catch {
+        list = []
+      }
 
       const headers = list.flatMap((message) => {
         const content = (message as { content?: unknown }).content

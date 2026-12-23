@@ -1,9 +1,8 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// SessionKey writes are gated on proof the caller cannot write: a membership row or a tagged receipt.
+// SessionKey writes are gated on membership or a bootstrap SessionKey row.
 
-import { conversationScopedTag } from './atRestSecrets.js'
 import { filterConversationMembers, type ConversationMembershipLookup } from './routingIdentity.js'
 import type { ClientSessionKeyPayload } from './sessionKeys.js'
 
@@ -16,12 +15,6 @@ const MAX_KEY_B64 = 8192
 const BASE64URL = /^[A-Za-z0-9_-]+$/
 
 export interface SessionKeyRelayGuardDb extends ConversationMembershipLookup {
-  receiptBatch: {
-    findMany(args: {
-      where: Record<string, unknown>
-      select: { readerTag?: boolean }
-    }): Promise<Array<{ readerTag?: string }>>
-  }
   device: {
     findMany(args: {
       where: Record<string, unknown>
@@ -137,25 +130,6 @@ async function provenParticipants(
     if (typeof owner === 'string' && wanted.includes(owner)) members.add(owner)
   }
 
-  const remaining = wanted.filter((id) => !members.has(id))
-  if (remaining.length === 0) return members
-
-  const receipts = await db.receiptBatch
-    .findMany({
-      where: {
-        conversationId,
-        readerTag: { in: remaining.map((id) => conversationScopedTag(conversationId, id)) }
-      },
-      select: { readerTag: true }
-    })
-    .catch(() => [] as Array<{ readerTag?: string }>)
-
-  const tags = new Set(
-    receipts.map((row) => row.readerTag).filter((tag): tag is string => typeof tag === 'string')
-  )
-  for (const userId of remaining) {
-    if (tags.has(conversationScopedTag(conversationId, userId))) members.add(userId)
-  }
   return members
 }
 

@@ -10,6 +10,65 @@ import { isBurnerConversation } from '@lib/coverTraffic'
 
 const PSEUDONYM_BYTES = 16
 const MEMBER_TOKEN_BYTES = 32
+const INVITE_TOKENS_KEY = 'nyx_group_invite_delivery_tokens'
+const MAILBOX_OVERRIDES_KEY = 'nyx_group_mailbox_overrides_v1'
+const bootstrapTokens = new Map<string, string>()
+const mailboxTokenOverrides = new Map<string, string>()
+
+function mailboxOverrideKey(conversationId: string, userId: string): string {
+  return `${conversationId}|${userId}`
+}
+
+export function getBootstrapDeliveryToken(conversationId: string): string | undefined {
+  return bootstrapTokens.get(conversationId)
+}
+
+async function readBootstrapTokens(): Promise<Record<string, string>> {
+  try {
+    const [{ getKvStore }, { decryptValueAtRest }] = await Promise.all([
+      import('@lib/storage/appKv'),
+      import('@lib/keychainDb')
+    ])
+    const sealed = (await (await getKvStore()).get<Record<string, string>>(INVITE_TOKENS_KEY)) ?? {}
+    const tokens: Record<string, string> = {}
+    for (const [conversationId, value] of Object.entries(sealed)) {
+      const plain = await decryptValueAtRest(value)
+      if (typeof plain === 'string' && plain.length > 0) tokens[conversationId] = plain
+    }
+    return tokens
+  } catch {
+    return {}
+  }
+}
+
+async function writeBootstrapTokens(): Promise<void> {
+  try {
+    const [{ getKvStore }, { encryptValueAtRest }] = await Promise.all([
+      import('@lib/storage/appKv'),
+      import('@lib/keychainDb')
+    ])
+    const sealed: Record<string, string> = {}
+    for (const [conversationId, token] of bootstrapTokens.entries()) {
+      sealed[conversationId] = await encryptValueAtRest(token)
+    }
+    await (await getKvStore()).put({ key: INVITE_TOKENS_KEY, value: sealed })
+  } catch {}
+}
+
+export async function hydrateBootstrapDeliveryTokens(): Promise<void> {
+  const stored = await readBootstrapTokens()
+  for (const [conversationId, token] of Object.entries(stored)) {
+    if (!bootstrapTokens.has(conversationId)) bootstrapTokens.set(conversationId, token)
+  }
+}
+
+export async function rememberBootstrapDeliveryToken(
+  conversationId: string,
+  token: string
+): Promise<void> {
+  bootstrapTokens.set(conversationId, token)
+  await writeBootstrapTokens()
+}
 
 export async function generateDeliveryToken(): Promise<DeliveryToken> {
   const { getSodium } = await import('./sodiumInitializer')
@@ -57,12 +116,100 @@ export function getDeliveryTokenMap(conversationId: string): Record<string, stri
   return meta?.v === 2 || meta?.v === 3 ? meta.deliveryTokenMap : undefined
 }
 
-export function getMyDeliveryToken(conversationId: string): DeliveryToken | undefined {
-  const map = getDeliveryTokenMap(conversationId)
-  if (!map) return undefined
+async function readStoredMailboxOverrides(): Promise<Record<string, string>> {
+  try {
+    const [{ getKvStore }, { decryptValueAtRest }] = await Promise.all([
+      import('@lib/storage/appKv'),
+      import('@lib/keychainDb')
+    ])
+    const sealed =
+      (await (await getKvStore()).get<Record<string, string>>(MAILBOX_OVERRIDES_KEY)) ?? {}
+    const overrides: Record<string, string> = {}
+    for (const [key, value] of Object.entries(sealed)) {
+      const plain = await decryptValueAtRest(value)
+      if (typeof plain === 'string' && plain.length > 0) overrides[key] = plain
+    }
+    return overrides
+  } catch {
+    return {}
+  }
+}
+
+async function writeStoredMailboxOverrides(): Promise<void> {
+  try {
+    const [{ getKvStore }, { encryptValueAtRest }] = await Promise.all([
+      import('@lib/storage/appKv'),
+      import('@lib/keychainDb')
+    ])
+    const sealed: Record<string, string> = {}
+    for (const [key, token] of mailboxTokenOverrides.entries()) {
+      sealed[key] = await encryptValueAtRest(token)
+    }
+    await (await getKvStore()).put({ key: MAILBOX_OVERRIDES_KEY, value: sealed })
+  } catch {}
+}
+
+export async function hydrateGroupMailboxOverrides(): Promise<void> {
+  const stored = await readStoredMailboxOverrides()
+  for (const [key, token] of Object.entries(stored)) {
+    if (!mailboxTokenOverrides.has(key)) mailboxTokenOverrides.set(key, token)
+  }
+}
+
+export function getGroupMailboxTokenOverride(
+  conversationId: string,
+  userId: string
+): string | undefined {
+  return mailboxTokenOverrides.get(mailboxOverrideKey(conversationId, userId))
+}
+
+export async function setGroupMailboxTokenOverride(
+  conversationId: string,
+  userId: string,
+  token: string | null
+): Promise<void> {
+  const key = mailboxOverrideKey(conversationId, userId)
+  if (token) mailboxTokenOverrides.set(key, token)
+  else mailboxTokenOverrides.delete(key)
+  await writeStoredMailboxOverrides()
+}
+
+export function resetGroupMailboxOverridesForTests(): void {
+  mailboxTokenOverrides.clear()
+}
+
+// Block rotation stores a separate mailbox handle so the creator-issued
+// membership token stays valid for auth and epoch checks.
+export function getGroupMailboxTokenForUser(
+  conversationId: string,
+  userId: string
+): string | undefined {
+  const override = getGroupMailboxTokenOverride(conversationId, userId)
+  if (override) return override
+  const conv = useConversationStore.getState().conversations.find((c) => c.id === conversationId)
+  if (!conv?.isGroup) return undefined
+  const meta = conv.decryptedMetadata as
+    | { v?: number; deliveryTokenMap?: Record<string, string> }
+    | undefined
+  if (meta?.v !== 2 && meta?.v !== 3) return undefined
+  return meta.deliveryTokenMap?.[userId]
+}
+
+export function getMyGroupMailboxToken(conversationId: string): DeliveryToken | undefined {
+  const conv = useConversationStore.getState().conversations.find((c) => c.id === conversationId)
+  if (!conv?.isGroup) return undefined
   const myId = useAuthStore.getState().user?.id
   if (!myId) return undefined
-  const token = map[myId]
+  const token = getGroupMailboxTokenForUser(conversationId, myId)
+  return token ? asDeliveryToken(token) : undefined
+}
+
+export function getMyDeliveryToken(conversationId: string): DeliveryToken | undefined {
+  const map = getDeliveryTokenMap(conversationId)
+  const myId = useAuthStore.getState().user?.id
+  if (!myId) return undefined
+  // An offline invitee has only the bootstrap token until metadata decrypts.
+  const token = map?.[myId] ?? bootstrapTokens.get(conversationId)
   return token ? asDeliveryToken(token) : undefined
 }
 
@@ -70,13 +217,18 @@ export function collectMyDeliveryTokens(): DeliveryToken[] {
   const myId = useAuthStore.getState().user?.id
   if (!myId) return []
   const tokens: DeliveryToken[] = []
+  const seen = new Set<string>()
   for (const conv of useConversationStore.getState().conversations) {
     const meta = conv.decryptedMetadata as
       | { v?: number; deliveryTokenMap?: Record<string, string> }
       | undefined
-    if ((meta?.v !== 2 && meta?.v !== 3) || !meta.deliveryTokenMap) continue
-    const token = meta.deliveryTokenMap[myId]
-    if (token) tokens.push(asDeliveryToken(token))
+    const token =
+      (meta?.v === 2 || meta?.v === 3 ? meta.deliveryTokenMap?.[myId] : undefined) ??
+      bootstrapTokens.get(conv.id)
+    if (token && !seen.has(token)) {
+      seen.add(token)
+      tokens.push(asDeliveryToken(token))
+    }
   }
   return tokens
 }

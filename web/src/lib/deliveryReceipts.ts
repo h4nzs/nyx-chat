@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { conversationFetch } from '@lib/conversationAuth'
+import { sendSealedReceipt } from '@lib/mailboxDelivery'
 import { getGroupKey, getSessionKey, listSessionKeys } from '@lib/keychainDb'
 import { workerXChaChaOpen, workerXChaChaSeal } from '@lib/crypto-worker-proxy'
 
@@ -33,7 +33,6 @@ interface ReceiptBatchWire {
 }
 
 const PAD_CHAR = ' '
-const RECEIPT_CURSORS = new Map<string, string>()
 
 function bytesToBase64Url(bytes: Uint8Array): string {
   let binary = ''
@@ -103,15 +102,7 @@ async function postBatch(
   ciphertext: string,
   targetRecipient: string
 ): Promise<void> {
-  await conversationFetch(
-    conversationId,
-    `/api/messages/${encodeURIComponent(conversationId)}/receipts`,
-    {
-      method: 'POST',
-      body: JSON.stringify({ ciphertext, targetRecipient }),
-      viaOhttp: true
-    }
-  )
+  await sendSealedReceipt(conversationId, targetRecipient, ciphertext)
 }
 
 export async function sendDeliveryReceipts(
@@ -267,36 +258,14 @@ export async function applyIncomingReceipt(
   return true
 }
 
-interface ReceiptPage {
-  batches: Array<{ seq: string; ciphertext: string }>
-  nextCursor: { after: string } | null
-}
-
-export async function syncReceipts(conversationId: string, isGroup: boolean): Promise<number> {
-  let cursor = RECEIPT_CURSORS.get(conversationId)
-  let applied = 0
-  for (let page = 0; page < 10; page++) {
-    const query = new URLSearchParams()
-    if (cursor) query.set('after', cursor)
-    const suffix = query.size > 0 ? `?${query.toString()}` : ''
-    const response = await conversationFetch<ReceiptPage>(
-      conversationId,
-      `/api/messages/${encodeURIComponent(conversationId)}/receipts${suffix}`,
-      { viaOhttp: true }
-    )
-    for (const batch of response.batches) {
-      const payload = await openReceiptBatch(conversationId, batch.ciphertext, isGroup)
-      if (payload) {
-        applyPayload(conversationId, payload, false)
-        applied += 1
-      }
-    }
-    const lastBatch = response.batches[response.batches.length - 1]
-    if (lastBatch) {
-      cursor = lastBatch.seq
-      RECEIPT_CURSORS.set(conversationId, cursor)
-    }
-    if (!response.nextCursor) break
-  }
-  return applied
+export async function applyIncomingReceiptContent(
+  conversationId: string,
+  ciphertext: string,
+  isGroup: boolean
+): Promise<boolean> {
+  if (!conversationId || !ciphertext) return false
+  const payload = await openReceiptBatch(conversationId, ciphertext, isGroup)
+  if (!payload) return false
+  applyPayload(conversationId, payload, false)
+  return true
 }

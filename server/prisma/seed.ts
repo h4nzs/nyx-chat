@@ -41,17 +41,6 @@ async function main() {
       }
     })
 
-    await prisma.message.createMany({
-      data: [
-        { conversationId: conv.id, senderId: alice.id, content: 'Hi Bob!' },
-        {
-          conversationId: conv.id,
-          senderId: bob.id,
-          content: 'Hi Alice, welcome 👋'
-        }
-      ]
-    })
-
     console.log('Seed completed:', { alice: alice.email, bob: bob.email })
   } catch (e) {
     console.error(e)

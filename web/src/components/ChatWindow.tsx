@@ -369,6 +369,8 @@ export default function ChatWindow({ id, onMenuClick }: { id: string; onMenuClic
     )
   const isSelectionMode = selectedMessageIds.length > 0
   const messageRequest = useMessageStore((s) => s.messageRequests[id])
+  const visibleMessages =
+    messageRequest === 'PENDING' || messageRequest === 'DECLINED' ? [] : messages
   const resolveMessageRequest = useMessageStore((s) => s.resolveMessageRequest)
   const loadMessageContext = useMessageStore((s) => s.loadMessageContext)
   const openConversation = useConversationStore((state) => state.openConversation)
@@ -688,8 +690,8 @@ export default function ChatWindow({ id, onMenuClick }: { id: string; onMenuClic
                 <div className="h-full px-4 md:px-6 pt-6 pb-2">
                   <Virtuoso
                     ref={virtuosoRef}
-                    initialTopMostItemIndex={messages.length - 1}
-                    data={messages}
+                    initialTopMostItemIndex={visibleMessages.length - 1}
+                    data={visibleMessages}
                     startReached={actions.loadPrevious}
                     components={{
                       Header: () => (isFetchingMore ? <ChatSpinner /> : <div className="h-4" />)

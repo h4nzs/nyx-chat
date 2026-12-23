@@ -11,6 +11,7 @@ import {
   markPushVerified
 } from '@lib/pushVerifyState'
 import { urlBase64ToUint8Array } from '@utils/url'
+import { setMailboxPushSubscription } from '@lib/mailboxCredential'
 import toast from 'react-hot-toast'
 import i18n from '../i18n'
 
@@ -67,6 +68,12 @@ export function usePushNotifications() {
 
     const subJSON = subscription.toJSON()
     if (subJSON.endpoint && subJSON.keys?.p256dh && subJSON.keys?.auth) {
+      const mailboxSubscription = {
+        endpoint: subJSON.endpoint,
+        p256dh: subJSON.keys.p256dh,
+        auth: subJSON.keys.auth
+      }
+      void setMailboxPushSubscription(mailboxSubscription).catch(() => {})
       transportClient.sendEvent('push:subscribe', {
         endpoint: subJSON.endpoint,
         keys: {
@@ -177,6 +184,7 @@ export function usePushNotifications() {
         await subscription.unsubscribe()
       }
 
+      void setMailboxPushSubscription(null).catch(() => {})
       if (mountedRef.current) {
         setIsSubscribed(false)
         localStorage.removeItem('nyx_push_enabled')

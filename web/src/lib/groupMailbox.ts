@@ -1,57 +1,25 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { api } from '@lib/api'
-import { getDeliveryTokenMap, getMyDeliveryToken, getMyGroupToken } from '@lib/groupPseudonyms'
+import {
+  MAILBOX_TAG_LABEL,
+  chunkMailboxItemsForPost,
+  deriveMailboxTag,
+  postMailboxItems
+} from './mailbox'
+import {
+  getDeliveryTokenMap,
+  getGroupMailboxTokenForUser,
+  getMyDeliveryToken,
+  getMyGroupMailboxToken
+} from '@lib/groupPseudonyms'
 import { base64UrlToBytes, bytesToBase64Url } from './base64url'
+import { createSealedSenderPayload } from './sealedSender'
+import { ensurePrivacyPassSendProofForTag, takePrivacyPassSendProofForTag } from './privacyPass'
 
-// Tag = HMAC(memberToken, this label): the server never sees a member id.
-export const MAILBOX_TAG_LABEL = 'nyx-mailbox-v1'
+export { MAILBOX_TAG_LABEL, deriveMailboxTag }
 
 export const MAILBOX_MAX_PAYLOAD_BYTES = 8 * 1024
-
-export const MAILBOX_MAX_ITEMS_PER_POST = 32
-
-export const MAILBOX_POLL_INTERVAL_MS = 10_000
-
-export type MailboxKind = 'KEY_REQUEST' | 'KEY_ENVELOPE' | 'META' | 'COVER'
-
-export interface MailboxPostItem {
-  kind: MailboxKind
-  tag?: string
-  payload: string
-}
-
-export interface MailboxItem {
-  id: string
-  kind: string
-  tag?: string
-  payload: string
-  createdAt: string
-}
-
-export interface MailboxPullPage {
-  epoch: number
-  items: MailboxItem[]
-  nextCursor: string | null
-  truncated: boolean
-}
-
-export async function deriveMailboxTag(
-  memberToken: string | undefined | null
-): Promise<string | undefined> {
-  if (!memberToken) return undefined
-  const encoder = new TextEncoder()
-  const key = await crypto.subtle.importKey(
-    'raw',
-    encoder.encode(memberToken),
-    { name: 'HMAC', hash: 'SHA-256' },
-    false,
-    ['sign']
-  )
-  const signature = await crypto.subtle.sign('HMAC', key, encoder.encode(MAILBOX_TAG_LABEL))
-  return bytesToBase64Url(new Uint8Array(signature))
-}
 
 export function encodeMailboxPayload(value: unknown): string | null {
   const bytes = new TextEncoder().encode(JSON.stringify(value))
@@ -70,31 +38,6 @@ export function decodeMailboxPayload<T = Record<string, unknown>>(payload: strin
   }
 }
 
-export async function postGroupMailboxItems(
-  conversationId: string,
-  items: readonly MailboxPostItem[]
-): Promise<number> {
-  if (items.length === 0) return 0
-  const token = getMyGroupToken(conversationId)
-  if (!token) return 0
-
-  let written = 0
-  for (let i = 0; i < items.length; i += MAILBOX_MAX_ITEMS_PER_POST) {
-    const chunk = items.slice(i, i + MAILBOX_MAX_ITEMS_PER_POST)
-    const res = await api<{ written?: number }>(
-      `/api/groups/${encodeURIComponent(conversationId)}/mailbox`,
-      {
-        method: 'POST',
-        body: JSON.stringify({ token, items: chunk }),
-        timeoutMs: 15_000,
-        anonymous: true
-      }
-    )
-    written += Number(res?.written ?? 0)
-  }
-  return written
-}
-
 export interface KeyEnvelopeInput {
   userId: string
   key: string
@@ -104,232 +47,95 @@ export interface KeyEnvelopeInput {
   senderSigningKeyV2?: string
 }
 
+export interface KeyEnvelopeSender {
+  userId: string
+  signingSecretKey: Uint8Array
+}
+
+async function takeOwnSendProof(
+  conversationId: string,
+  ownTag: string
+): Promise<{ proof: string; epoch: number } | undefined> {
+  const existing = await takePrivacyPassSendProofForTag(conversationId, ownTag)
+  if (existing) return existing
+  const ensured = await ensurePrivacyPassSendProofForTag(conversationId, ownTag)
+  if (!ensured) return undefined
+  return await takePrivacyPassSendProofForTag(conversationId, ownTag)
+}
+
 export async function postGroupKeyEnvelopes(
   conversationId: string,
   envelopes: readonly KeyEnvelopeInput[],
-  skipUserIds?: ReadonlySet<string>
+  skipUserIds?: ReadonlySet<string>,
+  sender?: KeyEnvelopeSender
 ): Promise<Set<string>> {
   const delivered = new Set<string>()
-  if (envelopes.length === 0) return delivered
+  if (envelopes.length === 0 || !sender?.userId || !sender.signingSecretKey.length) return delivered
 
   const tokenMap = getDeliveryTokenMap(conversationId)
-  if (!tokenMap || !getMyGroupToken(conversationId)) return delivered
+  const myToken = getMyGroupMailboxToken(conversationId) ?? getMyDeliveryToken(conversationId)
+  if (!tokenMap || !myToken) return delivered
+  const ownTag = await deriveMailboxTag(myToken)
+  if (!ownTag) return delivered
 
-  const items: MailboxPostItem[] = []
+  const items: Array<{ recipientTag: string; kind: 'KEY_ENVELOPE'; payload: string }> = []
   for (const envelope of envelopes) {
     if (!envelope.userId || !envelope.key) continue
     if (skipUserIds?.has(envelope.userId)) continue
-    const tag = await deriveMailboxTag(tokenMap[envelope.userId])
+    if (!envelope.targetDeviceKey || !envelope.senderDeviceKey || !envelope.senderSigningKeyV2) {
+      continue
+    }
+    const tag = await deriveMailboxTag(
+      getGroupMailboxTokenForUser(conversationId, envelope.userId) ?? tokenMap[envelope.userId]
+    )
     if (!tag) continue
-    const payload = encodeMailboxPayload({
+    const content = encodeMailboxPayload({
       k: envelope.key,
       t: envelope.targetDeviceKey,
-      sp: envelope.senderId,
+      sp: envelope.senderId ?? sender.userId,
       sd: envelope.senderDeviceKey,
       ss2: envelope.senderSigningKeyV2
     })
-    if (!payload) continue
-    items.push({ kind: 'KEY_ENVELOPE', tag, payload })
-    delivered.add(envelope.userId)
+    if (!content) continue
+    try {
+      const sealed = await createSealedSenderPayload({
+        kind: 'KEY_ENVELOPE',
+        senderUserId: sender.userId,
+        senderDeviceKey: base64UrlToBytes(envelope.senderDeviceKey),
+        senderSigningKeyV2: base64UrlToBytes(envelope.senderSigningKeyV2),
+        signingSecretKey: sender.signingSecretKey,
+        conversationId,
+        content,
+        recipientHandle: tag,
+        recipientPqPublicKey: base64UrlToBytes(envelope.targetDeviceKey)
+      })
+      items.push({ recipientTag: tag, kind: 'KEY_ENVELOPE', payload: sealed.payload })
+      delivered.add(envelope.userId)
+    } catch (error) {
+      console.warn('[Mailbox] Key envelope seal failed:', error)
+    }
   }
   if (items.length === 0) return delivered
 
   try {
-    const written = await postGroupMailboxItems(conversationId, items)
+    let written = 0
+    for (const chunk of chunkMailboxItemsForPost(items)) {
+      const grant = await takeOwnSendProof(conversationId, ownTag)
+      if (!grant) return new Set()
+      const res = await postMailboxItems(chunk, {
+        ppProof: grant.proof,
+        ppTag: ownTag,
+        ppEpoch: grant.epoch
+      })
+      written += Number(res?.written ?? 0)
+    }
     if (written < items.length) {
       console.warn(`[Mailbox] ${conversationId}: only ${written}/${items.length} items written`)
       return new Set()
     }
   } catch (error) {
-    console.warn('[Mailbox] Envelope post failed, using the old path:', error)
+    console.warn('[Mailbox] Key envelope post failed, using the old path:', error)
     return new Set()
   }
   return delivered
-}
-
-export async function pullGroupMailbox(
-  conversationId: string,
-  options: { cursor?: string; limit?: number } = {}
-): Promise<MailboxPullPage | null> {
-  const token = getMyGroupToken(conversationId) ?? getMyDeliveryToken(conversationId)
-  if (!token) return null
-
-  type RawPage = {
-    epoch?: number
-    items?: MailboxItem[]
-    nextCursor?: string | null
-    truncated?: boolean
-  }
-  let page: RawPage
-  try {
-    page = await api<RawPage>(`/api/groups/${encodeURIComponent(conversationId)}/mailbox/pull`, {
-      method: 'POST',
-      body: JSON.stringify({
-        token,
-        ...(options.cursor ? { cursor: options.cursor } : {}),
-        ...(options.limit ? { limit: options.limit } : {})
-      }),
-      timeoutMs: 15_000,
-      anonymous: true
-    })
-  } catch (error) {
-    const status = (error as { status?: number }).status
-    if (status === 403 || status === 404 || status === 429) return null
-    throw error
-  }
-
-  return {
-    epoch: Number(page?.epoch ?? 0),
-    items: Array.isArray(page?.items) ? page.items : [],
-    nextCursor: typeof page?.nextCursor === 'string' ? page.nextCursor : null,
-    truncated: page?.truncated === true
-  }
-}
-
-const cursors = new Map<string, string>()
-const processed = new Set<string>()
-const PROCESSED_MAX = 2000
-
-function markProcessed(id: string): void {
-  if (processed.has(id)) return
-  if (processed.size >= PROCESSED_MAX) {
-    const oldest = processed.values().next().value
-    if (oldest !== undefined) processed.delete(oldest)
-  }
-  processed.add(id)
-}
-
-const MAX_PAGES_PER_TICK = 5
-
-async function getMyDeviceIdentityKey(): Promise<string | undefined> {
-  try {
-    const { getMyPqIdentityKeyB64 } = await import('@utils/crypto')
-    return await getMyPqIdentityKeyB64()
-  } catch {
-    return undefined
-  }
-}
-
-export function resetGroupMailboxStateForTests(): void {
-  cursors.clear()
-  processed.clear()
-}
-
-export async function processGroupMailbox(conversationId: string): Promise<number> {
-  const myTag = await deriveMailboxTag(getMyDeliveryToken(conversationId))
-  let handled = 0
-
-  for (let pageIndex = 0; pageIndex < MAX_PAGES_PER_TICK; pageIndex += 1) {
-    const cursor = cursors.get(conversationId)
-    const page = await pullGroupMailbox(conversationId, cursor ? { cursor } : {})
-    if (!page) return handled
-    let retryNeeded = false
-
-    for (const item of page.items) {
-      if (processed.has(item.id)) continue
-      if (item.kind !== 'KEY_ENVELOPE') {
-        markProcessed(item.id)
-        continue
-      }
-      if (item.tag !== myTag) {
-        markProcessed(item.id)
-        continue
-      }
-
-      const envelope = decodeMailboxPayload<{
-        k?: string
-        t?: string
-        sp?: string
-        sd?: string
-        ss2?: string
-      }>(item.payload)
-      if (!envelope?.k || !envelope.sp) {
-        markProcessed(item.id)
-        continue
-      }
-      if (envelope.t && envelope.t !== (await getMyDeviceIdentityKey())) {
-        markProcessed(item.id)
-        continue
-      }
-
-      try {
-        const { storeReceivedSessionKey } = await import('@utils/crypto')
-        await storeReceivedSessionKey({
-          conversationId,
-          encryptedKey: envelope.k,
-          type: 'GROUP_KEY',
-          senderId: envelope.sp,
-          senderDeviceKey: envelope.sd,
-          senderSigningKeyV2: envelope.ss2
-        })
-        markProcessed(item.id)
-        handled += 1
-      } catch (error) {
-        console.warn('[Mailbox] Key envelope failed to process:', error)
-        retryNeeded = true
-        break
-      }
-    }
-
-    if (retryNeeded) break
-    if (page.nextCursor) cursors.set(conversationId, page.nextCursor)
-    if (!page.truncated) break
-  }
-
-  return handled
-}
-
-export interface GroupMailboxLoopOptions {
-  intervalMs?: number
-  listGroups?: () => string[] | Promise<string[]>
-  process?: (conversationId: string) => Promise<unknown>
-}
-
-export function startGroupMailboxLoop(options: GroupMailboxLoopOptions = {}): () => void {
-  const intervalMs = Math.max(2_000, options.intervalMs ?? MAILBOX_POLL_INTERVAL_MS)
-  const process = options.process ?? processGroupMailbox
-  const listGroups =
-    options.listGroups ??
-    (async () => {
-      const { useConversationStore } = await import('@store/conversation')
-      return useConversationStore
-        .getState()
-        .conversations.filter((conversation) => conversation.isGroup)
-        .map((conversation) => conversation.id)
-    })
-
-  let stopped = false
-  let timer: ReturnType<typeof setTimeout> | undefined
-  let running = false
-
-  const schedule = (delay: number) => {
-    if (stopped) return
-    timer = setTimeout(tick, delay)
-  }
-
-  const tick = async () => {
-    if (stopped || running) return
-    running = true
-    try {
-      for (const conversationId of await listGroups()) {
-        if (stopped) break
-        try {
-          await process(conversationId)
-        } catch (error) {
-          console.warn(`[Mailbox] Poll failed for ${conversationId}:`, error)
-        }
-      }
-    } finally {
-      running = false
-      schedule(intervalMs)
-    }
-  }
-
-  schedule(1_000)
-
-  return () => {
-    stopped = true
-    if (timer) clearTimeout(timer)
-    timer = undefined
-  }
 }

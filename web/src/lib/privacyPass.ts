@@ -12,6 +12,12 @@ const DEFAULT_BATCH = 5
 const MAX_BATCH = 10
 const KV_KEY = 'nyx_pp_tokens'
 const KV_KEY_SEND = 'nyx_pp_send_tokens'
+const PP_MAILBOX_EPOCH_MS = 24 * 60 * 60 * 1000
+
+export function privacyPassMailboxEpoch(nowMs: number = Date.now()): number {
+  return Math.floor(nowMs / PP_MAILBOX_EPOCH_MS)
+}
+
 type PpScope = 'sync' | 'send'
 
 function kvKeyFor(scope: PpScope): string {
@@ -25,6 +31,7 @@ function memoryKey(scope: PpScope, conversationId: string): string {
 interface StoredGrant {
   tokens: string[]
   expiresAt: number
+  epoch?: number
 }
 
 const memory = new Map<string, StoredGrant>()
@@ -143,7 +150,12 @@ async function refreshGroupToken(conversationId: string, staleToken: string | un
   } catch {}
 }
 
-async function issueOnce(conversationId: string, count: number, scope: PpScope): Promise<number> {
+async function issueOnce(
+  conversationId: string,
+  count: number,
+  scope: PpScope,
+  recipientTag?: string
+): Promise<number> {
   const requestedGroupToken = getMyGroupToken(conversationId)
   let memberToken = getMyDeliveryToken(conversationId)
   if (!memberToken && scope === 'send') {
@@ -156,6 +168,8 @@ async function issueOnce(conversationId: string, count: number, scope: PpScope):
   if (scope === 'sync' && !requestedGroupToken) return 0
 
   const batch = Math.min(Math.max(1, Math.floor(count)), MAX_BATCH)
+  const epoch = scope === 'send' && recipientTag ? privacyPassMailboxEpoch() : undefined
+  const grantId = recipientTag ? `${conversationId}:${recipientTag}:${epoch}` : conversationId
   const tokens = Array.from({ length: batch }, () =>
     crypto.getRandomValues(new Uint8Array(TOKEN_BYTES))
   )
@@ -167,7 +181,8 @@ async function issueOnce(conversationId: string, count: number, scope: PpScope):
         ...(groupToken ? { groupToken } : {}),
         memberToken,
         commitments: commitments.map((commitment) => bytesToBase64Url(commitment)),
-        ...(scope === 'send' ? { scope: 'send' } : {})
+        ...(scope === 'send' ? { scope: 'send' } : {}),
+        ...(scope === 'send' && recipientTag ? { recipientTag, epoch } : {})
       })
     })
 
@@ -176,24 +191,32 @@ async function issueOnce(conversationId: string, count: number, scope: PpScope):
     issued = await issue(requestedGroupToken)
   } catch (error) {
     const apiError = error as { status?: number; message?: string }
-    if (apiError?.status !== 403 || !String(apiError.message).includes('GROUP_AUTH_REQUIRED')) {
-      throw error
+    const message = String(apiError?.message ?? '')
+    if (apiError?.status === 404 || message.includes('TOKEN_UNKNOWN')) {
+      const { ensureConversationCredential } = await import('./conversationAuth')
+      await ensureConversationCredential(conversationId)
+      issued = await issue(requestedGroupToken)
+    } else {
+      if (apiError?.status !== 403 || !message.includes('GROUP_AUTH_REQUIRED')) {
+        throw error
+      }
+      await refreshGroupToken(conversationId, requestedGroupToken)
+      const refreshedGroupToken = getMyGroupToken(conversationId)
+      if (!refreshedGroupToken || refreshedGroupToken === requestedGroupToken) throw error
+      issued = await issue(refreshedGroupToken)
     }
-    await refreshGroupToken(conversationId, requestedGroupToken)
-    const refreshedGroupToken = getMyGroupToken(conversationId)
-    if (!refreshedGroupToken || refreshedGroupToken === requestedGroupToken) throw error
-    issued = await issue(refreshedGroupToken)
   }
   if (issued?.suite !== PP_SUITE) throw new Error('PP_SUITE_MISMATCH')
   if (issued.accepted !== batch) throw new Error('PP_ISSUE_MALFORMED')
 
   const encoded = tokens.map((token) => bytesToBase64Url(token))
   await withStockLock(async () => {
-    const existing = await readGrant(scope, conversationId)
+    const existing = await readGrant(scope, grantId)
     const kept = freshTokens(existing)
-    await writeGrant(scope, conversationId, {
+    await writeGrant(scope, grantId, {
       tokens: [...kept, ...encoded],
-      expiresAt: Date.now() + PP_TOKEN_TTL_MS
+      expiresAt: Date.now() + PP_TOKEN_TTL_MS,
+      ...(epoch !== undefined ? { epoch } : {})
     })
   })
   return encoded.length
@@ -343,6 +366,69 @@ export async function consumePrivacyPassSendProof(
 
 export async function dropPrivacyPassSendTokens(conversationId: string): Promise<void> {
   await dropTokens('send', conversationId)
+}
+
+function handleSendGrantId(conversationId: string, recipientTag: string, epoch: number): string {
+  return `${conversationId}:${recipientTag}:${epoch}`
+}
+
+export async function issuePrivacyPassSendTokensForTag(
+  conversationId: string,
+  recipientTag: string,
+  count = DEFAULT_BATCH
+): Promise<number> {
+  return await issueOnce(conversationId, count, 'send', recipientTag)
+}
+
+export async function takePrivacyPassSendProofForTag(
+  conversationId: string,
+  recipientTag: string
+): Promise<{ proof: string; epoch: number } | undefined> {
+  const epoch = privacyPassMailboxEpoch()
+  const grantId = handleSendGrantId(conversationId, recipientTag, epoch)
+  return withStockLock(async () => {
+    const grant = await readGrant('send', grantId)
+    const tokens = freshTokens(grant)
+    if (tokens.length === 0) return undefined
+    const [proof, ...remaining] = tokens
+    if (!proof) return undefined
+    await writeGrant('send', grantId, {
+      tokens: remaining,
+      expiresAt:
+        grant?.expiresAt && grant.expiresAt > Date.now()
+          ? grant.expiresAt
+          : Date.now() + PP_TOKEN_TTL_MS,
+      epoch
+    })
+    return { proof, epoch }
+  })
+}
+
+export async function ensurePrivacyPassSendProofForTag(
+  conversationId: string,
+  recipientTag: string
+): Promise<{ proof: string; epoch: number } | undefined> {
+  const epoch = privacyPassMailboxEpoch()
+  const grantId = handleSendGrantId(conversationId, recipientTag, epoch)
+  let tokens = freshTokens(await readGrant('send', grantId))
+  if (tokens.length === 0) {
+    try {
+      await issueOnce(conversationId, 1, 'send', recipientTag)
+    } catch (error) {
+      console.warn('[PP] Mailbox send proof issuance failed:', error)
+      return undefined
+    }
+    tokens = freshTokens(await readGrant('send', grantId))
+  }
+  return tokens[0] ? { proof: tokens[0], epoch } : undefined
+}
+
+export async function dropPrivacyPassSendTokensForTag(
+  conversationId: string,
+  recipientTag: string
+): Promise<void> {
+  const epoch = privacyPassMailboxEpoch()
+  await dropTokens('send', handleSendGrantId(conversationId, recipientTag, epoch))
 }
 
 export function resetPrivacyPassForTests(): void {

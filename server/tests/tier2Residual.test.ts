@@ -67,14 +67,11 @@ test('2.2: the mapper NEVER sends the stored repliedToId value to the client', (
   assert.equal(toRawServerMessage({ ...base, repliedToId: 'SEALED_VALUE' }).repliedToId, undefined)
 })
 
-test('2.2 wiring: write seals, read opens', () => {
-  const rest = read('../src/routes/messages.ts')
-  assert.match(
-    rest,
-    /repliedToId: repliedToId \? await sealAtRest\(repliedToId\) : null/,
-    'the REST write seals'
-  )
-  assert.match(rest, /resolveRepliedToId\(msg\.repliedToId\)/, 'REST read opens')
+test('2.2 wiring: old REST message router and table are gone; helper remains', () => {
+  const app = read('../src/app.ts')
+  assert.doesNotMatch(app, /routes\/messages|'\/api\/messages'/, 'old router is gone')
+  const schema = read('../prisma/schema.prisma')
+  assert.doesNotMatch(schema, /model Message\b/, 'Message table is gone')
 
   const mappers = read('../src/utils/mappers.ts')
   assert.match(mappers, /export async function resolveRepliedToId/, 'helper resolve ada')

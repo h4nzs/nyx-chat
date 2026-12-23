@@ -2,11 +2,18 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { useMessageStore } from '../message'
+import { stableMessageId, useMessageStore } from '../message'
 
 const convId = 'conv1'
 let conversationParticipants: Array<Record<string, unknown>> = [{ userId: 'u1', id: 'u1' }]
 let restPayload: Record<string, unknown> | null = null
+const sendSealedMessageMock = vi.fn(
+  async (_conversationId: string, _payload: Record<string, unknown>) => ({
+    id: 'm',
+    createdAt: new Date().toISOString(),
+    delivered: 1
+  })
+)
 const conversationFetchMock = vi.fn((_id: string, _path: string, init: { body: string }) => {
   restPayload = JSON.parse(init.body) as Record<string, unknown>
   return new Promise(() => {})
@@ -110,6 +117,10 @@ vi.mock('@lib/api', () => ({
   authFetch: vi.fn(),
   ApiError: class ApiError extends Error {}
 }))
+vi.mock('@lib/mailboxDelivery', () => ({
+  sendSealedMessage: (conversationId: string, payload: Record<string, unknown>) =>
+    sendSealedMessageMock(conversationId, payload)
+}))
 vi.mock('@lib/conversationAuth', () => ({
   conversationFetch: (...args: unknown[]) =>
     conversationFetchMock(...(args as [string, string, { body: string }])),
@@ -132,6 +143,12 @@ describe('Optimistic send terminal-state guarantee (H1)', () => {
     conversationParticipants = [{ userId: 'u1', id: 'u1' }]
     restPayload = null
     conversationFetchMock.mockClear()
+    sendSealedMessageMock.mockReset()
+    sendSealedMessageMock.mockResolvedValue({
+      id: 'm',
+      createdAt: new Date().toISOString(),
+      delivered: 1
+    })
     useMessageStore.setState({ messages: { [convId]: [] } } as any)
   })
 
@@ -140,6 +157,7 @@ describe('Optimistic send terminal-state guarantee (H1)', () => {
   })
 
   it('optimistic bubble turns FAILED when the emit callback never fires', async () => {
+    sendSealedMessageMock.mockImplementation(() => new Promise(() => {}))
     await useMessageStore.getState().sendMessage(convId, { content: 'hello' })
 
     const msgs = useMessageStore.getState().messages[convId] || []
@@ -155,18 +173,32 @@ describe('Optimistic send terminal-state guarantee (H1)', () => {
     expect((after as any).error).toBe(true)
   })
 
-  it('push payload is sealed to a device that only has pqPublicKey', async () => {
+  it('sends through the sealed mailbox, not /api/messages', async () => {
+    sendSealedMessageMock.mockImplementation(() => new Promise(() => {}))
     conversationParticipants = [
       { id: 'u2', userId: 'u2', devices: [{ id: 'd2', pqPublicKey: 'pq-b64' }] }
     ]
     await useMessageStore.getState().sendMessage(convId, { content: 'hello' })
     await vi.advanceTimersByTimeAsync(0)
 
-    expect(conversationFetchMock).toHaveBeenCalledTimes(1)
-    expect((restPayload as { pushPayloads?: Record<string, string> } | null)?.pushPayloads).toEqual(
-      {
-        d2: 'x'
-      }
+    expect(sendSealedMessageMock).toHaveBeenCalledTimes(1)
+    expect(conversationFetchMock).not.toHaveBeenCalled()
+    expect(restPayload).toBeNull()
+    const sentPayload = sendSealedMessageMock.mock.calls[0]![1] as {
+      id: string
+      idempotencyKey: string
+    }
+    const match = /^conv1:(\d+)$/.exec(sentPayload.idempotencyKey)
+    expect(match).toBeTruthy()
+    expect(sentPayload.id).toBe(stableMessageId(convId, Number(match![1])))
+  })
+
+  it('stableMessageId is deterministic per conversation+tempId and unique across them', () => {
+    expect(stableMessageId('conv-1', 42)).toBe(stableMessageId('conv-1', 42))
+    expect(stableMessageId('conv-1', 42)).not.toBe(stableMessageId('conv-1', 43))
+    expect(stableMessageId('conv-1', 42)).not.toBe(stableMessageId('conv-2', 42))
+    expect(stableMessageId('conv-1', 42)).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
     )
   })
 })

@@ -53,6 +53,13 @@ export const createConversationBodySchema = conversationSchema
         message: `too many delivery tokens (max ${MAX_CONVERSATION_PARTICIPANTS})`
       })
       .optional(),
+    // Direct 1:1 mailbox tokens come from the initial session seed, not conversationId+userId.
+    mailboxTokens: z
+      .record(userIdSchema, deliveryTokenSchema)
+      .refine((map) => Object.keys(map).length <= MAX_CONVERSATION_PARTICIPANTS, {
+        message: `too many mailbox tokens (max ${MAX_CONVERSATION_PARTICIPANTS})`
+      })
+      .optional(),
     // Only shape z.string() here: the 64-hex check stays in the handler for a specific error message.
     adminSecretHash: z.string().optional()
   })

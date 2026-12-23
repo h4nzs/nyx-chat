@@ -66,7 +66,13 @@
     "select": "Seleccionar",
     "copy_text": "Copiar texto",
     "security_info": "Info de seguridad",
-    "copy_id": "Copiar ID del mensaje"
+    "copy_id": "Copiar ID del mensaje",
+    "block_sender": "Bloquear remitente",
+    "report_sender": "Reportar remitente",
+    "report_prompt": "¿Por qué reportas a este remitente?",
+    "report_sent": "Reporte enviado.",
+    "report_failed": "No se pudo enviar el reporte.",
+    "sender_blocked": "Remitente bloqueado."
   },
   "banners": {
     "message_request": "Solicitud de mensaje",

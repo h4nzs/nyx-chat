@@ -66,15 +66,13 @@ export const TEMPORAL_BUCKETS: Record<string, TemporalField[]> = {
     { field: 'createdAt', ...ACTIVITY },
     { field: 'expiresAt', ...EVENT }
   ],
-  GroupMailboxItem: [
-    { field: 'createdAt', ...ACTIVITY },
-    { field: 'expiresAt', ...EVENT }
-  ],
+  MailboxItem: [{ field: 'expiresAt', ...EVENT }],
+  MailboxCredential: [{ field: 'expiresAt', ...EVENT }],
   BlockedUser: [{ field: 'createdAt', ...ACTIVITY }],
   UploadedObject: [{ field: 'createdAt', ...ACTIVITY }]
 }
 
-export const DERIVED_TIME_MODELS = ['Message', 'Story', 'ReceiptBatch'] as const
+export const DERIVED_TIME_MODELS = ['Story'] as const
 
 export const TEMPORAL_EXCEPTIONS: Record<string, Record<string, string>> = {
   RefreshToken: {

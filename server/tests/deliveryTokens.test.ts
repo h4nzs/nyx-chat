@@ -77,7 +77,6 @@ test('sync is mounted BEFORE CSRF (no cookie on this path)', () => {
 
 test('token-keyed rows at every invite point (create, invite REST, send REST)', () => {
   const conversationsRoute = read('../src/routes/conversations.ts')
-  const messagesRoute = read('../src/routes/messages.ts')
 
   assert.match(
     conversationsRoute,
@@ -89,15 +88,11 @@ test('token-keyed rows at every invite point (create, invite REST, send REST)', 
     /upsertMemberships\(/,
     'create/invite: rows are written in a batch'
   )
-  assert.match(
-    messagesRoute,
-    /if \(!targetToken\) continue;?/,
-    'REST relay: a row only when a token exists (token auth has no senderId)'
-  )
-  assert.match(
-    messagesRoute,
-    /createOnly: true/,
-    'REST relay: the message token only creates new rows'
+  const schema = read('../prisma/schema.prisma')
+  assert.doesNotMatch(
+    schema,
+    /model Message\b|model ReceiptBatch\b/,
+    'legacy message tables are gone'
   )
   assert.doesNotMatch(
     read('../src/network/realtimeHandlers.ts'),
@@ -173,30 +168,11 @@ test("initial group token 43-char; rotation moves all member rows' epoch", () =>
   )
 })
 
-test('mailbox pull accepts the current-era member token (rotation anti-deadlock)', () => {
-  const src = read('../src/routes/groups.ts')
-  const start = src.search(/router\.post\(\s*'\/:id\/mailbox\/pull'/)
-  const end = src.search(/router\.get\(\s*'\/:id\/epoch'/)
-  const route = src.slice(start, end)
-  assert.ok(start >= 0 && route.length > 0, 'the mailbox pull route must exist')
-  assert.match(
-    route,
-    /evaluateMemberToken\(member, conversation\.groupState\?\.groupEpoch/,
-    'fallback uses the member token epoch status'
-  )
-  assert.match(
-    route,
-    /member\.conversationId !== conversationId/,
-    'a member token of another group must not read the mailbox'
-  )
-  assert.match(route, /GROUP_AUTH_REQUIRED/, 'still 403 when both are invalid')
-
+test('legacy group mailbox route is gone (8G)', () => {
+  const groups = read('../src/routes/groups.ts')
+  assert.doesNotMatch(groups, /\/mailbox/)
   const client = read('../../web/src/lib/groupMailbox.ts')
-  assert.match(
-    client,
-    /getMyGroupToken\(conversationId\) \?\? getMyDeliveryToken\(conversationId\)/,
-    'the client falls back to the member token when the old group token is dead'
-  )
+  assert.doesNotMatch(client, /\/api\/groups\/.*\/mailbox/)
 })
 
 test('revocation: kick rotates the epoch + deletes rows, leave deletes rows', () => {

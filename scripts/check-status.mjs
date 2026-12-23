@@ -106,7 +106,9 @@ const PRIVACY_SWITCHES = [
   'KT_V2_SERVER_URL',
   'VITE_OHTTP_ENABLED',
   'VITE_PIR_ENABLED',
-  'VITE_PIR_OPRF_ENABLED'
+  'VITE_PIR_OPRF_ENABLED',
+  'MAILBOX_PUSH_WAKEUP',
+  'PRIVACY_STRICT_MODE'
 ]
 
 /** Every source file (minus tests/dist) as one string. */

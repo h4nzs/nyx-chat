@@ -153,7 +153,7 @@ test.describe('OHTTP — search via relay → gateway', () => {
     let blockedRelayRequests = 0
     page.context().on('request', (request) => {
       const url = new URL(request.url())
-      if (request.method() === 'POST' && url.pathname === '/api/messages') {
+      if (request.method() === 'POST' && url.pathname.startsWith('/api/mailbox')) {
         directSends.push(`${request.method()} ${url.pathname}`)
       }
       if (url.pathname.startsWith('/api/ohttp/relay')) blockedRelayRequests += 1
@@ -170,7 +170,7 @@ test.describe('OHTTP — search via relay → gateway', () => {
     await expect.poll(() => blockedRelayRequests, { timeout: 15_000 }).toBeGreaterThan(0)
     expect(
       directSends,
-      `send leaked to direct /api/messages after the OHTTP relay failed: ${directSends.join(', ')}`
+      `send leaked to direct /api/mailbox after the OHTTP relay failed: ${directSends.join(', ')}`
     ).toHaveLength(0)
   })
 })

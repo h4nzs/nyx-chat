@@ -83,7 +83,17 @@ Explicit exceptions (not worked out here):
 
 ### 37.3.2 Group mailbox (hiding graph)
 
-New table:
+> **Phase 8 replacement (planned; frozen 2026-12-21).** At 8C/8G cutover,
+> `GroupMailboxItem` and `/api/groups/:id/mailbox` + `/pull` are deleted. One
+> `MailboxItem` (`recipientTag`, `kind`, `payload`, `createdAtBucket`,
+> `expiresAt`, `seq`; no `conversationId`/`senderId`/`userId`) carries both key
+> envelopes and chat envelopes under `POST /api/mailbox/post|pull` in the OHTTP
+> allowlist. The recipient handle is derived from the member delivery token +
+> epoch + domain separation and rotates; `NYX-SS1` fields, limits, error codes
+> and cutover removals are frozen in `docs/45` Phase 8 (8A). The text and code
+> below describe the pre-cutover state.
+
+Current (pre-cutover) table:
 
 ```prisma
 model GroupMailboxItem {
@@ -91,7 +101,7 @@ model GroupMailboxItem {
   conversationId String
   epoch          Int
   kind           String   // KEY_REQUEST | KEY_ENVELOPE | META | COVER
-  tag            String?  // HMAC-SHA256(targetMemberToken, "nyx-mailbox-v1")
+  tag            String?  // HMAC-SHA256(grantToken, "nyx-mailbox-v2:<epoch>")
   payload        String   // ciphertext (base64url), opaque for the server
   createdAt      DateTime @default(now())
   expiresAt      DateTime
@@ -113,21 +123,43 @@ model GroupMailboxItem {
   received item”, not the requester→fulfiller edge. The client calls post/pull
   via `api(..., { anonymous: true })`: no session cookies, installation ID,
   or CSRF — so the access log cannot associate the poll mailbox to the account.
-- Chat messages still go through normal channels (not mailbox): what is removed is
-  **key distribution graph**, as per claim `docs/26` §26.4.
+- Chat messages still go through normal channels (not mailbox) in the current
+  code: what is removed is **key distribution graph**, as per claim `docs/26`
+  §26.4. Phase 8 folds chat messages and key envelopes into the same opaque
+  `MailboxItem`, so the old channel is not kept as a second writer.
 
-**Explicit limit (D3).** `tag = base64url(HMAC-SHA256(memberToken, "nyx-mailbox-v1"))` (`server/src/utils/groupMailbox.ts`). For **one item that
-is being pulled**, the server can calculate the tag of the presented token and
-see which items are addressed to that token — this trait is what makes a fulfiller
-knows which envelope it belongs to without the server storing the address. Which **can't** do
-done: reverse tag to identity (raw token is never stored;
-there is only the SHA-256 in `UserHiddenConversation.tokenHash`), and form
-requester→fulfiller graph (mailbox row has no sender column). Leftovers
-accepted correlation: one token used repeatedly makes the server able
-groups the items that the token reads into one group — **without** links to
-account, because post/pull uses `anonymous: true` (without cookies, installation ID,
-or CSRF). This is an agreed limit, not a claim that it has been violated; change
-here is the protocol decision (`docs/03` §3.7.1).
+**Explicit limit (D3).** `G = HMAC-SHA256(memberToken, "nyx-mailbox-grant-v1")`
+and `tag = base64url(HMAC-SHA256(G, "nyx-mailbox-v2:<UTC-day epoch>"))`
+(`server/src/utils/mailboxCredential.ts`). Handles rotate daily and clients pull
+the current plus two previous handles in batches of up to 32 tags; direct 1:1
+member tokens come from the shared initial session seed in sealed per-device
+`SessionKey` rows, not `conversationId+userId`. For one item being pulled the
+server sees the presented tag and can validate `credential + grantToken`, but
+membership rows store only opaque `mailboxGrantHash` (no tag), and
+`MailboxGrant` stores only hash/expiry (no tag/epoch/account/conversation).
+Anonymous `POST /api/mailbox/grant` renews with only `grantToken`, and pull
+validation checks the live grant row so ban/logout-all/kick/leave/purge revoke
+immediately. Sealed `COVER` items post through the mailbox. Since 8F every
+sealed post requires a handle+epoch Privacy Pass proof with a per-handle daily
+quota, the relay keeps a per-IP limit, blocking rotates the blocker's receive
+handle in direct and group chats (group handoff travels through sealed mailbox
+control items to other members, chunked 32 per post and rolled back with a
+correction notice if a later chunk fails; the blocked peer is skipped), and
+reporting reveals a sender only through a verified signed
+assertion (`POST /api/reports/reveal`). Group metadata updates (edit, avatar,
+role, owner transfer, rotation) also post a sealed mailbox `META` trigger to
+every current member except the sender; online members get the realtime event,
+offline members refresh the latest signed metadata from the server on their
+next pull (retried while running; app reload also syncs). Explicit limits:
+removed/kicked members and revoked grants get no notice, the mailbox TTL is
+7 days, and each self handle is capped at 30 post requests/min and 300 posts per
+UTC day, so a 500-member rotation splits into 16 control posts and remains
+best-effort alongside key-envelope posts. The exact residual stays: **full
+no-graph/no-trace is not yet achieved**; the server can group items read by
+one credential in an epoch, post/pull use `anonymous: true`, and recipient
+handles, relay IP, coarse timing, push timing, the offline-invite bootstrap
+claim tag/public key, authenticated Privacy Pass issuance linkability and
+account-bound calls/presence/typing remain visible.
 
 ### 37.3.3 Anonymous sync
 

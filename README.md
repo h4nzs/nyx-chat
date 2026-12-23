@@ -66,9 +66,18 @@ dump** as a first-class threat — see the [DB-dump threat model](docs/28-db-dum
 The cryptographic engine runs inside a dedicated **Web Worker** (libsodium + WebAssembly), so the UI
 thread never blocks on encryption.
 
-### Strict post-quantum cryptography
+### Post-quantum core (Tier A)
 
-Classical-only downgrades are rejected.
+Tier A crypto is post-quantum or hybrid only: message encryption, identity, key
+exchange, ratchet, KT signatures, and at-rest keys. The `check-pq-only` gate
+rejects every classical-only symbol that is not on the explicit exception list.
+
+**Tier B** covers privacy and anti-abuse credentials, plus platform dependencies
+that stay classical or hybrid (TLS/QUIC, WebRTC DTLS-SRTP, WebAuthn, Web Push
+VAPID, WebTransport certificate). Tier B is **not quantum-safe**. A classical
+Tier B exception is allowed only through the time-limited allowlist in
+`scripts/pq-only-exceptions.json`, with an owner, review date, threat model, and
+removal gate. The allowlist is empty as of 2026-12-21.
 
 * **Key exchange (PQX3DH):** X25519 combined with **ML-KEM-768 via X-Wing** for asynchronous
   agreement.

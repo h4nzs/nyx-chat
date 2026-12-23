@@ -38,19 +38,15 @@ async function readDirectHandshakes(page: Page): Promise<DirectHandshake[]> {
     if (!conversation) return []
 
     // @ts-ignore — absolute Vite dev-server path (runtime-only)
-    const { conversationFetch } = (await import('/src/lib/conversationAuth.ts')) as {
-      conversationFetch: <T>(conversationId: string, path: string) => Promise<T>
+    const { shadowVault } = (await import('/src/lib/shadowVaultDb.ts')) as {
+      shadowVault: { getMessagesByConversation: (id: string, limit: number) => Promise<unknown[]> }
     }
-    let payload: unknown
+    let list: unknown[]
     try {
-      payload = await conversationFetch(
-        conversation.id,
-        `/api/messages/${conversation.id}?limit=100`
-      )
+      list = await shadowVault.getMessagesByConversation(conversation.id, 100)
     } catch {
       return []
     }
-    const list = Array.isArray(payload) ? payload : ((payload as { items?: unknown[] }).items ?? [])
 
     return list.flatMap((message) => {
       const content = (message as { content?: unknown }).content
@@ -98,19 +94,15 @@ async function readGroupEnvelopes(page: Page, title: string): Promise<GroupEnvel
     if (!conversation) return []
 
     // @ts-ignore — absolute Vite dev-server path (runtime-only)
-    const { conversationFetch } = (await import('/src/lib/conversationAuth.ts')) as {
-      conversationFetch: <T>(conversationId: string, path: string) => Promise<T>
+    const { shadowVault } = (await import('/src/lib/shadowVaultDb.ts')) as {
+      shadowVault: { getMessagesByConversation: (id: string, limit: number) => Promise<unknown[]> }
     }
-    let payload: unknown
+    let list: unknown[]
     try {
-      payload = await conversationFetch(
-        conversation.id,
-        `/api/messages/${conversation.id}?limit=100`
-      )
+      list = await shadowVault.getMessagesByConversation(conversation.id, 100)
     } catch {
       return []
     }
-    const list = Array.isArray(payload) ? payload : ((payload as { items?: unknown[] }).items ?? [])
 
     return list.flatMap((message) => {
       const content = (message as { content?: unknown }).content

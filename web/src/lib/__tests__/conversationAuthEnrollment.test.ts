@@ -9,8 +9,10 @@ const mocks = vi.hoisted(() => {
     kv,
     api: vi.fn(),
     authFetch: vi.fn(),
+    mailboxRequest: vi.fn(),
     deriveConversationToken: vi.fn(async () => 'A'.repeat(43)),
     groupToken: { value: undefined as string | undefined },
+    groupMailboxToken: { value: undefined as string | undefined },
     conversations: [{ id: 'direct-1', isGroup: false }] as Array<{ id: string; isGroup: boolean }>
   }
 })
@@ -21,8 +23,16 @@ vi.mock('@lib/api', async (importOriginal) => {
 })
 vi.mock('@lib/groupPseudonyms', () => ({
   deriveConversationToken: mocks.deriveConversationToken,
-  getMyDeliveryToken: () => mocks.groupToken.value
+  getMyDeliveryToken: () => mocks.groupToken.value,
+  getMyGroupMailboxToken: () => mocks.groupMailboxToken.value
 }))
+vi.mock('@lib/directMailbox', () => ({
+  getMyDirectMailboxToken: async () => undefined
+}))
+vi.mock('@lib/mailbox', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../mailbox')>()
+  return { ...actual, mailboxRequest: mocks.mailboxRequest }
+})
 vi.mock('@store/conversation', () => ({
   useConversationStore: {
     getState: () => ({ conversations: mocks.conversations })
@@ -47,6 +57,7 @@ const {
   conversationFetch,
   fetchConversationMetadata,
   rememberConversationEpochs,
+  renewMembershipGrant,
   resetConversationAuthForTests
 } = await import('../conversationAuth')
 
@@ -54,8 +65,13 @@ beforeEach(() => {
   mocks.kv.clear()
   mocks.api.mockReset()
   mocks.authFetch.mockReset()
+  mocks.mailboxRequest.mockReset()
+  mocks.mailboxRequest.mockResolvedValue({
+    expiresAt: new Date(Date.now() + 86400000).toISOString()
+  })
   mocks.deriveConversationToken.mockClear()
   mocks.groupToken.value = undefined
+  mocks.groupMailboxToken.value = undefined
   mocks.conversations = [{ id: 'direct-1', isGroup: false }]
   resetConversationAuthForTests()
 })
@@ -170,6 +186,58 @@ describe('conversation credential', () => {
     )
     expect(mocks.authFetch).not.toHaveBeenCalled()
     expect(mocks.api).not.toHaveBeenCalled()
+  })
+
+  it('renews a mailbox grant anonymously with only the opaque grant token', async () => {
+    mocks.conversations = [{ id: 'group-1', isGroup: true }]
+    mocks.groupToken.value = 'G'.repeat(43)
+
+    expect(await renewMembershipGrant('group-1')).toBe(true)
+    const { deriveMailboxGrantToken } = await import('../mailbox')
+    expect(mocks.mailboxRequest).toHaveBeenCalledWith('/api/mailbox/grant', {
+      grantToken: await deriveMailboxGrantToken('G'.repeat(43))
+    })
+    expect(mocks.authFetch).not.toHaveBeenCalled()
+  })
+
+  it('falls back to authenticated enrollment only when the grant row was revoked', async () => {
+    mocks.conversations = [{ id: 'group-1', isGroup: true }]
+    mocks.groupToken.value = 'G'.repeat(43)
+    const { MailboxApiError } = await import('../mailbox')
+    mocks.mailboxRequest.mockRejectedValueOnce(new MailboxApiError(404, 'TOKEN_UNKNOWN'))
+    mocks.authFetch.mockResolvedValue({ tokenEpoch: 3 })
+
+    expect(await renewMembershipGrant('group-1')).toBe(true)
+    const { deriveMailboxGrantToken } = await import('../mailbox')
+    expect(mocks.authFetch).toHaveBeenCalledWith('/api/conversations/group-1/membership-token', {
+      method: 'POST',
+      body: JSON.stringify({
+        token: 'G'.repeat(43),
+        mailboxGrantToken: await deriveMailboxGrantToken('G'.repeat(43))
+      })
+    })
+  })
+
+  it('renews a rotated group mailbox grant while keeping the membership token', async () => {
+    mocks.conversations = [{ id: 'group-1', isGroup: true }]
+    mocks.groupToken.value = 'G'.repeat(43)
+    mocks.groupMailboxToken.value = 'M'.repeat(43)
+    const { MailboxApiError } = await import('../mailbox')
+    mocks.mailboxRequest.mockRejectedValueOnce(new MailboxApiError(404, 'TOKEN_UNKNOWN'))
+    mocks.authFetch.mockResolvedValue({ tokenEpoch: 3 })
+    const { deriveMailboxGrantToken } = await import('../mailbox')
+
+    expect(await renewMembershipGrant('group-1')).toBe(true)
+    expect(mocks.mailboxRequest).toHaveBeenCalledWith('/api/mailbox/grant', {
+      grantToken: await deriveMailboxGrantToken('M'.repeat(43))
+    })
+    expect(mocks.authFetch).toHaveBeenCalledWith('/api/conversations/group-1/membership-token', {
+      method: 'POST',
+      body: JSON.stringify({
+        token: 'G'.repeat(43),
+        mailboxGrantToken: await deriveMailboxGrantToken('M'.repeat(43))
+      })
+    })
   })
 
   it('does not retry a proof failure', async () => {

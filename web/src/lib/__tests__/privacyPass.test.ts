@@ -58,6 +58,8 @@ const {
   ensurePrivacyPassSendProof,
   issuePrivacyPassTokens,
   issuePrivacyPassSendTokens,
+  issuePrivacyPassSendTokensForTag,
+  takePrivacyPassSendProofForTag,
   prefetchPrivacyPassSendProof,
   resetPrivacyPassForTests,
   takePrivacyPassProof,
@@ -70,6 +72,8 @@ interface IssueBody {
   scope?: string
   groupToken?: string
   memberToken?: string
+  recipientTag?: string
+  epoch?: number
 }
 
 function installIssue(
@@ -268,5 +272,24 @@ describe('send quota scope', () => {
     expect(second).toBeTypeOf('string')
     expect(first).not.toBe(second)
     expect(storedTokens('conv-1', 'nyx_pp_send_tokens')).toEqual([])
+  })
+
+  it('issues mailbox send proofs scoped to a recipient tag + daily epoch', async () => {
+    const tag = 'A'.repeat(43)
+    expect(await issuePrivacyPassSendTokensForTag('conv-1', tag, 2)).toBe(2)
+    const body = lastIssueBody()
+    expect(body.scope).toBe('send')
+    expect(body.recipientTag).toBe(tag)
+    expect(typeof body.epoch).toBe('number')
+    const stored = kv.get('nyx_pp_send_tokens') as Record<string, string>
+    expect(Object.keys(stored).some((key) => key.startsWith(`conv-1:${tag}:`))).toBe(true)
+
+    const first = await takePrivacyPassSendProofForTag('conv-1', tag)
+    expect(first?.proof).toMatch(/^[A-Za-z0-9_-]{43}$/)
+    expect(first?.epoch).toBe(body.epoch)
+    const second = await takePrivacyPassSendProofForTag('conv-1', tag)
+    expect(second?.proof).toMatch(/^[A-Za-z0-9_-]{43}$/)
+    expect(second?.proof).not.toBe(first?.proof)
+    expect(await takePrivacyPassSendProofForTag('conv-1', tag)).toBeUndefined()
   })
 })

@@ -20,21 +20,20 @@ import {
 import { resolveSyncMemberships, MAX_SYNC_TOKENS, type SyncDb } from '../utils/groupSync.js'
 import { evaluateSyncProofs } from '../utils/syncProofs.js'
 import { createCheckRateLimit } from '../utils/redisResilience.js'
-import { incCounter, GROUP_SYNC, PRIVACY_PASS } from '../utils/metrics.js'
 import {
-  MAILBOX_MAX_ITEMS_PER_PULL,
-  parseMailboxCursor,
-  postMailboxItems,
-  pullMailboxItems,
-  validateMailboxItems,
-  type MailboxDb
-} from '../utils/groupMailbox.js'
+  claimGroupInviteBootstraps,
+  verifyGroupInviteClaim,
+  type GroupInviteRedis
+} from '../utils/groupInviteBootstrap.js'
+import { incCounter, GROUP_SYNC, PRIVACY_PASS } from '../utils/metrics.js'
 import {
   PP_ISSUE_LIMIT,
   PP_MAX_ISSUE_PER_REQUEST,
   PP_SUITE,
   ppIssueCommitments,
+  ppIssueHandleSendCommitments,
   ppIssueSendCommitments,
+  ppMailboxEpoch,
   ppRedeemToken
 } from '../utils/privacyPass.js'
 
@@ -60,31 +59,23 @@ const syncBodySchema = z.object({
 
 const refreshBodySchema = z.object({ token: tokenSchema })
 
-const mailboxPostBodySchema = z.object({
-  token: tokenSchema,
-  items: z
-    .array(
-      z.object({
-        kind: z.string().min(1).max(32),
-        tag: z.string().min(1).max(64).optional(),
-        payload: z.string().min(1).max(12000)
-      })
-    )
-    .min(1)
-    .max(32)
-})
-
-const mailboxPullBodySchema = z.object({
-  token: tokenSchema,
-  cursor: z.string().min(1).max(96).optional(),
-  limit: z.number().int().min(1).max(MAILBOX_MAX_ITEMS_PER_PULL).optional()
+const inviteClaimBodySchema = z.object({
+  claimTag: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+  signingKeyV2: z.string().regex(/^[A-Za-z0-9_-]+$/),
+  signature: z.string().regex(/^[A-Za-z0-9_-]+$/)
 })
 
 const ppIssueBodySchema = z.object({
   groupToken: tokenSchema.optional(),
   memberToken: tokenSchema,
   commitments: z.array(ppValueSchema).min(1).max(PP_MAX_ISSUE_PER_REQUEST),
-  scope: z.enum(['sync', 'send']).optional()
+  scope: z.enum(['sync', 'send']).optional(),
+  // Mailbox send proofs are scoped to the opaque handle + UTC-day epoch.
+  recipientTag: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{43}$/)
+    .optional(),
+  epoch: z.number().int().min(0).max(100_000_000).optional()
 })
 
 const ppRedeemBodySchema = z.object({
@@ -169,6 +160,58 @@ router.post('/sync', zodValidate({ body: syncBodySchema }), async (req, res, nex
   }
 })
 
+// Anonymous offline invite claim: the device key tag and signature replace the
+// account JWT, so the API never resolves which account is claiming.
+router.post(
+  '/invites/claim',
+  zodValidate({ body: inviteClaimBodySchema }),
+  async (req, res, next) => {
+    try {
+      const claim = req.body as z.infer<typeof inviteClaimBodySchema>
+      if (!verifyGroupInviteClaim(claim)) {
+        return res.status(403).json({ error: 'INVITE_CLAIM_REJECTED' })
+      }
+      if (!(await checkRateLimit(claim.claimTag, 'group_invite_claim', 120, 60))) {
+        return res.status(429).json({ error: 'RATE_LIMITED' })
+      }
+      const bootstraps = await claimGroupInviteBootstraps(
+        redisClient as unknown as GroupInviteRedis,
+        claim.claimTag
+      )
+      const ids = [...new Set(bootstraps.map((item) => item.conversationId))]
+      const rows =
+        ids.length === 0
+          ? []
+          : await prisma.conversation.findMany({
+              where: { id: { in: ids } },
+              select: {
+                id: true,
+                createdAt: true,
+                updatedAt: true,
+                groupState: {
+                  select: {
+                    encryptedMetadata: true,
+                    groupEpoch: true,
+                    groupTokenExpiresAt: true
+                  }
+                }
+              }
+            })
+      const byId = new Map(rows.map((row) => [row.id, row]))
+      const invites = bootstraps.flatMap((bootstrap) => {
+        const row = byId.get(bootstrap.conversationId)
+        if (!row?.groupState) return []
+        const conversation = toConversation(hoistConvoKeys(row as unknown as RawConversationData))
+        conversation.participants = []
+        return [{ conversation, deliveryToken: bootstrap.deliveryToken }]
+      })
+      res.json({ invites })
+    } catch (error) {
+      next(error)
+    }
+  }
+)
+
 router.post('/token/refresh', zodValidate({ body: refreshBodySchema }), async (req, res, next) => {
   try {
     const { token } = req.body as z.infer<typeof refreshBodySchema>
@@ -213,9 +256,14 @@ router.post('/token/refresh', zodValidate({ body: refreshBodySchema }), async (r
 
 router.post('/pp/issue', zodValidate({ body: ppIssueBodySchema }), async (req, res, next) => {
   try {
-    const { groupToken, memberToken, commitments, scope } = req.body as z.infer<
-      typeof ppIssueBodySchema
-    >
+    const {
+      groupToken,
+      memberToken,
+      commitments,
+      scope,
+      recipientTag,
+      epoch: rawEpoch
+    } = req.body as z.infer<typeof ppIssueBodySchema>
 
     if (
       !(await tokenBucketAllows(
@@ -258,7 +306,14 @@ router.post('/pp/issue', zodValidate({ body: ppIssueBodySchema }), async (req, r
 
     const accepted =
       scope === 'send'
-        ? await ppIssueSendCommitments(redisClient, row.conversationId, epoch, commitments)
+        ? recipientTag
+          ? await ppIssueHandleSendCommitments(
+              redisClient,
+              recipientTag,
+              rawEpoch ?? ppMailboxEpoch(),
+              commitments
+            )
+          : await ppIssueSendCommitments(redisClient, row.conversationId, epoch, commitments)
         : await ppIssueCommitments(redisClient, row.conversationId, commitments)
     if (accepted !== commitments.length) {
       incCounter(PRIVACY_PASS, { route: 'issue', result: 'denied' })
@@ -295,108 +350,6 @@ router.post('/pp/redeem', zodValidate({ body: ppRedeemBodySchema }), async (req,
     next(error)
   }
 })
-
-router.post(
-  '/:id/mailbox',
-  zodValidate({ body: mailboxPostBodySchema }),
-  async (req, res, next) => {
-    try {
-      const conversationId = String(req.params.id)
-      const { token, items } = req.body as z.infer<typeof mailboxPostBodySchema>
-
-      if (!(await tokenBucketAllows(token, 'group_mailbox_post', 30, 60))) {
-        incCounter(GROUP_SYNC, { result: 'rate_limited' })
-        return res.status(429).json({ error: 'RATE_LIMITED' })
-      }
-
-      const conversation = await groupDb.conversation.findUnique({
-        where: { id: conversationId },
-        select: {
-          id: true,
-          groupState: { select: { authSecret: true, groupEpoch: true, groupTokenExpiresAt: true } }
-        }
-      })
-      if (!conversation) return res.status(404).json({ error: 'Not found' })
-      if (!credentialGroupTokenValid(conversation.groupState, token)) {
-        return res.status(403).json({ error: 'GROUP_AUTH_REQUIRED' })
-      }
-
-      const validated = validateMailboxItems(items)
-      if (!validated.ok)
-        return res.status(400).json({ error: 'MAILBOX_REJECTED', reason: validated.reason })
-
-      const written = await postMailboxItems(prisma as unknown as MailboxDb, {
-        conversationId,
-        epoch: conversation.groupState?.groupEpoch ?? 0,
-        items: validated.items
-      })
-      incCounter(GROUP_SYNC, { result: 'mailbox_post' })
-      res.status(201).json({ written, epoch: conversation.groupState?.groupEpoch ?? 0 })
-    } catch (error) {
-      next(error)
-    }
-  }
-)
-
-router.post(
-  '/:id/mailbox/pull',
-  zodValidate({ body: mailboxPullBodySchema }),
-  async (req, res, next) => {
-    try {
-      const conversationId = String(req.params.id)
-      const { token, cursor: rawCursor, limit } = req.body as z.infer<typeof mailboxPullBodySchema>
-      const cursor = rawCursor ? parseMailboxCursor(rawCursor) : undefined
-      if (cursor === null) return res.status(400).json({ error: 'INVALID_CURSOR' })
-
-      if (!(await tokenBucketAllows(token, 'group_mailbox_pull', 120, 60))) {
-        return res.status(429).json({ error: 'RATE_LIMITED' })
-      }
-
-      const conversation = await groupDb.conversation.findUnique({
-        where: { id: conversationId },
-        select: {
-          id: true,
-          groupState: { select: { authSecret: true, groupEpoch: true, groupTokenExpiresAt: true } }
-        }
-      })
-      if (!conversation) return res.status(404).json({ error: 'Not found' })
-      if (!credentialGroupTokenValid(conversation.groupState, token)) {
-        const member = await groupDb.userHiddenConversation.findUnique({
-          where: { tokenHash: hashGroupToken(token) },
-          select: { conversationId: true, tokenEpoch: true, expiresAt: true }
-        })
-        if (!member || member.conversationId !== conversationId) {
-          return res.status(403).json({ error: 'GROUP_AUTH_REQUIRED' })
-        }
-        if (evaluateMemberToken(member, conversation.groupState?.groupEpoch ?? 0) === 'stale') {
-          return res.status(403).json({ error: 'GROUP_AUTH_REQUIRED' })
-        }
-      }
-
-      const page = await pullMailboxItems(prisma as unknown as MailboxDb, {
-        conversationId,
-        epoch: conversation.groupState?.groupEpoch ?? 0,
-        cursor,
-        limit
-      })
-      incCounter(GROUP_SYNC, { result: 'mailbox_pull' })
-      res.json({
-        epoch: conversation.groupState?.groupEpoch ?? 0,
-        items: page.items.map((item) => ({
-          id: item.id,
-          kind: item.kind,
-          tag: item.tag ?? undefined,
-          payload: item.payload,
-          createdAt: new Date(item.createdAt).toISOString()
-        })),
-        nextCursor: page.nextCursor,
-        truncated: page.truncated
-      })
-    } catch (error) {
-      next(error)
-    }
-  }
-)
 
 router.get('/:id/epoch', async (req, res, next) => {
   try {

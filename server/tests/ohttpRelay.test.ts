@@ -165,6 +165,32 @@ test('relay: healthz exists and does not touch upstream', async () => {
   )
 })
 
+test('relay: per-IP limit applies at the relay and separates client IPs', async () => {
+  await withServer(
+    (_req, res) => res.end('ok'),
+    async (gatewayUrl) => {
+      const app = createOhttpRelayApp({ gatewayTarget: gatewayUrl, rateLimitPerMinute: 1 })
+      const server = createServer(app)
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+      const { port } = server.address() as AddressInfo
+      try {
+        const base = `http://127.0.0.1:${port}`
+        const request = (ip: string) =>
+          fetch(`${base}/relay`, {
+            method: 'POST',
+            headers: { 'cf-connecting-ip': ip },
+            body: Buffer.from([1, 2, 3])
+          })
+        assert.equal((await request('203.0.113.10')).status, 200)
+        assert.equal((await request('203.0.113.10')).status, 429)
+        assert.equal((await request('203.0.113.11')).status, 200)
+      } finally {
+        await new Promise<void>((resolve) => server.close(() => resolve()))
+      }
+    }
+  )
+})
+
 test('relay: a non-loopback target is rejected at start (not an open proxy)', () => {
   assert.throws(() => assertLoopbackGateway('https://example.com/gateway'), /must be loopback/)
   assert.throws(() => assertLoopbackGateway('not-a-url'), /is not a valid URL/)

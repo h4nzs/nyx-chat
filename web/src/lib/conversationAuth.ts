@@ -3,7 +3,12 @@
 
 import { api, ApiError, authFetch, type ApiRequestOptions } from './api'
 import { ohttpFetch, ohttpServerAvailable } from './ohttpClient'
-import { deriveConversationToken, getMyDeliveryToken } from './groupPseudonyms'
+import {
+  deriveConversationToken,
+  getMyDeliveryToken,
+  getMyGroupMailboxToken
+} from './groupPseudonyms'
+import { deriveMailboxGrantToken, mailboxRequest, MailboxApiError } from './mailbox'
 import { useConversationStore } from '@store/conversation'
 
 export const CONVERSATION_TOKEN_HEADERS = {
@@ -128,13 +133,33 @@ function conversationIsGroup(conversationId: string): boolean | null {
   return conv.isGroup === true
 }
 
-async function enrollOwnToken(conversationId: string, token: string): Promise<number> {
+async function enrollOwnToken(
+  conversationId: string,
+  token: string,
+  mailboxGrantToken?: string
+): Promise<number> {
   const response = await authFetch<{ tokenEpoch: number }>(
     `/api/conversations/${encodeURIComponent(conversationId)}/membership-token`,
-    { method: 'POST', body: JSON.stringify({ token }) }
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        token,
+        ...(mailboxGrantToken ? { mailboxGrantToken } : {})
+      })
+    }
   )
   if (typeof response.tokenEpoch !== 'number') throw new Error('CONVERSATION_TOKEN_UNAVAILABLE')
   return response.tokenEpoch
+}
+
+async function directMailboxGrantToken(conversationId: string): Promise<string | undefined> {
+  try {
+    const { getMyDirectMailboxToken } = await import('./directMailbox')
+    const memberToken = await getMyDirectMailboxToken(conversationId)
+    return memberToken ? await deriveMailboxGrantToken(memberToken) : undefined
+  } catch {
+    return undefined
+  }
 }
 
 async function enrollGroupToken(conversationId: string, token: string): Promise<boolean> {
@@ -174,10 +199,11 @@ async function resolveCredential(conversationId: string): Promise<CredentialStat
     if (!stored?.token) throw error
     return { token: stored.token, epoch: epochHint ?? (await fetchEpoch(conversationId)) }
   }
+  const grantToken = await directMailboxGrantToken(conversationId)
   if (stored?.token === token) {
     return { token, epoch: epochHint ?? (await fetchEpoch(conversationId)) }
   }
-  const epoch = await enrollOwnToken(conversationId, token)
+  const epoch = await enrollOwnToken(conversationId, token, grantToken)
   const state: CredentialState = { token, epoch }
   await writeState(conversationId, state)
   return state
@@ -190,6 +216,64 @@ async function credentialOnce(conversationId: string): Promise<CredentialState> 
     pending.set(conversationId, inflight)
   }
   return inflight
+}
+
+export async function ensureConversationCredential(conversationId: string): Promise<void> {
+  await credentialOnce(conversationId)
+}
+
+// Renews the daily mailbox grant anonymously; only a cleared membership hash falls back to auth.
+export async function renewMembershipGrant(conversationId: string): Promise<boolean> {
+  const isGroup = conversationIsGroup(conversationId) === true
+  let groupToken: string | undefined
+  let directToken: string | undefined
+  let conversationToken: string | undefined
+  let grantToken: string | undefined
+
+  if (isGroup) {
+    groupToken = getMyDeliveryToken(conversationId)
+    if (!groupToken) return false
+    grantToken = await deriveMailboxGrantToken(getMyGroupMailboxToken(conversationId) ?? groupToken)
+  } else {
+    try {
+      const { getMyDirectMailboxToken } = await import('./directMailbox')
+      directToken = await getMyDirectMailboxToken(conversationId)
+    } catch {
+      directToken = undefined
+    }
+    if (!directToken) return false
+    grantToken = await deriveMailboxGrantToken(directToken)
+    try {
+      conversationToken = await deriveConversationToken(conversationId)
+    } catch {
+      conversationToken = (await readState(conversationId))?.token
+    }
+    if (!conversationToken) return false
+  }
+
+  try {
+    await mailboxRequest('/api/mailbox/grant', { grantToken })
+    return true
+  } catch (error) {
+    const apiError = error as MailboxApiError
+    if (!(apiError instanceof MailboxApiError) || apiError.status !== 404) {
+      console.warn('[ConversationAuth] mailbox grant renewal failed:', error)
+      return false
+    }
+  }
+
+  try {
+    if (isGroup) {
+      await enrollOwnToken(conversationId, groupToken!, grantToken)
+      enrolledGroups.add(conversationId)
+    } else {
+      await enrollOwnToken(conversationId, conversationToken!, grantToken)
+    }
+    return true
+  } catch (error) {
+    console.warn('[ConversationAuth] mailbox grant re-enrollment failed:', error)
+    return false
+  }
 }
 
 function proofPath(path: string): string {
@@ -291,7 +375,11 @@ export async function conversationFetch<T = unknown>(
       token = await deriveConversationToken(conversationId)
       epoch =
         unknownToken || expiredToken
-          ? await enrollOwnToken(conversationId, token)
+          ? await enrollOwnToken(
+              conversationId,
+              token,
+              await directMailboxGrantToken(conversationId)
+            )
           : await fetchEpoch(conversationId)
     }
     credential = { token, epoch }

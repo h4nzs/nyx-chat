@@ -5,6 +5,7 @@ import os from 'os'
 import { Router } from 'express'
 import { requireAuth, requireAdmin } from '../middleware/auth.js'
 import { prisma } from '../lib/prisma.js'
+import { revokeConversationTokens } from '../utils/routingIdentity.js'
 import { listR2Objects } from '../utils/r2.js'
 import { toBanReason } from '../utils/banReason.js'
 import { redisClient } from '../lib/redis.js'
@@ -27,7 +28,7 @@ router.get('/system-status', requireAuth, requireAdmin, async (req, res) => {
 
     const db = {
       totalUsers: await prisma.user.count(),
-      totalMessages: await prisma.message.count(),
+      totalMessages: await prisma.mailboxItem.count(),
       bannedUsers: await prisma.user.count({ where: { bannedAt: { not: null } } }),
       activeGroups: await prisma.conversation.count({ where: { groupState: { isNot: null } } })
     }
@@ -118,6 +119,10 @@ router.post('/ban', requireAuth, requireAdmin, async (req, res) => {
       data: { bannedAt: new Date(), banReason }
     })
 
+    await revokeConversationTokens(prisma, userId).catch((e: unknown) => {
+      console.warn('[Admin] Failed to revoke mailbox grants on ban:', e)
+      return 0
+    })
     await redisClient
       .del(`ban_status:${userId}`)
       .catch((e: unknown) => console.warn('[Admin] Failed to invalidate ban cache:', e))

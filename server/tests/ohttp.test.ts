@@ -12,10 +12,11 @@ import {
   OHTTP_XWING_ACCEPT,
   OHTTP_XWING_KEY_ID,
   OHTTP_KT_SEARCH_MAX_BODY_BYTES,
+  OHTTP_INVITE_CLAIM_MAX_BODY_BYTES,
+  OHTTP_MAILBOX_POST_MAX_BODY_BYTES,
+  OHTTP_MAILBOX_PULL_MAX_BODY_BYTES,
+  OHTTP_MAILBOX_CREDENTIAL_MAX_BODY_BYTES,
   OHTTP_MAX_MESSAGE_BYTES,
-  OHTTP_MESSAGE_MAX_BODY_BYTES,
-  OHTTP_RECEIPT_MAX_BODY_BYTES,
-  OHTTP_SMALL_MAX_BODY_BYTES,
   OHTTP_SYNC_MAX_BODY_BYTES,
   OhttpError,
   assertOhttpKeyPair,
@@ -233,7 +234,21 @@ test('allowlist: only narrow targets may pass the gateway', () => {
   assert.equal(isOhttpTargetAllowed('POST', '/api/groups/sync'), true)
   assert.equal(isOhttpTargetAllowed('GET', '/api/groups/sync'), false)
   assert.equal(isOhttpTargetAllowed('POST', '/api/groups/sync/anything'), false)
+  assert.equal(isOhttpTargetAllowed('POST', '/api/groups/invites/claim'), true)
+  assert.equal(isOhttpTargetAllowed('GET', '/api/groups/invites/claim'), false)
+  assert.equal(isOhttpTargetAllowed('POST', '/api/groups/invites/claim/extra'), false)
+  assert.equal(isOhttpTargetAllowed('POST', '/api/conversations/invites'), false)
   assert.equal(isOhttpTargetAllowed('POST', '/api/groups/conv-1/mailbox'), false)
+  assert.equal(isOhttpTargetAllowed('POST', '/api/mailbox/post'), true)
+  assert.equal(isOhttpTargetAllowed('GET', '/api/mailbox/post'), false)
+  assert.equal(isOhttpTargetAllowed('POST', '/api/mailbox/pull'), true)
+  assert.equal(isOhttpTargetAllowed('GET', '/api/mailbox/pull'), false)
+  assert.equal(isOhttpTargetAllowed('POST', '/api/mailbox/post/extra'), false)
+  assert.equal(isOhttpTargetAllowed('POST', '/api/mailbox/conv-1'), false)
+  assert.equal(isOhttpTargetAllowed('POST', '/api/mailbox/credential'), true)
+  assert.equal(isOhttpTargetAllowed('POST', '/api/mailbox/push'), true)
+  assert.equal(isOhttpTargetAllowed('GET', '/api/mailbox/credential'), false)
+  assert.equal(isOhttpTargetAllowed('POST', '/api/mailbox/credential/extra'), false)
   assert.equal(isOhttpTargetAllowed('POST', '/api/keys/kt/search'), true)
   assert.equal(isOhttpTargetAllowed('GET', '/api/keys/kt/search'), false)
   assert.equal(isOhttpTargetAllowed('POST', '/api/keys/kt/search/anything'), false)
@@ -246,16 +261,16 @@ test('allowlist: only narrow targets may pass the gateway', () => {
   assert.equal(isOhttpTargetAllowed('GET', '/api/presence/c1/poll'), false)
   assert.equal(isOhttpTargetAllowed('POST', '/api/presence/c1/typing/extra'), false)
 
-  assert.equal(isOhttpTargetAllowed('POST', '/api/messages'), true)
+  assert.equal(isOhttpTargetAllowed('POST', '/api/messages'), false)
   assert.equal(isOhttpTargetAllowed('GET', '/api/messages'), false)
   assert.equal(isOhttpTargetAllowed('POST', '/api/messages/c1'), false)
-  assert.equal(isOhttpTargetAllowed('GET', '/api/messages/c1'), true)
-  assert.equal(isOhttpTargetAllowed('GET', '/api/messages/c1?limit=250'), true)
+  assert.equal(isOhttpTargetAllowed('GET', '/api/messages/c1'), false)
+  assert.equal(isOhttpTargetAllowed('GET', '/api/messages/c1?limit=250'), false)
   assert.equal(isOhttpTargetAllowed('GET', '/api/messages/c1/ack'), false)
-  assert.equal(isOhttpTargetAllowed('POST', '/api/messages/c1/receipts'), true)
-  assert.equal(isOhttpTargetAllowed('GET', '/api/messages/c1/receipts'), true)
-  assert.equal(isOhttpTargetAllowed('POST', '/api/messages/c1/view-once-opened'), true)
-  assert.equal(isOhttpTargetAllowed('POST', '/api/messages/c1/ack'), true)
+  assert.equal(isOhttpTargetAllowed('POST', '/api/messages/c1/receipts'), false)
+  assert.equal(isOhttpTargetAllowed('GET', '/api/messages/c1/receipts'), false)
+  assert.equal(isOhttpTargetAllowed('POST', '/api/messages/c1/view-once-opened'), false)
+  assert.equal(isOhttpTargetAllowed('POST', '/api/messages/c1/ack'), false)
   assert.equal(isOhttpTargetAllowed('POST', '/api/messages/c1/ack/extra'), false)
   assert.equal(isOhttpTargetAllowed('DELETE', '/api/messages/m1'), false)
   assert.equal(isOhttpTargetAllowed('GET', '/api/conversations/c1/metadata'), true)
@@ -263,11 +278,11 @@ test('allowlist: only narrow targets may pass the gateway', () => {
   assert.equal(isOhttpTargetAllowed('GET', '/api/conversations/c1/membership-token'), false)
 })
 
-test('gateway: message, receipt and small bodies have their own limits', async () => {
+test('gateway: mailbox credential bodies have their own limit', async () => {
   for (const [path, limit] of [
-    ['/api/messages', OHTTP_MESSAGE_MAX_BODY_BYTES],
-    ['/api/messages/c1/receipts', OHTTP_RECEIPT_MAX_BODY_BYTES],
-    ['/api/messages/c1/ack', OHTTP_SMALL_MAX_BODY_BYTES]
+    ['/api/groups/invites/claim', OHTTP_INVITE_CLAIM_MAX_BODY_BYTES],
+    ['/api/mailbox/credential', OHTTP_MAILBOX_CREDENTIAL_MAX_BODY_BYTES],
+    ['/api/mailbox/push', OHTTP_MAILBOX_CREDENTIAL_MAX_BODY_BYTES]
   ] as const) {
     const config = await makeConfig()
     const client = await encapsulateOhttpRequest(config.publicConfigs[0]!, {
@@ -287,13 +302,13 @@ test('gateway: message, receipt and small bodies have their own limits', async (
   }
 })
 
-test('gateway: message body near the 1 MB limit reaches the dispatcher', async () => {
+test('gateway: mailbox post body near the 1 MB limit reaches the dispatcher', async () => {
   const config = await makeConfig()
-  const content = new Uint8Array(OHTTP_MESSAGE_MAX_BODY_BYTES - 1024).fill(0x61)
+  const content = new Uint8Array(OHTTP_MAILBOX_POST_MAX_BODY_BYTES - 1024).fill(0x61)
   const client = await encapsulateOhttpRequest(config.publicConfigs[0]!, {
     ...sampleRequest,
     method: 'POST',
-    path: '/api/messages',
+    path: '/api/mailbox/post',
     content
   })
   let received = 0
@@ -304,6 +319,81 @@ test('gateway: message body near the 1 MB limit reaches the dispatcher', async (
   const response = await client.openResponse(encapsulatedResponse)
   assert.equal(received, content.length)
   assert.equal(response.status, 201)
+})
+
+test('gateway: mailbox routes have their own body limits and drop the relay client tag', async () => {
+  for (const [path, limit] of [
+    ['/api/mailbox/post', OHTTP_MAILBOX_POST_MAX_BODY_BYTES],
+    ['/api/mailbox/pull', OHTTP_MAILBOX_PULL_MAX_BODY_BYTES]
+  ] as const) {
+    const config = await makeConfig()
+    const client = await encapsulateOhttpRequest(config.publicConfigs[0]!, {
+      ...sampleRequest,
+      method: 'POST',
+      path,
+      content: new Uint8Array(limit + 1).fill(0x61)
+    })
+    let dispatched = false
+    const encapsulatedResponse = await handleOhttpGateway(config, client.body, async () => {
+      dispatched = true
+      return { status: 200, headers: [], content: new Uint8Array() }
+    })
+    const response = await client.openResponse(encapsulatedResponse)
+    assert.equal(dispatched, false)
+    assert.equal(response.status, 413)
+  }
+
+  const config = await makeConfig()
+  const sealedClient = await encapsulateOhttpRequest(config.publicConfigs[0]!, {
+    ...sampleRequest,
+    method: 'POST',
+    path: '/api/mailbox/pull',
+    content: new TextEncoder().encode('{}')
+  })
+  let sealedHeaders: [string, string][] = []
+  const sealedResponse = await sealedClient.openResponse(
+    await handleOhttpGateway(
+      { ...config, internalToken: 't'.repeat(32) },
+      sealedClient.body,
+      async (request) => {
+        sealedHeaders = request.headers
+        return { status: 200, headers: [], content: new Uint8Array() }
+      },
+      undefined,
+      { clientTag: 'relay-client-tag-1234' }
+    )
+  )
+  assert.equal(sealedResponse.status, 200)
+  assert.equal(
+    sealedHeaders.some(
+      ([name]) => name === OHTTP_CLIENT_TAG_HEADER || name === OHTTP_INTERNAL_HEADER
+    ),
+    false
+  )
+
+  const syncClient = await encapsulateOhttpRequest(config.publicConfigs[0]!, {
+    ...sampleRequest,
+    method: 'POST',
+    path: '/api/groups/sync',
+    content: new TextEncoder().encode('{}')
+  })
+  let syncHeaders: [string, string][] = []
+  await syncClient.openResponse(
+    await handleOhttpGateway(
+      { ...config, internalToken: 't'.repeat(32) },
+      syncClient.body,
+      async (request) => {
+        syncHeaders = request.headers
+        return { status: 200, headers: [], content: new Uint8Array() }
+      },
+      undefined,
+      { clientTag: 'relay-client-tag-1234' }
+    )
+  )
+  assert.equal(
+    syncHeaders.some(([name]) => name === OHTTP_CLIENT_TAG_HEADER),
+    true
+  )
 })
 
 test('gateway: sync body over 64 KB rejected with encrypted 413', async () => {
@@ -558,8 +648,8 @@ test('token carriage: short-lived, ohttp scope, only for allowlisted GET targets
   assert.equal(isOhttpScopeRequestAllowed('GET', '/api/keys/prekey-bundle/u1'), true)
   assert.equal(isOhttpScopeRequestAllowed('POST', '/api/users/search'), false)
   assert.equal(isOhttpScopeRequestAllowed('GET', '/api/messages'), false)
-  assert.equal(isOhttpScopeRequestAllowed('POST', '/api/messages'), true)
-  assert.equal(isOhttpScopeRequestAllowed('GET', '/api/messages/c1'), true)
+  assert.equal(isOhttpScopeRequestAllowed('POST', '/api/messages'), false)
+  assert.equal(isOhttpScopeRequestAllowed('GET', '/api/messages/c1'), false)
   assert.equal(isOhttpScopeRequestAllowed('GET', '/api/conversations/c1/metadata'), true)
   assert.equal(isOhttpScopeRequestAllowed('GET', '/api/admin/cleanup'), false)
   assert.equal(isOhttpScopeRequestAllowed('POST', '/api/groups/sync'), true)

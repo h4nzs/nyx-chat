@@ -199,6 +199,7 @@
   "uploading_to_cloud": "Subiendo a la nube...",
   "avatar_uploaded": "¡Avatar subido! (Se requiere actualizar el perfil)",
   "user_blocked": "Usuario bloqueado",
+  "user_blocked_handle_rotation_failed": "Usuario bloqueado, pero falló la rotación del identificador del buzón. Aún pueden llegar mensajes al identificador antiguo.",
   "user_unblocked": "Usuario desbloqueado",
   "story_processing_media": "Procesando multimedia...",
   "story_encrypting": "Cifrando...",

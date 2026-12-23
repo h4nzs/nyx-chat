@@ -7,7 +7,6 @@ import {
   flushReadQueue,
   queueReadReceipt,
   sendDeliveryReceipts,
-  syncReceipts,
   type ReceiptBatchPayload
 } from '../deliveryReceipts'
 
@@ -21,7 +20,8 @@ const mocks = vi.hoisted(() => ({
   getSessionKey: vi.fn(async (): Promise<Uint8Array | null> => null),
   listSessionKeys: vi.fn(async () => [{ sessionId: 's1', key: new Uint8Array([1, 2, 3]) }]),
   getGroupKey: vi.fn(async (): Promise<Uint8Array | null> => null),
-  seal: vi.fn(async () => 'sealed-real')
+  seal: vi.fn(async () => 'sealed-real'),
+  sendSealedReceipt: vi.fn(async (_c: string, _t: string, _ct: string) => {})
 }))
 
 vi.mock('@store/message', () => ({
@@ -34,6 +34,7 @@ vi.mock('@store/message', () => ({
 }))
 vi.mock('@lib/api', () => ({}))
 vi.mock('@lib/conversationAuth', () => ({ conversationFetch: mocks.conversationFetch }))
+vi.mock('@lib/mailboxDelivery', () => ({ sendSealedReceipt: mocks.sendSealedReceipt }))
 vi.mock('@lib/keychainDb', () => ({
   getSessionKey: mocks.getSessionKey,
   listSessionKeys: mocks.listSessionKeys,
@@ -79,6 +80,7 @@ describe('sendDeliveryReceipts (encrypted batch, docs/44 A)', () => {
     mocks.applyReceivedReceipts.mockClear()
     mocks.markMessagesReadByMe.mockClear()
     mocks.seal.mockClear()
+    mocks.sendSealedReceipt.mockClear()
   })
 
   it('seals one batch per sender and posts it to that sender', async () => {
@@ -237,33 +239,17 @@ describe('sendDeliveryReceipts (encrypted batch, docs/44 A)', () => {
     await vi.waitFor(() => expect(mocks.markMessagesReadByMe).toHaveBeenCalledWith('c1', ['m2']))
   })
 
-  it('posts one READ batch for bubbles that become visible together', async () => {
-    mocks.conversationFetch.mockClear()
-
+  it('posts one sealed READ receipt for bubbles that become visible together', async () => {
     queueReadReceipt('c1', msg('m1', 'u1'), 'u1', false)
     queueReadReceipt('c1', msg('m2', 'u1'), 'u1', false)
     queueReadReceipt('c1', msg('m3', 'u1'), 'u1', false)
-    expect(mocks.conversationFetch).not.toHaveBeenCalled()
+    expect(mocks.sendSealedReceipt).not.toHaveBeenCalled()
 
     await flushReadQueue()
 
-    const urls = mocks.conversationFetch.mock.calls.map((call) => String(call[1]))
-    expect(urls).toHaveLength(1)
-    expect(urls[0]).toContain('/api/messages/c1/receipts')
-  })
-
-  it('advances the sync cursor past the last fetched batch', async () => {
-    mocks.conversationFetch.mockResolvedValue({
-      batches: [{ seq: '7', ciphertext: 'ct' }],
-      nextCursor: null
-    })
-    mocks.conversationFetch.mockClear()
-
-    await syncReceipts('cursor-conv', false)
-    await syncReceipts('cursor-conv', false)
-
-    const urls = mocks.conversationFetch.mock.calls.map((call) => String(call[1]))
-    expect(urls[0]).not.toContain('after=')
-    expect(urls[1]).toContain('after=7')
+    expect(mocks.sendSealedReceipt).toHaveBeenCalledTimes(1)
+    expect(mocks.sendSealedReceipt.mock.calls[0]![0]).toBe('c1')
+    expect(mocks.sendSealedReceipt.mock.calls[0]![1]).toBe('u1')
+    expect(mocks.conversationFetch).not.toHaveBeenCalled()
   })
 })

@@ -60,7 +60,10 @@ import {
   resolvePseudonymToUserId,
   isEphemeralReceipts,
   scheduleEphemeralReceipt,
-  RECEIPT_JITTER_MAX_MS
+  RECEIPT_JITTER_MAX_MS,
+  getGroupMailboxTokenForUser,
+  setGroupMailboxTokenOverride,
+  resetGroupMailboxOverridesForTests
 } from '../groupPseudonyms'
 import { decryptGroupMetadata } from '@utils/crypto'
 import { readFileSync } from 'node:fs'
@@ -80,6 +83,22 @@ describe('T1 pseudonym helpers (lib/groupPseudonyms)', () => {
     decryptGroupMetadataMock.mockReset()
     decryptGroupMetadataMock.mockResolvedValue(null)
     await setConversations([])
+  })
+
+  it('keeps rotated mailbox overrides separate from membership delivery tokens', async () => {
+    resetGroupMailboxOverridesForTests()
+    await setGroupMailboxTokenOverride('g1', 'u1', 'R'.repeat(43))
+    await setConversations([
+      {
+        id: 'g1',
+        isGroup: true,
+        decryptedMetadata: { v: 3, deliveryTokenMap: { u1: 'D'.repeat(43) } }
+      }
+    ])
+    expect(getGroupMailboxTokenForUser('g1', 'u1')).toBe('R'.repeat(43))
+    await setGroupMailboxTokenOverride('g1', 'u1', null)
+    expect(getGroupMailboxTokenForUser('g1', 'u1')).toBe('D'.repeat(43))
+    resetGroupMailboxOverridesForTests()
   })
 
   it('generateGroupPseudonym produces a non-empty string from 16 random bytes', async () => {

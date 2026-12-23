@@ -4,6 +4,7 @@
 import {
   OhttpError,
   decapsulateOhttpRequest,
+  isOhttpSealedPath,
   isOhttpTargetAllowed,
   ohttpBodyLimitFor,
   sanitizeOhttpForwardHeaders,
@@ -102,7 +103,9 @@ export async function handleOhttpGateway(
     }
     forwardHeaders.push(['authorization', options.injectedAuthorization])
   }
-  if (options.clientTag && config.internalToken) {
+  // Sealed mailbox routes must not receive the relay's stable IP-derived tag.
+  // The relay still rate-limits by address; the API uses per-tag/PP limits.
+  if (options.clientTag && config.internalToken && !isOhttpSealedPath(sealed.request.path)) {
     forwardHeaders.push(
       [OHTTP_INTERNAL_HEADER, config.internalToken],
       [OHTTP_CLIENT_TAG_HEADER, options.clientTag]

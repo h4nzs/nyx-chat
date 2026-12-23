@@ -66,7 +66,13 @@
     "select": "Pilih",
     "copy_text": "Salin Teks",
     "security_info": "Info Keamanan",
-    "copy_id": "Salin ID Pesan"
+    "copy_id": "Salin ID Pesan",
+    "block_sender": "Blokir Pengirim",
+    "report_sender": "Laporkan Pengirim",
+    "report_prompt": "Mengapa Anda melaporkan pengirim ini?",
+    "report_sent": "Laporan terkirim.",
+    "report_failed": "Gagal mengirim laporan.",
+    "sender_blocked": "Pengirim diblokir."
   },
   "banners": {
     "message_request": "Permintaan pesan",

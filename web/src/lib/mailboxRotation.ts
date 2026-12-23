@@ -1,0 +1,54 @@
+// Copyright (c) 2026 Dehan Amada. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// Recipient-side block rotation (docs/45 8F): blocking a peer rotates our
+// receive handle in every direct and group chat that contains that peer.
+
+async function conversationsWith(userId: string): Promise<Array<{ id: string; isGroup: boolean }>> {
+  const { useConversationStore } = await import('@store/conversation')
+  const conversations = useConversationStore.getState().conversations as Array<{
+    id: string
+    isGroup?: boolean
+    participants?: Array<Record<string, unknown>>
+  }>
+  return conversations
+    .filter((conv) =>
+      (conv.participants ?? []).some((participant) => {
+        const id =
+          participant.userId ??
+          (participant.user as { id?: string } | undefined)?.id ??
+          participant.id
+        return id === userId
+      })
+    )
+    .map((conv) => ({ id: conv.id, isGroup: conv.isGroup === true }))
+}
+
+export async function rotateOwnMailboxHandlesForBlockedUser(userId: string): Promise<string[]> {
+  const conversations = await conversationsWith(userId)
+  if (conversations.length === 0) return []
+  const { rotateMyDirectMailboxToken } = await import('./directMailbox')
+  const { rotateMyGroupMailboxToken } = await import('./groupMailboxRotation')
+  const failed: string[] = []
+  for (const conv of conversations) {
+    try {
+      if (conv.isGroup) await rotateMyGroupMailboxToken(conv.id, userId)
+      else await rotateMyDirectMailboxToken(conv.id)
+    } catch (error) {
+      console.warn(`[Mailbox] Handle rotation failed for ${conv.id}:`, error)
+      failed.push(conv.id)
+    }
+  }
+  return failed
+}
+
+export async function clearOwnMailboxHandlesForUnblockedUser(userId: string): Promise<void> {
+  const conversations = await conversationsWith(userId)
+  if (conversations.length === 0) return
+  const { clearMyDirectMailboxTokenOverride } = await import('./directMailbox')
+  const { clearMyGroupMailboxToken } = await import('./groupMailboxRotation')
+  for (const conv of conversations) {
+    if (conv.isGroup) await clearMyGroupMailboxToken(conv.id).catch(() => {})
+    else await clearMyDirectMailboxTokenOverride(conv.id)
+  }
+}

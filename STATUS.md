@@ -27,6 +27,7 @@
 - /api/presence
 - /api/pir
 - /api/ohttp
+- /api/mailbox
 
 ## PIR
 
@@ -39,9 +40,11 @@
 |---|---|---|
 | `PIR_ENABLED` | off | `/api/pir` is not installed (404); the PIR client fails visibly |
 | `OHTTP_ENABLED` | off | The OHTTP relay/gateway is not installed; the OHTTP client fails without its usual HTTP fallback |
+| `MAILBOX_PUSH_WAKEUP` | on | No content-free push wake-up on mailbox post (the payload is always generic and never contains identity/message data) |
+| `PRIVACY_STRICT_MODE` | off | `1` disables the mailbox push wake-up even when VAPID keys are configured |
 | `KT_QUERY_URL` | empty | `/api/keys/kt/*` answers 503; every KT verdict is `unavailable` (TOFU) and the banner appears |
 | `KT_V2_SERVER_URL` | empty | No KT v2 log writes; key rotation stays unaudited |
-| `VITE_OHTTP_ENABLED` | on | `0` makes search, group sync, KT search, PIR, presence and token-scoped message/receipt/ack/view-once/metadata calls go straight to the API (the API/edge sees the IP). The compiled default is on; a failed envelope is an error, never a direct retry. JWT-only routes stay outside the OHTTP allowlist |
+| `VITE_OHTTP_ENABLED` | on | `0` makes search, group sync, KT search, PIR, presence, sealed mailbox post/pull/credential/push and token-scoped metadata calls go straight to the API (the API/edge sees the IP). The compiled default is on; a failed envelope is an error, never a direct retry. JWT-only routes stay outside the OHTTP allowlist |
 | `VITE_PIR_ENABLED` | off | Search uses the direct OPRF + database path, not PIR |
 | `VITE_PIR_OPRF_ENABLED` | off | The raw identifier is used as the query instead of the OPRF index |
 

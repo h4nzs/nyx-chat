@@ -8,7 +8,9 @@ import {
   PP_TOKEN_TTL_SEC,
   ppCommitmentForToken,
   ppIssueCommitments,
+  ppIssueHandleSendCommitments,
   ppIssueSendCommitments,
+  ppRedeemHandleSendToken,
   ppRedeemSendToken,
   ppRedeemToken
 } from '../src/utils/privacyPass.js'
@@ -125,6 +127,22 @@ test('privacy pass: duplicate / invalid commitments are not half-issued', async 
         Array.from({ length: 11 }, () => commitmentOf(newToken()))
       ),
     /PP_INVALID_COMMITMENT_COUNT/
+  )
+})
+
+test('privacy pass mailbox send quota: rotated handle + epoch bound, single use', async () => {
+  const token = newToken()
+  const { redis } = fakeRedis()
+  const handleA = 'A'.repeat(43)
+  const handleB = 'B'.repeat(43)
+  assert.equal(await ppIssueHandleSendCommitments(redis, handleA, 20473, [commitmentOf(token)]), 1)
+  assert.equal(await ppRedeemHandleSendToken(redis, handleB, 20473, token), 'invalid')
+  assert.equal(await ppRedeemHandleSendToken(redis, handleA, 20472, token), 'invalid')
+  assert.equal(await ppRedeemHandleSendToken(redis, handleA, 20473, token), 'ok')
+  assert.equal(await ppRedeemHandleSendToken(redis, handleA, 20473, token), 'spent')
+  await assert.rejects(
+    () => ppIssueHandleSendCommitments(redis, 'short', 20473, [commitmentOf(token)]),
+    /PP_INVALID_HANDLE/
   )
 })
 

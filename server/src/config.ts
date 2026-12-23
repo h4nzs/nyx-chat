@@ -91,6 +91,10 @@ export const env = {
   linkHistoryEnabled: !['off', '0', 'false'].includes(
     (process.env.LINK_HISTORY_ENABLED || 'on').trim().toLowerCase()
   ),
+  // Content-free mailbox wake-up. Strict mode disables it entirely.
+  mailboxPushWakeupEnabled:
+    (process.env.PRIVACY_STRICT_MODE || '').trim() !== '1' &&
+    !['off', '0', 'false'].includes((process.env.MAILBOX_PUSH_WAKEUP || 'on').trim().toLowerCase()),
   // Explicit S3 endpoint for MinIO in CI; empty means Cloudflare R2.
   r2Endpoint: process.env.R2_ENDPOINT || '',
   r2AccountId: process.env.R2_ACCOUNT_ID || '',

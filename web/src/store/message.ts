@@ -1,19 +1,14 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
-import type { UserId, ConversationId, MessageSendPayload, SystemMessagePayload } from '@nyx/shared'
+import type { UserId, ConversationId, MessageSendPayload } from '@nyx/shared'
 import { asUserId, asConversationId, asMessageId, getParticipantUserId } from '@nyx/shared'
 import { createWithEqualityFn } from 'zustand/traditional'
 const uuidv4 = () => crypto.randomUUID()
-import { api, ApiError } from '@lib/api'
-import { conversationFetch, fetchConversationMetadata } from '@lib/conversationAuth'
+import { api, ApiError, authFetch } from '@lib/api'
+import { fetchConversationMetadata } from '@lib/conversationAuth'
 import { transportClient, emitGroupKeyDistribution } from '@lib/transportClient'
 import { applyMaximumSendDelay } from '@lib/sendTiming'
 import { sendDeliveryReceipts } from '@lib/deliveryReceipts'
-import {
-  markPayloadHistoryComplete,
-  markPayloadHistoryIncomplete,
-  notePayloadAcked
-} from '@lib/payloadAck'
 import { captureAndLog } from '@utils/feedback'
 import { apiErrorTranslator, formatApiErrorCode, formatApiErrorOr } from '@lib/apiErrorText'
 import { sanitizeDisplayFilename } from '@lib/fileUtils'
@@ -23,8 +18,7 @@ import {
   encryptFile,
   ensureGroupSession,
   getPseudonymMap,
-  resolvePseudonymToUserId,
-  ensureMyPseudonym
+  resolvePseudonymToUserId
 } from '@utils/crypto'
 import toast from 'react-hot-toast'
 import { useAuthStore } from './auth'
@@ -33,7 +27,6 @@ import type { User, Message, MessageReceipt, Participant } from '@nyx/shared'
 import useDynamicIslandStore, { UploadActivity } from './dynamicIsland'
 import { useConversationStore } from './conversation'
 import { addToQueue, getQueueItems, removeFromQueue, updateQueueAttempt } from '@lib/offlineQueueDb'
-import { useKeychainStore } from './keychain'
 import { shadowVault, saveStoryKey } from '../lib/shadowVaultDb'
 import { useProfileStore, type DecryptedProfile } from './profile'
 import {
@@ -44,7 +37,7 @@ import {
 export { decryptMessageObject } from '../lib/messagePipeline'
 import { isPlainObject } from '@utils/typeGuards'
 import { generateTempId as generateTempIdSafe } from '@utils/tempId'
-import { compareMessagesByOrder, olderPageCursor } from '@utils/messageOrder'
+import { compareMessagesByOrder } from '@utils/messageOrder'
 import {
   parseReaction,
   parseEdit,
@@ -55,16 +48,26 @@ import { coverTargetAllowed } from '@lib/coverTraffic'
 import {
   isEphemeralReceipts,
   scheduleEphemeralReceipt,
-  RECEIPT_JITTER_MAX_MS,
-  getDeliveryTokenMap
+  RECEIPT_JITTER_MAX_MS
 } from '@lib/groupPseudonyms'
-import {
-  dropPrivacyPassSendTokens,
-  ensurePrivacyPassSendProof,
-  prefetchPrivacyPassSendProof,
-  takePrivacyPassSendProof
-} from '@lib/privacyPass'
 import i18n from '../i18n'
+
+export function stableMessageId(conversationId: string, tempId: number): string {
+  const input = `${conversationId}:${tempId}`
+  let state = 0x811c9dc5
+  const bytes = new Uint8Array(16)
+  for (let i = 0; i < bytes.length; i += 1) {
+    for (const char of input) {
+      state = Math.imul(state ^ char.charCodeAt(0), 0x01000193) >>> 0
+    }
+    state = (state + Math.imul(i + 1, 0x9e3779b9)) >>> 0
+    bytes[i] = state & 0xff
+  }
+  bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x40
+  bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+}
 
 async function sendConversationMessage(
   conversationId: string,
@@ -72,56 +75,46 @@ async function sendConversationMessage(
   callback: (
     err: unknown,
     res: { ok: boolean; msg?: RawServerMessage; error?: string; held?: boolean }
-  ) => void,
-  retriedProof = false
+  ) => void
 ): Promise<void> {
-  const proof = await takePrivacyPassSendProof(conversationId).catch(() => undefined)
-  if (!proof) prefetchPrivacyPassSendProof(conversationId)
-  const body = JSON.stringify({
-    ...payload,
-    ...(proof ? { ppProof: proof } : {}),
-    idempotencyKey: `${conversationId}:${payload.tempId}`
-  })
-  void conversationFetch<RawServerMessage>(conversationId, '/api/messages', {
-    method: 'POST',
-    body,
-    viaOhttp: true
-  })
-    .then((msg) => {
-      callback(null, {
-        ok: true,
-        msg,
-        held: (msg as RawServerMessage & { held?: boolean }).held === true
-      })
+  try {
+    const { sendSealedMessage } = await import('@lib/mailboxDelivery')
+    // Retries keep the same id/idempotency key so the mailbox never stores a duplicate.
+    const id = stableMessageId(conversationId, payload.tempId)
+    const createdAt = new Date().toISOString()
+    await sendSealedMessage(conversationId, {
+      id,
+      content: payload.content,
+      sessionId: payload.sessionId ?? null,
+      expiresAt: payload.expiresAt ?? null,
+      repliedToId: payload.repliedToId,
+      isViewOnce: payload.isViewOnce,
+      deleteSecret: payload.deleteSecret,
+      idempotencyKey: `${conversationId}:${payload.tempId}`
     })
-    .catch(async (error: unknown) => {
-      if (error instanceof ApiError) {
-        // A rejected or spent proof may be server-side state or a lost response.
-        // Retry once with a fresh proof; idempotency returns a stored message.
-        const proofRejected =
-          error.message === 'PP_PROOF_REQUIRED' ||
-          error.message === 'PP_PROOF_REJECTED' ||
-          error.message === 'PP_PROOF_SPENT'
-        if (!retriedProof && proofRejected) {
-          await dropPrivacyPassSendTokens(conversationId).catch(() => {})
-          const fresh = await ensurePrivacyPassSendProof(conversationId).catch(() => undefined)
-          if (fresh) {
-            await sendConversationMessage(conversationId, payload, callback, true)
-            return
-          }
-        }
-        callback(null, { ok: false, error: error.message })
-        return
-      }
-      callback(error, { ok: false, error: 'NETWORK_ERROR' })
+    const senderId = useAuthStore.getState().user?.id ?? ''
+    callback(null, {
+      ok: true,
+      msg: {
+        id,
+        tempId: payload.tempId,
+        type: 'USER',
+        conversationId,
+        senderId,
+        content: payload.content,
+        sessionId: payload.sessionId ?? null,
+        createdAt,
+        ...(payload.repliedToId ? { repliedToId: payload.repliedToId } : {}),
+        expiresAt: payload.expiresAt ?? null,
+        isViewOnce: payload.isViewOnce === true
+      } as RawServerMessage
     })
-}
-
-function buildTargetDeliveryTokens(conv: {
-  isGroup?: boolean
-}): Record<string, string> | undefined {
-  if (!conv.isGroup) return undefined
-  return getDeliveryTokenMap(String((conv as { id?: string }).id ?? ''))
+  } catch (error) {
+    callback(null, {
+      ok: false,
+      error: error instanceof Error ? error.message : 'MAILBOX_SEND_FAILED'
+    })
+  }
 }
 
 const incomingMessageLocks = new Map<string, Promise<void>>()
@@ -266,6 +259,9 @@ type Actions = {
   processOfflineQueue: () => Promise<void>
   reset: () => void
   resolveMessageRequest: (conversationId: string, status: 'ACCEPTED' | 'DECLINED') => void
+  refreshMessageRequest: (
+    conversationId: string
+  ) => Promise<'PENDING' | 'ACCEPTED' | 'DECLINED' | undefined>
   resendPendingMessages: () => void
   sendMessage: (
     conversationId: string,
@@ -344,40 +340,6 @@ function persistReceiptRows(changed: Message[]): void {
     .catch(captureAndLog)
 }
 
-export async function deleteMessageOnServer(
-  message: Message,
-  options: { attachmentOnly?: boolean } = {}
-): Promise<void> {
-  let targetUrl = message.fileUrl
-  let keyToken: string | undefined
-  try {
-    if (message.content && message.content.startsWith('{')) {
-      const metadata = JSON.parse(message.content) as { url?: string; keyToken?: string }
-      if (metadata.url) targetUrl = metadata.url
-      keyToken = metadata.keyToken
-    }
-  } catch (_e) {}
-
-  let query = ''
-  if (targetUrl && !targetUrl.startsWith('blob:')) {
-    try {
-      const key = new URL(targetUrl).pathname.substring(1)
-      if (key) {
-        query = `?r2Key=${encodeURIComponent(key)}`
-        if (keyToken) query += `&r2KeyToken=${encodeURIComponent(keyToken)}`
-      }
-    } catch (_e) {
-      console.error('Failed to parse file URL for deletion:', _e)
-    }
-  }
-  if (options.attachmentOnly && !query) return
-
-  await api(`/api/messages/${message.id}${query}`, {
-    method: 'DELETE',
-    headers: message.deleteSecret ? { 'X-Delete-Token': message.deleteSecret } : undefined
-  })
-}
-
 export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) => ({
   ...initialState,
 
@@ -385,6 +347,24 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
     set((state) => ({
       messageRequests: { ...state.messageRequests, [conversationId]: status }
     }))
+  },
+
+  refreshMessageRequest: async (conversationId) => {
+    try {
+      const response = await authFetch<{ status?: unknown }>(
+        `/api/conversations/${encodeURIComponent(conversationId)}/message-request`
+      )
+      const status = response?.status
+      if (status === 'PENDING' || status === 'ACCEPTED' || status === 'DECLINED') {
+        set((state) => ({
+          messageRequests: { ...state.messageRequests, [conversationId]: status }
+        }))
+        return status
+      }
+    } catch {
+      // Network errors leave the cached state untouched.
+    }
+    return get().messageRequests[conversationId]
   },
 
   reset: () => {
@@ -422,19 +402,8 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
   },
 
   removeMessages: async (conversationId, messageIds) => {
-    const { user } = useAuthStore.getState()
     const currentMessages = get().messages[conversationId] || []
     const selectedMessages = currentMessages.filter((m) => messageIds.includes(m.id))
-
-    const allMine = user && selectedMessages.every((m) => m.senderId === user.id)
-
-    if (allMine) {
-      selectedMessages.forEach((message) => {
-        deleteMessageOnServer(message).catch((error) => {
-          console.error(`Failed to delete message ${message.id} from server:`, error)
-        })
-      })
-    }
 
     const tombstones: Message[] = []
     for (const id of messageIds) {
@@ -509,15 +478,8 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
     )
       return
     try {
-      await get().sendMessage(
-        conversationId,
-        {
-          content: JSON.stringify({ type: 'COVER', ts: Date.now() }),
-          isSilent: true
-        },
-        undefined,
-        true
-      )
+      const { sendSealedCover } = await import('@lib/mailboxDelivery')
+      await sendSealedCover(String(conversationId))
     } catch (e) {
       console.debug('[T4] Cover send failed (ignored):', e)
     }
@@ -1104,7 +1066,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         return
       }
 
-      const myUserId = useAuthStore.getState().user?.id
       const sendPayload: MessageSendPayload = {
         conversationId: asConversationId(conversationId),
         content: payload.content || '',
@@ -1114,14 +1075,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         pushPayloads: payload.pushPayloads ?? undefined,
         repliedToId: payload.repliedToId ?? undefined,
         isViewOnce: payload.isViewOnce ?? false,
-        targetRecipients: conversation.participants
-          .map(getParticipantUserId)
-          .filter((id) => id !== myUserId),
-        deleteSecret,
-        senderPseudonym: conversation.isGroup ? await ensureMyPseudonym(conversationId) : undefined,
-        targetDeliveryTokens: conversation.isGroup
-          ? buildTargetDeliveryTokens(conversation)
-          : undefined
+        deleteSecret
       }
 
       sendWatchdog = setTimeout(() => {
@@ -1432,23 +1386,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
           pushPayloads?: Record<string, string>
         }
 
-        let targetRecipients: string[] | undefined
-        const myUserId = useAuthStore.getState().user?.id
-        const conv = useConversationStore
-          .getState()
-          .conversations.find((c) => c.id === conversationId)
-        if (conv?.participants && conv.participants.length > 0) {
-          targetRecipients = conv.participants
-            .map(getParticipantUserId)
-            .filter((id) => id !== myUserId)
-        } else if (conv?.isGroup) {
-          const { getCachedGroupParticipants } = await import('@lib/keychainDb')
-          const cachedUserIds = await getCachedGroupParticipants(conversationId)
-          if (cachedUserIds && cachedUserIds.length > 0) {
-            targetRecipients = cachedUserIds
-          }
-        }
-
         const sendPayload: MessageSendPayload = {
           conversationId: asConversationId(conversationId),
           content: payloadData.content || '',
@@ -1457,10 +1394,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
           expiresAt: payloadData.expiresAt ?? undefined,
           pushPayloads: payloadData.pushPayloads ?? undefined,
           repliedToId: payloadData.repliedToId ?? undefined,
-          isViewOnce: payloadData.isViewOnce ?? false,
-          targetRecipients,
-          senderPseudonym: await ensureMyPseudonym(conversationId),
-          targetDeliveryTokens: conv?.isGroup ? buildTargetDeliveryTokens(conv) : undefined
+          isViewOnce: payloadData.isViewOnce ?? false
         }
 
         await new Promise<void>((resolve) => {
@@ -1555,8 +1489,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                   resolve()
                   return
                 }
-
-                notePayloadAcked(conversationId, res.msg.seq)
 
                 const existingMsg = get().messages[conversationId]?.find(
                   (m) => m.id === `temp_${tempId}` || m.tempId === tempId || m.id === res.msg!.id
@@ -1840,499 +1772,34 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
 
   loadMessagesForConversation: async (id) => {
     if (id.startsWith('burner_')) return
-
     if (get().isFetchingMore[id]) return
-
     set((state) => ({ isFetchingMore: { ...state.isFetchingMore, [id]: true } }))
 
-    let localWasEmpty = true
     try {
+      const conv = useConversationStore.getState().conversations.find((c) => c.id === id)
+      if (conv && !conv.isGroup) {
+        await get()
+          .refreshMessageRequest(id)
+          .catch(() => undefined)
+      }
       const localMessagesRaw = await shadowVault.getMessagesByConversation(id, 50)
       if (localMessagesRaw.length > 0) {
-        localWasEmpty = false
         const localProcessed = processMessagesAndReactions(localMessagesRaw, [])
         const localEnriched = enrichMessagesWithSenderProfile(id, localProcessed)
         set((state) => ({
           messages: { ...state.messages, [id]: localEnriched },
-          hasLoadedHistory: { ...state.hasLoadedHistory, [id]: true }
+          hasLoadedHistory: { ...state.hasLoadedHistory, [id]: true },
+          serverHasMore: { ...state.serverHasMore, [id]: false }
+        }))
+      } else {
+        set((state) => ({
+          hasLoadedHistory: { ...state.hasLoadedHistory, [id]: true },
+          serverHasMore: { ...state.serverHasMore, [id]: false }
         }))
       }
     } catch (e) {
       console.error('[Local Vault] Failed to load messages from IndexedDB:', e)
-    }
-
-    try {
-      const MAX_BACKFILL_PAGES = 4
-      const MERGE_WINDOW = 150
-
-      let allFetched: Message[] = []
-      let serverHasMore = false
-      let cursor: string | null = null
-
-      for (let pageIndex = 0; pageIndex < MAX_BACKFILL_PAGES; pageIndex++) {
-        const cursorParam: string = cursor ? `&before=${encodeURIComponent(cursor)}` : ''
-        const res = await conversationFetch<{
-          items: Message[]
-          hasMore?: boolean
-          nextCursor?: string | null
-          messageRequest?: 'PENDING' | 'ACCEPTED' | 'DECLINED'
-        }>(id, `/api/messages/${id}?limit=250${cursorParam}`, { viaOhttp: true })
-        const requestStatus = res.messageRequest
-        if (requestStatus) {
-          set((state) => ({
-            messageRequests: { ...state.messageRequests, [id]: requestStatus },
-            ...(requestStatus === 'ACCEPTED'
-              ? {}
-              : {
-                  messages: { ...state.messages, [id]: [] },
-                  hasLoadedHistory: { ...state.hasLoadedHistory, [id]: true }
-                })
-          }))
-          if (requestStatus !== 'ACCEPTED') break
-        }
-        const pageItems = res.items || []
-        allFetched = allFetched.concat(pageItems)
-        serverHasMore = res.hasMore === true
-        cursor = res.nextCursor || null
-        if (!serverHasMore || !cursor || pageItems.length === 0) break
-      }
-
-      if (serverHasMore && cursor) {
-        set((state) => ({ serverHasMore: { ...state.serverHasMore, [id]: true } }))
-      }
-
-      const fetchedMessages =
-        allFetched.length > 1
-          ? Array.from(new Map(allFetched.map((m) => [m.id, m])).values())
-          : allFetched
-
-      if (fetchedMessages.length > 0) {
-        const processedMessages: Message[] = []
-
-        fetchedMessages.sort((a, b) => {
-          const orderDiff = compareMessagesByOrder(a, b)
-          if (orderDiff !== 0) return orderDiff
-
-          const aIsMeta =
-            a.type === 'SYSTEM' &&
-            typeof a.content === 'string' &&
-            a.content.includes('"type":"METADATA_UPDATED"')
-          const bIsMeta =
-            b.type === 'SYSTEM' &&
-            typeof b.content === 'string' &&
-            b.content.includes('"type":"METADATA_UPDATED"')
-          if (aIsMeta && !bIsMeta) return -1
-          if (!aIsMeta && bIsMeta) return 1
-          const aIsControl =
-            a.type === 'SYSTEM' &&
-            typeof a.content === 'string' &&
-            (a.content.includes('GROUP_KEY_DISTRIBUTION') ||
-              a.content.includes('"type":"GROUP_KEY"'))
-          const bIsControl =
-            b.type === 'SYSTEM' &&
-            typeof b.content === 'string' &&
-            (b.content.includes('GROUP_KEY_DISTRIBUTION') ||
-              b.content.includes('"type":"GROUP_KEY"'))
-          if (aIsControl && !bIsControl) return -1
-          if (!aIsControl && bIsControl) return 1
-
-          if (a.tempId && b.tempId) {
-            const tempA = Number(a.tempId)
-            const tempB = Number(b.tempId)
-            if (!isNaN(tempA) && !isNaN(tempB) && tempA !== tempB) {
-              return tempA - tempB
-            }
-          }
-
-          return a.id.localeCompare(b.id)
-        })
-
-        for (const message of fetchedMessages) {
-          try {
-            if (
-              message.type === 'SYSTEM' &&
-              message.content &&
-              (message.content.includes('GROUP_KEY_DISTRIBUTION') ||
-                message.content.includes('"type":"GROUP_KEY"'))
-            ) {
-              try {
-                const payload = JSON.parse(message.content || '{}') as SystemMessagePayload
-                if (payload.type === 'GROUP_KEY_DISTRIBUTION' || payload.type === 'GROUP_KEY') {
-                  if ((payload as { adminToken?: boolean }).adminToken) {
-                    try {
-                      const { storeReceivedSessionKey } = await import('@utils/crypto')
-                      await storeReceivedSessionKey({
-                        ...payload,
-                        type: 'GROUP_KEY',
-                        conversationId: message.conversationId || payload.conversationId || '',
-                        senderId: message.senderId || payload.senderId || '',
-                        encryptedKey:
-                          (payload as { encryptedKey?: string; key?: string }).encryptedKey ||
-                          (payload as { key?: string }).key ||
-                          '',
-                        senderDeviceKey: (payload as { senderDeviceKey?: string }).senderDeviceKey
-                      })
-                    } catch (e) {
-                      console.warn('[Offline Sync] Failed to process admin token envelope:', e)
-                    }
-                    continue
-                  }
-                  console.debug(
-                    '[Offline Sync] Processing Distribution Key for conversation:',
-                    message.conversationId || payload.conversationId
-                  )
-
-                  const { getMyPqIdentityKeyB64 } = await import('@utils/crypto')
-                  const myIdentityKeyB64 = await getMyPqIdentityKeyB64()
-
-                  const myId = useAuthStore.getState().user?.id
-                  const myDistributions =
-                    payload.distributions?.filter(
-                      (d: {
-                        targetUserId?: string
-                        userId: string
-                        encryptedKey?: string
-                        key?: string
-                        senderDeviceKey?: string
-                        targetDeviceKey?: string
-                      }) =>
-                        (d.targetUserId === myId || d.userId === myId) &&
-                        (!d.targetDeviceKey || d.targetDeviceKey === myIdentityKeyB64)
-                    ) || []
-                  let success = false
-
-                  if (myDistributions.length > 0) {
-                    for (const dist of myDistributions) {
-                      const extractedKey = dist.encryptedKey || dist.key
-                      if (!extractedKey) continue
-                      try {
-                        const { storeReceivedSessionKey } = await import('@utils/crypto')
-                        const senderIdToUse = message.senderId || payload.senderId || ''
-                        await storeReceivedSessionKey({
-                          ...payload,
-                          type: 'GROUP_KEY',
-                          conversationId: message.conversationId || payload.conversationId || '',
-                          senderId: senderIdToUse,
-                          encryptedKey: extractedKey,
-                          senderDeviceKey: dist.senderDeviceKey || payload.senderDeviceKey,
-                          senderSigningKeyV2:
-                            (dist as { senderSigningKeyV2?: string }).senderSigningKeyV2 ||
-                            (payload as { senderSigningKeyV2?: string }).senderSigningKeyV2
-                        })
-                        success = true
-                        break
-                      } catch {}
-                    }
-                  } else if (payload.encryptedKey || payload.key) {
-                    const targetKey = (payload as { targetDeviceKey?: string }).targetDeviceKey
-                    const targetIdentityKey = (payload as { targetIdentityKey?: string })
-                      .targetIdentityKey
-                    const myDeviceId = localStorage.getItem('deviceId')
-                    let myIdentityKeyB64: string | null = null
-                    if (targetKey || targetIdentityKey) {
-                      try {
-                        const { getMyPqIdentityKeyB64 } = await import('@utils/crypto')
-                        myIdentityKeyB64 = await getMyPqIdentityKeyB64()
-                      } catch {
-                        myIdentityKeyB64 = null
-                      }
-                    }
-                    const addressedToMe =
-                      !targetKey ||
-                      (myDeviceId !== null && targetKey === myDeviceId) ||
-                      (targetIdentityKey !== undefined &&
-                        myIdentityKeyB64 !== null &&
-                        targetIdentityKey === myIdentityKeyB64) ||
-                      (myIdentityKeyB64 !== null && targetKey === myIdentityKeyB64)
-                    if (!addressedToMe) {
-                      console.debug(
-                        `[Offline Sync] Skip GROUP_KEY envelope for another device (${String(targetKey).slice(0, 8)}…)`
-                      )
-                      continue
-                    }
-                    try {
-                      const finalConvId = (
-                        message.conversationId ||
-                        payload.conversationId ||
-                        ''
-                      ).replace(/:pw:[A-Za-z0-9_-]+$/, '')
-                      const finalSenderId = message.senderId || payload.senderId || ''
-                      const finalEncKey = payload.encryptedKey || payload.key || ''
-                      const { storeReceivedSessionKey } = await import('@utils/crypto')
-                      await storeReceivedSessionKey({
-                        ...payload,
-                        type: 'GROUP_KEY',
-                        conversationId: finalConvId,
-                        senderId: finalSenderId,
-                        encryptedKey: finalEncKey,
-                        senderDeviceKey: payload.senderDeviceKey,
-                        senderSigningKeyV2: (payload as { senderSigningKeyV2?: string })
-                          .senderSigningKeyV2
-                      })
-                      success = true
-                    } catch (e) {
-                      console.warn(
-                        `[Offline Sync] Failed to decrypt key for conv ${message.conversationId || payload.conversationId}: senderId=${payload.senderId}, senderDeviceKey=${payload.senderDeviceKey}, hasDrHeader=${!!payload.drHeader}`,
-                        e
-                      )
-                    }
-                  }
-
-                  if (success) {
-                    useKeychainStore.getState().keysUpdated()
-                    await new Promise((r) => setTimeout(r, 50))
-                  } else {
-                    console.warn(
-                      `[Offline Sync] Key cannot be unsealed. It may be encrypted for another device.`
-                    )
-                  }
-                }
-              } catch (e) {
-                console.error('Failed to process control message', e)
-              }
-              continue
-            }
-
-            if (
-              message.type === 'SYSTEM' &&
-              message.content &&
-              message.content.includes('"type":"METADATA_UPDATED"')
-            ) {
-              try {
-                const payload = JSON.parse(message.content)
-                if (payload.encryptedMetadata) {
-                  console.debug(
-                    `[Offline Sync] Processing Metadata Update for conversation: ${message.conversationId}`
-                  )
-                  const { useConversationStore } = await import('@store/conversation')
-                  await useConversationStore.getState().updateConversation(message.conversationId, {
-                    encryptedMetadata: payload.encryptedMetadata
-                  })
-                }
-              } catch (e) {
-                console.error('Failed to process metadata update', e)
-              }
-              continue
-            }
-
-            const localMessage = await shadowVault.getMessage(message.id)
-            const isLocalValid =
-              localMessage &&
-              localMessage.content &&
-              !localMessage.error &&
-              ![
-                'waiting_for_key',
-                '[Decryption Failed: Key out of sync]',
-                '🔒 Decryption Error',
-                '<Decryption Failed>',
-                '[Message too old to decrypt]'
-              ].includes(localMessage.content || '') &&
-              !(
-                typeof localMessage.content === 'string' &&
-                localMessage.content.includes('Failed to decrypt message')
-              )
-
-            if (isLocalValid) {
-              processedMessages.push({ ...message, ...localMessage })
-              continue
-            }
-
-            const decrypted = await decryptMessageObject(message, undefined, 0, {
-              skipRetries: true
-            })
-            if (!decrypted) continue
-
-            if (await evaluateControlMessage(decrypted, id)) {
-              continue
-            }
-
-            processedMessages.push(decrypted)
-          } catch (err) {
-            console.error(`[Decrypt] Error decrypting message ${message.id}:`, err)
-            processedMessages.push({
-              ...message,
-              content: '<Decryption Failed>',
-              error: true
-            } as Message)
-          }
-        }
-
-        const existingMessages = get().messages[id] || []
-        const combined = [...existingMessages, ...processedMessages]
-        const uniqueMessagesMap = new Map<string, Message>()
-        for (const m of combined) {
-          const existing = uniqueMessagesMap.get(m.id)
-          if (existing) {
-            const existingIsValid =
-              (existing.content || existing.fileMeta || existing.fileUrl) &&
-              ![
-                'waiting_for_key',
-                '[Decryption Failed: Key out of sync]',
-                '🔒 Decryption Error'
-              ].includes(existing.content || '')
-            const mIsFailure =
-              (!m.content && !m.fileMeta && !m.fileUrl) ||
-              [
-                'waiting_for_key',
-                '[Decryption Failed: Key out of sync]',
-                '🔒 Decryption Error'
-              ].includes(m.content || '')
-            const carryReactions = mIsFailure
-              ? (existing.reactions ?? m.reactions)
-              : (m.reactions ?? existing.reactions)
-            if (existingIsValid && mIsFailure) {
-              uniqueMessagesMap.set(m.id, {
-                ...existing,
-                repliedTo: existing.repliedTo || m.repliedTo,
-                reactions: carryReactions
-              })
-            } else if (!existingIsValid && !mIsFailure) {
-              uniqueMessagesMap.set(m.id, {
-                ...m,
-                repliedTo: m.repliedTo || existing.repliedTo,
-                reactions: carryReactions
-              })
-            } else {
-              uniqueMessagesMap.set(m.id, {
-                ...existing,
-                ...m,
-                repliedTo: m.repliedTo || existing.repliedTo,
-                reactions: carryReactions
-              })
-            }
-          } else {
-            uniqueMessagesMap.set(m.id, m)
-          }
-        }
-        const uniqueMessages = Array.from(uniqueMessagesMap.values())
-
-        const allMessages = processMessagesAndReactions(uniqueMessages, [])
-
-        reconstructDirectParticipants(id, allMessages)
-
-        const enrichedMessages = enrichMessagesWithSenderProfile(id, allMessages)
-
-        await shadowVault.upsertMessages(enrichedMessages)
-
-        const isDecryptFailure = (m: (typeof processedMessages)[number]): boolean =>
-          m.type !== 'SYSTEM' &&
-          String(m.type) !== 'SYSTEM_KEY_REQUEST' &&
-          (Boolean(m.error) || m.content === 'waiting_for_key')
-
-        const hasFailedDecryption = processedMessages.some(isDecryptFailure)
-
-        if (hasFailedDecryption) {
-          markPayloadHistoryIncomplete(id)
-        } else if (!serverHasMore) {
-          markPayloadHistoryComplete(id)
-          const highestFetchedSeq = fetchedMessages.reduce((max, m) => {
-            const seq = typeof m.seq === 'string' ? Number(m.seq) : m.seq
-            return typeof seq === 'number' && seq > max ? seq : max
-          }, 0)
-          if (highestFetchedSeq > 0) notePayloadAcked(id, highestFetchedSeq)
-        }
-
-        if (hasFailedDecryption) {
-          const now = Date.now()
-          const repairKey = `last_repair_history_${id}` as const
-          const lastRepair = (window[repairKey as keyof Window] as number | undefined) || 0
-          if (now - lastRepair > 15000) {
-            window[repairKey as keyof Window] = now as never
-            const failedSenderIds = Array.from(
-              new Set(
-                processedMessages
-                  .filter((m) => isDecryptFailure(m) && m.senderId)
-                  .map((m) => m.senderId as string)
-              )
-            )
-            import('@lib/transportClient').then(async (m) => {
-              const { resolvePseudonymToUserId } = await import('@utils/crypto')
-              const targets = new Set<string>()
-              for (const sid of failedSenderIds) {
-                targets.add(resolvePseudonymToUserId(id, sid) ?? sid)
-              }
-              if (targets.size === 0) {
-                m.emitGroupKeyRequest(id)
-              } else {
-                for (const t of targets) {
-                  m.emitGroupKeyRequest(id, t)
-                }
-              }
-            })
-          }
-        }
-
-        const isUndecryptable = (m: Message): boolean =>
-          !!m.error ||
-          !m.content ||
-          m.content === 'waiting_for_key' ||
-          m.content === '[Requesting key to decrypt...]' ||
-          (typeof m.content === 'string' && m.content.startsWith('['))
-        const socket = transportClient
-        const { user } = useAuthStore.getState()
-        if (socket?.connected && user) {
-          const receiptable = processedMessages.filter(
-            (m) => !isUndecryptable(m) && m.senderId && m.senderId !== user.id
-          )
-          const receiptIsGroup =
-            useConversationStore
-              .getState()
-              .conversations.find((conversation) => conversation.id === id)?.isGroup === true
-          const sendReceiptBatch = () => {
-            void sendDeliveryReceipts(
-              id,
-              receiptIsGroup,
-              receiptable.map((m) => ({
-                id: m.id,
-                senderId: m.senderId as string,
-                sessionId: m.sessionId ?? null
-              })),
-              'DELIVERED',
-              (m) => {
-                const sender = m.senderId as string
-                return resolvePseudonymToUserId(id, sender) ?? sender
-              }
-            ).catch((error: unknown) => console.warn('[Receipt] batch DELIVERED failed:', error))
-          }
-          if (receiptable.length > 0 && isEphemeralReceipts(id)) {
-            scheduleEphemeralReceipt(id, RECEIPT_JITTER_MAX_MS, sendReceiptBatch)
-          } else if (receiptable.length > 0) {
-            sendReceiptBatch()
-          }
-          void import('@lib/deliveryReceipts')
-            .then((module) => module.syncReceipts(id, receiptIsGroup))
-            .catch(() => {})
-        }
-
-        if (enrichedMessages.length > MERGE_WINDOW) {
-          await shadowVault.upsertMessages(
-            enrichedMessages.slice(0, enrichedMessages.length - MERGE_WINDOW)
-          )
-        }
-        const ramWindow =
-          enrichedMessages.length > MERGE_WINDOW
-            ? enrichedMessages.slice(enrichedMessages.length - MERGE_WINDOW)
-            : enrichedMessages
-        const visibleRamMessages = ramWindow.filter(
-          (m) => m.type !== 'SYSTEM' && String(m.type) !== 'SYSTEM_KEY_REQUEST'
-        )
-        set((state) => {
-          return {
-            messages: { ...state.messages, [id]: visibleRamMessages },
-            hasMore: { ...state.hasMore, [id]: ramWindow.length >= 50 },
-            serverHasMore: { ...state.serverHasMore, [id]: state.serverHasMore[id] === true },
-            hasLoadedHistory: { ...state.hasLoadedHistory, [id]: true }
-          }
-        })
-      } else {
-        set((state) => ({ hasLoadedHistory: { ...state.hasLoadedHistory, [id]: true } }))
-      }
-    } catch (error) {
-      console.error(`Failed to sync pending messages for ${id}`, error)
-
-      if (localWasEmpty) {
-        set((state) => ({ hasLoadedHistory: { ...state.hasLoadedHistory, [id]: true } }))
-      }
+      set((state) => ({ hasLoadedHistory: { ...state.hasLoadedHistory, [id]: true } }))
     } finally {
       set((state) => ({ isFetchingMore: { ...state.isFetchingMore, [id]: false } }))
     }
@@ -2340,191 +1807,34 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
 
   loadPreviousMessages: async (conversationId) => {
     if (conversationId.startsWith('burner_')) return
-
     const { isFetchingMore, hasMore, messages } = get()
     if (isFetchingMore[conversationId] || !hasMore[conversationId]) return
-
     const currentMessages = messages[conversationId] || []
     const oldestMessage = currentMessages[0]
     if (!oldestMessage) return
 
     set((state) => ({ isFetchingMore: { ...state.isFetchingMore, [conversationId]: true } }))
-
     try {
       const localMessages = await shadowVault.getMessagesByConversation(
         conversationId,
         50,
         oldestMessage.createdAt
       )
-
-      if (localMessages.length === 0 && get().serverHasMore[conversationId]) {
-        const before = olderPageCursor(oldestMessage)
-        if (!before) return
-        const res = await conversationFetch<{
-          items: Message[]
-          hasMore?: boolean
-          nextCursor?: string | null
-        }>(
-          conversationId,
-          `/api/messages/${conversationId}?limit=50&before=${encodeURIComponent(before)}`,
-          { viaOhttp: true }
-        )
-        const fetched = res.items || []
-        set((state) => ({
-          serverHasMore: { ...state.serverHasMore, [conversationId]: res.hasMore === true }
-        }))
-
-        if (fetched.length > 0) {
-          fetched.sort(compareMessagesByOrder)
-          const processed: Message[] = []
-          for (const message of fetched) {
-            if (
-              message.type === 'SYSTEM' &&
-              message.content &&
-              (message.content.includes('GROUP_KEY_DISTRIBUTION') ||
-                message.content.includes('"type":"GROUP_KEY"') ||
-                message.content.includes('"type":"METADATA_UPDATED"'))
-            ) {
-              try {
-                const payload = JSON.parse(message.content || '{}') as SystemMessagePayload
-                if (payload.type === 'GROUP_KEY_DISTRIBUTION' || payload.type === 'GROUP_KEY') {
-                  const { getMyPqIdentityKeyB64, storeReceivedSessionKey } =
-                    await import('@utils/crypto')
-                  const myIdentityKeyB64 = await getMyPqIdentityKeyB64()
-                  const myId = useAuthStore.getState().user?.id
-                  const myDistributions =
-                    payload.distributions?.filter(
-                      (d: {
-                        targetUserId?: string
-                        userId: string
-                        encryptedKey?: string
-                        key?: string
-                        senderDeviceKey?: string
-                        targetDeviceKey?: string
-                      }) =>
-                        (d.targetUserId === myId || d.userId === myId) &&
-                        (!d.targetDeviceKey || d.targetDeviceKey === myIdentityKeyB64)
-                    ) || []
-                  for (const dist of myDistributions) {
-                    const extractedKey = dist.encryptedKey || dist.key
-                    if (!extractedKey) continue
-                    try {
-                      await storeReceivedSessionKey({
-                        ...payload,
-                        type: 'GROUP_KEY',
-                        conversationId: message.conversationId || payload.conversationId || '',
-                        senderId: message.senderId || payload.senderId || '',
-                        encryptedKey: extractedKey,
-                        senderDeviceKey: dist.senderDeviceKey || payload.senderDeviceKey
-                      })
-                      useKeychainStore.getState().keysUpdated()
-                      break
-                    } catch {}
-                  }
-                } else if (payload.encryptedKey || payload.key) {
-                  try {
-                    const { storeReceivedSessionKey } = await import('@utils/crypto')
-                    await storeReceivedSessionKey({
-                      ...payload,
-                      type: 'GROUP_KEY',
-                      conversationId: message.conversationId || payload.conversationId || '',
-                      senderId: message.senderId || payload.senderId || '',
-                      encryptedKey: payload.encryptedKey || payload.key || ''
-                    })
-                    useKeychainStore.getState().keysUpdated()
-                  } catch (e) {
-                    console.warn('[Scroll Pagination] Failed to decrypt key:', e)
-                  }
-                } else if (payload.encryptedMetadata) {
-                  const { useConversationStore } = await import('@store/conversation')
-                  await useConversationStore
-                    .getState()
-                    .updateConversation(String(message.conversationId || conversationId), {
-                      encryptedMetadata: String(payload.encryptedMetadata)
-                    })
-                }
-              } catch (e) {
-                console.error('[Scroll Pagination] Failed to process control message:', e)
-              }
-              continue
-            }
-
-            const localMessage = await shadowVault.getMessage(message.id)
-            const isLocalValid =
-              localMessage &&
-              localMessage.content &&
-              !localMessage.error &&
-              ![
-                'waiting_for_key',
-                '[Decryption Failed: Key out of sync]',
-                '🔒 Decryption Error',
-                '<Decryption Failed>',
-                '[Message too old to decrypt]'
-              ].includes(localMessage.content || '') &&
-              !(
-                typeof localMessage.content === 'string' &&
-                localMessage.content.includes('Failed to decrypt message')
-              )
-            if (isLocalValid) {
-              processed.push({ ...message, ...localMessage })
-              continue
-            }
-
-            const decrypted = await decryptMessageObject(message, undefined, 0, {
-              skipRetries: true
-            })
-            if (!decrypted) continue
-            if (await evaluateControlMessage(decrypted, conversationId)) continue
-            processed.push(decrypted)
-          }
-
-          if (processed.length > 0) {
-            await shadowVault.upsertMessages(processed)
-            set((state) => {
-              const existingMessages = state.messages[conversationId] || []
-              const combined = [...processed, ...existingMessages]
-              const uniqueMessages = Array.from(new Map(combined.map((m) => [m.id, m])).values())
-              const allMessages = processMessagesAndReactions(uniqueMessages, [])
-              const enrichedMessages = enrichMessagesWithSenderProfile(conversationId, allMessages)
-              const MAX_MESSAGES_IN_RAM = 150
-              const prunedMessages =
-                enrichedMessages.length > MAX_MESSAGES_IN_RAM
-                  ? enrichedMessages.slice(enrichedMessages.length - MAX_MESSAGES_IN_RAM)
-                  : enrichedMessages
-              return {
-                messages: { ...state.messages, [conversationId]: prunedMessages },
-                hasMore: { ...state.hasMore, [conversationId]: true }
-              }
-            })
-          }
-        }
-        return
-      }
-
       reconstructDirectParticipants(conversationId, localMessages)
-
       set((state) => {
         const existingMessages = state.messages[conversationId] || []
-
         const combined = [...localMessages, ...existingMessages]
         const uniqueMessages = Array.from(new Map(combined.map((m) => [m.id, m])).values())
-
         const allMessages = processMessagesAndReactions(uniqueMessages, [])
         const enrichedMessages = enrichMessagesWithSenderProfile(conversationId, allMessages)
-
         const MAX_MESSAGES_IN_RAM = 150
-        let prunedMessages = enrichedMessages
-
-        if (enrichedMessages.length > MAX_MESSAGES_IN_RAM) {
-          prunedMessages = enrichedMessages.slice(enrichedMessages.length - MAX_MESSAGES_IN_RAM)
-        }
-
+        const prunedMessages =
+          enrichedMessages.length > MAX_MESSAGES_IN_RAM
+            ? enrichedMessages.slice(enrichedMessages.length - MAX_MESSAGES_IN_RAM)
+            : enrichedMessages
         return {
           messages: { ...state.messages, [conversationId]: prunedMessages },
-          hasMore: {
-            ...state.hasMore,
-            [conversationId]: localMessages.length === 50 || !!state.serverHasMore[conversationId]
-          }
+          hasMore: { ...state.hasMore, [conversationId]: localMessages.length === 50 }
         }
       })
     } catch (error) {
@@ -3066,7 +2376,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
           finalDecrypted.content !== 'waiting_for_key' &&
           !(typeof finalDecrypted.content === 'string' && finalDecrypted.content.startsWith('['))
 
-        if (isLiveReadSafe) notePayloadAcked(conversationId, finalDecrypted.seq)
         if (
           socket?.connected &&
           currentUser &&

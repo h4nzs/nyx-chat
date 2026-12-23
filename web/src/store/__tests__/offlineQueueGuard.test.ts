@@ -84,20 +84,19 @@ vi.mock('@lib/keychainDb', () => ({
   getCachedGroupParticipants: vi.fn().mockResolvedValue(undefined)
 }))
 
-const ackCallbacks: Array<{
-  resolve: (msg: unknown) => void
+const sendCalls: Array<{
+  conversationId: string
+  message: Record<string, unknown>
+  resolve: () => void
   reject: (err: unknown) => void
-  body: Record<string, unknown>
 }> = []
-const conversationFetchMock = vi.fn(
-  (_id: string, _path: string, init: { body: string }) =>
-    new Promise((resolve, reject) => {
-      ackCallbacks.push({ resolve, reject, body: JSON.parse(init.body) as Record<string, unknown> })
+vi.mock('@lib/mailboxDelivery', () => ({
+  sendSealedMessage: (conversationId: string, message: Record<string, unknown>) =>
+    new Promise<void>((resolve, reject) => {
+      sendCalls.push({ conversationId, message, resolve, reject })
     })
-)
+}))
 vi.mock('@lib/conversationAuth', () => ({
-  conversationFetch: (...args: unknown[]) =>
-    conversationFetchMock(...(args as [string, string, { body: string }])),
   fetchConversationMetadata: vi.fn()
 }))
 vi.mock('@lib/privacyPass', () => ({
@@ -179,27 +178,20 @@ const mkOptimistic = (tempId: number) => ({
   reactions: []
 })
 
-const okAck = (tempId: number) => ({
-  ok: true,
-  msg: {
-    id: `srv-${tempId}`,
-    tempId,
-    conversationId: convId,
-    senderId: 'u1',
-    content: `halo-${tempId}`,
-    createdAt: '2026-01-01T00:00:00.000Z'
+async function waitForSends(count: number): Promise<void> {
+  for (let i = 0; i < 20 && sendCalls.length < count; i += 1) {
+    await vi.advanceTimersByTimeAsync(10)
   }
-})
+}
 
 describe('processOfflineQueue re-entrancy guard (ROBUSTNESS)', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     queue = []
-    ackCallbacks.length = 0
+    sendCalls.length = 0
     getQueueItems.mockClear()
     removeFromQueue.mockClear()
     updateQueueAttempt.mockClear()
-    conversationFetchMock.mockClear()
     useMessageStore.setState({
       messages: { [convId]: [mkOptimistic(1), mkOptimistic(2)] }
     } as never)
@@ -213,30 +205,28 @@ describe('processOfflineQueue re-entrancy guard (ROBUSTNESS)', () => {
     queue = [mkItem(1)]
 
     const p1 = useMessageStore.getState().processOfflineQueue()
-    await vi.advanceTimersByTimeAsync(0)
-    expect(conversationFetchMock).toHaveBeenCalledTimes(1)
-    expect(ackCallbacks.length).toBe(1)
-    expect(ackCallbacks[0]!.body.tempId).toBe(1)
+    await waitForSends(1)
+    expect(sendCalls.length).toBe(1)
+    expect(sendCalls[0]!.message.content).toBe('halo-1')
 
     await useMessageStore.getState().processOfflineQueue()
-    expect(conversationFetchMock).toHaveBeenCalledTimes(1)
+    expect(sendCalls.length).toBe(1)
 
     queue.push(mkItem(2))
 
-    ackCallbacks[0]!.resolve(okAck(1).msg)
+    sendCalls[0]!.resolve()
     await vi.advanceTimersByTimeAsync(150)
     await p1
 
     expect(removeFromQueue).toHaveBeenCalledWith(1)
-    expect(conversationFetchMock).toHaveBeenCalledTimes(2)
-    expect(ackCallbacks.length).toBe(2)
+    expect(sendCalls.length).toBe(2)
 
-    ackCallbacks[1]!.resolve(okAck(2).msg)
+    sendCalls[1]!.resolve()
     await vi.advanceTimersByTimeAsync(150)
     expect(removeFromQueue).toHaveBeenCalledWith(2)
 
-    const sentTempIds = ackCallbacks.map((ack) => ack.body.tempId)
-    expect(sentTempIds).toEqual([1, 2])
+    const sentContents = sendCalls.map((call) => call.message.content)
+    expect(sentContents).toEqual(['halo-1', 'halo-2'])
     expect(queue).toHaveLength(0)
   })
 
@@ -244,14 +234,14 @@ describe('processOfflineQueue re-entrancy guard (ROBUSTNESS)', () => {
     queue = [mkItem(1)]
 
     const p1 = useMessageStore.getState().processOfflineQueue()
-    await vi.advanceTimersByTimeAsync(0)
+    await waitForSends(1)
     await useMessageStore.getState().processOfflineQueue()
 
-    ackCallbacks[0]!.resolve(okAck(1).msg)
+    sendCalls[0]!.resolve()
     await vi.advanceTimersByTimeAsync(300)
     await p1
 
-    expect(conversationFetchMock).toHaveBeenCalledTimes(1)
+    expect(sendCalls.length).toBe(1)
     expect(removeFromQueue).toHaveBeenCalledTimes(1)
     expect(removeFromQueue).toHaveBeenCalledWith(1)
   })

@@ -14,7 +14,16 @@ import {
 import { BACKUP_TABLE_FRAME_TYPE, readBackupChunk, type BackupValueCodec } from './backupPayload'
 import { MediaSanitizationError } from './imageSanitizer'
 import { sanitizePdfDocument, sanitizeZipDocument } from './mediaSanitizer'
-import { parseTransportHello } from '@nyx/shared'
+import {
+  PQ_SEAL_V2_MAGIC,
+  PQ_SEAL_V2_MIN_BYTES,
+  SEALED_SENDER_HEADER_BYTES,
+  SEALED_SENDER_MAGIC,
+  SealedSenderError,
+  parseSealedSenderInner,
+  parseSealedSenderOuter,
+  parseTransportHello
+} from '@nyx/shared'
 
 export class FuzzRng {
   private state: number
@@ -70,6 +79,23 @@ function seedFrameBytes(): Uint8Array {
   return out
 }
 
+function seedSealedSenderOuter(): Uint8Array {
+  const out = new Uint8Array(SEALED_SENDER_HEADER_BYTES + PQ_SEAL_V2_MIN_BYTES)
+  const view = new DataView(out.buffer)
+  view.setUint32(0, SEALED_SENDER_MAGIC, false)
+  out[4] = 1 // version
+  out[5] = 1 // MESSAGE
+  for (let i = 0; i < 32; i++) out[6 + i] = i + 1
+  view.setUint32(46, PQ_SEAL_V2_MIN_BYTES, false)
+  const sealed = out.subarray(SEALED_SENDER_HEADER_BYTES)
+  new DataView(sealed.buffer, sealed.byteOffset, sealed.byteLength).setUint32(
+    0,
+    PQ_SEAL_V2_MAGIC,
+    false
+  )
+  return out
+}
+
 function seedMinimalZip(): Uint8Array {
   const encoder = new TextEncoder()
   const name = encoder.encode('docProps/core.xml')
@@ -115,7 +141,8 @@ export const FUZZ_SEEDS: ReadonlyArray<Uint8Array> = [
   new TextEncoder().encode(
     '%PDF-1.4\n1 0 obj\n<< /Author (Alice) /Title (Secret) >>\nendobj\n%%EOF\n'
   ),
-  seedMinimalZip()
+  seedMinimalZip(),
+  seedSealedSenderOuter()
 ]
 
 export function mutateBytes(rng: FuzzRng, input: Uint8Array): Uint8Array {
@@ -263,6 +290,18 @@ function assertOnlyMediaSanitizationError(target: string, fn: () => void): void 
   }
 }
 
+function assertOnlySealedSenderError(target: string, fn: () => void): void {
+  try {
+    fn()
+  } catch (error) {
+    if (error instanceof SealedSenderError) return
+    throw new Error(
+      `[${target}] melempar ${(error as Error)?.name ?? typeof error}: ${(error as Error)?.message ?? ''}`,
+      { cause: error }
+    )
+  }
+}
+
 export const FUZZ_TARGETS: ReadonlyArray<FuzzTarget> = [
   {
     name: 'parseTransportHello',
@@ -351,6 +390,31 @@ export const FUZZ_TARGETS: ReadonlyArray<FuzzTarget> = [
         if (out.length === 0) throw new Error('ZIP rewrite returned an empty archive')
       })
     }
+  },
+  {
+    name: 'parseSealedSenderOuter',
+    run: (input) =>
+      assertOnlySealedSenderError('parseSealedSenderOuter', () => {
+        const envelope = parseSealedSenderOuter(input)
+        if (envelope.recipientHandle.length !== 32) {
+          throw new Error(`handle ${envelope.recipientHandle.length} byte`)
+        }
+        if (!Number.isSafeInteger(envelope.bucket) || envelope.bucket < 0) {
+          throw new Error(`bucket ${String(envelope.bucket)}`)
+        }
+        if (envelope.sealed.length === 0) throw new Error('empty sealed payload')
+      })
+  },
+  {
+    name: 'parseSealedSenderInner',
+    run: (input) =>
+      assertOnlySealedSenderError('parseSealedSenderInner', () => {
+        const inner = parseSealedSenderInner(input)
+        if (inner.version !== 1) throw new Error(`version ${String(inner.version)}`)
+        if (inner.senderDeviceKey.length !== 1216) throw new Error('bad device key length')
+        if (inner.senderSigningKeyV2.length !== 1952) throw new Error('bad signing key length')
+        if (inner.signature.length !== 3309) throw new Error('bad signature length')
+      })
   }
 ]
 

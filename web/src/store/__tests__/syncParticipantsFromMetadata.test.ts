@@ -8,6 +8,7 @@ vi.mock('@utils/crypto', () => ({
   encryptGroupMetadata: vi.fn().mockResolvedValue('meta'),
   decryptGroupMetadata: vi.fn().mockResolvedValue(null),
   forceRotateGroupSenderKey: vi.fn().mockResolvedValue(undefined),
+  getPseudonymMap: vi.fn().mockReturnValue(undefined),
   ensureGroupSession: vi.fn().mockResolvedValue(undefined),
   checkAndRefillOneTimePreKeys: vi.fn()
 }))
@@ -36,13 +37,29 @@ vi.mock('react-hot-toast', () => ({
 }))
 vi.mock('@utils/feedback', () => ({ captureAndLog: vi.fn() }))
 vi.mock('../../i18n', () => ({ default: { t: (k: string) => k } }))
+vi.mock('@store/message', () => ({
+  useMessageStore: {
+    getState: () => ({
+      reDecryptPendingMessages: vi.fn(),
+      loadMessagesForConversation: vi.fn()
+    })
+  }
+}))
+vi.mock('@lib/keychainDb', () => ({ saveCachedGroupParticipants: vi.fn() }))
+vi.mock('@lib/groupProfileKeys', () => ({ applyGroupProfileKeys: vi.fn() }))
+vi.mock('@lib/shadowVaultDb', () => ({ shadowVault: { saveConversation: vi.fn() } }))
 
 import { useConversationStore } from '../conversation'
-import { forceRotateGroupSenderKey } from '@utils/crypto'
+import { decryptGroupMetadata, forceRotateGroupSenderKey, getPseudonymMap } from '@utils/crypto'
 import { asConversationId, asUserId } from '@nyx/shared'
 import type { GroupMemberEntry } from '@nyx/shared'
 
 const convId = asConversationId('conv-roster')
+
+beforeEach(() => {
+  vi.mocked(getPseudonymMap).mockReset()
+  vi.mocked(getPseudonymMap).mockReturnValue(undefined)
+})
 
 function findConv() {
   return useConversationStore.getState().conversations.find((c) => c.id === convId)!
@@ -118,6 +135,40 @@ describe('syncParticipantsFromMetadata (T4 roster v3 mirror)', () => {
     expect(p.encryptedProfile).toBe('enc-profile')
   })
 
+  it('re-sync keeps keys for legacy pseudonym participant ids', () => {
+    useConversationStore.setState({
+      conversations: [
+        {
+          id: convId,
+          isGroup: true,
+          participants: [
+            {
+              id: asUserId('pseudo-peer'),
+              name: 'Budi',
+              role: 'MEMBER',
+              pqPublicKey: 'peer-pq-key',
+              devices: [{ id: 'dev-peer', pqPublicKey: 'peer-pq-key' }]
+            }
+          ]
+        }
+      ],
+      activeId: null
+    } as never)
+    vi.mocked(getPseudonymMap).mockReturnValueOnce({ 'pseudo-peer': 'peer-old' })
+
+    useConversationStore
+      .getState()
+      .syncParticipantsFromMetadata(convId, [
+        { userId: 'peer-old', role: 'ADMIN', joinedAtGeneration: 2 }
+      ])
+
+    const member = findConv().participants[0]!
+    expect(member.id).toBe(asUserId('pseudo-peer'))
+    expect(member.role).toBe('ADMIN')
+    expect(member.pqPublicKey).toBe('peer-pq-key')
+    expect(member.devices).toEqual([{ id: 'dev-peer', pqPublicKey: 'peer-pq-key' }])
+  })
+
   it('members who leave the metadata roster disappear from the mirror', () => {
     useConversationStore.setState({
       conversations: [
@@ -140,6 +191,92 @@ describe('syncParticipantsFromMetadata (T4 roster v3 mirror)', () => {
       ])
 
     expect(findConv().participants.map((p) => p.id)).toEqual([asUserId('me')])
+  })
+
+  it('metadata refresh keeps existing participant PQ keys and devices', async () => {
+    useConversationStore.setState({
+      conversations: [
+        {
+          id: convId,
+          isGroup: true,
+          encryptedMetadata: 'old-meta',
+          participants: [
+            {
+              id: asUserId('me'),
+              name: 'Me',
+              role: 'OWNER',
+              pqPublicKey: 'me-pq-key',
+              devices: [{ id: 'dev-me', pqPublicKey: 'me-pq-key' }]
+            },
+            {
+              id: asUserId('peer-old'),
+              name: 'Budi',
+              role: 'ADMIN',
+              pqPublicKey: 'peer-pq-key',
+              devices: [{ id: 'dev-peer', pqPublicKey: 'peer-pq-key' }]
+            }
+          ]
+        }
+      ],
+      activeId: null
+    } as never)
+    vi.mocked(decryptGroupMetadata).mockResolvedValueOnce({
+      v: 3,
+      generation: 4,
+      participants: ['me', 'peer-old', 'new-peer']
+    } as never)
+
+    await useConversationStore
+      .getState()
+      .updateConversation(convId, { encryptedMetadata: 'new-meta' })
+
+    const participants = findConv().participants
+    const me = participants.find((p) => p.id === asUserId('me'))!
+    const peer = participants.find((p) => p.id === asUserId('peer-old'))!
+    const fresh = participants.find((p) => p.id === asUserId('new-peer'))!
+    expect(me.pqPublicKey).toBe('me-pq-key')
+    expect(me.devices).toEqual([{ id: 'dev-me', pqPublicKey: 'me-pq-key' }])
+    expect(peer.pqPublicKey).toBe('peer-pq-key')
+    expect(peer.devices).toEqual([{ id: 'dev-peer', pqPublicKey: 'peer-pq-key' }])
+    expect(peer.name).toBe('Budi')
+    expect(fresh).toMatchObject({ id: asUserId('new-peer'), role: 'MEMBER' })
+  })
+
+  it('metadata refresh keeps keys for legacy pseudonym participant ids', async () => {
+    useConversationStore.setState({
+      conversations: [
+        {
+          id: convId,
+          isGroup: true,
+          encryptedMetadata: 'old-meta',
+          participants: [
+            {
+              id: asUserId('pseudo-peer'),
+              name: 'Budi',
+              role: 'MEMBER',
+              pqPublicKey: 'peer-pq-key',
+              devices: [{ id: 'dev-peer', pqPublicKey: 'peer-pq-key' }]
+            }
+          ]
+        }
+      ],
+      activeId: null
+    } as never)
+    vi.mocked(getPseudonymMap).mockReturnValueOnce({ 'pseudo-peer': 'peer-old' })
+    vi.mocked(decryptGroupMetadata).mockResolvedValueOnce({
+      v: 2,
+      generation: 3,
+      participants: ['peer-old']
+    } as never)
+
+    await useConversationStore
+      .getState()
+      .updateConversation(convId, { encryptedMetadata: 'new-meta' })
+
+    const member = findConv().participants[0]!
+    expect(member.id).toBe(asUserId('pseudo-peer'))
+    expect(member.pqPublicKey).toBe('peer-pq-key')
+    expect(member.devices).toEqual([{ id: 'dev-peer', pqPublicKey: 'peer-pq-key' }])
   })
 
   it('other conversations are untouched', () => {
