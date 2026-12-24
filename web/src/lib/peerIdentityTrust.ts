@@ -169,7 +169,19 @@ export async function observePeerIdentityKey(
           : {}
     await enqueue(async () => {
       const map = await loadMap()
-      if (map[peerId]) return
+      const current = map[peerId]
+      if (current) {
+        // A concurrent observation may have created the pin without this confirmed verdict.
+        if (kt.verdict === 'confirmed' && current.trustedKey === pqIdentityKey) {
+          current.ktVerifiedAt = now
+          current.ktKeyVersion = kt.keyVersion
+          current.ktCheckedAt = now
+          current.ktLastVerdict = 'confirmed'
+          if (options.signingKeyV2) current.signingKeyV2 = options.signingKeyV2
+          await saveMap(map)
+        }
+        return
+      }
       map[peerId] = {
         trustedKey: pqIdentityKey,
         firstSeenAt: now,

@@ -45,6 +45,7 @@ export interface KeyEnvelopeInput {
 export interface KeyEnvelopeSender {
   userId: string
   signingSecretKey: Uint8Array
+  senderUsernameHash?: string
 }
 
 export async function postGroupKeyEnvelopes(
@@ -87,6 +88,7 @@ export async function postGroupKeyEnvelopes(
         senderUserId: sender.userId,
         senderDeviceKey: base64UrlToBytes(envelope.senderDeviceKey),
         senderSigningKeyV2: base64UrlToBytes(envelope.senderSigningKeyV2),
+        ...(sender.senderUsernameHash ? { senderUsernameHash: sender.senderUsernameHash } : {}),
         signingSecretKey: sender.signingSecretKey,
         conversationId,
         content,

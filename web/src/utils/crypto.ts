@@ -1197,6 +1197,12 @@ export async function sendGroupSenderKeyDistribution(
     let delivered: Set<string> | undefined
     try {
       const { postGroupKeyEnvelopes } = await import('@lib/groupMailbox')
+      const { getKtIdentifier } = await import('@lib/keyStorage')
+      const ktIdentifier = await getKtIdentifier().catch(() => undefined)
+      const senderUsernameHash =
+        typeof ktIdentifier === 'string' && /^[A-Za-z0-9_-]{43}$/.test(ktIdentifier)
+          ? ktIdentifier
+          : undefined
       delivered = await postGroupKeyEnvelopes(
         conversationId,
         distributionKeys.map((dk) => {
@@ -1218,7 +1224,11 @@ export async function sendGroupSenderKeyDistribution(
           }
         }),
         opts.forcePairwiseUserIds,
-        { userId: myUserId, signingSecretKey: mySigningV2.secretKey }
+        {
+          userId: myUserId,
+          signingSecretKey: mySigningV2.secretKey,
+          ...(senderUsernameHash ? { senderUsernameHash } : {})
+        }
       )
     } catch (e) {
       console.warn('[Distribution] Mailbox is unavailable, using the old path:', e)

@@ -366,7 +366,12 @@ async function senderKeyMaterial(): Promise<{
   const signing = await useAuthStore.getState().getSigningV2KeyPair()
   const deviceKeyB64 = await getMyPqIdentityKeyB64()
   if (!userId || !signing || !deviceKeyB64) throw new Error('SEALED_SENDER_KEYS_UNAVAILABLE')
-  const rawUsernameHash = authUser?.usernameHash ?? (await getKtIdentifier().catch(() => undefined))
+  // The account payload carries the server-peppered hash, not the raw KT identifier.
+  const authHash =
+    typeof authUser?.usernameHash === 'string' && /^[A-Za-z0-9_-]{43}$/.test(authUser.usernameHash)
+      ? authUser.usernameHash
+      : undefined
+  const rawUsernameHash = authHash ?? (await getKtIdentifier().catch(() => undefined))
   const senderUsernameHash =
     typeof rawUsernameHash === 'string' && /^[A-Za-z0-9_-]{43}$/.test(rawUsernameHash)
       ? rawUsernameHash
