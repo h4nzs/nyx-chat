@@ -181,6 +181,23 @@ export function getMyGroupToken(conversationId: string): string | undefined {
   return meta?.v === 2 || meta?.v === 3 ? meta.authSecret : undefined
 }
 
+// The server invalidates the old epoch token as soon as it issues the new one,
+// so mailbox proof issuance during rotation must see the new token immediately.
+export function setLocalGroupToken(conversationId: string, token: string): void {
+  const conversations = useConversationStore.getState().conversations
+  useConversationStore.setState({
+    conversations: conversations.map((conversation) => {
+      if (conversation.id !== conversationId || !conversation.isGroup) return conversation
+      const meta = conversation.decryptedMetadata as { v?: number; authSecret?: string } | undefined
+      if (!meta || (meta.v !== 2 && meta.v !== 3)) return conversation
+      return {
+        ...conversation,
+        decryptedMetadata: { ...meta, authSecret: token }
+      } as typeof conversation
+    })
+  })
+}
+
 export async function generateGroupPseudonym(): Promise<Pseudonym> {
   const { getSodium } = await import('./sodiumInitializer')
   const sodium = await getSodium()

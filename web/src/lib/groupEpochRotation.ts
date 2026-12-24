@@ -90,7 +90,7 @@ async function rotateGroupEpochOnce(
   conversationId: string,
   options: { force?: boolean; now?: number }
 ): Promise<EpochRotationOutcome> {
-  const { amIGroupAdmin, getMyAdminToken, hydrateMyAdminTokens } =
+  const { amIGroupAdmin, getMyAdminToken, hydrateMyAdminTokens, setLocalGroupToken } =
     await import('@lib/groupPseudonyms')
   if (!amIGroupAdmin(conversationId)) return 'not_admin'
   let adminToken = getMyAdminToken(conversationId)
@@ -142,6 +142,7 @@ async function rotateGroupEpochOnce(
   }
 
   const now = Date.now()
+  setLocalGroupToken(conversationId, token)
   await writeState(conversationId, {
     epoch,
     rotatedAt: now,

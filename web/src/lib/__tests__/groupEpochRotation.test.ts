@@ -7,6 +7,7 @@ const NOW = Date.parse('2026-10-24T12:00:00.000Z')
 const authFetchMock = vi.fn<(path: string, options?: Record<string, unknown>) => Promise<unknown>>()
 const adminState = { admin: true, token: 'ADMIN' as string | undefined }
 const rotateGroupKeyMock = vi.fn(async () => undefined)
+const setLocalGroupTokenMock = vi.fn((_token: string) => {})
 
 vi.mock('@lib/api', () => ({
   authFetch: (...args: [string, Record<string, unknown>?]) => authFetchMock(...args)
@@ -15,7 +16,8 @@ vi.mock('@lib/api', () => ({
 vi.mock('@lib/groupPseudonyms', () => ({
   amIGroupAdmin: () => adminState.admin,
   getMyAdminToken: () => adminState.token,
-  hydrateMyAdminTokens: async () => {}
+  hydrateMyAdminTokens: async () => {},
+  setLocalGroupToken: (_conversationId: string, token: string) => setLocalGroupTokenMock(token)
 }))
 
 vi.mock('@utils/crypto', () => ({
@@ -65,6 +67,7 @@ beforeEach(() => {
   authFetchMock.mockReset()
   rotateGroupKeyMock.mockReset()
   rotateGroupKeyMock.mockResolvedValue(undefined)
+  setLocalGroupTokenMock.mockClear()
   kv.clear()
   adminState.admin = true
   adminState.token = 'ADMIN'
@@ -117,6 +120,7 @@ describe('maybeRotateGroupEpoch', () => {
       true,
       'NEW_TOKEN'
     )
+    expect(setLocalGroupTokenMock).toHaveBeenCalledWith('NEW_TOKEN')
 
     const stored = JSON.parse(
       String((kv.get('nyx_group_epoch_state') as Record<string, string>)['conv-1']).slice(5)

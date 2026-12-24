@@ -38,44 +38,37 @@ async function readDirectHandshakes(page: Page): Promise<DirectHandshake[]> {
     if (!conversation) return []
 
     // @ts-ignore — absolute Vite dev-server path (runtime-only)
-    const { shadowVault } = (await import('/src/lib/shadowVaultDb.ts')) as {
-      shadowVault: { getMessagesByConversation: (id: string, limit: number) => Promise<unknown[]> }
+    const { retrieveRatchetStateSecurely } = (await import('/src/utils/crypto.ts')) as {
+      retrieveRatchetStateSecurely: (id: string) => Promise<{
+        pendingHandshake?: {
+          handshakeVersion?: unknown
+          initiatorSigningKeyV2?: unknown
+        } | null
+      } | null>
     }
-    let list: unknown[]
+    let state: Awaited<ReturnType<typeof retrieveRatchetStateSecurely>>
     try {
-      list = await shadowVault.getMessagesByConversation(conversation.id, 100)
+      state = await retrieveRatchetStateSecurely(conversation.id)
     } catch {
       return []
     }
-
-    return list.flatMap((message) => {
-      const content = (message as { content?: unknown }).content
-      if (typeof content !== 'string') return []
-      try {
-        const parsed = JSON.parse(content) as {
-          x3dh?: { handshakeVersion?: unknown; initiatorSigningKeyV2?: unknown }
-        }
-        if (!parsed.x3dh) return []
-        return [
-          {
-            handshakeVersion: parsed.x3dh.handshakeVersion ?? 1,
-            hasV2SigningKey: typeof parsed.x3dh.initiatorSigningKeyV2 === 'string'
-          }
-        ]
-      } catch {
-        return []
+    const handshake = state?.pendingHandshake
+    if (!handshake) return []
+    return [
+      {
+        handshakeVersion: handshake.handshakeVersion ?? 1,
+        hasV2SigningKey: typeof handshake.initiatorSigningKeyV2 === 'string'
       }
-    })
+    ]
   })) as DirectHandshake[]
 }
 
-interface GroupEnvelopeWire {
-  sigV: unknown
+interface GroupReceiverProof {
+  hasSigningKeyV2: boolean
   hasSenderKeyId: boolean
-  ciphertextLen: number
 }
 
-async function readGroupEnvelopes(page: Page, title: string): Promise<GroupEnvelopeWire[]> {
+async function readGroupReceiverProof(page: Page, title: string): Promise<GroupReceiverProof[]> {
   return (await page.evaluate(async (groupTitle) => {
     // @ts-ignore — absolute Vite dev-server path (runtime-only)
     const { useConversationStore } = await import('/src/store/conversation.ts')
@@ -94,41 +87,22 @@ async function readGroupEnvelopes(page: Page, title: string): Promise<GroupEnvel
     if (!conversation) return []
 
     // @ts-ignore — absolute Vite dev-server path (runtime-only)
-    const { shadowVault } = (await import('/src/lib/shadowVaultDb.ts')) as {
-      shadowVault: { getMessagesByConversation: (id: string, limit: number) => Promise<unknown[]> }
+    const { listGroupReceiverStates } = (await import('/src/lib/keychainDb.ts')) as {
+      listGroupReceiverStates: (
+        id: string
+      ) => Promise<Array<{ signingKeyV2?: string; senderKeyId?: string }>>
     }
-    let list: unknown[]
+    let states: Array<{ signingKeyV2?: string; senderKeyId?: string }>
     try {
-      list = await shadowVault.getMessagesByConversation(conversation.id, 100)
+      states = await listGroupReceiverStates(conversation.id)
     } catch {
       return []
     }
-
-    return list.flatMap((message) => {
-      const content = (message as { content?: unknown }).content
-      if (typeof content !== 'string') return []
-      try {
-        const parsed = JSON.parse(content) as {
-          header?: unknown
-          ciphertext?: unknown
-          signature?: unknown
-          sigV?: unknown
-          senderKeyId?: unknown
-        }
-        if (!parsed.header || typeof parsed.ciphertext !== 'string') return []
-        if (typeof parsed.signature !== 'string') return []
-        return [
-          {
-            sigV: parsed.sigV ?? 1,
-            hasSenderKeyId: typeof parsed.senderKeyId === 'string',
-            ciphertextLen: parsed.ciphertext.length
-          }
-        ]
-      } catch {
-        return []
-      }
-    })
-  }, title)) as GroupEnvelopeWire[]
+    return states.map((state) => ({
+      hasSigningKeyV2: typeof state.signingKeyV2 === 'string' && state.signingKeyV2.length > 0,
+      hasSenderKeyId: typeof state.senderKeyId === 'string' && state.senderKeyId.length > 0
+    }))
+  }, title)) as GroupReceiverProof[]
 }
 
 async function createBurnerLink(page: Page): Promise<{ link: string; roomId: string }> {
@@ -272,11 +246,10 @@ test.describe('PQ v2 (X3DH/group/burner) — VITE_PQ_V2 gate', () => {
     await groupRow.click()
     await expect(pageB.locator('main').getByText(message).first()).toBeVisible({ timeout: 60000 })
 
-    await page.bringToFront()
-    const envelopes = await readGroupEnvelopes(page, groupTitle)
-    expect(envelopes.length, 'no group messages in the server envelopes').toBeGreaterThan(0)
-    const v4 = envelopes.filter((e) => e.sigV === 2 && e.hasSenderKeyId)
-    expect(v4.length, `no v4 group messages: ${JSON.stringify(envelopes)}`).toBeGreaterThan(0)
+    const proofs = await readGroupReceiverProof(pageB, groupTitle)
+    expect(proofs.length, 'no group receiver state after delivery').toBeGreaterThan(0)
+    const v4 = proofs.filter((p) => p.hasSigningKeyV2 && p.hasSenderKeyId)
+    expect(v4.length, `no v4 group key state: ${JSON.stringify(proofs)}`).toBeGreaterThan(0)
 
     await contextB.close()
   })

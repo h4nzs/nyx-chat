@@ -12,15 +12,21 @@ import {
   restoreFromPhrase
 } from '@lib/crypto-worker-proxy'
 import { resolveRecoveryIdentifierInput } from '@utils/usernameLink'
-import { saveEncryptedKeys } from '@lib/keyStorage'
-import { useAuthStore } from '@store/auth'
+import {
+  saveEncryptedKeys,
+  saveDeviceAutoUnlockKey,
+  setAutoUnlockIdentity,
+  setDeviceAutoUnlockReady,
+  saveKtIdentifier
+} from '@lib/keyStorage'
+import { setupAndUploadPreKeyBundle, useAuthStore } from '@store/auth'
 import { api } from '@lib/api'
 import { useTranslation } from 'react-i18next'
 
 export default function RestorePage() {
   const { t } = useTranslation(['auth', 'common'])
   const location = useLocation()
-  const { user, accessToken, login, bootstrap, setHasRestoredKeys, setAccessToken } = useAuthStore()
+  const { user, accessToken, login, bootstrap, setAccessToken } = useAuthStore()
 
   const isVerifyMode = !!accessToken && location.state?.mode === 'verify'
 
@@ -119,16 +125,31 @@ export default function RestorePage() {
         })
 
         await saveEncryptedKeys(encryptedPrivateKeys)
-        setHasRestoredKeys(true)
+        if (res.accessToken) setAccessToken(res.accessToken)
+
+        const { retrievePrivateKeys } = await import('@lib/crypto-worker-proxy')
+        const restoredKeys = await retrievePrivateKeys(encryptedPrivateKeys, password)
+        if (!restoredKeys.success) {
+          throw new Error(`Failed to decrypt restored keys: ${restoredKeys.reason ?? 'unknown'}`)
+        }
+        useAuthStore.getState().setDecryptedKeys(restoredKeys.keys, { uploadPrekeyBundle: false })
 
         if (res.accessToken) {
-          setAccessToken(res.accessToken)
           try {
             await bootstrap(true)
           } catch {
             toast.error(t('auth:restore.error_generic'))
             return
           }
+          const restoredUserId = useAuthStore.getState().user?.id
+          if (!restoredUserId) throw new Error('Restored user profile missing.')
+          setAutoUnlockIdentity(restoredUserId)
+          await saveDeviceAutoUnlockKey(password)
+          await setDeviceAutoUnlockReady(true)
+          await saveKtIdentifier(effectiveIdentifier, restoredUserId)
+          await setupAndUploadPreKeyBundle().catch((error) =>
+            console.warn('[Restore] Failed to upload pre-key bundle:', error)
+          )
         }
 
         toast.success(t('auth:restore.success'))

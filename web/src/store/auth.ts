@@ -194,7 +194,7 @@ type Actions = {
   blockUser: (userId: string) => Promise<void>
   unblockUser: (userId: string) => Promise<void>
   loadBlockedUsers: () => Promise<void>
-  setDecryptedKeys: (keys: RetrievedKeys) => void
+  setDecryptedKeys: (keys: RetrievedKeys, options?: { uploadPrekeyBundle?: boolean }) => void
   silentRefresh: () => Promise<boolean>
 }
 
@@ -464,13 +464,14 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
       await setDeviceAutoUnlockReady(false)
     },
 
-    setDecryptedKeys: async (keys: RetrievedKeys) => {
+    setDecryptedKeys: async (keys: RetrievedKeys, options) => {
       pqEncryptionKeyPairCache = null
       pqSignedPreKeyPairCache = null
       privateKeysCache = keys
       set({ hasRestoredKeys: true })
       await setDeviceAutoUnlockReady(true)
 
+      if (options?.uploadPrekeyBundle === false) return
       import('./auth').then(({ setupAndUploadPreKeyBundle }) => {
         setupAndUploadPreKeyBundle().catch((e) =>
           console.warn('[Auto-Heal] Failed to upload keys:', e)

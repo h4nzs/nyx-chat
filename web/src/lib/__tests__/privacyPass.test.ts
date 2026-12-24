@@ -167,6 +167,21 @@ describe('issuance', () => {
     expect(resumeRotationMock).toHaveBeenCalledWith('conv-1')
   })
 
+  it('uses a token already refreshed by an active rotation without resuming it', async () => {
+    apiMock.mockImplementation(async (_path: string, options?: { body?: string }) => {
+      const body = JSON.parse(options?.body ?? '{}') as IssueBody
+      if (body.groupToken === 'GROUP_TOKEN') {
+        groupTokens.group = 'NEW_GROUP_TOKEN'
+        throw Object.assign(new Error('GROUP_AUTH_REQUIRED'), { status: 403 })
+      }
+      expect(body.groupToken).toBe('NEW_GROUP_TOKEN')
+      return { suite: PP_SUITE, accepted: body.commitments?.length ?? 0 }
+    })
+
+    expect(await issuePrivacyPassTokens('conv-1', 1)).toBe(1)
+    expect(resumeRotationMock).not.toHaveBeenCalled()
+  })
+
   it('rejects other suites and does not store a token', async () => {
     installIssue(undefined, 'RSABSSA-SHA384-PSS-Deterministic')
     await expect(issuePrivacyPassTokens('conv-1', 1)).rejects.toThrow('PP_SUITE_MISMATCH')

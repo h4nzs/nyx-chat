@@ -129,6 +129,10 @@ async function writeGrant(
 }
 
 async function refreshGroupToken(conversationId: string, staleToken: string | undefined) {
+  const current = getMyGroupToken(conversationId)
+  // Rotation may already have applied its new token; resuming it from inside its
+  // own mailbox proof request would wait on itself.
+  if (current && current !== staleToken) return
   try {
     const { resumePendingGroupRotation } = await import('./groupEpochRotation')
     await resumePendingGroupRotation(conversationId)
