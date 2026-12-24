@@ -789,6 +789,10 @@ jobs:
         run: |
           pnpm exec prisma generate
           pnpm exec prisma db push
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: server/kt-query/go.mod
+          cache-dependency-path: server/kt-query/go.sum
       - name: Install Google Chrome (channel 'chrome')
         working-directory: web
         run: |
@@ -862,7 +866,7 @@ jobs:
         run: |
           SPECS=$(node -p "require('./e2e/wt-specs.json').specs.map((s) => 'e2e/' + s).join(' ')")
           test -n "$SPECS"
-          pnpm exec playwright test --project=chrome $SPECS
+          bash ../scripts/e2e-kt.sh pnpm exec playwright test --project=chrome $SPECS
       # This gate checks the subset that really ran: `--core` + `--core-specs` filter the
       # `chrome` project snapshot to the files in `wt-specs.json`. Without it, a spec
       # missing from the run or an unused sidecar still passes as green. The full suite
