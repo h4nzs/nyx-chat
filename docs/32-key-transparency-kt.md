@@ -357,8 +357,9 @@ successful (requires peer username).
    as `server/kt-query/cmd/nyx-kt-client-v2` (fixture `search-upstream-client`
    verified by WASM). The sim runs both auditors on separate `nyx.host` labels and
    `smoke.sh` proves the Go log accepts heads from both. Residual: production
-   install of the Java unit is manual (not shipped by `deploy.yml`), and the Java
-   fork has no Prometheus `/metrics` exporter yet. The verifier requires a fresh
+   install of the Java unit is manual (not shipped by `deploy.yml`), and its
+   loopback `/metrics` exporter (`:9469`, same names as Go) still needs the
+   manual agent scrape file. The verifier requires a fresh
    (≤7 days) signed head for every configured `auditorKeys` entry (tested with two
    auditors, a missing head, and a stale head).
 3. **`keyVersion` is still a flow constant** (§32.7 point 2).

@@ -229,6 +229,19 @@ export async function noteDirectMessageContact(input: {
   })
 }
 
+function participantPqPublicKey(participant: unknown): string | undefined {
+  const p = participant as {
+    pqPublicKey?: unknown
+    user?: { pqPublicKey?: unknown }
+    devices?: Array<{ pqPublicKey?: unknown }>
+  }
+  for (const device of p.devices ?? []) {
+    if (typeof device.pqPublicKey === 'string' && device.pqPublicKey) return device.pqPublicKey
+  }
+  if (typeof p.user?.pqPublicKey === 'string' && p.user.pqPublicKey) return p.user.pqPublicKey
+  return typeof p.pqPublicKey === 'string' && p.pqPublicKey ? p.pqPublicKey : undefined
+}
+
 export async function seedContactsFromConversations(conversations: Conversation[]): Promise<void> {
   const { useAuthStore } = await import('@store/auth')
   const meId = useAuthStore.getState().user?.id
@@ -236,15 +249,21 @@ export async function seedContactsFromConversations(conversations: Conversation[
 
   const updates: Array<Parameters<typeof upsertContact>[0]> = []
   for (const conv of conversations) {
-    if (conv.isGroup || conv.id.startsWith('burner_')) continue
+    if (conv.id.startsWith('burner_')) continue
     for (const p of conv.participants) {
       const uid = getParticipantUserId(p)
       if (!uid || uid === meId || !isPersistableUserId(uid)) continue
+      const pqPublicKey = participantPqPublicKey(p)
+      if (conv.isGroup) {
+        // Group rosters can be cold on the message path; keep their PQ key for local retry.
+        if (pqPublicKey) updates.push({ userId: uid, pqPublicKey })
+        continue
+      }
       updates.push({
         userId: uid,
         conversationId: conv.id,
         encryptedProfile: p.encryptedProfile ?? null,
-        pqPublicKey: p.pqPublicKey
+        ...(pqPublicKey ? { pqPublicKey } : {})
       })
     }
   }

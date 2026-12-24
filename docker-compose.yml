@@ -699,6 +699,7 @@ services:
       NYX_KT_V2_AUDITOR_ADDR: kt-query:8087
       NYX_KT_V2_AUDITOR_INTERVAL: 5s
       NYX_KT_V2_AUDITOR_SIGNATURE_INTERVAL: 10s
+      NYX_KT_V2_AUDITOR_METRICS_ADDR: 127.0.0.1:9469
     volumes:
       - ktauditorjavakey:/kt-auditor-java-key:ro
       - ktauditorjava:/state

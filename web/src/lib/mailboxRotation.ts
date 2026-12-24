@@ -4,6 +4,12 @@
 // Recipient-side block rotation (docs/45 8F): blocking a peer rotates our
 // receive handle in every direct and group chat that contains that peer.
 
+async function blockedUserIds(): Promise<string[]> {
+  const { useAuthStore } = await import('@store/auth')
+  const blocked = (useAuthStore.getState() as { blockedUserIds?: unknown }).blockedUserIds
+  return Array.isArray(blocked) ? blocked.filter((id): id is string => typeof id === 'string') : []
+}
+
 async function conversationsWith(userId: string): Promise<Array<{ id: string; isGroup: boolean }>> {
   const { useConversationStore } = await import('@store/conversation')
   const conversations = useConversationStore.getState().conversations as Array<{
@@ -29,10 +35,11 @@ export async function rotateOwnMailboxHandlesForBlockedUser(userId: string): Pro
   if (conversations.length === 0) return []
   const { rotateMyDirectMailboxToken } = await import('./directMailbox')
   const { rotateMyGroupMailboxToken } = await import('./groupMailboxRotation')
+  const excluded = Array.from(new Set([...(await blockedUserIds()), userId]))
   const failed: string[] = []
   for (const conv of conversations) {
     try {
-      if (conv.isGroup) await rotateMyGroupMailboxToken(conv.id, userId)
+      if (conv.isGroup) await rotateMyGroupMailboxToken(conv.id, excluded)
       else await rotateMyDirectMailboxToken(conv.id)
     } catch (error) {
       console.warn(`[Mailbox] Handle rotation failed for ${conv.id}:`, error)
@@ -49,9 +56,10 @@ export async function clearOwnMailboxHandlesForUnblockedUser(userId: string): Pr
   if (conversations.length === 0) return
   const { rotateMyDirectMailboxToken } = await import('./directMailbox')
   const { rotateMyGroupMailboxToken } = await import('./groupMailboxRotation')
+  const excluded = (await blockedUserIds()).filter((id) => id !== userId)
   for (const conv of conversations) {
     try {
-      if (conv.isGroup) await rotateMyGroupMailboxToken(conv.id)
+      if (conv.isGroup) await rotateMyGroupMailboxToken(conv.id, excluded)
       else await rotateMyDirectMailboxToken(conv.id, userId)
     } catch (error) {
       console.warn(`[Mailbox] Handle rotation failed for ${conv.id}:`, error)

@@ -157,7 +157,8 @@ How NYX uses it:
     audit loop, plaintext NYX gRPC (`TreeSize`/`Audit`/`SetAuditorHead`) and
     `x-nyx-auditor-name` metadata; `FileStateStore.java` storing the signed
     `AuditorStateAndSignature` protobuf as `state.pb` (its own format, not the Go
-    auditor's JSON). No Micronaut, no Prometheus exporter yet. Build with
+    auditor's JSON); `NyxV2AuditorMetrics.java` adds a loopback Prometheus
+    `/metrics` exporter with the Go auditor metric names (no Micronaut). Build with
     `server/kt-auditor-java-v2/build.sh` (Maven shaded jar); sim image
     `deploy/sim/Dockerfile.kt-auditor-java`; systemd unit
     `ops/systemd/nyx-kt-auditor-java-v2.service`.

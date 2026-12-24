@@ -10,6 +10,7 @@
 package org.signal.keytransparency.audit;
 
 import com.google.protobuf.ByteString;
+import com.sun.net.httpserver.HttpServer;
 import io.grpc.ManagedChannel;
 import io.grpc.ManagedChannelBuilder;
 import io.grpc.Metadata;
@@ -102,9 +103,11 @@ public final class NyxV2AuditorMain {
       }
 
       final FileStateStore store = new FileStateStore(options.stateFile, privateKey);
+      final NyxV2AuditorMetrics metrics = new NyxV2AuditorMetrics();
       final Auditor auditor = new Auditor(
           options.name, privateKey, config, stub, store,
-          options.batchSize, options.interval, options.signatureInterval, options.signaturePageSize);
+          options.batchSize, options.interval, options.signatureInterval, options.signaturePageSize,
+          metrics);
       auditor.loadState();
 
       if (options.once) {
@@ -114,9 +117,22 @@ public final class NyxV2AuditorMain {
         return;
       }
 
+      final HttpServer metricsServer = NyxV2AuditorMetrics.startExporter(options.metricsAddr, metrics);
+      if (metricsServer == null) {
+        log("metrics: disabled (address \"" + options.metricsAddr + "\")");
+      } else {
+        log("metrics: http://" + metricsServer.getAddress() + "/metrics (loopback)");
+      }
+
       final AtomicBoolean stopped = new AtomicBoolean(false);
       Runtime.getRuntime().addShutdownHook(new Thread(() -> stopped.set(true), "kt-auditor-java-v2-shutdown"));
-      auditor.runLoop(stopped);
+      try {
+        auditor.runLoop(stopped);
+      } finally {
+        if (metricsServer != null) {
+          metricsServer.stop(0);
+        }
+      }
     } finally {
       channel.shutdownNow();
       channel.awaitTermination(5, TimeUnit.SECONDS);
@@ -130,6 +146,7 @@ public final class NyxV2AuditorMain {
     options.stateFile = env("NYX_KT_V2_AUDITOR_STATE_FILE", "/var/lib/nyx/kt-auditor-v2-java/state.pb");
     options.readUrl = env("NYX_KT_V2_QUERY_URL", "http://127.0.0.1:8089");
     options.auditorAddr = env("NYX_KT_V2_AUDITOR_ADDR", "127.0.0.1:8087");
+    options.metricsAddr = env("NYX_KT_V2_AUDITOR_METRICS_ADDR", "127.0.0.1:9469");
     options.batchSize = envLong("NYX_KT_V2_AUDITOR_BATCH_SIZE", MAX_BATCH_SIZE);
     options.interval = parseDuration(env("NYX_KT_V2_AUDITOR_INTERVAL", "1m"), "interval");
     options.signatureInterval = parseDuration(env("NYX_KT_V2_AUDITOR_SIGNATURE_INTERVAL", "1h"), "signature-interval");
@@ -161,6 +178,7 @@ public final class NyxV2AuditorMain {
         case "state-file" -> options.stateFile = value(args, index, inlineValue);
         case "read-url" -> options.readUrl = value(args, index, inlineValue);
         case "auditor-addr" -> options.auditorAddr = value(args, index, inlineValue);
+        case "metrics-addr" -> options.metricsAddr = value(args, index, inlineValue);
         case "batch-size" -> options.batchSize = parseLong(value(args, index, inlineValue), "batch-size");
         case "interval" -> options.interval = parseDuration(value(args, index, inlineValue), "interval");
         case "signature-interval" -> options.signatureInterval = parseDuration(value(args, index, inlineValue), "signature-interval");
@@ -278,12 +296,13 @@ public final class NyxV2AuditorMain {
 
           kt-auditor-java-v2 -name <name> -key-file <file> [-state-file <file>]
                             [-read-url http://127.0.0.1:8089] [-auditor-addr 127.0.0.1:8087]
+                            [-metrics-addr 127.0.0.1:9469]
                             [-batch-size 1000] [-interval 1m] [-signature-interval 1h]
                             [-signature-page-size 1000000] [-once] [-check] [-print-public-key]
 
         Every flag can also come from env: NYX_KT_V2_AUDITOR_NAME, NYX_KT_V2_AUDITOR_KEY_FILE,
         NYX_KT_V2_AUDITOR_STATE_FILE, NYX_KT_V2_QUERY_URL, NYX_KT_V2_AUDITOR_ADDR,
-        NYX_KT_V2_AUDITOR_BATCH_SIZE, NYX_KT_V2_AUDITOR_INTERVAL,
+        NYX_KT_V2_AUDITOR_METRICS_ADDR, NYX_KT_V2_AUDITOR_BATCH_SIZE, NYX_KT_V2_AUDITOR_INTERVAL,
         NYX_KT_V2_AUDITOR_SIGNATURE_INTERVAL, NYX_KT_V2_AUDITOR_SIGNATURE_PAGE_SIZE.
 
         Exits with status != 0 if the service config is not mode 3, the auditor key is
@@ -297,6 +316,7 @@ public final class NyxV2AuditorMain {
     String stateFile;
     String readUrl;
     String auditorAddr;
+    String metricsAddr;
     long batchSize;
     Duration interval;
     Duration signatureInterval;
@@ -312,6 +332,7 @@ public final class NyxV2AuditorMain {
     private final ConfigClient.PublicConfig config;
     private final KeyTransparencyAuditorServiceGrpc.KeyTransparencyAuditorServiceBlockingStub client;
     private final FileStateStore store;
+    private final NyxV2AuditorMetrics metrics;
     private final long batchSize;
     private final Duration interval;
     private final Duration signatureInterval;
@@ -332,8 +353,10 @@ public final class NyxV2AuditorMain {
         final long batchSize,
         final Duration interval,
         final Duration signatureInterval,
-        final long signaturePageSize) {
+        final long signaturePageSize,
+        final NyxV2AuditorMetrics metrics) {
       this.name = name;
+      this.metrics = metrics;
       this.privateKey = privateKey;
       this.config = config;
       this.client = client;
@@ -359,6 +382,7 @@ public final class NyxV2AuditorMain {
       logTree = new CondensedLogTree(nodes, saved.getTotalUpdatesProcessed());
       prefixTree = new CondensedPrefixTree(saved.getCurrentPrefixTreeRootHash().toByteArray());
       totalUpdatesProcessed = saved.getTotalUpdatesProcessed();
+      metrics.setTreeSize(totalUpdatesProcessed);
       lastHeadSent = Instant.now();
       updatesSinceHead = 0;
       log("state: restored treeSize=" + totalUpdatesProcessed
@@ -434,6 +458,7 @@ public final class NyxV2AuditorMain {
 
       totalUpdatesProcessed++;
       updatesSinceHead++;
+      metrics.incrementUpdatesVerified(totalUpdatesProcessed);
     }
 
     private static AuditorUpdate fromProto(final org.signal.keytransparency.audit.client.AuditorUpdate raw) {
@@ -510,8 +535,10 @@ public final class NyxV2AuditorMain {
       try {
         client.withDeadlineAfter(60, TimeUnit.SECONDS).setAuditorHead(head);
       } catch (final Exception e) {
+        metrics.recordHeadSent(System.currentTimeMillis(), "error", 0);
         throw new IOException("SetAuditorHead(treeSize=" + totalUpdatesProcessed + "): " + e.getMessage(), e);
       }
+      metrics.recordHeadSent(System.currentTimeMillis(), "ok", totalUpdatesProcessed);
 
       try {
         store.store(totalUpdatesProcessed, root, logTree.getNodes());
@@ -530,15 +557,18 @@ public final class NyxV2AuditorMain {
       while (!stopped.get()) {
         try {
           final int processed = runOnce(false);
+          metrics.recordRound(System.currentTimeMillis(), "ok");
           if (processed > 0) {
             log("audit round complete: " + processed + " updates verified, treeSize=" + totalUpdatesProcessed);
           }
         } catch (final InvalidProofException e) {
+          metrics.recordRound(System.currentTimeMillis(), "inconsistent");
           log("INCONSISTENT — tree head not sent: " + e.getMessage());
         } catch (final Exception e) {
           if (stopped.get() || Thread.currentThread().isInterrupted()) {
             break;
           }
+          metrics.recordRound(System.currentTimeMillis(), "error");
           log("audit round failed (tree head not sent): " + e.getMessage());
         }
         final long sleepMillis = interval.toMillis();

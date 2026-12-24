@@ -34,6 +34,7 @@
   "failed_to_delete_group": "Failed to delete group.",
   "failed_to_toggle_pinned_conversation": "Failed to toggle pinned conversation.",
   "failed_to_send_message_timeout": "Failed to send message (Timeout).",
+  "message_delivery_degraded": "Message could not be delivered to {{count}} recipient(s).",
   "failed_to_disable_notifications": "Failed to disable notifications",
   "failed_to_revoke_device": "Failed to revoke device",
   "please_start_a_chat_with_yourself_saved_": "Please start a chat with yourself ('Saved Messages') first to use it as a sync channel.",

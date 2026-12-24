@@ -23,9 +23,9 @@ compromises listed in §10.1 — not "correct production topology".
 | TURN (WebRTC) | `edge` `10.44.0.2` | coturn `:3478/udp+tcp`, `:5349/tls` + relay range | **primary** for credential `/api/keys/turn`; Cloudflare TURN is backup only; the process systemd = owner ops (§10.9) |
 | Key Transparency | `kt` `10.44.0.3` | `10.44.0.3:8089` (HTTP read), `:8088` (gRPC write), `:8087` (gRPC auditor) — loopback only if one host | his Go binary `nyx-kt-query-v2` + LevelDB — **the only** owner of KT logs since v1 was retired (`docs/38`); binary + systemd unit sent `deploy.yml` (config + fixed log key owner ops, §10.15) |
 | PIR A/B Sidecar | `pir-a` `10.44.0.4`, `pir-b-ops` `10.44.0.5` | `:9470` / `:9471` at their respective WG addresses | binary `server/pir-sidecar`; **not** included `deploy.yml` — owner ops installed unit `nyx-pir@.service` (§10.19); two separate hosts is a XOR-PIR privacy requirement |
-| KT Auditor (Java fork) | `auditor-java` `10.44.0.7` | `kt` WG `10.44.0.3:8089` (read/config), `:8087` (gRPC Audit/TreeSize/SetAuditorHead) | fork `server/kt-auditor-java-v2` (AGPL-3.0 fork of upstream Signal Java auditor, NOTICE §4), jar + unit `nyx-kt-auditor-java-v2.service`, state `/var/lib/nyx/kt-auditor-java-v2/state.pb`; **separate host** from log and from Go auditor (`pir-b-ops`); manual install, not shipped by `deploy.yml`; no Prometheus `/metrics` exporter yet |
+| KT Auditor (Java fork) | `auditor-java` `10.44.0.7` | `kt` WG `10.44.0.3:8089` (read/config), `:8087` (gRPC Audit/TreeSize/SetAuditorHead) | fork `server/kt-auditor-java-v2` (AGPL-3.0 fork of upstream Signal Java auditor, NOTICE §4), jar + unit `nyx-kt-auditor-java-v2.service`, state `/var/lib/nyx/kt-auditor-java-v2/state.pb`; **separate host** from log and from Go auditor (`pir-b-ops`); manual install, not shipped by `deploy.yml`; loopback Prometheus `/metrics` on `:9469` (`NYX_KT_V2_AUDITOR_METRICS_ADDR`) |
 | Storage | (external) | Cloudflare R2 | Encrypted blobs + KT v2 snapshot archive (`kt-snapshots/`); credentials only in the server process |
-| Observability | `pir-b-ops` `10.44.0.5` + agent on each host | NYX `127.0.0.1:9464`, sidecar `:9465`, WSS relay `:9466`, KT v2 log `:9468`, KT v2 Go auditor `:9469` (Java auditor has no exporter yet); Prometheus center `:9090` (remote-write receiver, loopback + WG agent permission); Alertmanager `:9093` + ntfy relay `:9095`; exporter node `:9100`, postgres `:9187`, redis `:9121`, etcd `:2379`, Patroni `:8008`, PgBouncer `:9127`; Grafana | fixed exporter loopback **per host**; agent remote-writes to `pir-b-ops` via WG (§10.1.2). Configuration committed on `ops/`; manual installation |
+| Observability | `pir-b-ops` `10.44.0.5` + agent on each host | NYX `127.0.0.1:9464`, sidecar `:9465`, WSS relay `:9466`, KT v2 log `:9468`, KT v2 Go auditor `:9469` (Java auditor also uses loopback `:9469` on its own host); Prometheus center `:9090` (remote-write receiver, loopback + WG agent permission); Alertmanager `:9093` + ntfy relay `:9095`; exporter node `:9100`, postgres `:9187`, redis `:9121`, etcd `:2379`, Patroni `:8008`, PgBouncer `:9127`; Grafana | fixed exporter loopback **per host**; agent remote-writes to `pir-b-ops` via WG (§10.1.2). Configuration committed on `ops/`; manual installation |
 
 `deploy.yml` manages **web, marketing, `nyx-api`, `nyx-relay`, `nyx-sidecar`, binary + systemd log/Go-auditor KT v2 units, and `nyx-ohttp-relay`** units on one VPS target (the relay is restarted only when the unit is `enabled`); in tier 5-host only `core` is reached by the pipeline, while `core-b`/`edge`/`kt`/`pir-*`/`auditor-java` is installed by the operator. What **never** gets sent automatically (owner ops, manual sync): `ops/nginx/nyx.conf` (§10.9), config + KT log key (§10.15), coturn, `ops/prometheus` + `ops/grafana` (§10.12), sysctl/PostgreSQL/Redis (§10.11), WireGuard/nftables (§10.1.1; config generated `scripts/mesh/gen.sh`), and `.env` (only copied locally on VPS).
 
@@ -120,12 +120,13 @@ scrape the loopback host and remote-write to the central Prometheus in
 | `kt` | log KT `9468`, node `9100`, etcd `2379` | `nyx-kt-query-v2`, `node`, `etcd` |
 | `pir-a` | node `9100` | `node` |
 | `pir-b-ops` | auditor `9469`, node `9100` | `nyx-kt-auditor-v2`, `node` |
-| `auditor-java` | — (Java auditor has no exporter yet) | — |
+| `auditor-java` | Java auditor `9469`, node `9100` | `nyx-kt-auditor-java-v2`, `node` |
 
 Static `file_sd` files committed in `ops/prometheus/file_sd/` cover `etcd.json`
 (`10.44.0.1:2379`, `10.44.0.6:2379`, `10.44.0.3:2379`), `patroni.json`
-(`10.44.0.1:8008`, `10.44.0.6:8008`) and `pgbouncer.json` (`127.0.0.1:9127`);
-the deploy writes `nyx-api.json` and `nyx-relay.json` on `core`/`core-b`.
+(`10.44.0.1:8008`, `10.44.0.6:8008`), `pgbouncer.json` (`127.0.0.1:9127`) and
+`nyx-kt-auditor-java-v2.json` (`127.0.0.1:9469`, `host: auditor-java`); the
+deploy writes `nyx-api.json` and `nyx-relay.json` on `core`/`core-b`.
 
 - Unit: `ops/systemd/nyx-prometheus-agent.service` (without `EnvironmentFile`;
   agents don't need secrets). Config agent: `ops/prometheus/agent.yml` (one
@@ -334,7 +335,7 @@ Unit + example env: `ops/systemd/nyx-kt-query-v2.*`; ML-DSA auditors:
 Go `nyx-kt-auditor-v2.*` (`NYX_KT_V2_AUDITOR_*`, metrics `:9469`) on
 `pir-b-ops`, and the Java fork `nyx-kt-auditor-java-v2.*` on `auditor-java`
 (`10.44.0.7`; jar from `server/kt-auditor-java-v2/build.sh`, own `state.pb`,
-no metrics exporter yet). Moment `/etc/nyx/kt-v2/config.yaml` doesn't exist yet,
+loopback metrics `:9469` matching the Go auditor metric names). Moment `/etc/nyx/kt-v2/config.yaml` doesn't exist yet,
 `deploy.yml` is running `nyx-kt-v2-init` then `enable` both log/Go-auditor units
 (automatic bootstrap); after `enabled`, every deploy restart + health-check.
 `nyx-kt-v2-init` accepts `-second-auditor-name` / `-second-auditor-key` to
@@ -732,9 +733,12 @@ will be rejected metric contract layer in `scripts/drill-alerts.sh`):
 | `nyx_wss_capability_total{capability}` | WSS path negotiated capabilities (socket.io), per capability — `none` = client advertises something unknown to gateway (`docs/45` §45.7). Flat series = no clients advertise anything, not "everything is v2" |
 | `nyx_wss_ingress_seconds` (histogram) | **WSS** path ingress latency: from socket.io event received until handler completes (validation + rate limit + device + publish). Comparator `nyx_transport_ingress_seconds` — see "Path latency" below. Low no label → remains rendered (value 0) since boot, so `rate(..._count[15m])` = **0**, not "No data" |
 
-**KT log auditor metrics** (`server/kt-query/cmd/nyx-kt-auditor-v2/metrics.go`, separate loopback exporter in
-`NYX_KT_V2_AUDITOR_METRICS_ADDR`, default `127.0.0.1:9469`) — scrape config job `nyx-kt-auditor-v2`. The
-privacy rules are the same (declaration first, enum label, rejection counted):
+**KT log auditor metrics** (`server/kt-query/cmd/nyx-kt-auditor-v2/metrics.go` and
+`server/kt-auditor-java-v2/.../NyxV2AuditorMetrics.java`, separate loopback exporter in
+`NYX_KT_V2_AUDITOR_METRICS_ADDR`, default `127.0.0.1:9469`) — scrape config job
+`nyx-kt-auditor-v2` for Go and `nyx-kt-auditor-java-v2` for Java. Both expose the
+same metric names; the privacy rules are the same (declaration first, enum label,
+rejection counted):
 
 | Metric | Meaning |
 |---|---|

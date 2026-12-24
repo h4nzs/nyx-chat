@@ -1,18 +1,21 @@
 # 36 — External Cryptography Review Packet (NYX-specific surfaces)
 
-> **Status (2026-12-20): packet refreshed after Phases 1–6; not sent; no review
-> has been conducted.** This is material for an independent reviewer, not a claim
-> that the system has been audited. Until the review is complete and findings are
-> closed, NYX does not claim a production-audited cryptographic design. Findings
-> tracking lives in `docs/audit/README.md`.
+> **Status (2026-12-24): packet refreshed through Phase 8 (except the 8H
+> decision gate); not sent; no review has been conducted.** This is material for
+> an independent reviewer, not a claim that the system has been audited. Until
+> the review is complete and findings are closed, NYX does not claim a
+> production-audited cryptographic design. Findings tracking lives in
+> `docs/audit/README.md`.
 
 ## 36.1 Review goals
 
 Request an independent assessment of the NYX-specific cryptography and the
 protocol glue around it, with focus on the surfaces that changed during the
-privacy and PQ hardening work (Phases 1–6 in `docs/45`):
+privacy and PQ hardening work (Phases 1–8 in `docs/45`):
 
 - OHTTP message path and token-scoped authorization;
+- NYX-SS1 sealed sender over the opaque mailbox, rotating recipient handles,
+  sender assertions, and mailbox credentials/grants;
 - XOR-PIR two-server directory search and OPRF index derivation;
 - Privacy Pass sync/send quotas and conversation-token authorization;
 - at-rest sealing, encrypted search (SQLite FTS5 inside the encrypted DB), media
@@ -41,7 +44,8 @@ cannot be verified from this material.
 | Group messaging v4 | sender key + ML-DSA-65 signature over header and ciphertext | `packages/shared/src/groupEnvelope.ts`, `web/src/utils/crypto.ts` |
 | Ratchet v2 | SPQR (ML-KEM braid), sealed state, v2 is the only wire version (v1 header removed per `docs/38`) | `web/src/lib/spqr*.ts`, `packages/spqr-wasm`, `vendor/signal/spqr` |
 | KT v2 | ML-DSA-65 tree-head signatures, public SHA-256 index, verifier WASM, monitor/gossip, Go and Java auditors | `packages/keytrans-v2`, `server/kt-query`, `server/kt-auditor-java-v2`, `web/src/lib/ktMonitoring.ts`, `ktGossip.ts` |
-| OHTTP message path | OHTTP (RFC 9458) with dual-suite HPKE: X-Wing (X25519 + ML-KEM-768) negotiated via `Accept: application/ohttp-keys+xwing`, plus legacy P-256 compatibility; allowlist for message/read/receipt/metadata/presence; token mode; split relay process | `packages/shared/src/ohttp.ts`, `server/src/ohttp/*`, `web/src/lib/ohttpClient.ts`, `web/src/lib/coverTraffic.ts` |
+| OHTTP message path | OHTTP (RFC 9458) with dual-suite HPKE: X-Wing (X25519 + ML-KEM-768) negotiated via `Accept: application/ohttp-keys+xwing`, plus legacy P-256 compatibility; allowlist for sealed mailbox and token-scoped routes; token mode; split relay process | `packages/shared/src/ohttp.ts`, `server/src/ohttp/*`, `web/src/lib/ohttpClient.ts`, `web/src/lib/coverTraffic.ts` |
+| NYX-SS1 sealed sender | Outer `NYS1` binary envelope carrying handle/bucket + X-Wing `NYS2` sealed inner JSON; ML-DSA-65 sender assertion verified against KT; opaque `MailboxItem`/`MailboxCredential`/`MailboxGrant` rows with no sender/recipient account or conversation column; Privacy Pass handle/epoch send proofs; blocked-peer and group handle rotation via sealed `COVER` control items | `packages/shared/src/sealedSender.ts`, `web/src/lib/sealedSender.ts`, `web/src/lib/mailbox.ts`, `web/src/lib/mailboxDelivery.ts`, `server/src/routes/mailbox.ts`, `server/src/utils/mailbox*.ts`, `server/src/utils/privacyPass.ts` |
 | PIR directory | XOR-PIR two servers + sharding (`xor-pir-v1`); record has `ix` and checksum; manifest signed with ML-DSA-65; client queries two shares through two OHTTP relays | `packages/shared/src/pir.ts`, `server/pir-sidecar/*`, `server/src/pir/*`, `server/src/routes/pir.ts`, `web/src/lib/pirManifest.ts`, `web/src/lib/pirClient.ts` |
 | Conversation tokens + Privacy Pass | token-scoped send/read/receipt routes; sync and send proofs are single-use with Redis nullifiers and HMAC commitments | `server/src/utils/conversationAuth.ts`, `server/src/utils/privacyPass.ts`, `web/src/lib/privacyPass.ts` |
 | At-rest and local data | XChaCha20-Poly1305 + `ENC1:`, Argon2id, domain-separated seeds; SQLite schema v2 with `messages_fts` FTS5 `trigram` inside the encrypted database; `.nyxbak` tables plus sealed media attachments | `web/src/lib/keychainDb.ts`, `web/src/lib/storage/*`, `web/src/lib/backup*.ts`, `web/src/workers/crypto.worker.ts` |
@@ -96,16 +100,23 @@ cannot be verified from this material.
 9. **OHTTP exposes the minimum.** The relay sees no inner content or destination;
    the gateway sees no client IP (except through the ingress path); allowlisted
    token-scoped requests cannot be turned into arbitrary mutations; key pinning
-   fails closed; OHTTP is enabled by the production profile.
-10. **PIR hides the searched index from one server.** Shares are uniform; records
+   fails closed; OHTTP is enabled by the production profile. Sealed mailbox
+   routes strip the stable relay IP tag at the gateway.
+10. **NYX-SS1 binds sender, handle, content and bucket.** The recipient verifies
+    the ML-DSA-65 sender assertion against its KT pin, rejects wrong-recipient,
+    future-bucket, replay, tampered and oversized inputs, and defers unknown or
+    unverified senders fail-closed. The server stores opaque mailbox rows with
+    no sender/recipient account, conversation or `userId` join path, and mailbox
+    credentials/grants carry only hashes, tags, epochs and expiry.
+11. **PIR hides the searched index from one server.** Shares are uniform; records
     are authenticated with `ix` and checksum; manifests are ML-DSA-signed and
     compared across servers; rollback, desync, tamper, and one-server-down fail
     closed with no fallback to `/api/users/search`.
-11. **At-rest and backup sealing.** `ENC1:` keys derive from a master seed with
+12. **At-rest and backup sealing.** `ENC1:` keys derive from a master seed with
     domain separation; DB content and `.nyxbak` frames (including attachment
     blobs and media keys) are sealed and authenticated; FTS5 tables live inside
     the encrypted SQLite database and reveal no plaintext to the server.
-12. **Media sanitization is fail-closed.** Supported MP4/WebP are sanitized by WASM
+13. **Media sanitization is fail-closed.** Supported MP4/WebP are sanitized by WASM
     before upload; unsupported legacy formats are rejected rather than uploaded
     raw; filenames carry no bidi/control characters. Caveat: the PDF (regex) and
     OOXML/ODF (ZIP rewriter) document sanitizers are hand-written JavaScript, not
@@ -122,7 +133,8 @@ cannot be verified from this material.
 | Group v4 | `cd web && pnpm exec vitest run src/lib/__tests__/groupV4Signature.test.ts` | ML-DSA signature over group envelope |
 | OHTTP path | `cd server && pnpm exec tsx --test tests/ohttp.test.ts tests/ohttpRelay.test.ts tests/transitPrivacy.test.ts`; `cd web && pnpm exec vitest run src/lib/__tests__/ohttpClient.test.ts` | allowlist, token mode, relay/gateway boundary, client fail-closed |
 | PIR | `cd server && pnpm exec tsx --test tests/pir.test.ts tests/pirShards.test.ts tests/pirSnapshotJob.test.ts tests/pirVectors.test.ts`; `cd web && pnpm exec vitest run src/lib/__tests__/pirClient.test.ts src/lib/__tests__/pirContract.test.ts`; `cd server/pir-sidecar && cargo test` | snapshot/epoch, sharding, cross-impl vectors, manifest signature, `PIR_DESYNC`/`PIR_TAMPERED`/`PIR_ROLLBACK`/`PIR_UNAVAILABLE`, no fallback |
-| KT v2 | `cd server/kt-query && bash build.sh test`; `cd server && pnpm exec tsx --test tests/keyTransparency.test.ts tests/ktQuery.test.ts`; `cd web && pnpm exec vitest run src/lib/__tests__/keyTransparencyV2.test.ts` | proof/read, log writes, verifier fail-closed, auditor inputs |
+| KT v2 | `cd server/kt-query && bash build.sh test`; `cd server/kt-auditor-java-v2 && ./build.sh test`; `cd server && pnpm exec tsx --test tests/keyTransparency.test.ts tests/ktQuery.test.ts`; `cd web && pnpm exec vitest run src/lib/__tests__/keyTransparencyV2.test.ts` | proof/read, log writes, verifier fail-closed, Go/Java auditor inputs and loopback metrics |
+| NYX-SS1 sealed sender | `cd web && pnpm exec vitest run src/lib/__tests__/sealedSender.test.ts src/lib/__tests__/mailboxDelivery.test.ts src/lib/__tests__/mailboxRotation.test.ts src/lib/__tests__/groupMailboxRotation.test.ts src/lib/__tests__/privacyPass.test.ts`; `cd server && pnpm exec tsx --test tests/privacyPass.test.ts` | sender assertion/replay/bucket checks, sealed post/pull, rotation, handle-request retry, send proofs |
 | Privacy Pass and conversation tokens | `cd server && pnpm exec tsx --test tests/privacyPass.test.ts tests/conversationAuth.test.ts tests/restSendIdempotency.test.ts tests/messageWriteAuthz.test.ts`; `cd web && pnpm exec vitest run src/lib/__tests__/privacyPass.test.ts` | send/sync quota, nullifiers, replay, retry behavior, route authorization |
 | At-rest, media, backup | `cd server && pnpm exec tsx --test tests/atRestSecrets.test.ts tests/dumpAudit.test.ts`; `cd web && pnpm exec vitest run src/lib/__tests__/mediaSanitizer.test.ts src/lib/__tests__/backupRestore.test.ts src/lib/__tests__/backupAttachments.test.ts src/lib/storage/__tests__/ftsSearch.test.ts src/lib/storage/__tests__/ftsEncryption.test.ts`; `bash scripts/client-restore-drill.sh` | `ENC1:`, dump resistance, sanitizer vectors, sealed attachment backup/restore, FTS5 encryption boundary |
 | SPQR proofs | `vendor/signal/spqr/proofs/` via `.github/workflows/proofs.yml` (weekly) | ProVerif, hax-extracted ProVerif, F* type-check; crate-level proofs, not NYX integration |

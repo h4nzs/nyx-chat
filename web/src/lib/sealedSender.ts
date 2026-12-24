@@ -126,7 +126,9 @@ function unverified(reason: string): SealedSenderTrustResult {
 
 // Trust is fail-closed: a valid signature is not enough if the sender key is
 // new, pending, mismatched, or its KT confirmation is missing/stale.
-async function defaultVerifyTrust(input: SealedSenderTrustInput): Promise<SealedSenderTrustResult> {
+export async function defaultVerifyTrust(
+  input: SealedSenderTrustInput
+): Promise<SealedSenderTrustResult> {
   try {
     const [{ observePeerIdentityKey, getPeerIdentityTrust }, { KT_CONFIRMATION_TTL_MS }] =
       await Promise.all([import('./peerIdentityTrust'), import('./ktBundleProof')])
@@ -137,6 +139,9 @@ async function defaultVerifyTrust(input: SealedSenderTrustInput): Promise<Sealed
     if (!record) return unverified('no_identity_pin')
     if (record.ktMismatch) return unverified('kt_mismatch')
     if (record.trustedKey !== input.senderDeviceKey) return unverified('identity_key_mismatch')
+    if (!record.signingKeyV2 || record.signingKeyV2 !== input.senderSigningKeyV2) {
+      return unverified('signing_key_mismatch')
+    }
     if (record.pendingKey && record.pendingKey !== record.trustedKey) {
       return unverified('pending_identity_change')
     }

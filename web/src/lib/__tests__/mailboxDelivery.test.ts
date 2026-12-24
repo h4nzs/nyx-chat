@@ -4,15 +4,25 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const sealedStore = vi.hoisted(() => new Map<string, unknown>())
+const sealedKvControl = vi.hoisted(() => ({
+  failRead: null as string | null,
+  failWrite: null as string | null
+}))
 vi.mock('@lib/storage/sealedKv', () => ({
-  readSealedStringMap: async (key: string) =>
-    (sealedStore.get(key) as Record<string, string> | undefined) ?? {},
+  readSealedStringMap: async (key: string) => {
+    if (sealedKvControl.failRead === key) throw new Error('KV_READ_FAILED')
+    return (sealedStore.get(key) as Record<string, string> | undefined) ?? {}
+  },
   writeSealedStringMap: async (key: string, map: Record<string, string>) => {
+    if (sealedKvControl.failWrite === key) throw new Error('KV_WRITE_FAILED')
     sealedStore.set(key, map)
   },
-  readSealedJson: async <T>(key: string) =>
-    sealedStore.has(key) ? (sealedStore.get(key) as T) : null,
+  readSealedJson: async <T>(key: string) => {
+    if (sealedKvControl.failRead === key) throw new Error('KV_READ_FAILED')
+    return sealedStore.has(key) ? (sealedStore.get(key) as T) : null
+  },
   writeSealedJson: async (key: string, value: unknown | null) => {
+    if (sealedKvControl.failWrite === key) throw new Error('KV_WRITE_FAILED')
     if (value === null) sealedStore.delete(key)
     else sealedStore.set(key, value)
   }
@@ -34,7 +44,9 @@ const messageRequests: { value: Record<string, 'PENDING' | 'ACCEPTED' | 'DECLINE
 const bootstrapTokens: { value: Record<string, string> } = { value: {} }
 const groupMailboxOverrides: { value: Record<string, Record<string, string>> } = { value: {} }
 const privateKey = new Uint8Array(32).fill(7)
-const messages: { value: Record<string, Array<{ id: string; senderId: string }>> } = { value: {} }
+const messages: {
+  value: Record<string, Array<{ id: string; senderId: string; isViewOnce?: boolean }>>
+} = { value: {} }
 const pseudonymMap: { value: Record<string, string> } = { value: {} }
 const pseudonymMapMissing: { value: boolean } = { value: false }
 const failConv2Credential: { value: boolean } = { value: false }
@@ -43,7 +55,35 @@ const rememberSealedSenderAssertion = vi.fn(async (_messageId?: string, _asserti
 const updateConversationLastMessage = vi.fn()
 const updateConversation = vi.fn(async () => {})
 const fetchConversationMetadata = vi.fn()
-
+const localContacts = vi.hoisted(() => ({
+  records: new Map<string, { pqPublicKey?: string }>()
+}))
+vi.mock('../contactStore', () => ({
+  getContact: async (userId: string) => localContacts.records.get(userId) ?? null,
+  seedContactsFromConversations: async (
+    list: Array<{ isGroup?: boolean; participants?: Array<Record<string, unknown>> }>
+  ) => {
+    for (const conv of list) {
+      if (!conv.isGroup) continue
+      for (const participant of conv.participants ?? []) {
+        const userId = String(participant.userId ?? participant.id ?? '')
+        const devices = Array.isArray(participant.devices)
+          ? (participant.devices as Array<Record<string, unknown>>)
+          : []
+        const key =
+          devices.find((device) => typeof device.pqPublicKey === 'string')?.pqPublicKey ??
+          participant.pqPublicKey
+        if (userId && typeof key === 'string' && key) {
+          localContacts.records.set(userId, { pqPublicKey: key })
+        }
+      }
+    }
+  }
+}))
+const authFetch = vi.fn(async (..._args: unknown[]): Promise<unknown> => ({}))
+vi.mock('@lib/api', () => ({
+  authFetch: (...args: unknown[]) => authFetch(...args)
+}))
 vi.mock('@store/conversation', () => ({
   useConversationStore: {
     getState: () => ({
@@ -74,6 +114,7 @@ vi.mock('@lib/groupPseudonyms', () => ({
   resolvePseudonymToUserId: (_conversationId: string, pseudonym: string) =>
     pseudonymMap.value[pseudonym],
   getBootstrapDeliveryToken: (conversationId: string) => bootstrapTokens.value[conversationId],
+  getMyDeliveryToken: () => 'tok-me',
   getGroupMailboxTokenOverride: (conversationId: string, userId: string) =>
     groupMailboxOverrides.value[conversationId]?.[userId],
   getGroupMailboxTokenForUser: (conversationId: string, userId: string) => {
@@ -285,6 +326,8 @@ function openedMessage(
 
 beforeEach(() => {
   sealedStore.clear()
+  sealedKvControl.failRead = null
+  sealedKvControl.failWrite = null
   conversations.value = [makeConversation()]
   authUser.value = { id: 'me' }
   blockedUserIds.value = []
@@ -300,6 +343,8 @@ beforeEach(() => {
   updateConversationLastMessage.mockClear()
   updateConversation.mockClear()
   fetchConversationMetadata.mockReset()
+  localContacts.records.clear()
+  authFetch.mockClear()
   postMailboxItems.mockReset()
   postMailboxItems.mockImplementation(async (items) => ({ written: items.length }))
   pullMailboxItems.mockReset()
@@ -439,10 +484,56 @@ describe('mailbox tags and sealed send', () => {
     expect(postMailboxItems).not.toHaveBeenCalled()
   })
 
+  it('recovers a group participant missing its conversation key from synced local contacts without an account API call', async () => {
+    conversations.value = [
+      {
+        id: 'conv-1',
+        isGroup: true,
+        decryptedMetadata: {
+          v: 3,
+          deliveryTokenMap: { me: 'tok-me', peer: 'tok-peer', late: 'tok-late' }
+        },
+        participants: [
+          { id: 'me', userId: 'me' },
+          { id: 'peer', userId: 'peer', pqPublicKey: DEVICE_KEY },
+          { id: 'late', userId: 'late', pqPublicKey: DEVICE_KEY }
+        ]
+      }
+    ]
+    const { seedContactsFromConversations } = await import('../contactStore')
+    await seedContactsFromConversations(conversations.value as never)
+    conversations.value[0]!.participants = [
+      { id: 'me', userId: 'me' },
+      { id: 'peer', userId: 'peer', pqPublicKey: DEVICE_KEY },
+      { id: 'late', userId: 'late' }
+    ]
+
+    const recovered = await sendSealedMessage('conv-1', { id: 'm-rec', content: 'ct' })
+    expect(recovered).toMatchObject({ delivered: 2, missingRecipients: [] })
+    expect(authFetch).not.toHaveBeenCalled()
+
+    localContacts.records.clear()
+    const partial = await sendSealedMessage('conv-1', { id: 'm-part', content: 'ct' })
+    expect(partial).toMatchObject({ delivered: 1, missingRecipients: ['late'] })
+    expect(authFetch).not.toHaveBeenCalled()
+  })
+
   it('retries once with a fresh proof when the mailbox rejects the first proof', async () => {
     const { MailboxApiError } = await import('@lib/mailbox')
     postMailboxItems
       .mockRejectedValueOnce(new MailboxApiError(403, 'PP_PROOF_SPENT'))
+      .mockResolvedValueOnce({ written: 1 })
+    await postOpaqueMailbox('conv-1', [
+      { recipientTag: (await directPeerTag())!, kind: 'MESSAGE', payload: 'p' }
+    ])
+    expect(postMailboxItems).toHaveBeenCalledTimes(2)
+    expect(dropPrivacyPassSendTokensForTag).toHaveBeenCalledWith('conv-1', await directOwnTag())
+  })
+
+  it('retries with a fresh proof when the server epoch changed', async () => {
+    const { MailboxApiError } = await import('@lib/mailbox')
+    postMailboxItems
+      .mockRejectedValueOnce(new MailboxApiError(400, 'PP_EPOCH_MISMATCH'))
       .mockResolvedValueOnce({ written: 1 })
     await postOpaqueMailbox('conv-1', [
       { recipientTag: (await directPeerTag())!, kind: 'MESSAGE', payload: 'p' }
@@ -733,6 +824,50 @@ describe('sealed mailbox receive path', () => {
     expect(addIncomingMessage).toHaveBeenCalledTimes(1)
   })
 
+  it('loads persisted cursors after a transient read failure instead of starting empty', async () => {
+    const ownTag = (await directOwnTag())!
+    pullMailboxItems.mockResolvedValueOnce({
+      items: [
+        { seq: '70', recipientTag: ownTag, kind: 'MESSAGE', payload: 'x', createdAtBucket: 1 }
+      ],
+      nextCursor: null,
+      truncated: false
+    })
+    openSealedSenderPayload.mockResolvedValueOnce(openedMessage({ id: 'm-load', content: 'c' }))
+    expect(await pollOwnMailboxOnce()).toBe(1)
+
+    resetMailboxDeliveryForTests()
+    sealedKvControl.failRead = 'nyx_mailbox_cursors_v1'
+    pullMailboxItems.mockClear()
+    await expect(pollOwnMailboxOnce()).rejects.toThrow('KV_READ_FAILED')
+    expect(pullMailboxItems).not.toHaveBeenCalled()
+
+    sealedKvControl.failRead = null
+    pullMailboxItems.mockResolvedValue({ items: [], nextCursor: null, truncated: false })
+    expect(await pollOwnMailboxOnce()).toBe(0)
+    expect(pullMailboxItems.mock.calls[0]![1]?.after).toBe('70')
+  })
+
+  it('keeps state dirty after a write failure and persists it on the next poll', async () => {
+    const ownTag = (await directOwnTag())!
+    pullMailboxItems.mockResolvedValueOnce({
+      items: [
+        { seq: '80', recipientTag: ownTag, kind: 'MESSAGE', payload: 'x', createdAtBucket: 1 }
+      ],
+      nextCursor: null,
+      truncated: false
+    })
+    openSealedSenderPayload.mockResolvedValueOnce(openedMessage({ id: 'm-persist', content: 'c' }))
+    sealedKvControl.failWrite = 'nyx_mailbox_processed_v1'
+    await expect(pollOwnMailboxOnce()).rejects.toThrow('KV_WRITE_FAILED')
+
+    sealedKvControl.failWrite = null
+    pullMailboxItems.mockResolvedValue({ items: [], nextCursor: null, truncated: false })
+    expect(await pollOwnMailboxOnce()).toBe(0)
+    expect(sealedStore.get('nyx_mailbox_processed_v1')).toContain('80')
+    expect(sealedStore.get('nyx_mailbox_cursors_v1')).toEqual({ [ownTag]: '80' })
+  })
+
   it('holds the cursor when the deferred queue is full instead of dropping items', async () => {
     const ownTag = (await directOwnTag())!
     const items = Array.from({ length: 201 }, (_, index) => ({
@@ -774,7 +909,7 @@ describe('sealed mailbox receive path', () => {
   })
 
   it('applies RECEIPT and VIEW_ONCE items from the same pull', async () => {
-    messages.value = { 'conv-1': [{ id: 'm-9', senderId: 'me' }] }
+    messages.value = { 'conv-1': [{ id: 'm-9', senderId: 'me', isViewOnce: true }] }
     const ownTag = (await directOwnTag())!
     pullMailboxItems.mockResolvedValue({
       items: [
@@ -821,7 +956,7 @@ describe('sealed mailbox receive path', () => {
   })
 
   it('accepts a VIEW_ONCE control for my own message with a pseudonym sender id', async () => {
-    messages.value = { 'conv-1': [{ id: 'm-pseudo', senderId: 'pseudo-me' }] }
+    messages.value = { 'conv-1': [{ id: 'm-pseudo', senderId: 'pseudo-me', isViewOnce: true }] }
     pseudonymMap.value = { 'pseudo-me': 'me' }
     const ownTag = (await directOwnTag())!
     pullMailboxItems.mockResolvedValue({
@@ -850,6 +985,34 @@ describe('sealed mailbox receive path', () => {
       isDeletedLocal: true,
       content: null
     })
+  })
+
+  it('ignores a VIEW_ONCE control for my ordinary message', async () => {
+    messages.value = { 'conv-1': [{ id: 'm-normal', senderId: 'me' }] }
+    const ownTag = (await directOwnTag())!
+    pullMailboxItems.mockResolvedValue({
+      items: [
+        { seq: '14', recipientTag: ownTag, kind: 'VIEW_ONCE', payload: 'vn', createdAtBucket: 1 }
+      ],
+      nextCursor: null,
+      truncated: false
+    })
+    openSealedSenderPayload.mockResolvedValueOnce({
+      senderVerified: true,
+      envelope: { kind: 'VIEW_ONCE' },
+      inner: {
+        version: 1,
+        senderUserId: 'peer',
+        senderDeviceKey: new Uint8Array([1]),
+        senderSigningKeyV2: signingKeyBytes,
+        conversationId: 'conv-1',
+        content: JSON.stringify({ v: 1, messageId: 'm-normal' }),
+        signature: new Uint8Array(64)
+      }
+    })
+
+    expect(await pollOwnMailboxOnce()).toBe(0)
+    expect(updateMessage).not.toHaveBeenCalled()
   })
 
   it("ignores a VIEW_ONCE control that targets someone else's message", async () => {
@@ -1097,6 +1260,105 @@ describe('sealed mailbox receive path', () => {
     expect(await pollOwnMailboxOnce()).toBe(0)
     expect(groupMailboxOverrides.value['conv-1']?.peer).toBe(rotated)
     expect(groupMailboxOverrides.value['conv-1']?.blocked).toBeUndefined()
+  })
+
+  it('replies with my rotated handle when a new member requests handles on my next poll', async () => {
+    conversations.value = [
+      {
+        id: 'group-1',
+        isGroup: true,
+        decryptedMetadata: { v: 3, deliveryTokenMap: { me: 'tok-me', bob: 'tok-bob' } },
+        participants: [
+          { id: 'me', userId: 'me' },
+          { id: 'bob', userId: 'bob', pqPublicKey: DEVICE_KEY }
+        ]
+      }
+    ]
+    groupMailboxOverrides.value = { 'group-1': { me: 'R'.repeat(43) } }
+    const ownTag = (await deriveMailboxTag('tok-me'))!
+    pullMailboxItems.mockResolvedValue({
+      items: [
+        { seq: '20', recipientTag: ownTag, kind: 'COVER', payload: 'req', createdAtBucket: 1 }
+      ],
+      nextCursor: null,
+      truncated: false
+    })
+    openSealedSenderPayload.mockResolvedValueOnce({
+      senderVerified: true,
+      envelope: { kind: 'COVER' },
+      inner: {
+        version: 1,
+        senderUserId: 'bob',
+        senderDeviceKey: new Uint8Array([1]),
+        senderSigningKeyV2: signingKeyBytes,
+        conversationId: 'group-1',
+        content: JSON.stringify({ v: 1, requestHandles: true }),
+        signature: new Uint8Array(64)
+      }
+    })
+
+    expect(await pollOwnMailboxOnce()).toBe(0)
+    expect(postMailboxItems).toHaveBeenCalledTimes(1)
+    const [items] = postMailboxItems.mock.calls[0]!
+    expect(items).toHaveLength(1)
+    expect(items[0]!.recipientTag).toBe(await deriveMailboxTag('tok-bob'))
+    expect(createSealedSenderPayload.mock.calls[0]![0]).toMatchObject({ kind: 'COVER' })
+    expect(
+      JSON.parse(
+        String((createSealedSenderPayload.mock.calls[0]![0] as { content: string }).content)
+      )
+    ).toEqual({ v: 1, mailboxHandle: { token: 'R'.repeat(43) } })
+  })
+
+  it('keeps a COVER handle request pending and retries when the reply send fails', async () => {
+    conversations.value = [
+      {
+        id: 'group-1',
+        isGroup: true,
+        decryptedMetadata: { v: 3, deliveryTokenMap: { me: 'tok-me', bob: 'tok-bob' } },
+        participants: [
+          { id: 'me', userId: 'me' },
+          { id: 'bob', userId: 'bob', pqPublicKey: DEVICE_KEY }
+        ]
+      }
+    ]
+    groupMailboxOverrides.value = { 'group-1': { me: 'R'.repeat(43) } }
+    const ownTag = (await deriveMailboxTag('tok-me'))!
+    pullMailboxItems.mockResolvedValueOnce({
+      items: [
+        { seq: '21', recipientTag: ownTag, kind: 'COVER', payload: 'req', createdAtBucket: 1 }
+      ],
+      nextCursor: null,
+      truncated: false
+    })
+    openSealedSenderPayload.mockResolvedValue({
+      senderVerified: true,
+      envelope: { kind: 'COVER' },
+      inner: {
+        version: 1,
+        senderUserId: 'bob',
+        senderDeviceKey: new Uint8Array([1]),
+        senderSigningKeyV2: signingKeyBytes,
+        conversationId: 'group-1',
+        content: JSON.stringify({ v: 1, requestHandles: true }),
+        signature: new Uint8Array(64)
+      }
+    })
+    postMailboxItems
+      .mockRejectedValueOnce(new Error('network down'))
+      .mockResolvedValueOnce({ written: 1 })
+
+    expect(await pollOwnMailboxOnce()).toBe(0)
+    expect(postMailboxItems).toHaveBeenCalledTimes(1)
+
+    pullMailboxItems.mockResolvedValue({ items: [], nextCursor: null, truncated: false })
+    expect(await pollOwnMailboxOnce()).toBe(0)
+    expect(postMailboxItems).toHaveBeenCalledTimes(2)
+    const [items] = postMailboxItems.mock.calls[1]!
+    expect(items[0]!.recipientTag).toBe(await deriveMailboxTag('tok-bob'))
+
+    expect(await pollOwnMailboxOnce()).toBe(0)
+    expect(postMailboxItems).toHaveBeenCalledTimes(2)
   })
 
   it('refreshes group metadata on a sealed META notice', async () => {

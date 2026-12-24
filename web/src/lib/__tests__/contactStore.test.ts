@@ -264,7 +264,7 @@ describe('contactStore CRUD', () => {
 })
 
 describe('seedContactsFromConversations', () => {
-  it('1:1 enters, group/burner/self are skipped; polymorphic participant shapes are normalized', async () => {
+  it('1:1 enters, group PQ keys sync locally, and burner/self/group-without-key are skipped', async () => {
     await seedContactsFromConversations([
       {
         id: 'conv1',
@@ -278,20 +278,29 @@ describe('seedContactsFromConversations', () => {
       {
         id: 'conv2',
         isGroup: true,
-        participants: [{ id: 'peer-b' as never, role: 'MEMBER' }],
+        participants: [
+          { id: 'peer-b' as never, role: 'MEMBER', pqPublicKey: 'pk-b' },
+          { id: 'peer-device' as never, role: 'MEMBER', devices: [{ pqPublicKey: 'pk-dev' }] },
+          { id: 'peer-no-key' as never, role: 'MEMBER' }
+        ],
         lastMessage: null
       } as never,
       {
         id: 'burner_1',
         isGroup: false,
-        participants: [{ id: 'peer-c' as never, role: 'MEMBER' }],
+        participants: [{ id: 'peer-c' as never, role: 'MEMBER', pqPublicKey: 'pk-c' }],
         lastMessage: null
       } as never
     ])
     const all = await getAllContacts()
-    expect(all.map((c) => c.userId)).toEqual(['peer-a'])
-    expect(all[0]!.encryptedProfile).toBe('ep-a')
-    expect(all[0]!.conversationId).toBe('conv1')
+    expect(all.map((c) => c.userId).sort()).toEqual(['peer-a', 'peer-b', 'peer-device'])
+    const direct = all.find((c) => c.userId === 'peer-a')!
+    expect(direct.encryptedProfile).toBe('ep-a')
+    expect(direct.conversationId).toBe('conv1')
+    const groupPeer = all.find((c) => c.userId === 'peer-b')!
+    expect(groupPeer.pqPublicKey).toBe('pk-b')
+    expect(groupPeer.conversationId).toBeNull()
+    expect(all.find((c) => c.userId === 'peer-device')!.pqPublicKey).toBe('pk-dev')
   })
 })
 

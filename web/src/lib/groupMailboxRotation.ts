@@ -12,10 +12,13 @@ import { chunkMailboxItemsForPost } from './mailbox'
 export function selectGroupRotationTargets(
   participantIds: readonly string[],
   myId: string,
-  excludeUserId?: string
+  excludeUserIds?: string | readonly string[]
 ): string[] {
+  const excluded = new Set(
+    Array.isArray(excludeUserIds) ? excludeUserIds : excludeUserIds ? [excludeUserIds] : []
+  )
   return Array.from(new Set(participantIds)).filter(
-    (id) => id.length > 0 && id !== myId && id !== excludeUserId
+    (id) => id.length > 0 && id !== myId && !excluded.has(id)
   )
 }
 
@@ -32,14 +35,13 @@ interface MailboxHandleEntry {
   item: { recipientTag: string; kind: 'COVER'; payload: string }
 }
 
-async function buildMailboxHandleEntries(
+async function buildCoverEntries(
   conversationId: string,
   targetUserIds: readonly string[],
-  token: string | null
+  content: string
 ): Promise<MailboxHandleEntry[]> {
   if (targetUserIds.length === 0) return []
   const { buildSealedItemForUser } = await import('./mailboxDelivery')
-  const content = JSON.stringify({ v: 1, mailboxHandle: { token } })
   const entries: MailboxHandleEntry[] = []
   for (const userId of targetUserIds) {
     const item = await buildSealedItemForUser(conversationId, userId, 'COVER', content).catch(
@@ -51,6 +53,18 @@ async function buildMailboxHandleEntries(
   return entries
 }
 
+async function buildMailboxHandleEntries(
+  conversationId: string,
+  targetUserIds: readonly string[],
+  token: string | null
+): Promise<MailboxHandleEntry[]> {
+  return buildCoverEntries(
+    conversationId,
+    targetUserIds,
+    JSON.stringify({ v: 1, mailboxHandle: { token } })
+  )
+}
+
 async function postMailboxHandleEntries(
   conversationId: string,
   entries: readonly MailboxHandleEntry[]
@@ -58,20 +72,25 @@ async function postMailboxHandleEntries(
   if (entries.length === 0) return []
   const { postOpaqueMailbox } = await import('./mailboxDelivery')
   const deliveredTargets: string[] = []
+  let attemptedTargets: string[] = []
   let offset = 0
   try {
     for (const itemChunk of chunkMailboxItemsForPost(entries.map((entry) => entry.item))) {
       const chunk = entries.slice(offset, offset + itemChunk.length)
       offset += chunk.length
+      attemptedTargets = chunk.map((entry) => entry.userId)
       const result = await postOpaqueMailbox(conversationId, itemChunk)
       const accepted = result.duplicate ? chunk.length : Number(result.written ?? 0)
       if (accepted < chunk.length) throw new Error('MAILBOX_PARTIAL_WRITE')
-      deliveredTargets.push(...chunk.map((entry) => entry.userId))
+      deliveredTargets.push(...attemptedTargets)
+      attemptedTargets = []
     }
     return deliveredTargets
   } catch (error) {
     const postError = error instanceof Error ? error : new Error(String(error))
-    ;(postError as MailboxHandlePostError).deliveredTargets = deliveredTargets
+    ;(postError as MailboxHandlePostError).deliveredTargets = [
+      ...new Set([...deliveredTargets, ...attemptedTargets])
+    ]
     throw postError
   }
 }
@@ -101,6 +120,18 @@ async function updateMailboxGrantHash(
   })
 }
 
+const requestedHandleRosters = new Map<string, string>()
+
+export function resetGroupMailboxRotationForTests(): void {
+  requestedHandleRosters.clear()
+}
+
+async function blockedUserIds(): Promise<string[]> {
+  const { useAuthStore } = await import('@store/auth')
+  const blocked = (useAuthStore.getState() as { blockedUserIds?: unknown }).blockedUserIds
+  return Array.isArray(blocked) ? blocked.filter((id): id is string => typeof id === 'string') : []
+}
+
 async function groupContext(conversationId: string) {
   const { useAuthStore } = await import('@store/auth')
   const { useConversationStore } = await import('@store/conversation')
@@ -128,13 +159,13 @@ async function groupContext(conversationId: string) {
 
 export async function rotateMyGroupMailboxToken(
   conversationId: string,
-  excludeUserId?: string
+  excludeUserIds?: string | readonly string[]
 ): Promise<string | undefined> {
   const ctx = await groupContext(conversationId)
   if (!ctx) return undefined
   const token = newMailboxToken()
   const previousToken = ctx.getGroupMailboxTokenOverride(conversationId, ctx.myId)
-  const targets = selectGroupRotationTargets(ctx.participantIds, ctx.myId, excludeUserId)
+  const targets = selectGroupRotationTargets(ctx.participantIds, ctx.myId, excludeUserIds)
   const entries = await buildMailboxHandleEntries(conversationId, targets, token)
   try {
     await updateMailboxGrantHash(conversationId, ctx.membershipToken, token)
@@ -172,4 +203,50 @@ export async function sendOwnMailboxHandleToAddedMembers(
   if (targets.length === 0) return 0
   const delivered = await postMailboxHandleControl(conversationId, targets, myToken)
   return delivered.length
+}
+
+// Ask every other member for its current handle through the sealed mailbox. An
+// offline member replies when it next pulls, so a late join never relies on a
+// realtime event that an offline member missed.
+export async function requestGroupMailboxHandles(conversationId: string): Promise<number> {
+  const ctx = await groupContext(conversationId)
+  if (!ctx) return 0
+  const targets = selectGroupRotationTargets(ctx.participantIds, ctx.myId, await blockedUserIds())
+  if (targets.length === 0) return 0
+  const entries = await buildCoverEntries(
+    conversationId,
+    targets,
+    JSON.stringify({ v: 1, requestHandles: true })
+  )
+  const delivered = await postMailboxHandleEntries(conversationId, entries)
+  return delivered.length
+}
+
+export async function requestGroupMailboxHandlesIfNeeded(conversationId: string): Promise<number> {
+  const ctx = await groupContext(conversationId)
+  if (!ctx) return 0
+  const roster = [...ctx.participantIds].sort().join(',')
+  if (requestedHandleRosters.get(conversationId) === roster) return 0
+  try {
+    const delivered = await requestGroupMailboxHandles(conversationId)
+    requestedHandleRosters.set(conversationId, roster)
+    return delivered
+  } catch (error) {
+    console.warn('[Mailbox] Handle request failed:', error)
+    return 0
+  }
+}
+
+export async function sendOwnMailboxHandleToMember(
+  conversationId: string,
+  targetUserId: string
+): Promise<boolean> {
+  const ctx = await groupContext(conversationId)
+  if (!ctx || !targetUserId || targetUserId === ctx.myId) return false
+  if (!ctx.participantIds.includes(targetUserId)) return false
+  const myToken = ctx.getGroupMailboxTokenOverride(conversationId, ctx.myId)
+  if (!myToken) return false
+  const entries = await buildMailboxHandleEntries(conversationId, [targetUserId], myToken)
+  const delivered = await postMailboxHandleEntries(conversationId, entries)
+  return delivered.length === 1
 }

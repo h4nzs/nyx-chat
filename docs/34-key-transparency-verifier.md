@@ -307,7 +307,8 @@ Note: the new loop has data after the first search verification is successful, a
    `server/kt-query/cmd/nyx-kt-client-v2` (fixture `search-upstream-client` verified
    by the WASM client). Both auditors run in the sim and their heads are accepted
    by the log (`scripts/sim/smoke.sh`); production install of the Java unit is
-   manual. Residual: Java auditor has no Prometheus metrics exporter yet.
+   manual. Both auditors expose the same `nyx_kt_auditor_*` loopback metrics
+   (`:9469`); the Java host still needs the manual agent scrape file.
 4. ~~**Degradation visible**~~ — **banner landed 2026-10-24.** When KT dies:
    road clients with TOFU; The verdict is stored in the pin row (`ktLastVerdict`)
    and every request for evidence is counted in
@@ -515,8 +516,9 @@ no longer turns off TOFU for a single verification session.
   host, and `scripts/sim/smoke.sh` verifies both distinct keys/volumes and that
   the Go log accepts heads signed by both implementations; the
   `search-upstream-client` fixture from the ported client verifies through the
-  WASM client (`keyTransparencyV2.test.ts`). Residual: the Java fork has no
-  Prometheus `/metrics` exporter yet; the production host install is manual and
-  not done by this change. Adding a second `auditorKeys` entry changes the pinned
+  WASM client (`keyTransparencyV2.test.ts`). The Java fork exposes the same
+  `nyx_kt_auditor_*` loopback Prometheus metrics as Go (`:9469`), but the
+  production host install and its agent scrape file are manual and not done by
+  this change. Adding a second `auditorKeys` entry changes the pinned
   config tuple, so existing clients become `unverifiable` (fail-open, not
   confirmed) until they reset/re-pin the KT config.

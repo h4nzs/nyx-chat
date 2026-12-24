@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   ML_DSA_65_SIGNATURE_BYTES,
   PQ_SEAL_V2_MAGIC,
@@ -28,6 +28,7 @@ import {
 } from '@nyx/shared'
 import {
   createSealedSenderPayload,
+  defaultVerifyTrust,
   openSealedSenderPayload,
   resetSealedSenderReplayStateForTests,
   type CreateSealedSenderInput,
@@ -45,6 +46,15 @@ const OTHER_HANDLE = Uint8Array.from({ length: 32 }, (_, index) => 0xff - index)
 const DEVICE_KEY = new Uint8Array(XWING_PUBLIC_KEY_BYTES).fill(0x11)
 const SIGNING_KEYS = mlDsaKeygen(new Uint8Array(32).fill(0x42))
 const OTHER_SIGNING_KEYS = mlDsaKeygen(new Uint8Array(32).fill(0x43))
+const trustFixture = vi.hoisted(() => ({
+  record: undefined as Record<string, unknown> | undefined,
+  observe: vi.fn(async (..._args: unknown[]) => ({ status: 'unchanged' }))
+}))
+vi.mock('../peerIdentityTrust', () => ({
+  observePeerIdentityKey: (...args: unknown[]) => trustFixture.observe(...args),
+  getPeerIdentityTrust: async () => trustFixture.record
+}))
+vi.mock('../ktBundleProof', () => ({ KT_CONFIRMATION_TTL_MS: 60 * 60 * 1000 }))
 const RECIPIENT_PQ_PUBLIC_KEY = new Uint8Array(XWING_PUBLIC_KEY_BYTES).fill(0x22)
 const RECIPIENT_PQ_PRIVATE_KEY = new Uint8Array(32).fill(0x77)
 
@@ -368,6 +378,28 @@ describe('sealed sender client', () => {
     const huge = 'A'.repeat(300_000)
     expectCode(await capture(open(huge)), 'SEALED_SENDER_OVERSIZED')
     expect(created.payload.length).toBeLessThan(300_000)
+  })
+
+  it('rejects a sealed sender with the pinned device key but a different signing key', async () => {
+    trustFixture.record = {
+      trustedKey: sealedSenderBytesToBase64Url(DEVICE_KEY),
+      signingKeyV2: sealedSenderBytesToBase64Url(SIGNING_KEYS.publicKey),
+      firstSeenAt: Date.now() - 1_000,
+      ktVerifiedAt: Date.now() - 1_000
+    }
+    const result = await defaultVerifyTrust({
+      senderUserId: SENDER_USER_ID,
+      senderDeviceKey: sealedSenderBytesToBase64Url(DEVICE_KEY),
+      senderSigningKeyV2: sealedSenderBytesToBase64Url(OTHER_SIGNING_KEYS.publicKey)
+    })
+    expect(result).toMatchObject({ verified: false, reason: 'signing_key_mismatch' })
+
+    const matching = await defaultVerifyTrust({
+      senderUserId: SENDER_USER_ID,
+      senderDeviceKey: sealedSenderBytesToBase64Url(DEVICE_KEY),
+      senderSigningKeyV2: sealedSenderBytesToBase64Url(SIGNING_KEYS.publicKey)
+    })
+    expect(matching).toEqual({ verified: true })
   })
 
   it('returns unverified without throwing when the sender has no confirmed KT pin', async () => {

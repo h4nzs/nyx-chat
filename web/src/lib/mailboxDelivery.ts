@@ -56,6 +56,7 @@ const CURSORS_KEY = 'nyx_mailbox_cursors_v1'
 const PROCESSED_KEY = 'nyx_mailbox_processed_v1'
 let stateLoaded = false
 let stateDirty = false
+let loadPromise: Promise<void> | null = null
 interface DeferredItemEntry {
   tag: string
   conversationId: string
@@ -79,52 +80,68 @@ export function resetMailboxDeliveryForTests(): void {
   deferredBackoffMs = 0
   stateLoaded = false
   stateDirty = false
+  loadPromise = null
 }
 
 async function ensureDeliveryStateLoaded(): Promise<void> {
   if (stateLoaded) return
-  stateLoaded = true
-  const cursors = await readSealedStringMap(CURSORS_KEY)
-  for (const [tag, seq] of Object.entries(cursors)) {
-    if (!tagCursors.has(tag)) tagCursors.set(tag, seq)
-  }
-  const processed = await readSealedJson<string[]>(PROCESSED_KEY)
-  if (Array.isArray(processed)) {
-    for (const seq of processed) {
-      if (typeof seq === 'string' && seq.length > 0 && !processedSeq.has(seq)) {
-        processedSeq.add(seq)
+  if (loadPromise) return loadPromise
+  loadPromise = (async () => {
+    const cursors = await readSealedStringMap(CURSORS_KEY)
+    const processed = await readSealedJson<string[]>(PROCESSED_KEY)
+    const deferred = await readSealedJson<Record<string, DeferredItemEntry>>(DEFERRED_KEY)
+    for (const [tag, seq] of Object.entries(cursors)) {
+      if (!tagCursors.has(tag)) tagCursors.set(tag, seq)
+    }
+    if (Array.isArray(processed)) {
+      for (const seq of processed) {
+        if (typeof seq === 'string' && seq.length > 0 && !processedSeq.has(seq)) {
+          processedSeq.add(seq)
+        }
       }
     }
-  }
-  const deferred = await readSealedJson<Record<string, DeferredItemEntry>>(DEFERRED_KEY)
-  if (deferred && typeof deferred === 'object') {
-    for (const [seq, entry] of Object.entries(deferred)) {
-      if (
-        typeof entry?.tag === 'string' &&
-        typeof entry.conversationId === 'string' &&
-        entry.item &&
-        typeof entry.item.seq === 'string' &&
-        typeof entry.item.recipientTag === 'string' &&
-        typeof entry.item.kind === 'string' &&
-        typeof entry.item.payload === 'string' &&
-        !deferredItems.has(seq)
-      ) {
-        deferredItems.set(seq, entry)
+    if (deferred && typeof deferred === 'object') {
+      for (const [seq, entry] of Object.entries(deferred)) {
+        if (
+          typeof entry?.tag === 'string' &&
+          typeof entry.conversationId === 'string' &&
+          entry.item &&
+          typeof entry.item.seq === 'string' &&
+          typeof entry.item.recipientTag === 'string' &&
+          typeof entry.item.kind === 'string' &&
+          typeof entry.item.payload === 'string' &&
+          !deferredItems.has(seq)
+        ) {
+          deferredItems.set(seq, entry)
+        }
       }
     }
-  }
+    stateLoaded = true
+  })().finally(() => {
+    loadPromise = null
+  })
+  return loadPromise
 }
 
 async function persistDeliveryState(): Promise<void> {
   if (!stateDirty) return
   stateDirty = false
-  await writeSealedStringMap(CURSORS_KEY, Object.fromEntries(tagCursors.entries()))
-  await writeSealedJson(PROCESSED_KEY, Array.from(processedSeq))
-  await writeSealedJson(DEFERRED_KEY, Object.fromEntries(deferredItems.entries()))
+  const cursors = Object.fromEntries(tagCursors.entries())
+  const processed = Array.from(processedSeq)
+  const deferred = Object.fromEntries(deferredItems.entries())
+  try {
+    await writeSealedStringMap(CURSORS_KEY, cursors)
+    await writeSealedJson(PROCESSED_KEY, processed)
+    await writeSealedJson(DEFERRED_KEY, deferred)
+  } catch (error) {
+    stateDirty = true
+    throw error
+  }
 }
 
-function isUnverifiedSenderError(error: unknown): boolean {
-  return (error as { code?: string } | null)?.code === 'SEALED_SENDER_UNVERIFIED'
+function isDeferredRetryError(error: unknown): boolean {
+  const code = (error as { code?: string } | null)?.code
+  return code === 'SEALED_SENDER_UNVERIFIED' || code === 'MAILBOX_HANDLE_REPLY_FAILED'
 }
 
 function rememberDeferredItem(
@@ -154,7 +171,7 @@ async function retryDeferredItems(tags: Map<string, unknown>): Promise<number> {
       stateDirty = true
       rememberSeq(seq)
     } catch (error) {
-      if (isUnverifiedSenderError(error)) {
+      if (isDeferredRetryError(error)) {
         stillDeferred = true
         continue
       }
@@ -294,7 +311,10 @@ export async function postOpaqueMailbox(
       const code = (error as { code?: string }).code
       if (
         attempt === 0 &&
-        (code === 'PP_PROOF_SPENT' || code === 'PP_PROOF_REJECTED' || code === 'PP_PROOF_REQUIRED')
+        (code === 'PP_PROOF_SPENT' ||
+          code === 'PP_PROOF_REJECTED' ||
+          code === 'PP_PROOF_REQUIRED' ||
+          code === 'PP_EPOCH_MISMATCH')
       ) {
         await dropPrivacyPassSendTokensForTag(conversationId, ownTag).catch(() => {})
         continue
@@ -355,13 +375,14 @@ export async function buildSealedItemForUser(
   conversationId: string,
   targetUserId: string,
   kind: SealedSenderKind,
-  content: string
+  content: string,
+  targetPqPublicKeyOverride?: string
 ): Promise<{ recipientTag: string; kind: SealedSenderKind; payload: string } | undefined> {
   const conversations = await conversationStoreConversations()
   const conv = conversations.find((item) => item.id === conversationId)
   if (!conv) return undefined
   const tag = await mailboxTagForUser(conversationId, targetUserId)
-  const targetKey = participantPqPublicKey(conv, targetUserId)
+  const targetKey = participantPqPublicKey(conv, targetUserId) ?? targetPqPublicKeyOverride
   if (!tag || !targetKey) return undefined
   const keys = await senderKeyMaterial()
   const sealed = await createSealedSenderPayload({
@@ -378,6 +399,19 @@ export async function buildSealedItemForUser(
   return { recipientTag: tag, kind, payload: sealed.payload }
 }
 
+// Use the sealed local contact cache; an account API lookup would link recipient to sender.
+async function lookupUserPqPublicKey(userId: string): Promise<string | undefined> {
+  try {
+    const { getContact } = await import('./contactStore')
+    const contact = await getContact(userId)
+    return typeof contact?.pqPublicKey === 'string' && contact.pqPublicKey
+      ? contact.pqPublicKey
+      : undefined
+  } catch {
+    return undefined
+  }
+}
+
 export async function sendSealedMessage(
   conversationId: string,
   payload: {
@@ -390,7 +424,7 @@ export async function sendSealedMessage(
     deleteSecret?: string
     idempotencyKey?: string
   }
-): Promise<{ id: string; createdAt: string; delivered: number }> {
+): Promise<{ id: string; createdAt: string; delivered: number; missingRecipients: string[] }> {
   const conversations = await conversationStoreConversations()
   const conv = conversations.find((item) => item.id === conversationId)
   if (!conv) throw new Error('CONVERSATION_NOT_FOUND')
@@ -417,18 +451,41 @@ export async function sendSealedMessage(
     ...(senderPseudonym ? { sp: senderPseudonym } : {}),
     createdAt
   })
+  const uniqueRecipients = Array.from(new Set(recipients))
   const items: Array<{ recipientTag: string; kind: SealedSenderKind; payload: string }> = []
-  for (const targetUserId of new Set(recipients)) {
+  const sealedRecipients = new Set<string>()
+  const missing: string[] = []
+  const sealForRecipient = async (
+    targetUserId: string,
+    targetPqPublicKeyOverride?: string
+  ): Promise<boolean> => {
     try {
       const item = await buildSealedItemForUser(
         conversationId,
         targetUserId,
         'MESSAGE',
-        innerContent
+        innerContent,
+        targetPqPublicKeyOverride
       )
-      if (item) items.push(item)
+      if (!item) return false
+      items.push(item)
+      sealedRecipients.add(targetUserId)
+      return true
     } catch (error) {
       console.warn('[Mailbox] Sealed message seal failed for one recipient:', error)
+      return false
+    }
+  }
+
+  for (const targetUserId of uniqueRecipients) {
+    if (!(await sealForRecipient(targetUserId))) missing.push(targetUserId)
+  }
+  // A cold group roster can lack a participant's PQ key; look it up once and retry.
+  for (const targetUserId of missing.slice()) {
+    const freshKey = await lookupUserPqPublicKey(targetUserId)
+    if (!freshKey) continue
+    if (await sealForRecipient(targetUserId, freshKey)) {
+      missing.splice(missing.indexOf(targetUserId), 1)
     }
   }
   if (items.length === 0) throw new Error('NO_DELIVERABLE_RECIPIENTS')
@@ -441,7 +498,12 @@ export async function sendSealedMessage(
     written += result.duplicate ? chunk.length : Number(result.written ?? 0)
   }
   if (written < items.length) throw new Error('MAILBOX_PARTIAL_WRITE')
-  return { id: payload.id, createdAt, delivered: items.length }
+  return {
+    id: payload.id,
+    createdAt,
+    delivered: items.length,
+    missingRecipients: uniqueRecipients.filter((id) => !sealedRecipients.has(id))
+  }
 }
 
 export async function sendSealedReceipt(
@@ -580,6 +642,12 @@ async function processPulledItem(
     } catch (error) {
       console.warn('[Mailbox] Invited group metadata refresh failed:', error)
     }
+    try {
+      const { requestGroupMailboxHandlesIfNeeded } = await import('./groupMailboxRotation')
+      await requestGroupMailboxHandlesIfNeeded(conversationId)
+    } catch (error) {
+      console.warn('[Mailbox] Group handle request failed:', error)
+    }
     return 1
   }
 
@@ -711,21 +779,54 @@ async function processPulledItem(
       return 0
     }
     if (!body.messageId) return 0
+    const authState = useAuthStore.getState() as {
+      user?: { id?: string }
+      blockedUserIds?: string[]
+    }
+    const senderUserId = opened.inner.senderUserId
+    if (
+      Array.isArray(authState.blockedUserIds) &&
+      authState.blockedUserIds.includes(senderUserId)
+    ) {
+      return 0
+    }
     const { useMessageStore } = await import('@store/message')
     const messageState = useMessageStore.getState() as {
       messages?: Record<string, Message[]>
       updateMessage: (conversationId: string, messageId: string, updates: Partial<Message>) => void
     }
     const target = messageState.messages?.[conversationId]?.find((m) => m.id === body.messageId)
-    const me = useAuthStore.getState().user?.id
+    const me = authState.user?.id
     let ownerId = String(target?.senderId ?? '')
     if (me && ownerId && ownerId !== String(me)) {
       const { resolvePseudonymToUserId } = await import('./groupPseudonyms')
       ownerId = resolvePseudonymToUserId(conversationId, ownerId) ?? ownerId
     }
-    if (!target || !me || ownerId !== String(me)) {
-      console.warn('[Mailbox] Ignoring VIEW_ONCE control for a message I did not send')
+    if (!target || target.isViewOnce !== true || !me || ownerId !== String(me)) {
+      console.warn(
+        '[Mailbox] Ignoring VIEW_ONCE control for a message I did not send or that is not view-once'
+      )
       return 0
+    }
+    if (!senderUserId || senderUserId === String(me)) {
+      console.warn('[Mailbox] Ignoring VIEW_ONCE control from the message owner')
+      return 0
+    }
+    const conversations = await conversationStoreConversations()
+    const conversation = conversations.find((c) => c.id === conversationId)
+    const participantIds = (conversation?.participants ?? [])
+      .map((participant) => getParticipantUserId(participant as never))
+      .filter((id): id is string => typeof id === 'string' && id.length > 0)
+    if (!participantIds.includes(senderUserId)) {
+      console.warn('[Mailbox] Ignoring VIEW_ONCE control from a non-participant')
+      return 0
+    }
+    if (!isGroup) {
+      const peerId = participantIds.find((id) => id !== String(me))
+      if (!peerId || senderUserId !== peerId) {
+        console.warn('[Mailbox] Ignoring VIEW_ONCE control from a non-peer')
+        return 0
+      }
     }
     messageState.updateMessage(conversationId, body.messageId, {
       isDeletedLocal: true,
@@ -755,14 +856,12 @@ async function processPulledItem(
   }
 
   if (opened.envelope.kind === 'COVER') {
-    let body: { mailboxHandle?: { token?: unknown } }
+    let body: { requestHandles?: unknown; mailboxHandle?: { token?: unknown } }
     try {
       body = JSON.parse(opened.inner.content) as typeof body
     } catch {
       return 0
     }
-    const handle = body?.mailboxHandle
-    if (!handle || !('token' in handle)) return 0
     const authState = useAuthStore.getState() as { blockedUserIds?: string[] }
     if (
       Array.isArray(authState.blockedUserIds) &&
@@ -770,6 +869,20 @@ async function processPulledItem(
     ) {
       return 0
     }
+    if (body?.requestHandles === true) {
+      try {
+        const { sendOwnMailboxHandleToMember } = await import('./groupMailboxRotation')
+        await sendOwnMailboxHandleToMember(conversationId, opened.inner.senderUserId)
+      } catch (error) {
+        console.warn('[Mailbox] Sending my rotated handle to requester failed:', error)
+        const retryError = new Error('MAILBOX_HANDLE_REPLY_FAILED') as Error & { code: string }
+        retryError.code = 'MAILBOX_HANDLE_REPLY_FAILED'
+        throw retryError
+      }
+      return 0
+    }
+    const handle = body?.mailboxHandle
+    if (!handle || !('token' in handle)) return 0
     const token =
       typeof handle.token === 'string' && /^[A-Za-z0-9_-]{43}$/.test(handle.token)
         ? handle.token
@@ -908,7 +1021,7 @@ export async function pollOwnMailboxOnce(): Promise<number> {
         rememberSeq(item.seq)
         advanceTagCursor(item.recipientTag, item.seq)
       } catch (error) {
-        if (isUnverifiedSenderError(error)) {
+        if (isDeferredRetryError(error)) {
           // Keep the item for a later poll; hold the cursor when the deferred store is full.
           if (!rememberDeferredItem(item.recipientTag, info.conversationId, item)) {
             console.warn('[Mailbox] Deferred queue full; cursor held for retry')

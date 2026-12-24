@@ -22,6 +22,10 @@ RUN curl -fsSL https://repo.maven.apache.org/maven2/org/apache/maven/apache-mave
 
 FROM eclipse-temurin:27-jre
 
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends curl \
+ && rm -rf /var/lib/apt/lists/*
+
 COPY --from=build /src/target/kt-auditor-java-v2-0.1.0.jar /opt/kt-auditor-java-v2.jar
 COPY LICENSE /opt/LICENSE
 

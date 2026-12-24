@@ -96,7 +96,9 @@ router.post(
       const { grantToken, tag, pushSubscription } = req.body as z.infer<
         typeof mailboxCredentialBodySchema
       >
-      if (!(await checkRateLimit(hashGroupToken(tag), 'mailbox_credential', 30, 60 * 60))) {
+      // Limit by the secret grant token before validation; a shared group member
+      // knows every tag and must not be able to burn another member's bucket.
+      if (!(await checkRateLimit(hashGroupToken(grantToken), 'mailbox_credential', 30, 60 * 60))) {
         return res.status(429).json({ error: 'RATE_LIMITED' })
       }
 
@@ -108,6 +110,9 @@ router.post(
         return grant.reason === 'tag_mismatch'
           ? res.status(403).json({ error: 'MAILBOX_TAG_MISMATCH' })
           : res.status(404).json({ error: 'TOKEN_UNKNOWN' })
+      }
+      if (!(await checkRateLimit(hashGroupToken(tag), 'mailbox_credential_tag', 30, 60 * 60))) {
+        return res.status(429).json({ error: 'RATE_LIMITED' })
       }
 
       if (pushSubscription && !isAllowedPushEndpoint(pushSubscription.endpoint)) {
@@ -137,6 +142,9 @@ router.post(
 router.post('/push', zodValidate({ body: mailboxPushBodySchema }), async (req, res, next) => {
   try {
     const { tag, credential, subscription } = req.body as z.infer<typeof mailboxPushBodySchema>
+    if (!(await checkRateLimit(hashGroupToken(credential), 'mailbox_push', 30, 60 * 60))) {
+      return res.status(429).json({ error: 'RATE_LIMITED' })
+    }
     const valid = await validateMailboxCredentials(credentialDb, {
       tags: [tag],
       credentials: [{ tag, credential }],

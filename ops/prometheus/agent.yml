@@ -17,6 +17,7 @@
 #   kt        : nyx-kt-query-v2.json, node
 #   pir-a     : node
 #   pir-b-ops : nyx-kt-auditor-v2.json, node
+#   auditor-java : nyx-kt-auditor-java-v2.json, node
 #
 # File format: [{"targets":["127.0.0.1:9465"],"labels":{"host":"edge"}}]
 #
@@ -63,6 +64,12 @@ scrape_configs:
   - job_name: nyx-kt-auditor-v2
     file_sd_configs:
       - files: [/etc/prometheus/file_sd/nyx-kt-auditor-v2.json]
+        refresh_interval: 30s
+
+  # Java fork on its own host (`auditor-java`); same metric names on loopback :9469.
+  - job_name: nyx-kt-auditor-java-v2
+    file_sd_configs:
+      - files: [/etc/prometheus/file_sd/nyx-kt-auditor-java-v2.json]
         refresh_interval: 30s
 
   - job_name: node

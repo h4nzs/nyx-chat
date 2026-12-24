@@ -11,12 +11,13 @@ import { prisma } from '../lib/prisma.js'
 import { redisClient } from '../lib/redis.js'
 import { zodValidate } from '../utils/validate.js'
 import { createCheckRateLimit } from '../utils/redisResilience.js'
-import { clientRateLimitTag } from '../utils/clientIp.js'
 import { env } from '../config.js'
 import { hashGroupToken } from '../utils/groupTokens.js'
 import { incCounter, GROUP_SYNC, PRIVACY_PASS } from '../utils/metrics.js'
 import { deliverMailboxWakeups, type MailboxPushDb } from '../utils/mailboxPush.js'
 import {
+  MAILBOX_MAX_ITEMS_PER_POST,
+  MAILBOX_MAX_TAGS_PER_PULL,
   MAILBOX_POST_DAILY_QUOTA,
   isMailboxTag,
   normalizeMailboxRow,
@@ -27,7 +28,11 @@ import {
   validateMailboxPullTags,
   type MailboxDb
 } from '../utils/mailbox.js'
-import { ppMailboxEpoch, ppRedeemHandleSendToken } from '../utils/privacyPass.js'
+import {
+  ppCheckHandleSendToken,
+  ppRedeemHandleSendToken,
+  resolveMailboxSendEpoch
+} from '../utils/privacyPass.js'
 import { validateMailboxCredentials, type MailboxValidationDb } from '../utils/mailboxCredential.js'
 
 const router: Router = Router()
@@ -36,7 +41,6 @@ const checkRateLimit = createCheckRateLimit(redisClient)
 
 const MAILBOX_POST_RATE = { limit: 30, windowSeconds: 60 } as const
 const MAILBOX_PULL_RATE = { limit: 120, windowSeconds: 60 } as const
-const MAILBOX_PULL_CLIENT_RATE = { limit: 240, windowSeconds: 60 } as const
 const MAILBOX_IDEM_TTL_SECONDS = 24 * 60 * 60
 
 const tagSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/, 'invalid tag')
@@ -53,7 +57,7 @@ const mailboxPostBodySchema = z
           })
           .strict()
       )
-      .max(500),
+      .max(MAILBOX_MAX_ITEMS_PER_POST),
     ppProof: ppProofSchema.optional(),
     ppTag: tagSchema.optional(),
     ppEpoch: z.number().int().min(0).max(100_000_000).optional(),
@@ -64,7 +68,7 @@ const mailboxPostBodySchema = z
 const credentialTokenSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/, 'invalid credential')
 const mailboxPullBodySchema = z
   .object({
-    tags: z.array(z.string().max(64)).max(500),
+    tags: z.array(z.string().max(64)).max(MAILBOX_MAX_TAGS_PER_PULL),
     credentials: z
       .array(
         z
@@ -76,7 +80,7 @@ const mailboxPullBodySchema = z
           .strict()
       )
       .min(1)
-      .max(500),
+      .max(MAILBOX_MAX_TAGS_PER_PULL),
     after: z.union([z.string().max(64), z.number().int().min(0)]).optional(),
     limit: z.number().int().min(1).max(1000).optional()
   })
@@ -147,17 +151,22 @@ router.post('/post', zodValidate({ body: mailboxPostBodySchema }), async (req, r
       incCounter(PRIVACY_PASS, { route: 'mailbox', result: 'denied' })
       return res.status(403).json({ error: 'PP_PROOF_REJECTED' })
     }
-    const outcome = await ppRedeemHandleSendToken(
+    const resolvedEpoch = resolveMailboxSendEpoch(now.getTime(), ppEpoch)
+    if (!resolvedEpoch.ok) {
+      incCounter(PRIVACY_PASS, { route: 'mailbox', result: 'denied' })
+      return res.status(400).json({ error: resolvedEpoch.error })
+    }
+    const outcome = await ppCheckHandleSendToken(
       redisClient,
       scopeTag,
-      ppEpoch ?? ppMailboxEpoch(now.getTime()),
+      resolvedEpoch.epoch,
       ppProof
     )
-    incCounter(PRIVACY_PASS, {
-      route: 'mailbox',
-      result: outcome === 'ok' ? 'ok' : outcome === 'spent' ? 'spent' : 'denied'
-    })
     if (outcome !== 'ok') {
+      incCounter(PRIVACY_PASS, {
+        route: 'mailbox',
+        result: outcome === 'spent' ? 'spent' : 'denied'
+      })
       return res
         .status(403)
         .json({ error: outcome === 'spent' ? 'PP_PROOF_SPENT' : 'PP_PROOF_REJECTED' })
@@ -187,6 +196,22 @@ router.post('/post', zodValidate({ body: mailboxPostBodySchema }), async (req, r
       return res.status(429).json({ error: 'RATE_LIMITED' })
     }
 
+    const redeemed = await ppRedeemHandleSendToken(
+      redisClient,
+      scopeTag,
+      resolvedEpoch.epoch,
+      ppProof
+    )
+    incCounter(PRIVACY_PASS, {
+      route: 'mailbox',
+      result: redeemed === 'ok' ? 'ok' : redeemed === 'spent' ? 'spent' : 'denied'
+    })
+    if (redeemed !== 'ok') {
+      return res
+        .status(403)
+        .json({ error: redeemed === 'spent' ? 'PP_PROOF_SPENT' : 'PP_PROOF_REJECTED' })
+    }
+
     const written = await postMailboxItems(prisma as unknown as MailboxDb, {
       items: validated.items,
       now
@@ -213,18 +238,6 @@ router.post('/pull', zodValidate({ body: mailboxPullBodySchema }), async (req, r
     const validatedTags = validateMailboxPullTags(rawTags)
     if (!validatedTags.ok) {
       return res.status(400).json({ error: 'MAILBOX_REJECTED', reason: validatedTags.reason })
-    }
-    // Cheap client limiter before credential validation, so bad credentials cannot force DB work.
-    if (
-      !(await checkRateLimit(
-        clientRateLimitTag(req),
-        'mailbox_pull_client',
-        MAILBOX_PULL_CLIENT_RATE.limit,
-        MAILBOX_PULL_CLIENT_RATE.windowSeconds
-      ))
-    ) {
-      incCounter(GROUP_SYNC, { result: 'rate_limited' })
-      return res.status(429).json({ error: 'RATE_LIMITED' })
     }
     const credentialCheck = await validateMailboxCredentials(credentialDb, {
       tags: validatedTags.tags,

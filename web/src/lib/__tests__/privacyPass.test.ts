@@ -59,6 +59,7 @@ const {
   issuePrivacyPassTokens,
   issuePrivacyPassSendTokens,
   issuePrivacyPassSendTokensForTag,
+  privacyPassMailboxEpoch,
   takePrivacyPassSendProofForTag,
   prefetchPrivacyPassSendProof,
   resetPrivacyPassForTests,
@@ -76,14 +77,21 @@ interface IssueBody {
   epoch?: number
 }
 
+const SERVER_EPOCH = 30_000
+
 function installIssue(
   accepted: (body: IssueBody) => number = (body) => body.commitments?.length ?? 0,
-  suite = PP_SUITE
+  suite = PP_SUITE,
+  epoch = SERVER_EPOCH
 ) {
   apiMock.mockImplementation(async (path: string, options?: { body?: string }) => {
     if (path !== '/api/groups/pp/issue') throw new Error(`unexpected path ${path}`)
     const body = JSON.parse(options?.body ?? '{}') as IssueBody
-    return { suite, accepted: accepted(body) }
+    return {
+      suite,
+      accepted: accepted(body),
+      ...(body.recipientTag ? { epoch } : {})
+    }
   })
 }
 
@@ -280,16 +288,28 @@ describe('send quota scope', () => {
     const body = lastIssueBody()
     expect(body.scope).toBe('send')
     expect(body.recipientTag).toBe(tag)
-    expect(typeof body.epoch).toBe('number')
+    expect(body.epoch).toBeUndefined()
     const stored = kv.get('nyx_pp_send_tokens') as Record<string, string>
     expect(Object.keys(stored).some((key) => key.startsWith(`conv-1:${tag}:`))).toBe(true)
 
     const first = await takePrivacyPassSendProofForTag('conv-1', tag)
     expect(first?.proof).toMatch(/^[A-Za-z0-9_-]{43}$/)
-    expect(first?.epoch).toBe(body.epoch)
+    expect(first?.epoch).toBe(SERVER_EPOCH)
     const second = await takePrivacyPassSendProofForTag('conv-1', tag)
     expect(second?.proof).toMatch(/^[A-Za-z0-9_-]{43}$/)
     expect(second?.proof).not.toBe(first?.proof)
     expect(await takePrivacyPassSendProofForTag('conv-1', tag)).toBeUndefined()
+  })
+
+  it('uses the server epoch when the local clock is on a different day', async () => {
+    const tag = 'B'.repeat(43)
+    const serverEpoch = privacyPassMailboxEpoch() + 1
+    installIssue(undefined, PP_SUITE, serverEpoch)
+
+    expect(await issuePrivacyPassSendTokensForTag('conv-1', tag, 1)).toBe(1)
+    expect(lastIssueBody().epoch).toBeUndefined()
+    const proof = await takePrivacyPassSendProofForTag('conv-1', tag)
+    expect(proof).toMatchObject({ epoch: serverEpoch })
+    expect(proof?.epoch).not.toBe(privacyPassMailboxEpoch())
   })
 })

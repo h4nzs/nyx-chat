@@ -22,7 +22,10 @@ party on the separate `auditor-java` host.
   (the `Audit`/`SetAuditorHead` wire shape is unchanged).
 - **Transport/config:** `ConfigClient.java` reads `/config`; `NyxV2AuditorMain.java`
   talks plaintext NYX gRPC on `:8087` and sends the auditor name in
-  `x-nyx-auditor-name`. No Micronaut, no Prometheus exporter yet.
+  `x-nyx-auditor-name`. No Micronaut; `NyxV2AuditorMetrics.java` exposes the
+  same `nyx_kt_auditor_*` Prometheus metrics as the Go auditor on a loopback-only
+  `/metrics` listener (default `127.0.0.1:9469`, `0` = off; non-loopback is
+  rejected).
 - **State:** `FileStateStore.java` stores `AuditorStateAndSignature` (protobuf)
   in `state.pb`, signed by the auditor key. This is a Java-only format; it does
   not read the Go auditor's JSON state.
@@ -50,14 +53,16 @@ java -jar target/kt-auditor-java-v2-0.1.0.jar \
   -key-file /etc/nyx/kt-v2/auditor-java.key \
   -state-file /var/lib/nyx/kt-auditor-java-v2/state.pb \
   -read-url http://10.44.0.3:8089 \
-  -auditor-addr 10.44.0.3:8087
+  -auditor-addr 10.44.0.3:8087 \
+  -metrics-addr 127.0.0.1:9469
 ```
 
 Every flag also reads an env var: `NYX_KT_V2_AUDITOR_NAME`,
 `NYX_KT_V2_AUDITOR_KEY_FILE`, `NYX_KT_V2_AUDITOR_STATE_FILE`,
 `NYX_KT_V2_QUERY_URL`, `NYX_KT_V2_AUDITOR_ADDR`, `NYX_KT_V2_AUDITOR_BATCH_SIZE`,
 `NYX_KT_V2_AUDITOR_INTERVAL`, `NYX_KT_V2_AUDITOR_SIGNATURE_INTERVAL`,
-`NYX_KT_V2_AUDITOR_SIGNATURE_PAGE_SIZE`. Utility flags: `-once`, `-check`,
+`NYX_KT_V2_AUDITOR_SIGNATURE_PAGE_SIZE`, `NYX_KT_V2_AUDITOR_METRICS_ADDR`.
+Utility flags: `-once`, `-check`,
 `-print-public-key`. The name must be listed in the log's `api.auditors` config
 with the matching ML-DSA public key (`nyx-kt-v2-init -second-auditor-name ...` on
 the `kt` host).

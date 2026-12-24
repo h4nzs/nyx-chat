@@ -73,13 +73,18 @@ vi.mock('@lib/mailboxGrantSecret', () => ({
 }))
 
 const {
+  requestGroupMailboxHandles,
+  requestGroupMailboxHandlesIfNeeded,
+  resetGroupMailboxRotationForTests,
   rotateMyGroupMailboxToken,
   selectGroupRotationTargets,
-  sendOwnMailboxHandleToAddedMembers
+  sendOwnMailboxHandleToAddedMembers,
+  sendOwnMailboxHandleToMember
 } = await import('@lib/groupMailboxRotation')
 const { deriveMailboxTagSeed } = await import('@lib/mailbox')
 
 beforeEach(() => {
+  resetGroupMailboxRotationForTests()
   state.overrides.clear()
   state.authFetch.mockReset()
   state.authFetch.mockResolvedValue({})
@@ -100,6 +105,12 @@ describe('selectGroupRotationTargets', () => {
 
   it('includes the former blocked user on unblock', () => {
     expect(selectGroupRotationTargets(['me', 'peer', 'blocked'], 'me')).toEqual(['peer', 'blocked'])
+  })
+
+  it('excludes a set of currently blocked users', () => {
+    expect(
+      selectGroupRotationTargets(['me', 'peer', 'bob', 'carol'], 'me', ['bob', 'carol'])
+    ).toEqual(['peer'])
   })
 })
 
@@ -180,10 +191,37 @@ describe('rotateMyGroupMailboxToken', () => {
         })
       }
     )
-    expect(state.postOpaqueMailbox).toHaveBeenCalledTimes(3)
-    expect(state.buildSealedItemForUser).toHaveBeenCalledTimes(40 + 32)
+    expect(state.postOpaqueMailbox).toHaveBeenCalledTimes(4)
+    const rollbackCalls = state.postOpaqueMailbox.mock.calls.slice(2) as Array<[string, unknown[]]>
+    expect(rollbackCalls.map((call) => call[1].length)).toEqual([32, 8])
+    expect(state.buildSealedItemForUser).toHaveBeenCalledTimes(40 + 40)
     const rollbackContent = JSON.parse(String(state.buildSealedItemForUser.mock.calls[40]![3]))
     expect(rollbackContent).toEqual({ v: 1, mailboxHandle: { token: null } })
+  })
+
+  it('requests current handles from every member and replies with my override', async () => {
+    state.overrides.set('group-1|me', 'R'.repeat(43))
+    expect(await requestGroupMailboxHandles('group-1')).toBe(2)
+    const requestCalls = state.buildSealedItemForUser.mock.calls
+    expect(requestCalls.map((call) => call[1])).toEqual(['peer', 'blocked'])
+    expect(JSON.parse(String(requestCalls[0]![3]))).toEqual({ v: 1, requestHandles: true })
+
+    state.buildSealedItemForUser.mockClear()
+    state.postOpaqueMailbox.mockClear()
+    expect(await sendOwnMailboxHandleToMember('group-1', 'blocked')).toBe(true)
+    expect(state.buildSealedItemForUser).toHaveBeenCalledTimes(1)
+    expect(state.buildSealedItemForUser.mock.calls[0]![1]).toBe('blocked')
+    expect(JSON.parse(String(state.buildSealedItemForUser.mock.calls[0]![3]))).toEqual({
+      v: 1,
+      mailboxHandle: { token: 'R'.repeat(43) }
+    })
+  })
+
+  it('sends the handle request once per roster while the member is offline', async () => {
+    expect(await requestGroupMailboxHandlesIfNeeded('group-1')).toBe(2)
+    expect(await requestGroupMailboxHandlesIfNeeded('group-1')).toBe(0)
+    state.conversations[0]!.participants = [{ id: 'me' }, { id: 'peer' }, { id: 'newbie' }]
+    expect(await requestGroupMailboxHandlesIfNeeded('group-1')).toBe(2)
   })
 
   it('sends my rotated handle to a newly added member', async () => {

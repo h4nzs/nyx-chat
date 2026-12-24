@@ -33,8 +33,8 @@ import {
   ppIssueCommitments,
   ppIssueHandleSendCommitments,
   ppIssueSendCommitments,
-  ppMailboxEpoch,
-  ppRedeemToken
+  ppRedeemToken,
+  resolveMailboxSendEpoch
 } from '../utils/privacyPass.js'
 
 const router: Router = Router()
@@ -304,15 +304,20 @@ router.post('/pp/issue', zodValidate({ body: ppIssueBodySchema }), async (req, r
       return res.status(403).json({ error: 'GROUP_AUTH_REQUIRED' })
     }
 
+    let handleEpoch: number | undefined
+    if (scope === 'send' && recipientTag) {
+      const resolved = resolveMailboxSendEpoch(Date.now(), rawEpoch)
+      if (!resolved.ok) {
+        incCounter(PRIVACY_PASS, { route: 'issue', result: 'denied' })
+        return res.status(400).json({ error: resolved.error })
+      }
+      handleEpoch = resolved.epoch
+    }
+
     const accepted =
       scope === 'send'
         ? recipientTag
-          ? await ppIssueHandleSendCommitments(
-              redisClient,
-              recipientTag,
-              rawEpoch ?? ppMailboxEpoch(),
-              commitments
-            )
+          ? await ppIssueHandleSendCommitments(redisClient, recipientTag, handleEpoch!, commitments)
           : await ppIssueSendCommitments(redisClient, row.conversationId, epoch, commitments)
         : await ppIssueCommitments(redisClient, row.conversationId, commitments)
     if (accepted !== commitments.length) {
@@ -320,7 +325,11 @@ router.post('/pp/issue', zodValidate({ body: ppIssueBodySchema }), async (req, r
       return res.status(409).json({ error: 'PP_ISSUE_REJECTED', accepted })
     }
     incCounter(PRIVACY_PASS, { route: 'issue', result: 'ok' })
-    res.json({ accepted, suite: PP_SUITE })
+    res.json({
+      accepted,
+      suite: PP_SUITE,
+      ...(handleEpoch !== undefined ? { epoch: handleEpoch } : {})
+    })
   } catch (error) {
     next(error)
   }

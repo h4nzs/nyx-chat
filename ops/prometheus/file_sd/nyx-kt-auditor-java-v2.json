@@ -1,0 +1,6 @@
+[
+  {
+    "targets": ["127.0.0.1:9469"],
+    "labels": { "host": "auditor-java" }
+  }
+]

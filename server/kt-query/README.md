@@ -110,8 +110,9 @@ independent auditor is the Java fork `server/kt-auditor-java-v2/` on its own hos
 `auditor-java` (`10.44.0.7`), with a separate key volume and its own signed
 protobuf state `state.pb`; both are active in the sim stack and
 `scripts/sim/smoke.sh` verifies the Go log accepts heads from both. Install the
-Java unit (`ops/systemd/nyx-kt-auditor-java-v2.*`) manually on that host; it has
-no Prometheus exporter yet (`docs/34` §34.8).
+Java unit (`ops/systemd/nyx-kt-auditor-java-v2.*`) manually on that host; it
+exposes the same loopback Prometheus metrics on `:9469`, with the agent scrape
+file installed manually (`docs/34` §34.8).
 
 ## Client v2 (`nyx-kt-client-v2`, port of upstream `cmd/kt-client`)
 

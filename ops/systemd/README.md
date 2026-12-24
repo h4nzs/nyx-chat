@@ -34,7 +34,7 @@ Unit map to tier 5-host (`docs/10` §10.1.1):
 | `kt` | `nyx-kt-query-v2`; agent Prometheus |
 | `pir-a` | `nyx-pir@a`; agent Prometheus |
 | `pir-b-ops` | `nyx-pir@b`, `nyx-kt-auditor-v2`, central Prometheus + Alertmanager + Grafana; Prometheus agent |
-| `auditor-java` | `nyx-kt-auditor-java-v2` (Java fork, separate JVM + state protobuf; no Prometheus exporter yet) |
+| `auditor-java` | `nyx-kt-auditor-java-v2` (Java fork, separate JVM + state protobuf; loopback Prometheus `:9469`); agent Prometheus |
 
 First install of the Java auditor host (`auditor-java`, `10.44.0.7`) is manual
 (`deploy.yml` ships the log and Go auditor on the single VPS target, not this
@@ -43,8 +43,10 @@ the shaded jar to `/opt/nyx/kt-auditor-java-v2/kt-auditor-java-v2.jar`, install
 `nyx-kt-auditor-java-v2.service` + its env file `/etc/nyx/kt-v2/nyx-kt-auditor-java.env`
 (seed file mode 0600, state directory `/var/lib/nyx/kt-auditor-java-v2`), register
 the public key on the `kt` host (`nyx-kt-v2-init -second-auditor-name ...` or the
-existing config's `api.auditors`), then `systemctl enable --now nyx-kt-auditor-java-v2`.
-The host has no Prometheus exporter yet.
+existing config's `api.auditors`), install `nyx-prometheus-agent` with
+`/etc/prometheus/file_sd/nyx-kt-auditor-java-v2.json` pointing at `127.0.0.1:9469`
+with `host: auditor-java`, then `systemctl enable --now nyx-kt-auditor-java-v2 nyx-prometheus-agent`.
+The Java process exposes the same `nyx_kt_auditor_*` metrics as the Go auditor.
 
 ### Ops host (`pir-b-ops`): central Prometheus, Alertmanager, Grafana
 
@@ -111,8 +113,8 @@ live process):
 ```bash
 curl -s 127.0.0.1:9090/-/ready                        # "Prometheus Server is Ready."
 curl -s 127.0.0.1:9090/api/v1/alertmanagers           # activeAlertmanagers is not empty
-# The six monitored hosts should appear as six different `host` values (auditor-java has
-# no exporter/agent yet). If not enough, check the host's agent or remote_write rejection
+# The seven monitored hosts should appear as seven different `host` values once the
+# agent is installed on auditor-java. If not enough, check the host's agent or remote_write rejection
 # (404 = receiver is not active).
 curl -s 127.0.0.1:9090/api/v1/query --data-urlencode 'query=count by (host) (up{job="node"})'
 curl -s 127.0.0.1:9090/api/v1/rules | grep -o '"name":"nyx[^"]*"' | wc -l   # number of rules

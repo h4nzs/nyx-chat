@@ -31,6 +31,8 @@ export interface PeerIdentityTrust {
   previousKey?: string
   changedAt?: number
   pendingKey?: string
+  signingKeyV2?: string
+  pendingSigningKeyV2?: string
   ktVerifiedAt?: number
   ktKeyVersion?: number
   ktMismatch?: { servedKey: string; logKey: string; at: number }
@@ -117,7 +119,14 @@ export async function observePeerIdentityKey(
   })
 
   if (kt.verdict !== null) {
-    await rememberVerdict(peerId, kt.verdict, kt.keyVersion, now)
+    await rememberVerdict(
+      peerId,
+      kt.verdict,
+      kt.keyVersion,
+      now,
+      pqIdentityKey,
+      options.signingKeyV2
+    )
   }
 
   if (!existing) {
@@ -147,7 +156,12 @@ export async function observePeerIdentityKey(
 
     const verdictFields =
       kt.verdict === 'confirmed'
-        ? { ktVerifiedAt: now, ktKeyVersion: kt.keyVersion, ktCheckedAt: now }
+        ? {
+            ktVerifiedAt: now,
+            ktKeyVersion: kt.keyVersion,
+            ktCheckedAt: now,
+            ...(options.signingKeyV2 ? { signingKeyV2: options.signingKeyV2 } : {})
+          }
         : kt.verdict !== null
           ? { ktLastVerdict: kt.verdict, ktCheckedAt: now }
           : {}
@@ -173,6 +187,7 @@ export async function observePeerIdentityKey(
         if (!rec || rec.trustedKey !== pqIdentityKey) return
         if (rec.ktMismatch && kt.verdict !== 'confirmed') return
         delete rec.pendingKey
+        delete rec.pendingSigningKeyV2
         delete rec.changedAt
         delete rec.ktMismatch
         await saveMap(map)
@@ -193,6 +208,7 @@ export async function observePeerIdentityKey(
       rec.ktMismatch = { servedKey: pqIdentityKey, logKey: kt.logPqIdentityKey ?? '', at: now }
     } else if (kt.verdict === 'confirmed') {
       delete rec.ktMismatch
+      if (options.signingKeyV2) rec.pendingSigningKeyV2 = options.signingKeyV2
     }
     map[peerId] = rec
     await saveMap(map)
@@ -220,8 +236,10 @@ async function checkLog(input: {
   now: number
   check?: ObserveOptions['checkKeyTransparency']
 }): Promise<{ verdict: string | null; keyVersion?: number; logPqIdentityKey?: string }> {
+  const signingMatches = !input.signingKeyV2 || input.existing?.signingKeyV2 === input.signingKeyV2
   const fresh =
     input.existing?.trustedKey === input.pqIdentityKey &&
+    signingMatches &&
     typeof input.existing?.ktVerifiedAt === 'number' &&
     input.now - (input.existing.ktVerifiedAt as number) < KT_CONFIRMATION_TTL_MS
   if (fresh) return { verdict: null }
@@ -269,7 +287,9 @@ async function rememberVerdict(
   peerId: string,
   verdict: string,
   keyVersion: number | undefined,
-  now: number
+  now: number,
+  pqIdentityKey?: string,
+  signingKeyV2?: string | null
 ): Promise<void> {
   await enqueue(async () => {
     const map = await loadMap()
@@ -282,6 +302,9 @@ async function rememberVerdict(
     if (verdict === 'confirmed') {
       rec.ktVerifiedAt = now
       if (keyVersion !== undefined) rec.ktKeyVersion = keyVersion
+      if (pqIdentityKey && rec.trustedKey === pqIdentityKey && signingKeyV2) {
+        rec.signingKeyV2 = signingKeyV2
+      }
     }
     await saveMap(map)
     if (changed) emitKtVerdict(peerId)
@@ -344,11 +367,13 @@ export async function acceptPendingPeerIdentity(peerId: string): Promise<string 
     const hasPending = !!rec.pendingKey && rec.pendingKey !== rec.trustedKey
     if (!hasPending && !rec.ktMismatch) return null
     const accepted = hasPending ? rec.pendingKey! : rec.trustedKey
+    const signingKeyV2 = rec.pendingSigningKeyV2 ?? rec.signingKeyV2
     map[peerId] = {
       trustedKey: accepted,
       firstSeenAt: rec.firstSeenAt || Date.now(),
       previousKey: rec.trustedKey,
       changedAt: rec.changedAt ?? Date.now(),
+      ...(signingKeyV2 ? { signingKeyV2 } : {}),
       ktLastVerdict: rec.ktMismatch ? 'mismatch-acknowledged' : rec.ktLastVerdict,
       ktCheckedAt: rec.ktCheckedAt
     }

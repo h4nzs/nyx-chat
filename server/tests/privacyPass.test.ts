@@ -6,13 +6,16 @@ import assert from 'node:assert/strict'
 import { createHash, randomBytes } from 'node:crypto'
 import {
   PP_TOKEN_TTL_SEC,
+  ppCheckHandleSendToken,
   ppCommitmentForToken,
   ppIssueCommitments,
   ppIssueHandleSendCommitments,
   ppIssueSendCommitments,
   ppRedeemHandleSendToken,
   ppRedeemSendToken,
-  ppRedeemToken
+  ppRedeemToken,
+  ppMailboxEpoch,
+  resolveMailboxSendEpoch
 } from '../src/utils/privacyPass.js'
 
 function newToken(): string {
@@ -130,6 +133,17 @@ test('privacy pass: duplicate / invalid commitments are not half-issued', async 
   )
 })
 
+test('privacy pass mailbox send epoch: server epoch rejects a client mismatch', () => {
+  const now = Date.UTC(2026, 11, 23, 12, 0, 0)
+  const epoch = ppMailboxEpoch(now)
+  assert.deepEqual(resolveMailboxSendEpoch(now, epoch), { ok: true, epoch })
+  assert.deepEqual(resolveMailboxSendEpoch(now), { ok: true, epoch })
+  assert.deepEqual(resolveMailboxSendEpoch(now, epoch + 1), {
+    ok: false,
+    error: 'PP_EPOCH_MISMATCH'
+  })
+})
+
 test('privacy pass mailbox send quota: rotated handle + epoch bound, single use', async () => {
   const token = newToken()
   const { redis } = fakeRedis()
@@ -138,7 +152,10 @@ test('privacy pass mailbox send quota: rotated handle + epoch bound, single use'
   assert.equal(await ppIssueHandleSendCommitments(redis, handleA, 20473, [commitmentOf(token)]), 1)
   assert.equal(await ppRedeemHandleSendToken(redis, handleB, 20473, token), 'invalid')
   assert.equal(await ppRedeemHandleSendToken(redis, handleA, 20472, token), 'invalid')
+  assert.equal(await ppCheckHandleSendToken(redis, handleA, 20473, token), 'ok')
+  assert.equal(await ppCheckHandleSendToken(redis, handleA, 20473, token), 'ok')
   assert.equal(await ppRedeemHandleSendToken(redis, handleA, 20473, token), 'ok')
+  assert.equal(await ppCheckHandleSendToken(redis, handleA, 20473, token), 'spent')
   assert.equal(await ppRedeemHandleSendToken(redis, handleA, 20473, token), 'spent')
   await assert.rejects(
     () => ppIssueHandleSendCommitments(redis, 'short', 20473, [commitmentOf(token)]),

@@ -168,21 +168,20 @@ async function issueOnce(
   if (scope === 'sync' && !requestedGroupToken) return 0
 
   const batch = Math.min(Math.max(1, Math.floor(count)), MAX_BATCH)
-  const epoch = scope === 'send' && recipientTag ? privacyPassMailboxEpoch() : undefined
-  const grantId = recipientTag ? `${conversationId}:${recipientTag}:${epoch}` : conversationId
+  const handleSend = scope === 'send' && !!recipientTag
   const tokens = Array.from({ length: batch }, () =>
     crypto.getRandomValues(new Uint8Array(TOKEN_BYTES))
   )
   const commitments = await Promise.all(tokens.map(tokenCommitment))
   const issue = (groupToken: string | undefined) =>
-    api<{ suite?: string; accepted?: number }>('/api/groups/pp/issue', {
+    api<{ suite?: string; accepted?: number; epoch?: unknown }>('/api/groups/pp/issue', {
       method: 'POST',
       body: JSON.stringify({
         ...(groupToken ? { groupToken } : {}),
         memberToken,
         commitments: commitments.map((commitment) => bytesToBase64Url(commitment)),
         ...(scope === 'send' ? { scope: 'send' } : {}),
-        ...(scope === 'send' && recipientTag ? { recipientTag, epoch } : {})
+        ...(handleSend ? { recipientTag } : {})
       })
     })
 
@@ -208,6 +207,13 @@ async function issueOnce(
   }
   if (issued?.suite !== PP_SUITE) throw new Error('PP_SUITE_MISMATCH')
   if (issued.accepted !== batch) throw new Error('PP_ISSUE_MALFORMED')
+  const epoch = handleSend ? issued.epoch : undefined
+  if (handleSend && (typeof epoch !== 'number' || !Number.isSafeInteger(epoch) || epoch < 0)) {
+    throw new Error('PP_ISSUE_MALFORMED')
+  }
+  const grantId = recipientTag
+    ? handleSendGrantId(conversationId, recipientTag, epoch as number)
+    : conversationId
 
   const encoded = tokens.map((token) => bytesToBase64Url(token))
   await withStockLock(async () => {
@@ -216,7 +222,7 @@ async function issueOnce(
     await writeGrant(scope, grantId, {
       tokens: [...kept, ...encoded],
       expiresAt: Date.now() + PP_TOKEN_TTL_MS,
-      ...(epoch !== undefined ? { epoch } : {})
+      ...(typeof epoch === 'number' ? { epoch } : {})
     })
   })
   return encoded.length
@@ -372,6 +378,25 @@ function handleSendGrantId(conversationId: string, recipientTag: string, epoch: 
   return `${conversationId}:${recipientTag}:${epoch}`
 }
 
+async function readHandleGrant(
+  conversationId: string,
+  recipientTag: string
+): Promise<{ grantId: string; grant: StoredGrant } | undefined> {
+  const prefix = `${conversationId}:${recipientTag}:`
+  const memKey = [...memory.keys()].find((key) => key.startsWith(`send:${prefix}`))
+  if (memKey) {
+    const grant = memory.get(memKey)
+    if (grant) return { grantId: memKey.slice('send:'.length), grant }
+  }
+  const stored = await loadStoredGrants('send')
+  const newest = Object.entries(stored)
+    .filter(([id]) => id.startsWith(prefix))
+    .sort(([, a], [, b]) => (b.epoch ?? 0) - (a.epoch ?? 0))[0]
+  if (!newest) return undefined
+  memory.set(memoryKey('send', newest[0]), newest[1])
+  return { grantId: newest[0], grant: newest[1] }
+}
+
 export async function issuePrivacyPassSendTokensForTag(
   conversationId: string,
   recipientTag: string,
@@ -384,20 +409,17 @@ export async function takePrivacyPassSendProofForTag(
   conversationId: string,
   recipientTag: string
 ): Promise<{ proof: string; epoch: number } | undefined> {
-  const epoch = privacyPassMailboxEpoch()
-  const grantId = handleSendGrantId(conversationId, recipientTag, epoch)
   return withStockLock(async () => {
-    const grant = await readGrant('send', grantId)
-    const tokens = freshTokens(grant)
-    if (tokens.length === 0) return undefined
+    const found = await readHandleGrant(conversationId, recipientTag)
+    const tokens = freshTokens(found?.grant)
+    if (!found || tokens.length === 0) return undefined
     const [proof, ...remaining] = tokens
     if (!proof) return undefined
-    await writeGrant('send', grantId, {
+    const epoch = found.grant.epoch ?? privacyPassMailboxEpoch()
+    await writeGrant('send', found.grantId, {
       tokens: remaining,
       expiresAt:
-        grant?.expiresAt && grant.expiresAt > Date.now()
-          ? grant.expiresAt
-          : Date.now() + PP_TOKEN_TTL_MS,
+        found.grant.expiresAt > Date.now() ? found.grant.expiresAt : Date.now() + PP_TOKEN_TTL_MS,
       epoch
     })
     return { proof, epoch }
@@ -408,27 +430,37 @@ export async function ensurePrivacyPassSendProofForTag(
   conversationId: string,
   recipientTag: string
 ): Promise<{ proof: string; epoch: number } | undefined> {
-  const epoch = privacyPassMailboxEpoch()
-  const grantId = handleSendGrantId(conversationId, recipientTag, epoch)
-  let tokens = freshTokens(await readGrant('send', grantId))
-  if (tokens.length === 0) {
+  let found = await readHandleGrant(conversationId, recipientTag)
+  if (freshTokens(found?.grant).length === 0) {
     try {
       await issueOnce(conversationId, 1, 'send', recipientTag)
     } catch (error) {
       console.warn('[PP] Mailbox send proof issuance failed:', error)
       return undefined
     }
-    tokens = freshTokens(await readGrant('send', grantId))
+    found = await readHandleGrant(conversationId, recipientTag)
   }
-  return tokens[0] ? { proof: tokens[0], epoch } : undefined
+  const proof = freshTokens(found?.grant)[0]
+  return proof && found
+    ? { proof, epoch: found.grant.epoch ?? privacyPassMailboxEpoch() }
+    : undefined
 }
 
 export async function dropPrivacyPassSendTokensForTag(
   conversationId: string,
   recipientTag: string
 ): Promise<void> {
-  const epoch = privacyPassMailboxEpoch()
-  await dropTokens('send', handleSendGrantId(conversationId, recipientTag, epoch))
+  const prefix = `${conversationId}:${recipientTag}:`
+  const ids = new Set<string>()
+  for (const key of memory.keys()) {
+    if (key.startsWith(`send:${prefix}`)) ids.add(key.slice('send:'.length))
+  }
+  for (const id of Object.keys(await loadStoredGrants('send'))) {
+    if (id.startsWith(prefix)) ids.add(id)
+  }
+  await withStockLock(async () => {
+    for (const id of ids) await writeGrant('send', id, null)
+  })
 }
 
 export function resetPrivacyPassForTests(): void {

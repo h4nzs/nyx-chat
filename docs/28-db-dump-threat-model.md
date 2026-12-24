@@ -850,22 +850,25 @@ The old 43-char/64-hex link is still read so that the QR that is already circula
 dead, so the second candidate removal step from the auth path (login/restore)
 still **not yet** — need to deprecate old links first.
 
-## 28.12 Phase 8 unlinkable mailbox (planned, 2026-12-21)
+## 28.12 Phase 8 unlinkable mailbox (implemented 8A–8G, 8I; 8H decision gate open)
 
-The contract is frozen in `docs/45` Phase 8 (8A); code arrives in 8B–8G.
-Current dump/code facts still leak the mailbox link:
-`UserHiddenConversation` keeps `conversationId`, `tokenHash`, `tokenEpoch`,
-`readerTag` and sealed `userId` (`ENC2`), and the running service holds the
-at-rest key to open `userId`. `GroupMailboxItem` carries `conversationId` and
-key-only payloads. `Message` rows still carry `conversationId` (and a group
-pseudonym in `senderId`). A presented token or row can therefore be tied to an
-account and conversation, even though message content stays E2EE.
+The contract is frozen in `docs/45` Phase 8 (8A) and implemented in 8B–8G plus
+8I. `GroupMailboxItem` and `Message` are removed; sealed traffic uses
+`MailboxItem` rows with no sender/recipient account or conversation column.
+Membership rows (`UserHiddenConversation`) still keep `conversationId`,
+`tokenHash`, `tokenEpoch`, `readerTag` and sealed `userId` (`ENC2`) for group
+membership auth, and the running service holds the at-rest key to open
+`userId`; sealed mailbox paths use `MailboxCredential` and `MailboxGrant` with
+no `userId`/FK. A presented membership token can still be tied to an account
+and conversation, even though message content stays E2EE.
 
 The OHTTP split protects less than it looks: the relay sees client IP and the
-encrypted OHTTP blob, the gateway decapsulates the inner request, and the relay
-currently forwards the stable HMAC(IP) `x-nyx-ohttp-client-tag` to the API.
-Raw IP is hidden from the API, but requests from one IP can still be linked.
-Relay/gateway separation holds only under non-collusion (RFC 9458).
+encrypted OHTTP blob, and the gateway decapsulates the inner request. Sealed
+mailbox routes strip the stable HMAC(IP) `x-nyx-ohttp-client-tag` at the
+gateway, but non-sealed OHTTP routes still forward it for rate limiting. Raw IP
+is hidden from the API, while requests to those non-sealed routes from one IP
+can still be linked. Relay/gateway separation holds only under non-collusion
+(RFC 9458).
 
 | Actor in Phase 8 | Sees | Does not see / boundary |
 |---|---|---|
@@ -877,19 +880,19 @@ Relay/gateway separation holds only under non-collusion (RFC 9458).
 | Push service | Push endpoint and wake-up timing | Content, sender or conversation id; wake-up only. |
 | Sidecar | IP and account JWT/ticket for calls/presence/typing | Sealed message delivery; separate proxy domain is not no-trace. |
 
-At cutover: `GroupMailboxItem` is replaced by `MailboxItem` (recipientTag,
+Implemented: `GroupMailboxItem` is replaced by `MailboxItem` (recipientTag,
 kind, payload, createdAtBucket, expiresAt, seq; no sender/user/conversation),
 `UserHiddenConversation.userId` leaves the sealed mailbox path in favour of
 `MailboxCredential` (tokenHash, epoch, expiresAt, tag; no userId/FK) and
 `MailboxGrant` (derived grant tokenHash, expiresAt; no tag/epoch/account or
-conversation), sealed send stops writing `Message` rows, and OHTTP post/pull
-never forwards the stable relay IP tag. Credential issuance/renewal uses only
-the opaque grant token and `UserHiddenConversation.mailboxGrantHash`; direct
-1:1 handles derive from the shared session seed and rotate daily, and deleting
-the membership's grant on ban/logout-all/kick/leave rejects pulls immediately
-(8E core implemented). **Exact residual: full no-graph/no-trace is not yet
-achieved.** The dump still has sealed `userId`/`conversationId` plus opaque
-`mailboxGrantHash`; recipient handle during pulls, relay IP, coarse timing,
-push wake-up timing and account-bound calls/presence/typing remain visible;
-see 8H for the decision gate. Contract and limits: `docs/45` Phase 8
-(8A), `docs/03` §3.7.1 D4, `docs/37` §37.3.2.
+conversation), sealed send stops writing `Message` rows, and sealed OHTTP
+post/pull strips the stable relay IP tag at the gateway. Credential
+issuance/renewal uses only the opaque grant token and
+`UserHiddenConversation.mailboxGrantHash`; direct 1:1 handles derive from the
+shared session seed and rotate daily, and deleting the membership's grant on
+ban/logout-all/kick/leave rejects pulls immediately. **Exact residual: full
+no-graph/no-trace is not yet achieved.** The dump still has sealed
+`userId`/`conversationId` plus opaque `mailboxGrantHash`; recipient handle
+during pulls, relay IP, coarse timing, push wake-up timing and account-bound
+calls/presence/typing remain visible; see 8H for the decision gate. Contract
+and limits: `docs/45` Phase 8 (8A), `docs/03` §3.7.1 D4, `docs/37` §37.3.2.

@@ -155,6 +155,17 @@ function ppMailboxSendTag(recipientTag: string, commitment: Uint8Array, epoch: n
   return pepperedIdentifier(`pp-mailbox-send:${recipientTag}:${epoch}:${b64url(commitment)}`)
 }
 
+export function resolveMailboxSendEpoch(
+  nowMs: number = Date.now(),
+  claimedEpoch?: number
+): { ok: true; epoch: number } | { ok: false; error: 'PP_EPOCH_MISMATCH' } {
+  const epoch = ppMailboxEpoch(nowMs)
+  if (claimedEpoch !== undefined && claimedEpoch !== epoch) {
+    return { ok: false, error: 'PP_EPOCH_MISMATCH' }
+  }
+  return { ok: true, epoch }
+}
+
 export async function ppIssueHandleSendCommitments(
   redis: PpIssueRedis,
   recipientTag: string,
@@ -180,6 +191,24 @@ export async function ppIssueHandleSendCommitments(
     accepted += 1
   }
   return accepted
+}
+
+// Check validity before per-tag counters run without spending the proof.
+export async function ppCheckHandleSendToken(
+  redis: PpRedeemRedis,
+  recipientTag: string,
+  epoch: number,
+  token: string
+): Promise<PpRedeemResult> {
+  if (!MAILBOX_HANDLE_RE.test(recipientTag)) return 'invalid'
+  if (!Number.isSafeInteger(epoch) || epoch < 0) return 'invalid'
+  const commitment = ppCommitmentForToken(token)
+  if (!commitment) return 'invalid'
+
+  const tag = ppMailboxSendTag(recipientTag, commitment, epoch)
+  if (!(await redis.get(`pp:mailbox-send-issued:${tag}`))) return 'invalid'
+  if (await redis.get(`pp:mailbox-send-spent:${tag}`)) return 'spent'
+  return 'ok'
 }
 
 export async function ppRedeemHandleSendToken(

@@ -37,6 +37,7 @@
   "failed_to_delete_group": "Falha ao excluir grupo.",
   "failed_to_toggle_pinned_conversation": "Falha ao fixar/desafixar conversa.",
   "failed_to_send_message_timeout": "Falha ao enviar mensagem: tempo limite atingido.",
+  "message_delivery_degraded": "Message could not be delivered to {{count}} recipient(s).",
   "identity_changed_blocked": "A chave de segurança do contato mudou. Verifique em Informações do contato antes de enviar mensagens.",
   "registration_attestation_unsupported": "Este dispositivo não tem autenticador de plataforma (Touch ID / Windows Hello), então não pode fornecer a atestação de dispositivo exigida.",
   "registration_attestation_expired": "O desafio de verificação do dispositivo expirou. Tente o cadastro novamente.",

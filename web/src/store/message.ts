@@ -74,7 +74,14 @@ async function sendConversationMessage(
   payload: MessageSendPayload,
   callback: (
     err: unknown,
-    res: { ok: boolean; msg?: RawServerMessage; error?: string; held?: boolean }
+    res: {
+      ok: boolean
+      msg?: RawServerMessage
+      error?: string
+      held?: boolean
+      degraded?: boolean
+      missingRecipients?: string[]
+    }
   ) => void
 ): Promise<void> {
   try {
@@ -82,7 +89,7 @@ async function sendConversationMessage(
     // Retries keep the same id/idempotency key so the mailbox never stores a duplicate.
     const id = stableMessageId(conversationId, payload.tempId)
     const createdAt = new Date().toISOString()
-    await sendSealedMessage(conversationId, {
+    const result = await sendSealedMessage(conversationId, {
       id,
       content: payload.content,
       sessionId: payload.sessionId ?? null,
@@ -93,8 +100,11 @@ async function sendConversationMessage(
       idempotencyKey: `${conversationId}:${payload.tempId}`
     })
     const senderId = useAuthStore.getState().user?.id ?? ''
+    const missingRecipients = result?.missingRecipients ?? []
     callback(null, {
       ok: true,
+      degraded: missingRecipients.length > 0,
+      missingRecipients,
       msg: {
         id,
         tempId: payload.tempId,
@@ -950,7 +960,14 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         sendPayload,
         async (
           err: unknown,
-          res: { ok: boolean; msg?: RawServerMessage; error?: string; held?: boolean }
+          res: {
+            ok: boolean
+            msg?: RawServerMessage
+            error?: string
+            held?: boolean
+            degraded?: boolean
+            missingRecipients?: string[]
+          }
         ) => {
           clearSendWatchdog()
           if (err) {
@@ -1117,10 +1134,21 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
               fileType: existingMsg?.fileType,
               fileSize: existingMsg?.fileSize,
               duration: existingMsg?.duration,
-              status: 'SENT' as const
+              ...(res.degraded
+                ? { error: true, status: 'FAILED' as const }
+                : { status: 'SENT' as const })
             }
 
             get().replaceOptimisticMessage(conversationId, actualTempId, updatedMsg)
+            if (res.degraded && !shouldBeSilent) {
+              toast.error(
+                i18n.t(
+                  'errors:message_delivery_degraded',
+                  'Message could not be delivered to {{count}} recipient(s).',
+                  { count: res.missingRecipients?.length ?? 1 }
+                )
+              )
+            }
             if (res.held && !shouldBeSilent) {
               toast(
                 i18n.t('chat:status.message_held', 'Waiting for the recipient to accept this chat.')
@@ -1255,7 +1283,14 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
             sendPayload,
             async (
               err: unknown,
-              res: { ok: boolean; msg?: RawServerMessage; error?: string; held?: boolean }
+              res: {
+                ok: boolean
+                msg?: RawServerMessage
+                error?: string
+                held?: boolean
+                degraded?: boolean
+                missingRecipients?: string[]
+              }
             ) => {
               clearTimeout(timeoutId)
               if (!err && res && res.ok && res.msg) {
@@ -1437,10 +1472,21 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                   fileType: existingMsg?.fileType,
                   fileSize: existingMsg?.fileSize,
                   duration: existingMsg?.duration,
-                  status: 'SENT' as const
+                  ...(res.degraded
+                    ? { error: true, status: 'FAILED' as const }
+                    : { status: 'SENT' as const })
                 }
 
                 get().replaceOptimisticMessage(conversationId, tempId, updatedMsg)
+                if (res.degraded) {
+                  toast.error(
+                    i18n.t(
+                      'errors:message_delivery_degraded',
+                      'Message could not be delivered to {{count}} recipient(s).',
+                      { count: res.missingRecipients?.length ?? 1 }
+                    )
+                  )
+                }
               } else {
                 console.error(`[Queue] Failed to send queued message ${tempId}:`, res.error)
                 await updateQueueAttempt(tempId, attempt + 1)

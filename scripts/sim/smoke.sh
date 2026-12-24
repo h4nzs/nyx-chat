@@ -291,6 +291,12 @@ for svc in kt-auditor kt-auditor-java; do
     bad "$svc did not store a new signed tree head after the update (state $state_path)"
   fi
 done
+if "${COMPOSE[@]}" exec -T kt-auditor-java curl -fsS http://127.0.0.1:9469/metrics 2>/dev/null \
+  | grep -q '^nyx_kt_auditor_rounds_total{result="ok"}'; then
+  ok "kt-auditor-java /metrics (loopback)"
+else
+  bad "kt-auditor-java /metrics did not expose completed rounds"
+fi
 
 echo "— TURN (coturn, host network) —"
 if ss -lun 2>/dev/null | grep -q ':3478'; then ok "UDP 3478 listen"; else bad "UDP 3478 is not listening"; fi

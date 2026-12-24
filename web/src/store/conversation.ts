@@ -875,6 +875,12 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
       }
     })
 
+    if (conversation.isGroup) {
+      void import('@lib/contactStore')
+        .then(({ seedContactsFromConversations }) => seedContactsFromConversations([conversation]))
+        .catch(captureAndLog)
+    }
+
     if (conversation.isGroup && decryptedMetadata) {
       void import('@lib/groupProfileKeys')
         .then(({ applyGroupProfileKeys }) =>
@@ -1026,6 +1032,11 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
     const updated = get().conversations.find((c) => c.id === id)
     if (updated) {
       import('@lib/shadowVaultDb').then((m) => m.shadowVault.saveConversation(updated))
+      if (updated.isGroup) {
+        void import('@lib/contactStore')
+          .then(({ seedContactsFromConversations }) => seedContactsFromConversations([updated]))
+          .catch(captureAndLog)
+      }
     }
   },
 
@@ -1093,19 +1104,42 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
         )
         .catch(captureAndLog)
     }
-    if (
-      updatedConversations.length > 0 &&
-      typeof userDetails.encryptedProfile === 'string' &&
-      userDetails.encryptedProfile.length > 0
-    ) {
-      const encryptedProfile = userDetails.encryptedProfile
+    const encryptedProfile =
+      typeof userDetails.encryptedProfile === 'string' && userDetails.encryptedProfile.length > 0
+        ? userDetails.encryptedProfile
+        : undefined
+    if (updatedConversations.length > 0 && encryptedProfile) {
       void import('./profile')
         .then(({ useProfileStore }) =>
           useProfileStore.getState().decryptAndCache(targetId, encryptedProfile)
         )
         .catch(captureAndLog)
+    }
+    const devices = Array.isArray(userDetails.devices)
+      ? (userDetails.devices as Array<{ pqPublicKey?: unknown }>)
+      : []
+    const devicePqKey = devices.find(
+      (device) => typeof device.pqPublicKey === 'string'
+    )?.pqPublicKey
+    const pqPublicKey =
+      typeof userDetails.pqPublicKey === 'string' && userDetails.pqPublicKey
+        ? userDetails.pqPublicKey
+        : typeof devicePqKey === 'string' && devicePqKey
+          ? devicePqKey
+          : undefined
+    if (
+      updatedConversations.length > 0 &&
+      targetId !== useAuthStore.getState().user?.id &&
+      (encryptedProfile || pqPublicKey)
+    ) {
       void import('@lib/contactStore')
-        .then(({ upsertContact }) => upsertContact({ userId: targetId, encryptedProfile }))
+        .then(({ upsertContact }) =>
+          upsertContact({
+            userId: targetId,
+            ...(encryptedProfile ? { encryptedProfile } : {}),
+            ...(pqPublicKey ? { pqPublicKey } : {})
+          })
+        )
         .catch(captureAndLog)
     }
   },

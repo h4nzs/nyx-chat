@@ -35,6 +35,7 @@
   "failed_to_delete_group": "Gagal menghapus grup.",
   "failed_to_toggle_pinned_conversation": "Gagal menyematkan/melepas sematan obrolan.",
   "failed_to_send_message_timeout": "Gagal mengirim pesan (Waktu Habis).",
+  "message_delivery_degraded": "Message could not be delivered to {{count}} recipient(s).",
   "failed_to_revoke_device": "Gagal mencabut perangkat",
   "please_start_a_chat_with_yourself_saved_": "Mulai chat dengan dirimu sendiri ('Pesan Tersimpan') dulu untuk memakainya sebagai kanal sinkronisasi.",
   "identity_changed_blocked": "Kunci keamanan kontak ini berubah. Verifikasi di Info Kontak sebelum mengirim pesan.",

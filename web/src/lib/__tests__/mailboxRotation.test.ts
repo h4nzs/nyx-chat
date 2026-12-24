@@ -8,9 +8,20 @@ const conversations = {
     { id: 'direct-1', isGroup: false, participants: [{ userId: 'peer' }, { userId: 'me' }] },
     { id: 'direct-2', isGroup: false, participants: [{ userId: 'other' }] },
     { id: 'group-1', isGroup: true, participants: [{ userId: 'peer' }, { userId: 'me' }] },
-    { id: 'group-2', isGroup: true, participants: [{ userId: 'other' }] }
+    { id: 'group-2', isGroup: true, participants: [{ userId: 'other' }] },
+    {
+      id: 'group-3',
+      isGroup: true,
+      participants: [{ userId: 'bob' }, { userId: 'carol' }, { userId: 'me' }]
+    }
   ]
 }
+const authState = { blockedUserIds: [] as string[] }
+vi.mock('@store/auth', () => ({
+  useAuthStore: {
+    getState: () => ({ user: { id: 'me' }, blockedUserIds: authState.blockedUserIds })
+  }
+}))
 
 vi.mock('@store/conversation', () => ({
   useConversationStore: { getState: () => ({ conversations: conversations.value }) }
@@ -27,12 +38,15 @@ vi.mock('../directMailbox', () => ({
 }))
 
 const rotateMyGroupMailboxToken = vi.fn(
-  async (_conversationId: string, _excludeUserId?: string) => 'rotated'
+  async (_conversationId: string, _excludeUserIds?: string | readonly string[]) => 'rotated'
 )
 vi.mock('../groupMailboxRotation', () => ({
-  rotateMyGroupMailboxToken: (conversationId: string, excludeUserId?: string) =>
-    excludeUserId
-      ? rotateMyGroupMailboxToken(conversationId, excludeUserId)
+  rotateMyGroupMailboxToken: (
+    conversationId: string,
+    excludeUserIds?: string | readonly string[]
+  ) =>
+    excludeUserIds
+      ? rotateMyGroupMailboxToken(conversationId, excludeUserIds)
       : rotateMyGroupMailboxToken(conversationId)
 }))
 
@@ -42,6 +56,7 @@ const { rotateOwnMailboxHandlesForBlockedUser, clearOwnMailboxHandlesForUnblocke
 beforeEach(() => {
   rotateMyDirectMailboxToken.mockClear()
   rotateMyGroupMailboxToken.mockClear()
+  authState.blockedUserIds = []
 })
 
 describe('block handle rotation', () => {
@@ -50,7 +65,19 @@ describe('block handle rotation', () => {
     expect(rotateMyDirectMailboxToken).toHaveBeenCalledTimes(1)
     expect(rotateMyDirectMailboxToken).toHaveBeenCalledWith('direct-1')
     expect(rotateMyGroupMailboxToken).toHaveBeenCalledTimes(1)
-    expect(rotateMyGroupMailboxToken).toHaveBeenCalledWith('group-1', 'peer')
+    expect(rotateMyGroupMailboxToken).toHaveBeenCalledWith('group-1', ['peer'])
+  })
+
+  it('excludes every already blocked member when blocking another group member', async () => {
+    authState.blockedUserIds = ['carol']
+    await rotateOwnMailboxHandlesForBlockedUser('bob')
+    expect(rotateMyGroupMailboxToken).toHaveBeenCalledWith('group-3', ['carol', 'bob'])
+  })
+
+  it('subtracts the unblocked member while still excluding other blocked members', async () => {
+    authState.blockedUserIds = ['bob', 'carol']
+    await clearOwnMailboxHandlesForUnblockedUser('bob')
+    expect(rotateMyGroupMailboxToken).toHaveBeenCalledWith('group-3', ['carol'])
   })
 
   it('rotates to a fresh handle on unblock and notifies the direct peer', async () => {
@@ -58,7 +85,7 @@ describe('block handle rotation', () => {
     expect(rotateMyDirectMailboxToken).toHaveBeenCalledTimes(1)
     expect(rotateMyDirectMailboxToken).toHaveBeenCalledWith('direct-1', 'peer')
     expect(rotateMyGroupMailboxToken).toHaveBeenCalledTimes(1)
-    expect(rotateMyGroupMailboxToken).toHaveBeenCalledWith('group-1')
+    expect(rotateMyGroupMailboxToken).toHaveBeenCalledWith('group-1', [])
   })
 
   it('returns failed group conversations instead of hiding rotation errors', async () => {
