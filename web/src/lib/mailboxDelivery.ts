@@ -5,7 +5,13 @@
 // No request here uses account auth, cookies, transport tickets, or a conversation path.
 
 import type { Message, SealedSenderKind } from '@nyx/shared'
-import { asConversationId, asMessageId, asUserId, getParticipantUserId } from '@nyx/shared'
+import {
+  asConversationId,
+  asMessageId,
+  asUserId,
+  getParticipantUserId,
+  SealedSenderError
+} from '@nyx/shared'
 import {
   dropPrivacyPassSendTokensForTag,
   ensurePrivacyPassSendProofForTag,
@@ -13,9 +19,9 @@ import {
 } from './privacyPass'
 import {
   chunkMailboxItemsForPost,
-  deriveMailboxGrantToken,
+  deriveMailboxTagSeed,
   deriveMailboxTag,
-  deriveMailboxTagFromGrant,
+  deriveMailboxTagFromSeed,
   mailboxHandleEpoch,
   mailboxHandleEpochs,
   postMailboxItems,
@@ -27,6 +33,13 @@ import {
   getMailboxMemberTokenForConversation
 } from './mailboxCredential'
 import { createSealedSenderPayload, openSealedSenderPayload } from './sealedSender'
+import { getOrCreateMailboxGrantToken } from './mailboxGrantSecret'
+import {
+  readSealedJson,
+  readSealedStringMap,
+  writeSealedJson,
+  writeSealedStringMap
+} from './storage/sealedKv'
 import { base64UrlToBytes, bytesToBase64Url } from './base64url'
 
 type UnknownRecord = Record<string, unknown>
@@ -39,11 +52,88 @@ const MAX_ITEM_PROCESS_ATTEMPTS = 3
 const tagCursors = new Map<string, string>()
 const processedSeq = new Set<string>()
 const failedAttempts = new Map<string, number>()
+const CURSORS_KEY = 'nyx_mailbox_cursors_v1'
+const PROCESSED_KEY = 'nyx_mailbox_processed_v1'
+let stateLoaded = false
+let stateDirty = false
+const deferredItems = new Map<
+  string,
+  {
+    tag: string
+    conversationId: string
+    item: { seq: string; recipientTag: string; kind: string; payload: string }
+  }
+>()
+const DEFERRED_MAX = 200
 
 export function resetMailboxDeliveryForTests(): void {
   tagCursors.clear()
   processedSeq.clear()
   failedAttempts.clear()
+  deferredItems.clear()
+  stateLoaded = false
+  stateDirty = false
+}
+
+async function ensureDeliveryStateLoaded(): Promise<void> {
+  if (stateLoaded) return
+  stateLoaded = true
+  const cursors = await readSealedStringMap(CURSORS_KEY)
+  for (const [tag, seq] of Object.entries(cursors)) {
+    if (!tagCursors.has(tag)) tagCursors.set(tag, seq)
+  }
+  const processed = await readSealedJson<string[]>(PROCESSED_KEY)
+  if (Array.isArray(processed)) {
+    for (const seq of processed) {
+      if (typeof seq === 'string' && seq.length > 0 && !processedSeq.has(seq)) {
+        processedSeq.add(seq)
+      }
+    }
+  }
+}
+
+async function persistDeliveryState(): Promise<void> {
+  if (!stateDirty) return
+  stateDirty = false
+  await writeSealedStringMap(CURSORS_KEY, Object.fromEntries(tagCursors.entries()))
+  await writeSealedJson(PROCESSED_KEY, Array.from(processedSeq))
+}
+
+function isUnverifiedSenderError(error: unknown): boolean {
+  return (error as { code?: string } | null)?.code === 'SEALED_SENDER_UNVERIFIED'
+}
+
+function rememberDeferredItem(
+  tag: string,
+  conversationId: string,
+  item: { seq: string; recipientTag: string; kind: string; payload: string }
+): void {
+  if (deferredItems.size >= DEFERRED_MAX) {
+    const oldest = deferredItems.keys().next().value
+    if (oldest !== undefined) deferredItems.delete(oldest)
+  }
+  deferredItems.set(item.seq, { tag, conversationId, item })
+}
+
+async function retryDeferredItems(tags: Map<string, unknown>): Promise<number> {
+  let handled = 0
+  for (const [seq, entry] of Array.from(deferredItems.entries())) {
+    if (!tags.has(entry.tag)) {
+      deferredItems.delete(seq)
+      continue
+    }
+    try {
+      handled += await processPulledItem(entry.tag, entry.conversationId, entry.item)
+      deferredItems.delete(seq)
+      rememberSeq(seq)
+    } catch (error) {
+      if (!isUnverifiedSenderError(error)) {
+        console.warn('[Mailbox] Deferred sealed item could not be processed:', error)
+        deferredItems.delete(seq)
+      }
+    }
+  }
+  return handled
 }
 
 function rememberSeq(seq: string): void {
@@ -53,11 +143,15 @@ function rememberSeq(seq: string): void {
     if (oldest !== undefined) processedSeq.delete(oldest)
   }
   processedSeq.add(seq)
+  stateDirty = true
 }
 
 function advanceTagCursor(tag: string, seq: string): void {
   const current = tagCursors.get(tag)
-  if (!current || BigInt(seq) > BigInt(current)) tagCursors.set(tag, seq)
+  if (!current || BigInt(seq) > BigInt(current)) {
+    tagCursors.set(tag, seq)
+    stateDirty = true
+  }
 }
 
 async function conversationStoreConversations(): Promise<
@@ -95,10 +189,12 @@ export async function mailboxTagForUser(
   }
   const { getDirectMailboxToken, getMyDirectMailboxToken } = await import('./directMailbox')
   const { useAuthStore } = await import('@store/auth')
-  const token =
-    useAuthStore.getState().user?.id === userId
-      ? await getMyDirectMailboxToken(conversationId)
-      : await getDirectMailboxToken(conversationId, userId)
+  const { getGroupMailboxTokenOverride } = await import('@lib/groupPseudonyms')
+  const isMine = useAuthStore.getState().user?.id === userId
+  const peerOverride = isMine ? undefined : getGroupMailboxTokenOverride(conversationId, userId)
+  const token = isMine
+    ? await getMyDirectMailboxToken(conversationId)
+    : (peerOverride ?? (await getDirectMailboxToken(conversationId, userId)))
   return token ? deriveMailboxTag(token, epoch) : undefined
 }
 
@@ -356,9 +452,10 @@ async function collectOwnTags(): Promise<Map<string, OwnTagInfo>> {
   for (const conv of await conversationStoreConversations()) {
     const token = await getMailboxMemberTokenForConversation(conv.id)
     if (!token) continue
-    const grantToken = await deriveMailboxGrantToken(token)
+    const tagSeed = await deriveMailboxTagSeed(token)
+    const grantToken = await getOrCreateMailboxGrantToken(conv.id)
     for (const epoch of epochs) {
-      const tag = await deriveMailboxTagFromGrant(grantToken, epoch)
+      const tag = await deriveMailboxTagFromSeed(tagSeed, epoch)
       tags.set(tag, { conversationId: conv.id, grantToken })
     }
   }
@@ -388,7 +485,10 @@ async function processPulledItem(
   }
   if (!opened.senderVerified) {
     console.warn('[Mailbox] Sealed item sender is not verified:', opened.trustReason)
-    return 0
+    throw new SealedSenderError(
+      'SEALED_SENDER_UNVERIFIED',
+      opened.trustReason ?? 'sender_trust_unavailable'
+    )
   }
   if (opened.inner.conversationId !== conversationId) {
     console.warn('[Mailbox] Sealed item conversation mismatch')
@@ -662,9 +762,13 @@ export async function sendSealedCover(conversationId: string): Promise<void> {
 export async function pollOwnMailboxOnce(): Promise<number> {
   const { flushPendingGroupMetadataSync } = await import('./groupMetadataEvents')
   await flushPendingGroupMetadataSync()
+  await ensureDeliveryStateLoaded()
   const tags = await collectOwnTags()
   for (const tag of tagCursors.keys()) {
-    if (!tags.has(tag)) tagCursors.delete(tag)
+    if (!tags.has(tag)) {
+      tagCursors.delete(tag)
+      stateDirty = true
+    }
   }
   if (tags.size === 0) return 0
   const credentials = new Map<string, string>()
@@ -675,7 +779,7 @@ export async function pollOwnMailboxOnce(): Promise<number> {
     if (credential) credentials.set(tag, credential)
   }
   if (credentials.size === 0) return 0
-  let handled = 0
+  let handled = await retryDeferredItems(tags)
   let stop = false
   for (let pageIndex = 0; pageIndex < MAX_PAGES_PER_POLL && !stop; pageIndex += 1) {
     const tagList = Array.from(credentials.keys())
@@ -758,6 +862,13 @@ export async function pollOwnMailboxOnce(): Promise<number> {
         rememberSeq(item.seq)
         advanceTagCursor(item.recipientTag, item.seq)
       } catch (error) {
+        if (isUnverifiedSenderError(error)) {
+          // Keep the item for a later poll; cursor advances so other items still flow.
+          rememberDeferredItem(item.recipientTag, info.conversationId, item)
+          rememberSeq(item.seq)
+          advanceTagCursor(item.recipientTag, item.seq)
+          continue
+        }
         const attempts = (failedAttempts.get(item.seq) ?? 0) + 1
         if (attempts >= MAX_ITEM_PROCESS_ATTEMPTS) {
           console.warn('[Mailbox] Dropping sealed item after repeated failures:', error)
@@ -774,6 +885,7 @@ export async function pollOwnMailboxOnce(): Promise<number> {
     }
     if (stop || !anyTruncated) break
   }
+  await persistDeliveryState()
   return handled
 }
 
@@ -785,6 +897,9 @@ export interface MailboxDeliveryLoopOptions {
 export function startMailboxDeliveryLoop(options: MailboxDeliveryLoopOptions = {}): () => void {
   const intervalMs = Math.max(2_000, options.intervalMs ?? 5_000)
   const poll = options.poll ?? pollOwnMailboxOnce
+  void import('./sealedSenderReport')
+    .then((m) => m.preloadSealedSenderAssertionIndex())
+    .catch(() => {})
   let stopped = false
   let timer: ReturnType<typeof setTimeout> | undefined
   let running = false

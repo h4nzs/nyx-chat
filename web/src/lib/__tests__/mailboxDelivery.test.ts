@@ -59,6 +59,8 @@ vi.mock('@lib/groupPseudonyms', () => ({
   resolvePseudonymToUserId: (_conversationId: string, pseudonym: string) =>
     pseudonymMap.value[pseudonym],
   getBootstrapDeliveryToken: (conversationId: string) => bootstrapTokens.value[conversationId],
+  getGroupMailboxTokenOverride: (conversationId: string, userId: string) =>
+    groupMailboxOverrides.value[conversationId]?.[userId],
   getGroupMailboxTokenForUser: (conversationId: string, userId: string) => {
     const conv = conversations.value.find((item) => item.id === conversationId)
     if (!conv?.isGroup) return undefined
@@ -168,6 +170,11 @@ vi.mock('@lib/mailbox', async (importOriginal) => {
     pullMailboxItems: (...args: Parameters<typeof pullMailboxItems>) => pullMailboxItems(...args)
   }
 })
+
+const privateMailboxGrantToken = 'G'.repeat(43)
+vi.mock('@lib/mailboxGrantSecret', () => ({
+  getOrCreateMailboxGrantToken: async () => privateMailboxGrantToken
+}))
 
 const createSealedSenderPayload = vi.fn<
   (input: Record<string, unknown>) => Promise<{ payload: string }>
@@ -510,15 +517,19 @@ describe('sealed mailbox receive path', () => {
     )
 
     expect(await pollOwnMailboxOnce()).toBe(1)
-    const { mailboxHandleEpoch, deriveMailboxGrantToken, deriveMailboxTagFromGrant } =
+    const { mailboxHandleEpoch, deriveMailboxTagSeed, deriveMailboxTagFromSeed } =
       await import('@lib/mailbox')
-    const grantToken = await deriveMailboxGrantToken('direct-token:conv-1:me')
+    const tagSeed = await deriveMailboxTagSeed('direct-token:conv-1:me')
     const epoch = mailboxHandleEpoch()
     const ownTags = await Promise.all(
-      [0, 1, 2].map((offset) => deriveMailboxTagFromGrant(grantToken, epoch - offset))
+      [0, 1, 2].map((offset) => deriveMailboxTagFromSeed(tagSeed, epoch - offset))
     )
     expect(pullMailboxItems).toHaveBeenCalledWith(ownTags, {
-      credentials: ownTags.map((tag) => ({ tag, credential: 'C'.repeat(43), grantToken })),
+      credentials: ownTags.map((tag) => ({
+        tag,
+        credential: 'C'.repeat(43),
+        grantToken: privateMailboxGrantToken
+      })),
       limit: 200
     })
     expect(openSealedSenderPayload.mock.calls[0]![0]).toMatchObject({
@@ -657,6 +668,31 @@ describe('sealed mailbox receive path', () => {
     expect(postMailboxItems).toHaveBeenCalledTimes(1)
     const [, options] = postMailboxItems.mock.calls[0]!
     expect(options).toMatchObject({ idempotencyKey: 'conv-1:temp-1:0' })
+  })
+
+  it('defers an unverified sender item and delivers it on a later poll once trust confirms', async () => {
+    const ownTag = (await directOwnTag())!
+    pullMailboxItems.mockResolvedValueOnce({
+      items: [
+        { seq: '9', recipientTag: ownTag, kind: 'MESSAGE', payload: 'x', createdAtBucket: 1 }
+      ],
+      nextCursor: null,
+      truncated: false
+    })
+    openSealedSenderPayload
+      .mockResolvedValueOnce(openedMessage({ id: 'm-deferred', content: 'c' }, { verified: false }))
+      .mockResolvedValueOnce(openedMessage({ id: 'm-deferred', content: 'c' }))
+
+    expect(await pollOwnMailboxOnce()).toBe(0)
+    expect(addIncomingMessage).not.toHaveBeenCalled()
+
+    pullMailboxItems.mockResolvedValue({
+      items: [],
+      nextCursor: null,
+      truncated: false
+    })
+    expect(await pollOwnMailboxOnce()).toBe(1)
+    expect(addIncomingMessage).toHaveBeenCalledTimes(1)
   })
 
   it('skips unverified senders and conversation mismatches', async () => {

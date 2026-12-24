@@ -33,25 +33,17 @@ export const MAILBOX_WAKEUP_PAYLOAD = {
 function parseSubscription(raw: string): MailboxPushSubscription | null {
   try {
     const parsed = JSON.parse(raw) as Record<string, unknown>
-    // The issuance/push routes store the flat shape {endpoint, p256dh, auth};
-    // accept the web-push nested shape too so older rows still wake devices.
-    const keys =
-      parsed.keys && typeof parsed.keys === 'object'
-        ? (parsed.keys as Record<string, unknown>)
-        : null
-    const p256dh = typeof parsed.p256dh === 'string' ? parsed.p256dh : keys?.p256dh
-    const auth = typeof parsed.auth === 'string' ? parsed.auth : keys?.auth
     if (
       typeof parsed.endpoint !== 'string' ||
       !parsed.endpoint.startsWith('https://') ||
-      typeof p256dh !== 'string' ||
-      typeof auth !== 'string'
+      typeof parsed.p256dh !== 'string' ||
+      typeof parsed.auth !== 'string'
     ) {
       return null
     }
     return {
       endpoint: parsed.endpoint,
-      keys: { p256dh, auth }
+      keys: { p256dh: parsed.p256dh, auth: parsed.auth }
     }
   } catch {
     return null

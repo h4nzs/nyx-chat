@@ -42,13 +42,15 @@ export async function rotateOwnMailboxHandlesForBlockedUser(userId: string): Pro
   return failed
 }
 
+// Unblock rotates to a fresh handle (never back to the shared seed) and seals
+// the new handle to the unblocked peer so they can reach us again.
 export async function clearOwnMailboxHandlesForUnblockedUser(userId: string): Promise<void> {
   const conversations = await conversationsWith(userId)
   if (conversations.length === 0) return
-  const { clearMyDirectMailboxTokenOverride } = await import('./directMailbox')
-  const { clearMyGroupMailboxToken } = await import('./groupMailboxRotation')
+  const { rotateMyDirectMailboxToken } = await import('./directMailbox')
+  const { rotateMyGroupMailboxToken } = await import('./groupMailboxRotation')
   for (const conv of conversations) {
-    if (conv.isGroup) await clearMyGroupMailboxToken(conv.id).catch(() => {})
-    else await clearMyDirectMailboxTokenOverride(conv.id)
+    if (conv.isGroup) await rotateMyGroupMailboxToken(conv.id)
+    else await rotateMyDirectMailboxToken(conv.id, userId)
   }
 }

@@ -91,18 +91,13 @@ async function updateMailboxGrantHash(
   mailboxToken: string | null
 ): Promise<void> {
   const { authFetch } = await import('./api')
-  if (!mailboxToken) {
-    await authFetch(`/api/conversations/${conversationId}/membership-token`, {
-      method: 'POST',
-      body: JSON.stringify({ token: membershipToken })
-    })
-    return
-  }
-  const { deriveMailboxGrantToken } = await import('./mailbox')
-  const grantToken = await deriveMailboxGrantToken(mailboxToken)
+  const { deriveMailboxTagSeed } = await import('./mailbox')
+  const { getOrCreateMailboxGrantToken } = await import('./mailboxGrantSecret')
+  const grantToken = await getOrCreateMailboxGrantToken(conversationId)
+  const mailboxTagToken = await deriveMailboxTagSeed(mailboxToken ?? membershipToken)
   await authFetch(`/api/conversations/${conversationId}/membership-token`, {
     method: 'POST',
-    body: JSON.stringify({ token: membershipToken, mailboxGrantToken: grantToken })
+    body: JSON.stringify({ token: membershipToken, mailboxGrantToken: grantToken, mailboxTagToken })
   })
 }
 
@@ -159,27 +154,4 @@ export async function rotateMyGroupMailboxToken(
     throw error
   }
   return token
-}
-
-export async function clearMyGroupMailboxToken(conversationId: string): Promise<void> {
-  const ctx = await groupContext(conversationId)
-  if (!ctx) return
-  const current = ctx.getGroupMailboxTokenOverride(conversationId, ctx.myId)
-  if (!current) return
-  const targets = selectGroupRotationTargets(ctx.participantIds, ctx.myId)
-  const entries = await buildMailboxHandleEntries(conversationId, targets, null)
-  try {
-    await updateMailboxGrantHash(conversationId, ctx.membershipToken, null)
-    await postMailboxHandleEntries(conversationId, entries)
-  } catch (error) {
-    const deliveredTargets = (error as MailboxHandlePostError).deliveredTargets ?? []
-    await updateMailboxGrantHash(conversationId, ctx.membershipToken, current).catch(() => {})
-    if (deliveredTargets.length > 0) {
-      await postMailboxHandleControl(conversationId, deliveredTargets, current).catch(
-        (rollbackError) => console.warn('[Mailbox] Unblock rollback notice failed:', rollbackError)
-      )
-    }
-    throw error
-  }
-  await ctx.setGroupMailboxTokenOverride(conversationId, ctx.myId, null)
 }

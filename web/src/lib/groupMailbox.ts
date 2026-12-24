@@ -1,12 +1,7 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import {
-  MAILBOX_TAG_LABEL,
-  chunkMailboxItemsForPost,
-  deriveMailboxTag,
-  postMailboxItems
-} from './mailbox'
+import { MAILBOX_TAG_LABEL, chunkMailboxItemsForPost, deriveMailboxTag } from './mailbox'
 import {
   getDeliveryTokenMap,
   getGroupMailboxTokenForUser,
@@ -15,11 +10,11 @@ import {
 } from '@lib/groupPseudonyms'
 import { base64UrlToBytes, bytesToBase64Url } from './base64url'
 import { createSealedSenderPayload } from './sealedSender'
-import { ensurePrivacyPassSendProofForTag, takePrivacyPassSendProofForTag } from './privacyPass'
 
 export { MAILBOX_TAG_LABEL, deriveMailboxTag }
 
-export const MAILBOX_MAX_PAYLOAD_BYTES = 8 * 1024
+// Matches the contract's 32 KiB control-item cap; a sealed v5 group key envelope is ~15 KiB JSON.
+export const MAILBOX_MAX_PAYLOAD_BYTES = 32 * 1024
 
 export function encodeMailboxPayload(value: unknown): string | null {
   const bytes = new TextEncoder().encode(JSON.stringify(value))
@@ -50,17 +45,6 @@ export interface KeyEnvelopeInput {
 export interface KeyEnvelopeSender {
   userId: string
   signingSecretKey: Uint8Array
-}
-
-async function takeOwnSendProof(
-  conversationId: string,
-  ownTag: string
-): Promise<{ proof: string; epoch: number } | undefined> {
-  const existing = await takePrivacyPassSendProofForTag(conversationId, ownTag)
-  if (existing) return existing
-  const ensured = await ensurePrivacyPassSendProofForTag(conversationId, ownTag)
-  if (!ensured) return undefined
-  return await takePrivacyPassSendProofForTag(conversationId, ownTag)
 }
 
 export async function postGroupKeyEnvelopes(
@@ -118,16 +102,11 @@ export async function postGroupKeyEnvelopes(
   if (items.length === 0) return delivered
 
   try {
+    const { postOpaqueMailbox } = await import('./mailboxDelivery')
     let written = 0
     for (const chunk of chunkMailboxItemsForPost(items)) {
-      const grant = await takeOwnSendProof(conversationId, ownTag)
-      if (!grant) return new Set()
-      const res = await postMailboxItems(chunk, {
-        ppProof: grant.proof,
-        ppTag: ownTag,
-        ppEpoch: grant.epoch
-      })
-      written += Number(res?.written ?? 0)
+      const res = await postOpaqueMailbox(conversationId, chunk)
+      written += res.duplicate ? chunk.length : Number(res?.written ?? 0)
     }
     if (written < items.length) {
       console.warn(`[Mailbox] ${conversationId}: only ${written}/${items.length} items written`)

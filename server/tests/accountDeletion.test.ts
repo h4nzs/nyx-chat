@@ -131,8 +131,8 @@ test('revokeDeletedAccountAccess sets the watermark, clears active device, and b
   }
   const db = {
     userHiddenConversation: {
-      async updateMany(args: unknown) {
-        bumpArgs = args
+      async updateMany(args: { data?: { tokenEpoch?: unknown } }) {
+        if (args.data?.tokenEpoch) bumpArgs = args
         return { count: 1 }
       }
     }

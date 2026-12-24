@@ -5,10 +5,7 @@
 
 import { conversationScopedTag, openAtRest, sealAtRest } from './atRestSecrets.js'
 import { evaluateMemberToken, hashGroupToken, memberTokenExpiry } from './groupTokens.js'
-import {
-  hashMailboxGrantForGrantToken,
-  hashMailboxGrantForMemberToken
-} from './mailboxCredential.js'
+import { deriveMailboxTagSeed, hashMailboxGrantForGrantToken } from './mailboxCredential.js'
 
 const MAILBOX_GRANT_TOKEN_SHAPE = /^[A-Za-z0-9_-]{43}$/
 
@@ -44,17 +41,25 @@ export interface MembershipPrisma extends MembershipLookup {
         verifiedByTarget?: boolean
         expiresAt: Date
         mailboxGrantHash?: string | null
+        mailboxTagSeed?: string | null
       }
     }): Promise<unknown>
     findMany(args: {
       where: Record<string, unknown>
-      select: { id?: true; userId?: true; tokenHash?: true; mailboxGrantHash?: true }
+      select: {
+        id?: true
+        userId?: true
+        tokenHash?: true
+        mailboxGrantHash?: true
+        mailboxTagSeed?: true
+      }
     }): Promise<
       Array<{
         id?: string
         userId?: string | null
         tokenHash?: string
         mailboxGrantHash?: string | null
+        mailboxTagSeed?: string | null
       }>
     >
     deleteMany(args: { where: Record<string, unknown> }): Promise<{ count: number }>
@@ -77,8 +82,15 @@ export interface MembershipBatchPrisma extends MembershipPrisma {
   userHiddenConversation: MembershipPrisma['userHiddenConversation'] & {
     findMany(args: {
       where: Record<string, unknown>
-      select: { id: true; userId: true; tokenHash: true }
-    }): Promise<Array<{ id: string; userId: string | null; tokenHash: string }>>
+      select: { id: true; userId: true; tokenHash: true; mailboxGrantHash?: true }
+    }): Promise<
+      Array<{
+        id: string
+        userId: string | null
+        tokenHash: string
+        mailboxGrantHash?: string | null
+      }>
+    >
     createMany(args: {
       data: Array<{
         userId: string
@@ -89,12 +101,13 @@ export interface MembershipBatchPrisma extends MembershipPrisma {
         verifiedByTarget?: boolean
         expiresAt: Date
         mailboxGrantHash?: string | null
+        mailboxTagSeed?: string | null
       }>
       skipDuplicates?: boolean
     }): Promise<{ count: number }>
     updateMany(args: {
       where: { id: { in: string[] } }
-      data: { expiresAt: Date; mailboxGrantHash?: string | null }
+      data: { expiresAt: Date; mailboxGrantHash?: string | null; mailboxTagSeed?: string | null }
     }): Promise<{ count: number }>
   }
 }
@@ -108,6 +121,7 @@ export interface MembershipTokenEnrollDb {
         tokenEpoch?: true
         tokenHash?: true
         mailboxGrantHash?: true
+        mailboxTagSeed?: true
         conversation?: { select: { groupState: { select: { conversationId: true } } } }
       }
     }): Promise<{
@@ -115,6 +129,7 @@ export interface MembershipTokenEnrollDb {
       tokenEpoch: number
       tokenHash?: string
       mailboxGrantHash?: string | null
+      mailboxTagSeed?: string | null
       conversation?: { groupState: { conversationId: string } | null } | null
     } | null>
     update(args: {
@@ -124,6 +139,7 @@ export interface MembershipTokenEnrollDb {
         expiresAt?: Date
         verifiedByTarget?: boolean
         mailboxGrantHash?: string | null
+        mailboxTagSeed?: string | null
       }
     }): Promise<unknown>
   }
@@ -148,12 +164,14 @@ export async function enrollMembershipToken(
     conversationId: string
     token: string
     mailboxGrantToken?: string
+    mailboxTagToken?: string
   }
 ): Promise<{
   tokenEpoch: number
   isGroup: boolean
   verified: boolean
   mailboxGrantHash?: string | null
+  mailboxTagSeed?: string | null
 } | null> {
   const candidates = await routingCandidates(input.userId)
   const existing = await prisma.userHiddenConversation.findFirst({
@@ -163,6 +181,7 @@ export async function enrollMembershipToken(
       tokenEpoch: true,
       tokenHash: true,
       mailboxGrantHash: true,
+      mailboxTagSeed: true,
       conversation: { select: { groupState: { select: { conversationId: true } } } }
     }
   })
@@ -176,43 +195,60 @@ export async function enrollMembershipToken(
       return { tokenEpoch: existing.tokenEpoch, isGroup: true, verified: false }
     }
     // A member may rotate its own mailbox handle; proving the original group token keeps
-    // the membership token creator-issued while the mailbox grant follows the new handle.
+    // the membership token creator-issued while the mailbox tag seed follows the new handle.
     const mailboxGrantHash =
       typeof input.mailboxGrantToken === 'string' &&
       MAILBOX_GRANT_TOKEN_SHAPE.test(input.mailboxGrantToken)
         ? hashMailboxGrantForGrantToken(input.mailboxGrantToken)
-        : hashMailboxGrantForMemberToken(input.token)
+        : (existing.mailboxGrantHash ?? null)
+    const mailboxTagSeed =
+      typeof input.mailboxTagToken === 'string' &&
+      MAILBOX_GRANT_TOKEN_SHAPE.test(input.mailboxTagToken)
+        ? input.mailboxTagToken
+        : deriveMailboxTagSeed(input.token)
     await prisma.userHiddenConversation.update({
       where: { id: existing.id },
-      data: { verifiedByTarget: true, mailboxGrantHash }
+      data: {
+        verifiedByTarget: true,
+        ...(mailboxGrantHash ? { mailboxGrantHash } : {}),
+        mailboxTagSeed
+      }
     })
     return {
       tokenEpoch: existing.tokenEpoch,
       isGroup: true,
       verified: true,
-      mailboxGrantHash
+      mailboxGrantHash,
+      mailboxTagSeed
     }
   }
 
   const directGrantHash =
     typeof input.mailboxGrantToken === 'string' &&
-    /^[A-Za-z0-9_-]{43}$/.test(input.mailboxGrantToken)
+    MAILBOX_GRANT_TOKEN_SHAPE.test(input.mailboxGrantToken)
       ? hashMailboxGrantForGrantToken(input.mailboxGrantToken)
-      : undefined
+      : (existing.mailboxGrantHash ?? null)
+  const directTagSeed =
+    typeof input.mailboxTagToken === 'string' &&
+    MAILBOX_GRANT_TOKEN_SHAPE.test(input.mailboxTagToken)
+      ? input.mailboxTagToken
+      : (existing.mailboxTagSeed ?? deriveMailboxTagSeed(input.token))
   await prisma.userHiddenConversation.update({
     where: { id: existing.id },
     data: {
       tokenHash: hashGroupToken(input.token),
       expiresAt: memberTokenExpiry(),
       verifiedByTarget: true,
-      ...(directGrantHash ? { mailboxGrantHash: directGrantHash } : {})
+      ...(directGrantHash ? { mailboxGrantHash: directGrantHash } : {}),
+      mailboxTagSeed: directTagSeed
     }
   })
   return {
     tokenEpoch: existing.tokenEpoch,
     isGroup: false,
     verified: true,
-    mailboxGrantHash: directGrantHash ?? existing.mailboxGrantHash ?? null
+    mailboxGrantHash: directGrantHash,
+    mailboxTagSeed: directTagSeed
   }
 }
 
@@ -278,6 +314,7 @@ export async function upsertMembership(
     conversationId: string
     token: string
     mailboxToken?: string
+    mailboxGrantToken?: string
     tokenEpoch?: number
     expiresAt?: Date
     createOnly?: boolean
@@ -291,7 +328,12 @@ export async function upsertMembership(
   })
 
   const tokenHash = hashGroupToken(input.token)
-  const mailboxGrantHash = hashMailboxGrantForMemberToken(input.mailboxToken ?? input.token)
+  const mailboxTagSeed = deriveMailboxTagSeed(input.mailboxToken ?? input.token)
+  const mailboxGrantHash =
+    typeof input.mailboxGrantToken === 'string' &&
+    MAILBOX_GRANT_TOKEN_SHAPE.test(input.mailboxGrantToken)
+      ? hashMailboxGrantForGrantToken(input.mailboxGrantToken)
+      : null
   const tokenEpoch = input.tokenEpoch ?? 0
   const expiresAt = input.expiresAt ?? memberTokenExpiry()
 
@@ -303,7 +345,8 @@ export async function upsertMembership(
           data: {
             expiresAt,
             readerTag: readerTagFor(input.conversationId, input.userId),
-            mailboxGrantHash
+            mailboxTagSeed,
+            ...(mailboxGrantHash ? { mailboxGrantHash } : {})
           }
         })
       }
@@ -316,7 +359,8 @@ export async function upsertMembership(
         tokenEpoch,
         expiresAt,
         readerTag: readerTagFor(input.conversationId, input.userId),
-        mailboxGrantHash,
+        mailboxTagSeed,
+        ...(mailboxGrantHash ? { mailboxGrantHash } : {}),
         ...(input.verifiedByTarget === true ? { verifiedByTarget: true } : {})
       }
     })
@@ -332,7 +376,8 @@ export async function upsertMembership(
       readerTag: readerTagFor(input.conversationId, input.userId),
       verifiedByTarget: input.verifiedByTarget === true,
       expiresAt,
-      mailboxGrantHash
+      mailboxTagSeed,
+      ...(mailboxGrantHash ? { mailboxGrantHash } : {})
     }
   })
 }
@@ -344,6 +389,7 @@ export async function upsertMemberships(
     userId: string
     token: string
     mailboxToken?: string
+    mailboxGrantToken?: string
     tokenEpoch?: number
     verifiedByTarget?: boolean
   }>,
@@ -356,7 +402,12 @@ export async function upsertMemberships(
       ...input,
       candidates: await routingCandidates(input.userId),
       tokenHash: hashGroupToken(input.token),
-      mailboxGrantHash: hashMailboxGrantForMemberToken(input.mailboxToken ?? input.token)
+      mailboxTagSeed: deriveMailboxTagSeed(input.mailboxToken ?? input.token),
+      mailboxGrantHash:
+        typeof input.mailboxGrantToken === 'string' &&
+        MAILBOX_GRANT_TOKEN_SHAPE.test(input.mailboxGrantToken)
+          ? hashMailboxGrantForGrantToken(input.mailboxGrantToken)
+          : null
     }))
   )
   if (prepared.length === 0) return { created: 0, extended: 0, updated: 0, skipped: 0 }
@@ -383,7 +434,8 @@ export async function upsertMemberships(
     readerTag: string
     verifiedByTarget: boolean
     expiresAt: Date
-    mailboxGrantHash: string
+    mailboxGrantHash: string | null
+    mailboxTagSeed: string
   }> = []
   const extendIds: string[] = []
   const toRotate: Array<{
@@ -391,7 +443,8 @@ export async function upsertMemberships(
     tokenHash: string
     tokenEpoch: number
     readerTag: string
-    mailboxGrantHash: string
+    mailboxGrantHash: string | null
+    mailboxTagSeed: string
   }> = []
   let skipped = 0
 
@@ -406,7 +459,8 @@ export async function upsertMemberships(
         readerTag: readerTagFor(conversationId, item.userId),
         verifiedByTarget: item.verifiedByTarget === true,
         expiresAt,
-        mailboxGrantHash: item.mailboxGrantHash
+        mailboxGrantHash: item.mailboxGrantHash,
+        mailboxTagSeed: item.mailboxTagSeed
       })
       continue
     }
@@ -421,7 +475,8 @@ export async function upsertMemberships(
       tokenHash: item.tokenHash,
       tokenEpoch: item.tokenEpoch ?? 0,
       readerTag: readerTagFor(conversationId, item.userId),
-      mailboxGrantHash: item.mailboxGrantHash
+      mailboxGrantHash: item.mailboxGrantHash,
+      mailboxTagSeed: item.mailboxTagSeed
     })
   }
 
@@ -442,7 +497,8 @@ export async function upsertMemberships(
         tokenEpoch: row.tokenEpoch,
         expiresAt,
         readerTag: row.readerTag,
-        mailboxGrantHash: row.mailboxGrantHash
+        mailboxTagSeed: row.mailboxTagSeed,
+        ...(row.mailboxGrantHash ? { mailboxGrantHash: row.mailboxGrantHash } : {})
       }
     })
   }
@@ -528,6 +584,13 @@ export const blockedUserTag = routingIdentity
 // No FK to User: account deletion must delete these sealed rows explicitly.
 export interface SealedOwnedRowsPrisma {
   userHiddenConversation: {
+    findMany?(args: {
+      where: Record<string, unknown>
+      select: { mailboxGrantHash: true }
+    }): Promise<Array<{ mailboxGrantHash?: string | null }>>
+    deleteMany(args: { where: Record<string, unknown> }): Promise<{ count: number }>
+  }
+  mailboxGrant?: {
     deleteMany(args: { where: Record<string, unknown> }): Promise<{ count: number }>
   }
   story: { deleteMany(args: { where: Record<string, unknown> }): Promise<{ count: number }> }
@@ -543,6 +606,21 @@ export async function purgeSealedUserRows(
   userId: string
 ): Promise<void> {
   const candidates = await routingCandidates(userId)
+  const rows =
+    (await prisma.userHiddenConversation
+      .findMany?.({
+        where: { userId: { in: candidates } },
+        select: { mailboxGrantHash: true }
+      })
+      .catch(() => [])) ?? []
+  const grantHashes = rows
+    .map((row) => row.mailboxGrantHash)
+    .filter((hash): hash is string => typeof hash === 'string' && hash.length > 0)
+  if (grantHashes.length > 0) {
+    await prisma.mailboxGrant
+      ?.deleteMany({ where: { tokenHash: { in: grantHashes } } })
+      .catch(() => ({ count: 0 }))
+  }
   await prisma.userHiddenConversation.deleteMany({ where: { userId: { in: candidates } } })
   await prisma.story.deleteMany({ where: { authorTag: { in: candidates } } })
   await prisma.blockedUser.deleteMany({

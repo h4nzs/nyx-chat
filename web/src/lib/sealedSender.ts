@@ -4,7 +4,6 @@
 import {
   ML_DSA_65_SIGNATURE_BYTES,
   SealedSenderError,
-  assertSealedSenderBucketFresh,
   decodeSealedSenderHandle,
   decodeSealedSenderPayloadBytes,
   encodeSealedSenderPayload,
@@ -215,7 +214,12 @@ export async function openSealedSenderPayload(
       'envelope handle does not match the local recipient handle'
     )
   }
-  assertSealedSenderBucketFresh(envelope.bucket, deps.now?.() ?? input.now ?? Date.now())
+  // The server rejects non-current buckets on post; mailbox items stay readable for 7 days,
+  // so only a future bucket is invalid here.
+  const nowMs = deps.now?.() ?? input.now ?? Date.now()
+  if (envelope.bucket > sealedSenderBucket(nowMs)) {
+    throw new SealedSenderError('SEALED_SENDER_BAD_BUCKET', 'bucket is in the future')
+  }
   const replayTag = sealedSenderReplayTag(envelope)
   if (replayTags.has(replayTag)) {
     throw new SealedSenderError('SEALED_SENDER_REPLAY', 'sealed envelope was already processed')
@@ -254,7 +258,6 @@ export async function openSealedSenderPayload(
       'sender assertion signature is invalid'
     )
   }
-  rememberReplayTag(replayTag)
 
   const trust = input.trust ?? deps.verifyTrust ?? defaultVerifyTrust
   let trustResult: SealedSenderTrustResult
@@ -268,6 +271,7 @@ export async function openSealedSenderPayload(
     trustResult = unverified(error instanceof Error ? error.message : 'trust_check_failed')
   }
   if (!trustResult.verified) {
+    // Unverified items stay replayable so the mailbox poller can retry them once KT confirms.
     return {
       envelope,
       inner,
@@ -276,5 +280,6 @@ export async function openSealedSenderPayload(
       trustReason: trustResult.reason
     }
   }
+  rememberReplayTag(replayTag)
   return { envelope, inner, senderVerified: true }
 }

@@ -244,6 +244,8 @@ model UserHiddenConversation {
   tokenEpoch     Int          @default(0)
   // Hash of the opaque mailbox grant token; lets anonymous renewal find the row without member/account fields.
   mailboxGrantHash String?    @unique
+  // Shared seed that derives this member's mailbox tags; unique so a member cannot claim another tag space.
+  mailboxTagSeed   String?    @unique @db.VarChar(43)
   // Same conversationScopedTag() used by receipt batches and view-once sets, so requests name one value.
   readerTag      String       @unique
   // Invite-created rows are delivery addresses, not proof: require the target to have used the token.
@@ -290,6 +292,7 @@ model MailboxCredential {
 model MailboxGrant {
   id        String   @id @default(uuid())
   tokenHash String   @unique
+  tagSeed   String?  @db.VarChar(43)
   expiresAt DateTime
 
   @@index([expiresAt])

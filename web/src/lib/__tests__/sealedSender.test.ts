@@ -322,15 +322,21 @@ describe('sealed sender client', () => {
     expectCode(await capture(open(created.payload)), 'SEALED_SENDER_REPLAY')
   })
 
-  it('rejects a wrong recipient, wrong bucket, tampered kind and invalid signature', async () => {
+  it('rejects a wrong recipient, future bucket, tampered kind and invalid signature', async () => {
     const created = await create()
     expectCode(
       await capture(open(created.payload, { recipientHandle: OTHER_HANDLE })),
       'SEALED_SENDER_WRONG_RECIPIENT'
     )
 
-    const expired = await create({ bucket: BUCKET - 3 })
-    expectCode(await capture(open(expired.payload)), 'SEALED_SENDER_BUCKET_EXPIRED')
+    // Mailbox items live 7 days, so an old bucket stays openable (the server checks bucket on post).
+    const stale = await create({ bucket: BUCKET - 3 })
+    const openedStale = await open(stale.payload)
+    expect(openedStale.senderVerified).toBe(true)
+
+    const older = await create({ bucket: BUCKET - 2 * 24 * 4 })
+    const openedOlder = await open(older.payload)
+    expect(openedOlder.senderVerified).toBe(true)
 
     const future = await create({ bucket: BUCKET + 1 })
     expectCode(await capture(open(future.payload)), 'SEALED_SENDER_BAD_BUCKET')
@@ -375,6 +381,25 @@ describe('sealed sender client', () => {
     expect(opened.code).toBe('SEALED_SENDER_UNVERIFIED')
     expect(opened.trustReason).toBe('kt_not_confirmed')
     expect(opened.inner.content).toBe(CONTENT)
+  })
+
+  it('does not remember a replay tag while sender trust is unverified', async () => {
+    const created = await create()
+    const unverified = await open(created.payload, {}, async () => ({
+      verified: false,
+      code: 'SEALED_SENDER_UNVERIFIED',
+      reason: 'kt_not_confirmed'
+    }))
+    expect(unverified.senderVerified).toBe(false)
+    const retryUnverified = await open(created.payload, {}, async () => ({
+      verified: false,
+      code: 'SEALED_SENDER_UNVERIFIED',
+      reason: 'kt_not_confirmed'
+    }))
+    expect(retryUnverified.code).toBe('SEALED_SENDER_UNVERIFIED')
+    const verified = await open(created.payload)
+    expect(verified.senderVerified).toBe(true)
+    expectCode(await capture(open(created.payload)), 'SEALED_SENDER_REPLAY')
   })
 
   it('fails closed when the PQ seal cannot be opened', async () => {

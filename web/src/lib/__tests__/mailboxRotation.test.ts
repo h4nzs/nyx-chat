@@ -16,23 +16,24 @@ vi.mock('@store/conversation', () => ({
   useConversationStore: { getState: () => ({ conversations: conversations.value }) }
 }))
 
-const rotateMyDirectMailboxToken = vi.fn(async (_conversationId: string) => 'rotated')
-const clearMyDirectMailboxTokenOverride = vi.fn(async (_conversationId: string) => {})
+const rotateMyDirectMailboxToken = vi.fn(
+  async (_conversationId: string, _notifyUserId?: string) => 'rotated'
+)
 vi.mock('../directMailbox', () => ({
-  rotateMyDirectMailboxToken: (conversationId: string) =>
-    rotateMyDirectMailboxToken(conversationId),
-  clearMyDirectMailboxTokenOverride: (conversationId: string) =>
-    clearMyDirectMailboxTokenOverride(conversationId)
+  rotateMyDirectMailboxToken: (conversationId: string, notifyUserId?: string) =>
+    notifyUserId
+      ? rotateMyDirectMailboxToken(conversationId, notifyUserId)
+      : rotateMyDirectMailboxToken(conversationId)
 }))
 
 const rotateMyGroupMailboxToken = vi.fn(
   async (_conversationId: string, _excludeUserId?: string) => 'rotated'
 )
-const clearMyGroupMailboxToken = vi.fn(async (_conversationId: string) => {})
 vi.mock('../groupMailboxRotation', () => ({
   rotateMyGroupMailboxToken: (conversationId: string, excludeUserId?: string) =>
-    rotateMyGroupMailboxToken(conversationId, excludeUserId),
-  clearMyGroupMailboxToken: (conversationId: string) => clearMyGroupMailboxToken(conversationId)
+    excludeUserId
+      ? rotateMyGroupMailboxToken(conversationId, excludeUserId)
+      : rotateMyGroupMailboxToken(conversationId)
 }))
 
 const { rotateOwnMailboxHandlesForBlockedUser, clearOwnMailboxHandlesForUnblockedUser } =
@@ -40,9 +41,7 @@ const { rotateOwnMailboxHandlesForBlockedUser, clearOwnMailboxHandlesForUnblocke
 
 beforeEach(() => {
   rotateMyDirectMailboxToken.mockClear()
-  clearMyDirectMailboxTokenOverride.mockClear()
   rotateMyGroupMailboxToken.mockClear()
-  clearMyGroupMailboxToken.mockClear()
 })
 
 describe('block handle rotation', () => {
@@ -54,12 +53,12 @@ describe('block handle rotation', () => {
     expect(rotateMyGroupMailboxToken).toHaveBeenCalledWith('group-1', 'peer')
   })
 
-  it('clears direct and group rotation overrides on unblock', async () => {
+  it('rotates to a fresh handle on unblock and notifies the direct peer', async () => {
     await clearOwnMailboxHandlesForUnblockedUser('peer')
-    expect(clearMyDirectMailboxTokenOverride).toHaveBeenCalledTimes(1)
-    expect(clearMyDirectMailboxTokenOverride).toHaveBeenCalledWith('direct-1')
-    expect(clearMyGroupMailboxToken).toHaveBeenCalledTimes(1)
-    expect(clearMyGroupMailboxToken).toHaveBeenCalledWith('group-1')
+    expect(rotateMyDirectMailboxToken).toHaveBeenCalledTimes(1)
+    expect(rotateMyDirectMailboxToken).toHaveBeenCalledWith('direct-1', 'peer')
+    expect(rotateMyGroupMailboxToken).toHaveBeenCalledTimes(1)
+    expect(rotateMyGroupMailboxToken).toHaveBeenCalledWith('group-1')
   })
 
   it('returns failed group conversations instead of hiding rotation errors', async () => {

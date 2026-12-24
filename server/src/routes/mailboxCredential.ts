@@ -69,13 +69,18 @@ router.post('/grant', zodValidate({ body: mailboxGrantBodySchema }), async (req,
     const tokenHash = hashMailboxGrantForGrantToken(grantToken)
     const membership = await prisma.userHiddenConversation.findUnique({
       where: { mailboxGrantHash: tokenHash },
-      select: { expiresAt: true }
+      select: { expiresAt: true, mailboxTagSeed: true }
     })
-    if (!membership || membership.expiresAt.getTime() <= Date.now()) {
+    if (
+      !membership ||
+      membership.expiresAt.getTime() <= Date.now() ||
+      typeof membership.mailboxTagSeed !== 'string'
+    ) {
       return res.status(404).json({ error: 'TOKEN_UNKNOWN' })
     }
     const issued = await issueMailboxGrantByHash(credentialDb as unknown as MailboxGrantDb, {
-      tokenHash
+      tokenHash,
+      tagSeed: membership.mailboxTagSeed
     })
     res.status(201).json({ expiresAt: issued.expiresAt.toISOString() })
   } catch (error) {

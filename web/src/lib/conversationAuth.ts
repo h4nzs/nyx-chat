@@ -8,7 +8,8 @@ import {
   getMyDeliveryToken,
   getMyGroupMailboxToken
 } from './groupPseudonyms'
-import { deriveMailboxGrantToken, mailboxRequest, MailboxApiError } from './mailbox'
+import { deriveMailboxTagSeed, mailboxRequest, MailboxApiError } from './mailbox'
+import { getOrCreateMailboxGrantToken } from './mailboxGrantSecret'
 import { useConversationStore } from '@store/conversation'
 
 export const CONVERSATION_TOKEN_HEADERS = {
@@ -136,7 +137,8 @@ function conversationIsGroup(conversationId: string): boolean | null {
 async function enrollOwnToken(
   conversationId: string,
   token: string,
-  mailboxGrantToken?: string
+  mailboxGrantToken?: string,
+  mailboxTagToken?: string
 ): Promise<number> {
   const response = await authFetch<{ tokenEpoch: number }>(
     `/api/conversations/${encodeURIComponent(conversationId)}/membership-token`,
@@ -144,7 +146,8 @@ async function enrollOwnToken(
       method: 'POST',
       body: JSON.stringify({
         token,
-        ...(mailboxGrantToken ? { mailboxGrantToken } : {})
+        ...(mailboxGrantToken ? { mailboxGrantToken } : {}),
+        ...(mailboxTagToken ? { mailboxTagToken } : {})
       })
     }
   )
@@ -152,19 +155,28 @@ async function enrollOwnToken(
   return response.tokenEpoch
 }
 
-async function directMailboxGrantToken(conversationId: string): Promise<string | undefined> {
+async function directMailboxTagToken(conversationId: string): Promise<string | undefined> {
   try {
     const { getMyDirectMailboxToken } = await import('./directMailbox')
     const memberToken = await getMyDirectMailboxToken(conversationId)
-    return memberToken ? await deriveMailboxGrantToken(memberToken) : undefined
+    return memberToken ? await deriveMailboxTagSeed(memberToken) : undefined
   } catch {
     return undefined
   }
 }
 
-async function enrollGroupToken(conversationId: string, token: string): Promise<boolean> {
+async function groupMailboxTagToken(conversationId: string, token: string): Promise<string> {
+  return deriveMailboxTagSeed(getMyGroupMailboxToken(conversationId) ?? token)
+}
+
+async function enrollGroupToken(
+  conversationId: string,
+  token: string,
+  grantToken: string,
+  tagToken: string
+): Promise<boolean> {
   try {
-    await enrollOwnToken(conversationId, token)
+    await enrollOwnToken(conversationId, token, grantToken, tagToken)
     return true
   } catch (error) {
     console.warn('[ConversationAuth] group token enrollment failed:', error)
@@ -184,7 +196,12 @@ async function resolveCredential(conversationId: string): Promise<CredentialStat
   if (isGroup) {
     const token = getMyDeliveryToken(conversationId)
     if (!token) throw new Error('CONVERSATION_TOKEN_UNAVAILABLE')
-    if (!enrolledGroups.has(conversationId) && (await enrollGroupToken(conversationId, token))) {
+    const grantToken = await getOrCreateMailboxGrantToken(conversationId)
+    const tagToken = await groupMailboxTagToken(conversationId, token)
+    if (
+      !enrolledGroups.has(conversationId) &&
+      (await enrollGroupToken(conversationId, token, grantToken, tagToken))
+    ) {
       enrolledGroups.add(conversationId)
     }
     const epoch = epochHint ?? (await fetchEpoch(conversationId))
@@ -199,11 +216,12 @@ async function resolveCredential(conversationId: string): Promise<CredentialStat
     if (!stored?.token) throw error
     return { token: stored.token, epoch: epochHint ?? (await fetchEpoch(conversationId)) }
   }
-  const grantToken = await directMailboxGrantToken(conversationId)
+  const grantToken = await getOrCreateMailboxGrantToken(conversationId)
+  const tagToken = await directMailboxTagToken(conversationId)
   if (stored?.token === token) {
     return { token, epoch: epochHint ?? (await fetchEpoch(conversationId)) }
   }
-  const epoch = await enrollOwnToken(conversationId, token, grantToken)
+  const epoch = await enrollOwnToken(conversationId, token, grantToken, tagToken)
   const state: CredentialState = { token, epoch }
   await writeState(conversationId, state)
   return state
@@ -230,10 +248,10 @@ export async function renewMembershipGrant(conversationId: string): Promise<bool
   let conversationToken: string | undefined
   let grantToken: string | undefined
 
+  grantToken = await getOrCreateMailboxGrantToken(conversationId)
   if (isGroup) {
     groupToken = getMyDeliveryToken(conversationId)
     if (!groupToken) return false
-    grantToken = await deriveMailboxGrantToken(getMyGroupMailboxToken(conversationId) ?? groupToken)
   } else {
     try {
       const { getMyDirectMailboxToken } = await import('./directMailbox')
@@ -242,7 +260,6 @@ export async function renewMembershipGrant(conversationId: string): Promise<bool
       directToken = undefined
     }
     if (!directToken) return false
-    grantToken = await deriveMailboxGrantToken(directToken)
     try {
       conversationToken = await deriveConversationToken(conversationId)
     } catch {
@@ -264,10 +281,12 @@ export async function renewMembershipGrant(conversationId: string): Promise<bool
 
   try {
     if (isGroup) {
-      await enrollOwnToken(conversationId, groupToken!, grantToken)
+      const tagToken = await groupMailboxTagToken(conversationId, groupToken!)
+      await enrollOwnToken(conversationId, groupToken!, grantToken, tagToken)
       enrolledGroups.add(conversationId)
     } else {
-      await enrollOwnToken(conversationId, conversationToken!, grantToken)
+      const tagToken = await deriveMailboxTagSeed(directToken!)
+      await enrollOwnToken(conversationId, conversationToken!, grantToken, tagToken)
     }
     return true
   } catch (error) {
@@ -378,7 +397,8 @@ export async function conversationFetch<T = unknown>(
           ? await enrollOwnToken(
               conversationId,
               token,
-              await directMailboxGrantToken(conversationId)
+              await getOrCreateMailboxGrantToken(conversationId),
+              await directMailboxTagToken(conversationId)
             )
           : await fetchEpoch(conversationId)
     }

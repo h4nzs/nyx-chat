@@ -595,8 +595,9 @@ ASCII("NYX-SS1-SENDER-ASSERTION-V1")
 ```
 
 The recipient opens the PQ seal with its local X-Wing key, checks that the
-outer handle is its own active handle, rejects a future bucket or a bucket
-older than two buckets, rejects a replay, matches `senderUserId` plus
+outer handle is its own active handle, rejects a future bucket (an older bucket
+is accepted because mailbox items live 7 days; the server rejects a non-current
+bucket on post), rejects a replay, matches `senderUserId` plus
 `senderDeviceKey`/`senderSigningKeyV2` against the KT pin (`peerIdentityTrust`
 / `ktBundleProofV2`), and verifies `sig`. Malformed, wrong-recipient, tampered
 or oversized input fails closed. A valid signature whose sender/KT anchor is
@@ -629,8 +630,8 @@ its own 128 KiB cap because an 8 KiB padded E2EE ciphertext is already about
   `SEALED_SENDER_MALFORMED`, `SEALED_SENDER_OVERSIZED`,
   `SEALED_SENDER_WRONG_RECIPIENT`, `SEALED_SENDER_BAD_BUCKET`,
   `SEALED_SENDER_BUCKET_EXPIRED`, `SEALED_SENDER_REPLAY`,
-  `SEALED_SENDER_SIGNATURE_INVALID`, and `SEALED_SENDER_UNVERIFIED` (shown
-  unverified, fail-closed for trust).
+  `SEALED_SENDER_SIGNATURE_INVALID`, and `SEALED_SENDER_UNVERIFIED` (the item
+  is deferred and retried, never shown or trusted while unverified).
 - API: `MAILBOX_REJECTED` with `reason` in `too_many_items`,
   `empty_batch`, `unknown_kind`, `bad_tag`, `payload_too_large`,
   `payload_not_base64url`, `header_mismatch`, `stale_bucket`; plus
@@ -679,9 +680,9 @@ gateway non-collusion. 8H is the decision gate for stronger privacy.
   sender's existing group envelope for groups, and the existing E2EE
   `content`.
   Recipient verifies the signature and KT pin (`peerIdentityTrust` /
-  `ktBundleProofV2`); unknown/unverifiable sender is shown as unverified,
-  fail-closed for trust. Reject wrong recipient, tampered header, expired
-  bucket, replay, oversized payload. Add test vectors and a parser fuzz target
+  `ktBundleProofV2`); unknown/unverifiable sender is deferred and retried,
+  never trusted. Reject wrong recipient, tampered header, future bucket,
+  replay, oversized payload. Add test vectors and a parser fuzz target
   (`web/src/lib/fuzzParsers.ts` + hostile tests). **Implemented 2026-12-21:**
   `packages/shared/src/sealedSender.ts` (outer/inner codec, assertion
   transcript/sign/verify, bucket freshness, replay tag, 32 KiB control limit),

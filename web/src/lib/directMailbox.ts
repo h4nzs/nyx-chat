@@ -6,6 +6,7 @@
 
 import { authFetch } from './api'
 import { base64UrlToBytes, bytesToBase64Url } from './base64url'
+import { readSealedStringMap, writeSealedStringMap } from './storage/sealedKv'
 
 const SEEDS_KEY = 'nyx_direct_mailbox_seeds_v1'
 const OVERRIDES_KEY = 'nyx_direct_mailbox_override_v1'
@@ -41,43 +42,15 @@ export async function deriveDirectMailboxTokenMap(
   return map
 }
 
-async function readSealedSeeds(): Promise<Record<string, string>> {
-  try {
-    const [{ getKvStore }, { decryptValueAtRest }] = await Promise.all([
-      import('@lib/storage/appKv'),
-      import('@lib/keychainDb')
-    ])
-    const sealed = (await (await getKvStore()).get<Record<string, string>>(SEEDS_KEY)) ?? {}
-    const seeds: Record<string, string> = {}
-    for (const [conversationId, value] of Object.entries(sealed)) {
-      const plain = await decryptValueAtRest(value)
-      if (typeof plain === 'string' && plain.length > 0) seeds[conversationId] = plain
-    }
-    return seeds
-  } catch {
-    return {}
-  }
-}
-
-async function writeSealedSeed(conversationId: string, encodedSeed: string): Promise<void> {
-  try {
-    const [{ getKvStore }, { encryptValueAtRest }] = await Promise.all([
-      import('@lib/storage/appKv'),
-      import('@lib/keychainDb')
-    ])
-    const existing = (await (await getKvStore()).get<Record<string, string>>(SEEDS_KEY)) ?? {}
-    existing[conversationId] = await encryptValueAtRest(encodedSeed)
-    await (await getKvStore()).put({ key: SEEDS_KEY, value: existing })
-  } catch {}
-}
-
 export async function storeDirectMailboxSeed(
   conversationId: string,
   seed: Uint8Array
 ): Promise<void> {
   const copy = new Uint8Array(seed)
   memorySeeds.set(conversationId, copy)
-  await writeSealedSeed(conversationId, bytesToBase64Url(copy))
+  const stored = await readSealedStringMap(SEEDS_KEY)
+  stored[conversationId] = bytesToBase64Url(copy)
+  await writeSealedStringMap(SEEDS_KEY, stored)
 }
 
 export async function loadDirectMailboxSeed(
@@ -85,7 +58,7 @@ export async function loadDirectMailboxSeed(
 ): Promise<Uint8Array | undefined> {
   const cached = memorySeeds.get(conversationId)
   if (cached) return cached
-  const stored = await readSealedSeeds()
+  const stored = await readSealedStringMap(SEEDS_KEY)
   const encoded = stored[conversationId]
   if (!encoded) return undefined
   try {
@@ -134,60 +107,68 @@ export async function getDirectMailboxToken(
   return deriveDirectMailboxToken(seed, userId)
 }
 
-async function readSealedOverrides(): Promise<Record<string, string>> {
+async function syncDirectMailboxHandle(conversationId: string, token: string): Promise<void> {
   try {
-    const [{ getKvStore }, { decryptValueAtRest }] = await Promise.all([
-      import('@lib/storage/appKv'),
-      import('@lib/keychainDb')
-    ])
-    const sealed = (await (await getKvStore()).get<Record<string, string>>(OVERRIDES_KEY)) ?? {}
-    const overrides: Record<string, string> = {}
-    for (const [conversationId, value] of Object.entries(sealed)) {
-      const plain = await decryptValueAtRest(value)
-      if (plain) overrides[conversationId] = plain
-    }
-    return overrides
-  } catch {
-    return {}
+    const { deriveConversationToken } = await import('./groupPseudonyms')
+    const { getOrCreateMailboxGrantToken } = await import('./mailboxGrantSecret')
+    const { deriveMailboxTagSeed } = await import('./mailbox')
+    const conversationToken = await deriveConversationToken(conversationId)
+    const grantToken = await getOrCreateMailboxGrantToken(conversationId)
+    const mailboxTagToken = await deriveMailboxTagSeed(token)
+    await authFetch(`/api/conversations/${encodeURIComponent(conversationId)}/membership-token`, {
+      method: 'POST',
+      body: JSON.stringify({
+        token: conversationToken,
+        mailboxGrantToken: grantToken,
+        mailboxTagToken
+      })
+    })
+  } catch (error) {
+    console.warn('[Mailbox] Direct handle sync failed:', error)
   }
-}
-
-async function writeSealedOverrides(overrides: Record<string, string>): Promise<void> {
-  try {
-    const [{ getKvStore }, { encryptValueAtRest }] = await Promise.all([
-      import('@lib/storage/appKv'),
-      import('@lib/keychainDb')
-    ])
-    const sealed: Record<string, string> = {}
-    for (const [conversationId, token] of Object.entries(overrides)) {
-      sealed[conversationId] = await encryptValueAtRest(token)
-    }
-    await (await getKvStore()).put({ key: OVERRIDES_KEY, value: sealed })
-  } catch {}
 }
 
 // Blocking a peer rotates our own receive handle for that direct chat; the
 // blocked peer never learns the new token, so old sends stop reaching us.
-export async function rotateMyDirectMailboxToken(conversationId: string): Promise<string> {
+// On unblock the fresh handle is sent to the peer as a sealed COVER notice.
+export async function rotateMyDirectMailboxToken(
+  conversationId: string,
+  notifyUserId?: string
+): Promise<string> {
   const token = bytesToBase64Url(crypto.getRandomValues(new Uint8Array(32)))
+  if (notifyUserId) {
+    const { buildSealedItemForUser, postOpaqueMailbox } = await import('./mailboxDelivery')
+    const item = await buildSealedItemForUser(
+      conversationId,
+      notifyUserId,
+      'COVER',
+      JSON.stringify({ v: 1, mailboxHandle: { token } })
+    )
+    if (!item) throw new Error('MAILBOX_HANDLE_TARGET_UNAVAILABLE')
+    const result = await postOpaqueMailbox(conversationId, [item])
+    if (!result.duplicate && Number(result.written ?? 0) < 1) {
+      throw new Error('MAILBOX_PARTIAL_WRITE')
+    }
+  }
   memoryOverrides.set(conversationId, token)
-  const stored = await readSealedOverrides()
+  const stored = await readSealedStringMap(OVERRIDES_KEY)
   stored[conversationId] = token
-  await writeSealedOverrides(stored)
+  await writeSealedStringMap(OVERRIDES_KEY, stored)
+  await syncDirectMailboxHandle(conversationId, token)
   return token
 }
 
 export async function clearMyDirectMailboxTokenOverride(conversationId: string): Promise<void> {
   memoryOverrides.delete(conversationId)
-  const stored = await readSealedOverrides()
+  const stored = await readSealedStringMap(OVERRIDES_KEY)
   if (!(conversationId in stored)) return
   delete stored[conversationId]
-  await writeSealedOverrides(stored)
+  await writeSealedStringMap(OVERRIDES_KEY, stored)
 }
 
 export async function getMyDirectMailboxToken(conversationId: string): Promise<string | undefined> {
   if (!memoryOverrides.has(conversationId)) {
-    const stored = await readSealedOverrides()
+    const stored = await readSealedStringMap(OVERRIDES_KEY)
     if (stored[conversationId]) memoryOverrides.set(conversationId, stored[conversationId]!)
   }
   const override = memoryOverrides.get(conversationId)

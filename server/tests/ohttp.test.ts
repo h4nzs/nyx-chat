@@ -366,10 +366,38 @@ test('gateway: mailbox routes have their own body limits and drop the relay clie
   assert.equal(sealedResponse.status, 200)
   assert.equal(
     sealedHeaders.some(
-      ([name]) => name === OHTTP_CLIENT_TAG_HEADER || name === OHTTP_INTERNAL_HEADER
+      ([name]) =>
+        name === OHTTP_CLIENT_TAG_HEADER ||
+        name === OHTTP_INTERNAL_HEADER ||
+        name.toLowerCase() === 'authorization'
     ),
-    false
+    false,
+    'sealed mailbox paths must not receive the relay JWT'
   )
+
+  const authClient = await encapsulateOhttpRequest(config.publicConfigs[0]!, {
+    ...sampleRequest,
+    method: 'POST',
+    path: '/api/groups/sync',
+    content: new TextEncoder().encode('{}')
+  })
+  const authResponse = await authClient.openResponse(
+    await handleOhttpGateway(
+      { ...config, internalToken: 't'.repeat(32) },
+      authClient.body,
+      async (request) => {
+        assert.ok(
+          request.headers.some(
+            ([name, value]) => name.toLowerCase() === 'authorization' && value === 'Bearer relay'
+          )
+        )
+        return { status: 200, headers: [], content: new Uint8Array() }
+      },
+      undefined,
+      { injectedAuthorization: 'Bearer relay' }
+    )
+  )
+  assert.equal(authResponse.status, 200)
 
   const syncClient = await encapsulateOhttpRequest(config.publicConfigs[0]!, {
     ...sampleRequest,

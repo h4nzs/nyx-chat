@@ -96,7 +96,7 @@ export async function handleOhttpGateway(
     return lower !== OHTTP_INTERNAL_HEADER && lower !== OHTTP_CLIENT_TAG_HEADER
   })
   const forwardHeaders = [...sanitizedHeaders]
-  if (options.injectedAuthorization) {
+  if (options.injectedAuthorization && !isOhttpSealedPath(sealed.request.path)) {
     for (let index = forwardHeaders.length - 1; index >= 0; index--) {
       const lower = forwardHeaders[index]![0].toLowerCase()
       if (lower === 'authorization' || lower === 'cookie') forwardHeaders.splice(index, 1)

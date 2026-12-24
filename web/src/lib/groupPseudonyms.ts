@@ -7,6 +7,7 @@ import { useAuthStore } from '@store/auth'
 import { useConversationStore } from '@store/conversation'
 import { useSettingsStore } from '@store/settings'
 import { isBurnerConversation } from '@lib/coverTraffic'
+import { readSealedStringMap, writeSealedStringMap } from './storage/sealedKv'
 
 const PSEUDONYM_BYTES = 16
 const MEMBER_TOKEN_BYTES = 32
@@ -23,40 +24,8 @@ export function getBootstrapDeliveryToken(conversationId: string): string | unde
   return bootstrapTokens.get(conversationId)
 }
 
-async function readBootstrapTokens(): Promise<Record<string, string>> {
-  try {
-    const [{ getKvStore }, { decryptValueAtRest }] = await Promise.all([
-      import('@lib/storage/appKv'),
-      import('@lib/keychainDb')
-    ])
-    const sealed = (await (await getKvStore()).get<Record<string, string>>(INVITE_TOKENS_KEY)) ?? {}
-    const tokens: Record<string, string> = {}
-    for (const [conversationId, value] of Object.entries(sealed)) {
-      const plain = await decryptValueAtRest(value)
-      if (typeof plain === 'string' && plain.length > 0) tokens[conversationId] = plain
-    }
-    return tokens
-  } catch {
-    return {}
-  }
-}
-
-async function writeBootstrapTokens(): Promise<void> {
-  try {
-    const [{ getKvStore }, { encryptValueAtRest }] = await Promise.all([
-      import('@lib/storage/appKv'),
-      import('@lib/keychainDb')
-    ])
-    const sealed: Record<string, string> = {}
-    for (const [conversationId, token] of bootstrapTokens.entries()) {
-      sealed[conversationId] = await encryptValueAtRest(token)
-    }
-    await (await getKvStore()).put({ key: INVITE_TOKENS_KEY, value: sealed })
-  } catch {}
-}
-
 export async function hydrateBootstrapDeliveryTokens(): Promise<void> {
-  const stored = await readBootstrapTokens()
+  const stored = await readSealedStringMap(INVITE_TOKENS_KEY)
   for (const [conversationId, token] of Object.entries(stored)) {
     if (!bootstrapTokens.has(conversationId)) bootstrapTokens.set(conversationId, token)
   }
@@ -67,7 +36,9 @@ export async function rememberBootstrapDeliveryToken(
   token: string
 ): Promise<void> {
   bootstrapTokens.set(conversationId, token)
-  await writeBootstrapTokens()
+  const stored = await readSealedStringMap(INVITE_TOKENS_KEY)
+  stored[conversationId] = token
+  await writeSealedStringMap(INVITE_TOKENS_KEY, stored)
 }
 
 export async function generateDeliveryToken(): Promise<DeliveryToken> {
@@ -116,41 +87,8 @@ export function getDeliveryTokenMap(conversationId: string): Record<string, stri
   return meta?.v === 2 || meta?.v === 3 ? meta.deliveryTokenMap : undefined
 }
 
-async function readStoredMailboxOverrides(): Promise<Record<string, string>> {
-  try {
-    const [{ getKvStore }, { decryptValueAtRest }] = await Promise.all([
-      import('@lib/storage/appKv'),
-      import('@lib/keychainDb')
-    ])
-    const sealed =
-      (await (await getKvStore()).get<Record<string, string>>(MAILBOX_OVERRIDES_KEY)) ?? {}
-    const overrides: Record<string, string> = {}
-    for (const [key, value] of Object.entries(sealed)) {
-      const plain = await decryptValueAtRest(value)
-      if (typeof plain === 'string' && plain.length > 0) overrides[key] = plain
-    }
-    return overrides
-  } catch {
-    return {}
-  }
-}
-
-async function writeStoredMailboxOverrides(): Promise<void> {
-  try {
-    const [{ getKvStore }, { encryptValueAtRest }] = await Promise.all([
-      import('@lib/storage/appKv'),
-      import('@lib/keychainDb')
-    ])
-    const sealed: Record<string, string> = {}
-    for (const [key, token] of mailboxTokenOverrides.entries()) {
-      sealed[key] = await encryptValueAtRest(token)
-    }
-    await (await getKvStore()).put({ key: MAILBOX_OVERRIDES_KEY, value: sealed })
-  } catch {}
-}
-
 export async function hydrateGroupMailboxOverrides(): Promise<void> {
-  const stored = await readStoredMailboxOverrides()
+  const stored = await readSealedStringMap(MAILBOX_OVERRIDES_KEY)
   for (const [key, token] of Object.entries(stored)) {
     if (!mailboxTokenOverrides.has(key)) mailboxTokenOverrides.set(key, token)
   }
@@ -171,7 +109,11 @@ export async function setGroupMailboxTokenOverride(
   const key = mailboxOverrideKey(conversationId, userId)
   if (token) mailboxTokenOverrides.set(key, token)
   else mailboxTokenOverrides.delete(key)
-  await writeStoredMailboxOverrides()
+  const stored: Record<string, string> = {}
+  for (const [overrideKey, overrideToken] of mailboxTokenOverrides.entries()) {
+    stored[overrideKey] = overrideToken
+  }
+  await writeSealedStringMap(MAILBOX_OVERRIDES_KEY, stored)
 }
 
 export function resetGroupMailboxOverridesForTests(): void {

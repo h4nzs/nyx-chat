@@ -48,7 +48,7 @@ vi.mock('@lib/mailbox', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@lib/mailbox')>()
   return {
     ...actual,
-    deriveMailboxGrantToken: async (token: string) => `grant:${token}`
+    deriveMailboxTagSeed: async (token: string) => `grant:${token}`
   }
 })
 vi.mock('@lib/mailboxDelivery', () => ({
@@ -60,9 +60,14 @@ vi.mock('@lib/api', () => ({
   authFetch: (...args: unknown[]) => state.authFetch(...args),
   api: vi.fn()
 }))
+const PRIVATE_GRANT = 'P'.repeat(43)
+vi.mock('@lib/mailboxGrantSecret', () => ({
+  getOrCreateMailboxGrantToken: async () => PRIVATE_GRANT
+}))
 
-const { rotateMyGroupMailboxToken, clearMyGroupMailboxToken, selectGroupRotationTargets } =
+const { rotateMyGroupMailboxToken, selectGroupRotationTargets } =
   await import('@lib/groupMailboxRotation')
+const { deriveMailboxTagSeed } = await import('@lib/mailbox')
 
 beforeEach(() => {
   state.overrides.clear()
@@ -96,7 +101,11 @@ describe('rotateMyGroupMailboxToken', () => {
     expect(state.overrides.get('group-1|me')).toBe(token)
     expect(state.authFetch).toHaveBeenCalledWith('/api/conversations/group-1/membership-token', {
       method: 'POST',
-      body: JSON.stringify({ token: 'M'.repeat(43), mailboxGrantToken: `grant:${token}` })
+      body: JSON.stringify({
+        token: 'M'.repeat(43),
+        mailboxGrantToken: PRIVATE_GRANT,
+        mailboxTagToken: await deriveMailboxTagSeed(token!)
+      })
     })
     expect(state.buildSealedItemForUser).toHaveBeenCalledTimes(1)
     expect(state.buildSealedItemForUser.mock.calls[0]![1]).toBe('peer')
@@ -148,7 +157,14 @@ describe('rotateMyGroupMailboxToken', () => {
     expect(state.overrides.has('group-1|me')).toBe(false)
     expect(state.authFetch).toHaveBeenLastCalledWith(
       '/api/conversations/group-1/membership-token',
-      { method: 'POST', body: JSON.stringify({ token: 'M'.repeat(43) }) }
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          token: 'M'.repeat(43),
+          mailboxGrantToken: PRIVATE_GRANT,
+          mailboxTagToken: await deriveMailboxTagSeed('M'.repeat(43))
+        })
+      }
     )
     expect(state.postOpaqueMailbox).toHaveBeenCalledTimes(3)
     expect(state.buildSealedItemForUser).toHaveBeenCalledTimes(40 + 32)
@@ -179,24 +195,14 @@ describe('rotateMyGroupMailboxToken', () => {
     expect(state.overrides.has('group-1|me')).toBe(false)
     expect(state.authFetch).toHaveBeenLastCalledWith(
       '/api/conversations/group-1/membership-token',
-      { method: 'POST', body: JSON.stringify({ token: 'M'.repeat(43) }) }
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          token: 'M'.repeat(43),
+          mailboxGrantToken: PRIVATE_GRANT,
+          mailboxTagToken: await deriveMailboxTagSeed('M'.repeat(43))
+        })
+      }
     )
-  })
-})
-
-describe('clearMyGroupMailboxToken', () => {
-  it('restores membership auth and tells every member to clear my handle', async () => {
-    state.overrides.set('group-1|me', 'R'.repeat(43))
-    state.postOpaqueMailbox.mockResolvedValue({ written: 2 })
-    await clearMyGroupMailboxToken('group-1')
-    expect(state.overrides.has('group-1|me')).toBe(false)
-    expect(state.authFetch).toHaveBeenCalledWith('/api/conversations/group-1/membership-token', {
-      method: 'POST',
-      body: JSON.stringify({ token: 'M'.repeat(43) })
-    })
-    const targets = state.buildSealedItemForUser.mock.calls.map((call) => call[1]).sort()
-    expect(targets).toEqual(['blocked', 'peer'])
-    const content = JSON.parse(String(state.buildSealedItemForUser.mock.calls[0]![3]))
-    expect(content).toEqual({ v: 1, mailboxHandle: { token: null } })
   })
 })

@@ -112,11 +112,11 @@ async function hmacBase64Url(keyMaterial: string, message: string): Promise<stri
   return bytesToBase64Url(new Uint8Array(signature))
 }
 
-export async function deriveMailboxGrantToken(memberToken: string): Promise<string> {
+export async function deriveMailboxTagSeed(memberToken: string): Promise<string> {
   return hmacBase64Url(memberToken, MAILBOX_GRANT_DOMAIN)
 }
 
-export async function deriveMailboxTagFromGrant(
+export async function deriveMailboxTagFromSeed(
   grantToken: string,
   epoch: number = mailboxHandleEpoch()
 ): Promise<string> {
@@ -128,8 +128,8 @@ export async function deriveMailboxTag(
   epoch: number = mailboxHandleEpoch()
 ): Promise<string | undefined> {
   if (!memberToken) return undefined
-  const grantToken = await deriveMailboxGrantToken(memberToken)
-  return deriveMailboxTagFromGrant(grantToken, epoch)
+  const grantToken = await deriveMailboxTagSeed(memberToken)
+  return deriveMailboxTagFromSeed(grantToken, epoch)
 }
 
 function bytesToBase64Url(bytes: Uint8Array): string {

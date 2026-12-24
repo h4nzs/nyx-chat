@@ -29,6 +29,10 @@ vi.mock('@lib/groupPseudonyms', () => ({
 vi.mock('@lib/directMailbox', () => ({
   getMyDirectMailboxToken: async () => undefined
 }))
+const PRIVATE_GRANT = 'P'.repeat(43)
+vi.mock('@lib/mailboxGrantSecret', () => ({
+  getOrCreateMailboxGrantToken: async () => PRIVATE_GRANT
+}))
 vi.mock('@lib/mailbox', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../mailbox')>()
   return { ...actual, mailboxRequest: mocks.mailboxRequest }
@@ -166,9 +170,14 @@ describe('conversation credential', () => {
 
     expect(mocks.authFetch).toHaveBeenCalledTimes(1)
     expect(mocks.authFetch.mock.calls[0]![0]).toBe('/api/conversations/group-1/membership-token')
+    const { deriveMailboxTagSeed } = await import('../mailbox')
     expect(mocks.authFetch.mock.calls[0]![1]).toMatchObject({
       method: 'POST',
-      body: JSON.stringify({ token: 'G'.repeat(43) })
+      body: JSON.stringify({
+        token: 'G'.repeat(43),
+        mailboxGrantToken: PRIVATE_GRANT,
+        mailboxTagToken: await deriveMailboxTagSeed('G'.repeat(43))
+      })
     })
     const options = mocks.api.mock.calls[0]![1] as { headers?: Record<string, string> }
     expect(options.headers?.['X-Nyx-Conversation-Token']).toBe('G'.repeat(43))
@@ -193,9 +202,8 @@ describe('conversation credential', () => {
     mocks.groupToken.value = 'G'.repeat(43)
 
     expect(await renewMembershipGrant('group-1')).toBe(true)
-    const { deriveMailboxGrantToken } = await import('../mailbox')
     expect(mocks.mailboxRequest).toHaveBeenCalledWith('/api/mailbox/grant', {
-      grantToken: await deriveMailboxGrantToken('G'.repeat(43))
+      grantToken: PRIVATE_GRANT
     })
     expect(mocks.authFetch).not.toHaveBeenCalled()
   })
@@ -208,12 +216,13 @@ describe('conversation credential', () => {
     mocks.authFetch.mockResolvedValue({ tokenEpoch: 3 })
 
     expect(await renewMembershipGrant('group-1')).toBe(true)
-    const { deriveMailboxGrantToken } = await import('../mailbox')
+    const { deriveMailboxTagSeed } = await import('../mailbox')
     expect(mocks.authFetch).toHaveBeenCalledWith('/api/conversations/group-1/membership-token', {
       method: 'POST',
       body: JSON.stringify({
         token: 'G'.repeat(43),
-        mailboxGrantToken: await deriveMailboxGrantToken('G'.repeat(43))
+        mailboxGrantToken: PRIVATE_GRANT,
+        mailboxTagToken: await deriveMailboxTagSeed('G'.repeat(43))
       })
     })
   })
@@ -225,17 +234,18 @@ describe('conversation credential', () => {
     const { MailboxApiError } = await import('../mailbox')
     mocks.mailboxRequest.mockRejectedValueOnce(new MailboxApiError(404, 'TOKEN_UNKNOWN'))
     mocks.authFetch.mockResolvedValue({ tokenEpoch: 3 })
-    const { deriveMailboxGrantToken } = await import('../mailbox')
+    const { deriveMailboxTagSeed } = await import('../mailbox')
 
     expect(await renewMembershipGrant('group-1')).toBe(true)
     expect(mocks.mailboxRequest).toHaveBeenCalledWith('/api/mailbox/grant', {
-      grantToken: await deriveMailboxGrantToken('M'.repeat(43))
+      grantToken: PRIVATE_GRANT
     })
     expect(mocks.authFetch).toHaveBeenCalledWith('/api/conversations/group-1/membership-token', {
       method: 'POST',
       body: JSON.stringify({
         token: 'G'.repeat(43),
-        mailboxGrantToken: await deriveMailboxGrantToken('M'.repeat(43))
+        mailboxGrantToken: PRIVATE_GRANT,
+        mailboxTagToken: await deriveMailboxTagSeed('M'.repeat(43))
       })
     })
   })

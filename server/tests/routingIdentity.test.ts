@@ -38,6 +38,7 @@ type UhcRow = {
   tokenEpoch: number
   readerTag?: string
   mailboxGrantHash?: string | null
+  mailboxTagSeed?: string | null
   expiresAt: Date
 }
 
@@ -412,6 +413,7 @@ test('purgeSealedUserRows: clears sealed memberships, stories, and blocks', asyn
       conversationId: 'c1',
       tokenHash: 'h1',
       tokenEpoch: 0,
+      mailboxGrantHash: 'grant-hash-1',
       expiresAt: new Date()
     },
     {
@@ -425,8 +427,15 @@ test('purgeSealedUserRows: clears sealed memberships, stories, and blocks', asyn
   ]
   const calls: string[] = []
 
+  let deletedGrantHashes: string[] = []
   const prisma: SealedOwnedRowsPrisma = {
     userHiddenConversation: {
+      findMany: async ({ where }) => {
+        const candidates = (where.userId as { in: string[] }).in
+        return rows
+          .filter((r) => r.userId !== null && candidates.includes(r.userId))
+          .map((r) => ({ mailboxGrantHash: r.mailboxGrantHash ?? null }))
+      },
       deleteMany: async ({ where }) => {
         calls.push('membership')
         const candidates = (where.userId as { in: string[] }).in
@@ -475,11 +484,18 @@ test('purgeSealedUserRows: clears sealed memberships, stories, and blocks', asyn
         )
         return { count: 1 }
       }
+    },
+    mailboxGrant: {
+      deleteMany: async ({ where }) => {
+        deletedGrantHashes = (where as { tokenHash: { in: string[] } }).tokenHash.in
+        return { count: deletedGrantHashes.length }
+      }
     }
   }
 
   await purgeSealedUserRows(prisma, 'u-han')
 
+  assert.deepEqual(deletedGrantHashes, ['grant-hash-1'])
   assert.deepEqual(
     rows.map((r) => r.id),
     ['row-2'],

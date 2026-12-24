@@ -1,4 +1,5 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
+import { hasSealedSenderAssertion } from '@lib/sealedSenderReport'
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { memo, useEffect, useRef } from 'react'
@@ -441,21 +442,26 @@ const MessageItem = ({
                   .catch(() => toast.error(t('chat:actions.report_failed')))
               }
             },
-            {
-              label: t('chat:actions.report_sender'),
-              icon: <FiAlertTriangle />,
-              onClick: async () => {
-                const reason = window.prompt(t('chat:actions.report_prompt'))
-                if (!reason) return
-                try {
-                  const { reportSealedSenderMessage } = await import('@lib/sealedSenderReport')
-                  await reportSealedSenderMessage(String(message.id), reason)
-                  toast.success(t('chat:actions.report_sent'))
-                } catch {
-                  toast.error(t('chat:actions.report_failed'))
-                }
-              }
-            }
+            ...(hasSealedSenderAssertion(String(message.id))
+              ? [
+                  {
+                    label: t('chat:actions.report_sender'),
+                    icon: <FiAlertTriangle />,
+                    onClick: async () => {
+                      const reason = window.prompt(t('chat:actions.report_prompt'))
+                      if (!reason) return
+                      try {
+                        const { reportSealedSenderMessage } =
+                          await import('@lib/sealedSenderReport')
+                        await reportSealedSenderMessage(String(message.id), reason)
+                        toast.success(t('chat:actions.report_sent'))
+                      } catch {
+                        toast.error(t('chat:actions.report_failed'))
+                      }
+                    }
+                  }
+                ]
+              : [])
           ]
         : []),
       ...(mine && !message.optimistic

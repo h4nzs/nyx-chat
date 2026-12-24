@@ -890,155 +890,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         }
       }
 
-      const pushPayloads: Record<string, string> = {}
-      try {
-        const { getSodium } = await import('@lib/sodiumInitializer')
-        const sodium = await getSodium()
-
-        const myAuthUser = useAuthStore.getState().user
-        let myName = 'Someone'
-
-        if (myAuthUser?.encryptedProfile) {
-          try {
-            const profileStore = (await import('@store/profile')).useProfileStore.getState()
-            const myDecrypted = await profileStore.decryptAndCache(
-              myAuthUser.id,
-              myAuthUser.encryptedProfile
-            )
-            if (myDecrypted && myDecrypted.name !== 'Encrypted User') {
-              myName = myDecrypted.name
-            }
-          } catch (e) {
-            console.error('Failed to decrypt own profile for push', e)
-          }
-        }
-
-        const silentPayload = parseSilent(data.content)
-        const isSilentMessage = data.isSilent || silentPayload !== null
-
-        if (!isSilentMessage) {
-          let pushBody: string
-
-          if (
-            typeof data.content === 'string' &&
-            data.content.startsWith('{') &&
-            data.content.includes('"type":"story_reply"')
-          ) {
-            try {
-              const metadata = JSON.parse(data.content) as { type?: string; text?: string }
-              if (metadata.type === 'story_reply' && metadata.text) {
-                pushBody = `📖 Story reply: ${metadata.text}`
-              } else {
-                pushBody = '📖 Replied to your story'
-              }
-            } catch {
-              pushBody = '📖 Replied to your story'
-            }
-          } else if (data.fileUrl || data.fileName) {
-            pushBody = `Sent a file: ${data.fileName || 'Attachment'}`
-          } else if (data.isViewOnce) {
-            pushBody = 'Sent a view-once message'
-          } else if (typeof data.content === 'string' && data.content.trim()) {
-            const maxLength = 100
-            pushBody =
-              data.content.length > maxLength
-                ? data.content.substring(0, maxLength) + '...'
-                : data.content
-          } else {
-            pushBody = 'Sent a secure message'
-          }
-
-          const pushData = JSON.stringify({ title: myName, body: pushBody, conversationId })
-          const pushDataBytes = new TextEncoder().encode(pushData)
-
-          type PublicKeyInput =
-            | string
-            | Uint8Array
-            | { type: 'Buffer'; data: number[] }
-            | ArrayBufferView
-          type DeviceData = { id: string; pqPublicKey?: PublicKeyInput | null }
-          type ParticipantData = {
-            id: string
-            userId?: string
-            user?: {
-              id?: string
-              devices?: DeviceData[]
-              pqPublicKey?: PublicKeyInput | null
-            }
-            devices?: DeviceData[]
-            pqPublicKey?: PublicKeyInput | null
-          }
-
-          const decodePublicKey = (key: PublicKeyInput): Uint8Array => {
-            if (typeof key !== 'string') {
-              if (
-                typeof key === 'object' &&
-                key !== null &&
-                'type' in key &&
-                (key as Record<string, unknown>).type === 'Buffer' &&
-                Array.isArray((key as Record<string, unknown>).data)
-              ) {
-                return new Uint8Array((key as Record<string, unknown>).data as number[])
-              }
-              if (key instanceof Uint8Array || ArrayBuffer.isView(key)) {
-                return new Uint8Array(key.buffer, key.byteOffset, key.byteLength)
-              }
-              throw new Error('Invalid public key type: ' + typeof key)
-            }
-            try {
-              return sodium.from_base64(key, sodium.base64_variants.URLSAFE_NO_PADDING)
-            } catch {
-              try {
-                return sodium.from_base64(key, sodium.base64_variants.ORIGINAL)
-              } catch {
-                return sodium.from_base64(key, sodium.base64_variants.URLSAFE)
-              }
-            }
-          }
-
-          const sealTargets: { deviceId: string; pqBytes: Uint8Array }[] = []
-
-          for (const p of conversation.participants as ParticipantData[]) {
-            const targetUserId = getParticipantUserId(p)
-            const userObj = p.user || p
-
-            if (targetUserId !== user.id) {
-              const targetDevices = userObj.devices || []
-              for (const device of targetDevices) {
-                const targetPqPublicKey = device.pqPublicKey || userObj.pqPublicKey
-                if (!targetPqPublicKey) continue
-                try {
-                  sealTargets.push({
-                    deviceId: device.id,
-                    pqBytes: decodePublicKey(targetPqPublicKey)
-                  })
-                } catch (e) {
-                  console.error(`Failed to parse PQ public key for device ${device.id}`, e)
-                }
-              }
-            }
-          }
-
-          const { sealForDevice } = await import('@lib/pqBoxSeal')
-
-          await Promise.all(
-            sealTargets.map(async ({ deviceId, pqBytes }) => {
-              try {
-                const sealed = await sealForDevice(pushDataBytes, pqBytes)
-                pushPayloads[deviceId] = sodium.to_base64(
-                  sealed,
-                  sodium.base64_variants.URLSAFE_NO_PADDING
-                )
-              } catch (e) {
-                console.error(`Failed to seal push for device ${deviceId}`, e)
-              }
-            })
-          )
-        }
-      } catch (e) {
-        console.error('Failed to generate push payloads', e)
-      }
-
       const payload = {
         ...data,
         content: ciphertext,
@@ -1046,8 +897,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         fileKey: undefined,
         fileName: undefined,
         fileType: undefined,
-        fileSize: undefined,
-        pushPayloads: Object.keys(pushPayloads).length > 0 ? pushPayloads : undefined
+        fileSize: undefined
       }
 
       const socket = transportClient
@@ -1072,7 +922,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         tempId: actualTempId,
         sessionId: payload.sessionId ?? undefined,
         expiresAt: payload.expiresAt ?? undefined,
-        pushPayloads: payload.pushPayloads ?? undefined,
         repliedToId: payload.repliedToId ?? undefined,
         isViewOnce: payload.isViewOnce ?? false,
         deleteSecret
@@ -1383,7 +1232,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
 
         const payloadData = data as Partial<Message> & {
           sessionId?: string
-          pushPayloads?: Record<string, string>
         }
 
         const sendPayload: MessageSendPayload = {
@@ -1392,7 +1240,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
           tempId: tempId,
           sessionId: payloadData.sessionId ?? undefined,
           expiresAt: payloadData.expiresAt ?? undefined,
-          pushPayloads: payloadData.pushPayloads ?? undefined,
           repliedToId: payloadData.repliedToId ?? undefined,
           isViewOnce: payloadData.isViewOnce ?? false
         }

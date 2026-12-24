@@ -41,11 +41,13 @@ export interface MailboxCredentialDb {
 
 export interface MailboxGrantDb {
   mailboxGrant: {
-    findUnique(args: { where: { tokenHash: string } }): Promise<{ expiresAt: Date } | null>
+    findUnique(args: {
+      where: { tokenHash: string }
+    }): Promise<{ expiresAt: Date; tagSeed?: string | null } | null>
     findMany(args: {
       where: Record<string, unknown>
       select?: Record<string, boolean>
-    }): Promise<Array<{ tokenHash?: string; expiresAt?: Date }>>
+    }): Promise<Array<{ tokenHash?: string; expiresAt?: Date; tagSeed?: string | null }>>
     upsert(args: {
       where: { tokenHash: string }
       create: Record<string, unknown>
@@ -70,18 +72,15 @@ export function retainedHandleEpochs(nowMs: number = Date.now()): number[] {
   return Array.from({ length: MAILBOX_HANDLE_RETENTION }, (_, i) => current - i)
 }
 
-export function deriveExpectedMailboxTag(input: { grantToken: string; epoch: number }): string {
-  return createHmac('sha256', input.grantToken)
+// Tags derive from the shared tag seed; pull credentials derive from the private grant token.
+export function deriveExpectedMailboxTag(input: { tagSeed: string; epoch: number }): string {
+  return createHmac('sha256', input.tagSeed)
     .update(`${MAILBOX_TAG_DOMAIN}:${input.epoch}`)
     .digest('base64url')
 }
 
-export function deriveMailboxGrantToken(memberToken: string): string {
+export function deriveMailboxTagSeed(memberToken: string): string {
   return createHmac('sha256', memberToken).update(MAILBOX_GRANT_DOMAIN).digest('base64url')
-}
-
-export function hashMailboxGrantForMemberToken(memberToken: string): string {
-  return hashMailboxCredentialToken(deriveMailboxGrantToken(memberToken))
 }
 
 export function hashMailboxGrantForGrantToken(grantToken: string): string {
@@ -90,29 +89,29 @@ export function hashMailboxGrantForGrantToken(grantToken: string): string {
 
 export async function issueMailboxGrantByHash(
   db: MailboxGrantDb,
-  input: { tokenHash: string; now?: Date; expiresAt?: Date }
+  input: { tokenHash: string; tagSeed: string; now?: Date; expiresAt?: Date }
 ): Promise<{ expiresAt: Date }> {
+  if (!isMailboxCredentialToken(input.tagSeed)) throw new Error('MAILBOX_TAG_SEED_INVALID')
   const now = input.now ?? new Date()
   const expiresAt = input.expiresAt ?? new Date(now.getTime() + MAILBOX_GRANT_TTL_MS)
   await db.mailboxGrant.upsert({
     where: { tokenHash: input.tokenHash },
-    create: { tokenHash: input.tokenHash, expiresAt },
-    update: { expiresAt }
+    create: { tokenHash: input.tokenHash, tagSeed: input.tagSeed, expiresAt },
+    update: { tagSeed: input.tagSeed, expiresAt }
   })
   return { expiresAt }
 }
 
 export async function issueMailboxGrant(
   db: MailboxGrantDb,
-  input: { memberToken?: string; grantToken?: string; now?: Date; expiresAt?: Date }
+  input: { grantToken: string; tagSeed: string; now?: Date; expiresAt?: Date }
 ): Promise<{ expiresAt: Date }> {
-  const grantToken =
-    input.grantToken ?? (input.memberToken ? deriveMailboxGrantToken(input.memberToken) : null)
-  if (!grantToken || !isMailboxCredentialToken(grantToken)) {
+  if (!isMailboxCredentialToken(input.grantToken) || !isMailboxCredentialToken(input.tagSeed)) {
     throw new Error('MAILBOX_GRANT_TOKEN_INVALID')
   }
   return issueMailboxGrantByHash(db, {
-    tokenHash: hashMailboxGrantForGrantToken(grantToken),
+    tokenHash: hashMailboxGrantForGrantToken(input.grantToken),
+    tagSeed: input.tagSeed,
     now: input.now,
     expiresAt: input.expiresAt
   })
@@ -129,11 +128,13 @@ export async function resolveMailboxGrant(
   const row = await db.mailboxGrant.findUnique({
     where: { tokenHash: hashMailboxGrantForGrantToken(input.grantToken) }
   })
-  if (!row || row.expiresAt.getTime() <= now.getTime()) return { ok: false, reason: 'unknown' }
+  if (!row || row.expiresAt.getTime() <= now.getTime() || !row.tagSeed) {
+    return { ok: false, reason: 'unknown' }
+  }
   const epochs = retainedHandleEpochs(now.getTime())
   if (input.tag !== undefined) {
     const matched = epochs.find(
-      (epoch) => deriveExpectedMailboxTag({ grantToken: input.grantToken, epoch }) === input.tag
+      (epoch) => deriveExpectedMailboxTag({ tagSeed: row.tagSeed!, epoch }) === input.tag
     )
     if (matched === undefined) return { ok: false, reason: 'tag_mismatch' }
     return { ok: true, epoch: matched, expiresAt: row.expiresAt }
@@ -194,8 +195,13 @@ export async function validateMailboxCredentials(
   if (tags.length === 0) return { ok: false, reason: 'missing_credentials' }
   const requireGrant = input.requireGrant !== false
 
-  const byTag = new Map<string, { credential: string; grantToken?: string; epoch: number }>()
   const epochs = retainedHandleEpochs(now.getTime())
+  const presentedCredentials: Array<{
+    tag: string
+    credential: string
+    grantToken?: string
+    grantHash?: string
+  }> = []
   for (const entry of input.credentials) {
     if (!isMailboxCredentialToken(entry.credential) || !tags.includes(entry.tag)) {
       return { ok: false, reason: 'bad_credentials' }
@@ -203,11 +209,41 @@ export async function validateMailboxCredentials(
     if (requireGrant && !isMailboxCredentialToken(entry.grantToken)) {
       return { ok: false, reason: 'bad_credentials' }
     }
-    const grantToken = entry.grantToken
+    presentedCredentials.push({
+      tag: entry.tag,
+      credential: entry.credential,
+      ...(entry.grantToken ? { grantToken: entry.grantToken } : {}),
+      ...(entry.grantToken ? { grantHash: hashMailboxGrantForGrantToken(entry.grantToken) } : {})
+    })
+  }
+
+  const grantTagSeeds = new Map<string, string>()
+  if (requireGrant) {
+    const grantHashes = new Set(
+      presentedCredentials
+        .map((entry) => entry.grantHash)
+        .filter((hash): hash is string => typeof hash === 'string')
+    )
+    const grants = await db.mailboxGrant.findMany({
+      where: { tokenHash: { in: [...grantHashes] }, expiresAt: { gt: now } },
+      select: { tokenHash: true, tagSeed: true }
+    })
+    for (const grant of grants) {
+      if (typeof grant.tokenHash === 'string' && typeof grant.tagSeed === 'string') {
+        grantTagSeeds.set(grant.tokenHash, grant.tagSeed)
+      }
+    }
+    if (grantTagSeeds.size !== grantHashes.size) return { ok: false, reason: 'bad_credentials' }
+  }
+
+  const byTag = new Map<string, { credential: string; grantToken?: string; epoch: number }>()
+  for (const entry of presentedCredentials) {
     let matchedEpoch: number | undefined
-    if (grantToken) {
+    if (entry.grantHash) {
+      const tagSeed = grantTagSeeds.get(entry.grantHash)
+      if (!tagSeed) return { ok: false, reason: 'bad_credentials' }
       matchedEpoch = epochs.find(
-        (epoch) => deriveExpectedMailboxTag({ grantToken, epoch }) === entry.tag
+        (epoch) => deriveExpectedMailboxTag({ tagSeed, epoch }) === entry.tag
       )
       if (matchedEpoch === undefined) return { ok: false, reason: 'bad_credentials' }
     }
@@ -215,7 +251,7 @@ export async function validateMailboxCredentials(
     if (existing) {
       if (
         existing.credential !== entry.credential ||
-        existing.grantToken !== grantToken ||
+        existing.grantToken !== entry.grantToken ||
         existing.epoch !== (matchedEpoch ?? 0)
       ) {
         return { ok: false, reason: 'bad_credentials' }
@@ -224,7 +260,7 @@ export async function validateMailboxCredentials(
     }
     byTag.set(entry.tag, {
       credential: entry.credential,
-      grantToken,
+      grantToken: entry.grantToken,
       epoch: matchedEpoch ?? 0
     })
   }
@@ -251,17 +287,6 @@ export async function validateMailboxCredentials(
     }
   }
 
-  if (requireGrant) {
-    const grantHashes = new Set<string>()
-    for (const entry of byTag.values()) {
-      grantHashes.add(hashMailboxGrantForGrantToken(entry.grantToken!))
-    }
-    const grants = await db.mailboxGrant.findMany({
-      where: { tokenHash: { in: [...grantHashes] }, expiresAt: { gt: now } },
-      select: { tokenHash: true }
-    })
-    if (grants.length !== grantHashes.size) return { ok: false, reason: 'bad_credentials' }
-  }
   return { ok: true }
 }
 

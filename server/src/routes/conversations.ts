@@ -53,7 +53,8 @@ import { identityTag } from '../utils/redisIdentity.js'
 import { sanitizeGroupMetadataBlob } from '../utils/groupMetadataBlob.js'
 import { storeGroupInviteBootstrap, type GroupInviteRedis } from '../utils/groupInviteBootstrap.js'
 import {
-  issueMailboxGrant,
+  deriveMailboxTagSeed,
+  hashMailboxGrantForGrantToken,
   issueMailboxGrantByHash,
   type MailboxGrantDb
 } from '../utils/mailboxCredential.js'
@@ -129,21 +130,17 @@ router.get('/:id/message-request', async (req, res, next) => {
 
 const groupDb = prisma as unknown as GroupAccessDb
 
-async function rememberMailboxGrant(memberToken: string): Promise<void> {
-  try {
-    await issueMailboxGrant(prisma as unknown as MailboxGrantDb, { memberToken })
-  } catch (error) {
-    // Grant renewal via membership-token heals a missed write on first use.
-    console.warn('[OpaqueMailbox] Failed to store mailbox grant:', error)
-  }
-}
-
-async function rememberMailboxGrantByHash(mailboxGrantHash: string): Promise<void> {
+async function rememberMailboxGrantByHash(
+  mailboxGrantHash: string,
+  tagSeed: string
+): Promise<void> {
   try {
     await issueMailboxGrantByHash(prisma as unknown as MailboxGrantDb, {
-      tokenHash: mailboxGrantHash
+      tokenHash: mailboxGrantHash,
+      tagSeed
     })
   } catch (error) {
+    // Grant renewal via membership-token heals a missed write on first use.
     console.warn('[OpaqueMailbox] Failed to store mailbox grant:', error)
   }
 }
@@ -165,19 +162,27 @@ router.post('/', zodValidate({ body: createConversationBodySchema }), async (req
   try {
     if (!req.user) throw new ApiError(401, 'Authentication required.')
     const creatorId = req.user.id
-    const { userIds, isGroup, encryptedMetadata, initialSession, deliveryTokens, mailboxTokens } =
-      req.body as {
-        userIds: string[]
-        isGroup?: boolean
-        encryptedMetadata?: string | null
-        initialSession?: {
-          sessionId: string
-          initialKeysPerDevice: Record<string, string>
-          initiatorCiphertextsPerDevice: Record<string, string>
-        }
-        deliveryTokens?: Record<string, string>
-        mailboxTokens?: Record<string, string>
+    const {
+      userIds,
+      isGroup,
+      encryptedMetadata,
+      initialSession,
+      deliveryTokens,
+      mailboxTokens,
+      mailboxGrantToken
+    } = req.body as {
+      userIds: string[]
+      isGroup?: boolean
+      encryptedMetadata?: string | null
+      initialSession?: {
+        sessionId: string
+        initialKeysPerDevice: Record<string, string>
+        initiatorCiphertextsPerDevice: Record<string, string>
       }
+      deliveryTokens?: Record<string, string>
+      mailboxTokens?: Record<string, string>
+      mailboxGrantToken?: string
+    }
 
     const allUserIds = Array.from(new Set([...userIds, creatorId]))
     if (isGroup === true && missingDeliveryTokens(allUserIds, deliveryTokens).length > 0) {
@@ -302,6 +307,11 @@ router.post('/', zodValidate({ body: createConversationBodySchema }), async (req
             ...(typeof mailboxTokenMap[uid] === 'string'
               ? { mailboxToken: mailboxTokenMap[uid] }
               : {}),
+            ...(uid === creatorId &&
+            typeof mailboxGrantToken === 'string' &&
+            MEMBERSHIP_TOKEN_SHAPE.test(mailboxGrantToken)
+              ? { mailboxGrantToken }
+              : {}),
             tokenEpoch: convo.groupState?.groupEpoch ?? 0,
             verifiedByTarget: uid === creatorId
           }))
@@ -326,10 +336,16 @@ router.post('/', zodValidate({ body: createConversationBodySchema }), async (req
       throw dbError
     }
 
-    for (const uid of allUserIds) {
-      const token = mailboxTokenMap[uid]
-      if (!token) continue
-      await rememberMailboxGrant(token)
+    const creatorMailboxToken = mailboxTokenMap[creatorId]
+    if (
+      creatorMailboxToken &&
+      typeof mailboxGrantToken === 'string' &&
+      MEMBERSHIP_TOKEN_SHAPE.test(mailboxGrantToken)
+    ) {
+      await rememberMailboxGrantByHash(
+        hashMailboxGrantForGrantToken(mailboxGrantToken),
+        deriveMailboxTagSeed(creatorMailboxToken)
+      )
     }
 
     const safeConversation = toConversation(
@@ -374,26 +390,30 @@ router.post('/:id/membership-token', async (req, res, next) => {
       return res.status(400).json({ error: 'INVALID_TOKEN_SHAPE' })
     }
 
-    const rawMailboxGrantToken = (req.body as { mailboxGrantToken?: unknown }).mailboxGrantToken
+    const { mailboxGrantToken: rawMailboxGrantToken, mailboxTagToken: rawMailboxTagToken } =
+      req.body as { mailboxGrantToken?: unknown; mailboxTagToken?: unknown }
     const mailboxGrantToken =
       typeof rawMailboxGrantToken === 'string' && MEMBERSHIP_TOKEN_SHAPE.test(rawMailboxGrantToken)
         ? rawMailboxGrantToken
+        : undefined
+    const mailboxTagToken =
+      typeof rawMailboxTagToken === 'string' && MEMBERSHIP_TOKEN_SHAPE.test(rawMailboxTagToken)
+        ? rawMailboxTagToken
         : undefined
     const enrolled = await enrollMembershipToken(prisma as unknown as MembershipTokenEnrollDb, {
       userId: req.user.id,
       conversationId: req.params.id as string,
       token,
-      ...(mailboxGrantToken ? { mailboxGrantToken } : {})
+      ...(mailboxGrantToken ? { mailboxGrantToken } : {}),
+      ...(mailboxTagToken ? { mailboxTagToken } : {})
     })
     if (!enrolled) return res.status(404).json({ error: 'Conversation not found' })
     if (enrolled.isGroup && !enrolled.verified) {
       return res.status(409).json({ error: 'GROUP_TOKEN_MANAGED_BY_METADATA' })
     }
 
-    if (enrolled.mailboxGrantHash) {
-      await rememberMailboxGrantByHash(enrolled.mailboxGrantHash)
-    } else if (enrolled.isGroup) {
-      await rememberMailboxGrant(token)
+    if (enrolled.mailboxGrantHash && enrolled.mailboxTagSeed) {
+      await rememberMailboxGrantByHash(enrolled.mailboxGrantHash, enrolled.mailboxTagSeed)
     }
 
     res.json({ tokenEpoch: enrolled.tokenEpoch })
@@ -571,7 +591,6 @@ router.post(
           console.warn('[OpaqueMailbox] Failed to store invite bootstrap:', bootstrapError)
         }
       }
-      await rememberMailboxGrant(deliveryToken)
     }
 
     await emitEventToUsers(requestedUserIds, 'conversation:new', safeConv)

@@ -6,9 +6,14 @@
 // through OHTTP with no account cookie or member token.
 
 import { getMyDeliveryToken, getMyGroupMailboxToken } from '@lib/groupPseudonyms'
-import { deriveMailboxGrantToken, mailboxRequest, MailboxApiError } from './mailbox'
-
-export { deriveMailboxGrantToken }
+import {
+  MAILBOX_HANDLE_RETENTION,
+  mailboxHandleEpoch,
+  mailboxRequest,
+  MailboxApiError
+} from './mailbox'
+import { readSealedJson, writeSealedJson } from './storage/sealedKv'
+import { getOrCreateMailboxGrantToken } from './mailboxGrantSecret'
 
 const CREDENTIALS_KEY = 'nyx_mailbox_credentials'
 const PUSH_SUBSCRIPTION_KEY = 'nyx_mailbox_push_subscription'
@@ -33,39 +38,18 @@ type SealedMap = Record<string, string>
 
 let cachedCredentials: Record<string, StoredMailboxCredential> | null = null
 
-async function readSealed<T>(key: string): Promise<T | null> {
-  try {
-    const [{ getKvStore }, { decryptValueAtRest }] = await Promise.all([
-      import('@lib/storage/appKv'),
-      import('@lib/keychainDb')
-    ])
-    const stored = await (await getKvStore()).get<string>(key)
-    if (!stored) return null
-    const plain = await decryptValueAtRest(stored)
-    return plain ? (JSON.parse(plain) as T) : null
-  } catch {
-    return null
-  }
-}
-
-async function writeSealed(key: string, value: unknown | null): Promise<void> {
-  try {
-    const [{ getKvStore }, { encryptValueAtRest }] = await Promise.all([
-      import('@lib/storage/appKv'),
-      import('@lib/keychainDb')
-    ])
-    if (value === null) {
-      await (await getKvStore()).delete(key)
-      return
-    }
-    const sealed = await encryptValueAtRest(JSON.stringify(value))
-    await (await getKvStore()).put({ key, value: sealed })
-  } catch {}
+function isRetainedCredential(credential: StoredMailboxCredential): boolean {
+  const current = mailboxHandleEpoch()
+  return (
+    Number.isSafeInteger(credential.epoch) &&
+    credential.epoch <= current &&
+    credential.epoch > current - MAILBOX_HANDLE_RETENTION
+  )
 }
 
 async function loadCredentials(): Promise<Record<string, StoredMailboxCredential>> {
   if (cachedCredentials) return cachedCredentials
-  const stored = await readSealed<SealedMap>(CREDENTIALS_KEY)
+  const stored = await readSealedJson<SealedMap>(CREDENTIALS_KEY)
   const parsed: Record<string, StoredMailboxCredential> = {}
   if (stored) {
     for (const [entryKey, sealedValue] of Object.entries(stored)) {
@@ -77,7 +61,8 @@ async function loadCredentials(): Promise<Record<string, StoredMailboxCredential
         if (
           typeof credential.token === 'string' &&
           typeof credential.tag === 'string' &&
-          typeof credential.expiresAt === 'number'
+          typeof credential.expiresAt === 'number' &&
+          isRetainedCredential(credential)
         ) {
           parsed[entryKey] = credential
         }
@@ -91,14 +76,18 @@ async function loadCredentials(): Promise<Record<string, StoredMailboxCredential
 async function saveCredentials(
   credentials: Record<string, StoredMailboxCredential>
 ): Promise<void> {
-  cachedCredentials = credentials
+  const pruned: Record<string, StoredMailboxCredential> = {}
+  for (const [entryKey, credential] of Object.entries(credentials)) {
+    if (isRetainedCredential(credential)) pruned[entryKey] = credential
+  }
+  cachedCredentials = pruned
   try {
     const { encryptValueAtRest } = await import('@lib/keychainDb')
     const sealed: SealedMap = {}
-    for (const [entryKey, credential] of Object.entries(credentials)) {
+    for (const [entryKey, credential] of Object.entries(pruned)) {
       sealed[entryKey] = await encryptValueAtRest(JSON.stringify(credential))
     }
-    await writeSealed(CREDENTIALS_KEY, sealed)
+    await writeSealedJson(CREDENTIALS_KEY, sealed)
   } catch {}
 }
 
@@ -130,8 +119,8 @@ async function issueCredential(
 ): Promise<StoredMailboxCredential | null> {
   const memberToken = await memberTokenFor(conversationId)
   if (!memberToken) return null
-  const grantToken = await deriveMailboxGrantToken(memberToken)
-  const pushSubscription = await readSealed<StoredPushSubscription>(PUSH_SUBSCRIPTION_KEY)
+  const grantToken = await getOrCreateMailboxGrantToken(conversationId)
+  const pushSubscription = await readSealedJson<StoredPushSubscription>(PUSH_SUBSCRIPTION_KEY)
   try {
     const response = (await mailboxRequest('/api/mailbox/credential', {
       grantToken,
@@ -208,7 +197,7 @@ export async function dropAllMailboxCredentials(): Promise<void> {
 
 export async function syncMailboxPushCredentials(): Promise<void> {
   const credentials = await loadCredentials()
-  const subscription = await readSealed<StoredPushSubscription>(PUSH_SUBSCRIPTION_KEY)
+  const subscription = await readSealedJson<StoredPushSubscription>(PUSH_SUBSCRIPTION_KEY)
   for (const [key, credential] of Object.entries(credentials)) {
     try {
       await mailboxRequest('/api/mailbox/push', {
@@ -230,7 +219,7 @@ export async function syncMailboxPushCredentials(): Promise<void> {
 export async function setMailboxPushSubscription(
   subscription: StoredPushSubscription | null
 ): Promise<void> {
-  await writeSealed(PUSH_SUBSCRIPTION_KEY, subscription)
+  await writeSealedJson(PUSH_SUBSCRIPTION_KEY, subscription)
   await syncMailboxPushCredentials()
 }
 
