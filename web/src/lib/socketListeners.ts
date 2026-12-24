@@ -259,7 +259,11 @@ export function initSocketListeners() {
 
   transportClient.on('conversation:new', (conversation: Conversation) => {
     useConversationStore.getState().addOrUpdateConversation(conversation)
-    if (!conversation.isGroup && conversation.participants?.length) {
+    if (conversation.isGroup) {
+      void import('@lib/groupInvites')
+        .then(({ claimGroupInvites }) => claimGroupInvites())
+        .catch((e) => console.warn('[Invite] Claim from conversation:new failed:', e))
+    } else if (conversation.participants?.length) {
       void import('@lib/contactStore')
         .then(({ seedContactsFromConversation }) => seedContactsFromConversation(conversation))
         .catch((e) => console.warn('[ContactStore] Seed from conversation:new failed:', e))
@@ -290,7 +294,13 @@ export function initSocketListeners() {
   transportClient.on('group:participants_changed', (data: { conversationId: string }) => {
     void (async () => {
       const conversationId = data.conversationId
-      useConversationStore.getState().markKeyRotationNeeded(conversationId, true)
+      const store = useConversationStore.getState()
+      const previousIds = new Set(
+        (store.conversations.find((c) => c.id === conversationId)?.participants ?? []).map((p) =>
+          String(p.userId ?? p.id)
+        )
+      )
+      store.markKeyRotationNeeded(conversationId, true)
       try {
         const { fetchConversationMetadata } = await import('@lib/conversationAuth')
         const serverConv = await fetchConversationMetadata<{ encryptedMetadata?: string }>(
@@ -300,6 +310,18 @@ export function initSocketListeners() {
           await useConversationStore.getState().updateConversation(conversationId, {
             encryptedMetadata: serverConv.encryptedMetadata
           })
+          const refreshed = useConversationStore
+            .getState()
+            .conversations.find((c) => c.id === conversationId)
+          const added = (refreshed?.participants ?? [])
+            .map((p) => String(p.userId ?? p.id))
+            .filter((id) => id.length > 0 && !previousIds.has(id))
+          if (added.length > 0) {
+            const { sendOwnMailboxHandleToAddedMembers } = await import('@lib/groupMailboxRotation')
+            await sendOwnMailboxHandleToAddedMembers(conversationId, added).catch((error) =>
+              console.warn('[Mailbox] Handle notice to added member failed:', error)
+            )
+          }
         }
       } catch (e) {
         console.warn('[T1] Failed to refresh metadata after membership change:', e)

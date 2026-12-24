@@ -371,6 +371,54 @@ describe('removeParticipant + addParticipants sync metadata.members (T4 race fix
     expect(meta.deliveryTokenMap?.newbie).toBe('tok-newbie')
   })
 
+  it('add: rotation keeps membership delivery tokens unchanged and stores handles separately', async () => {
+    const {
+      setGroupMailboxTokenOverride,
+      getGroupMailboxTokenForUser,
+      resetGroupMailboxOverridesForTests
+    } = await import('@lib/groupPseudonyms')
+    const originalTokens = { me: 'tok-me', 'peer-1': 'tok-peer-1' }
+    useConversationStore.setState({
+      conversations: [
+        {
+          id: convId,
+          isGroup: true,
+          participants: [
+            { id: asUserId('me'), role: 'MEMBER' },
+            { id: asUserId('peer-1'), role: 'MEMBER' }
+          ],
+          decryptedMetadata: {
+            v: 3,
+            generation: 2,
+            participants: ['me', 'peer-1'],
+            members: [
+              { userId: 'me', role: 'OWNER', joinedAtGeneration: 1 },
+              { userId: 'peer-1', role: 'MEMBER', joinedAtGeneration: 1 }
+            ],
+            deliveryTokenMap: { ...originalTokens }
+          }
+        }
+      ],
+      activeId: null
+    } as never)
+    await setGroupMailboxTokenOverride(convId, 'peer-1', 'tok-rotated')
+    try {
+      useConversationStore
+        .getState()
+        .addParticipants(convId, [{ id: asUserId('newbie'), name: '', role: 'MEMBER' }], {
+          deliveryTokens: { newbie: 'tok-newbie' }
+        })
+      const meta = findConv().decryptedMetadata as {
+        deliveryTokenMap?: Record<string, string>
+      }
+      expect(meta.deliveryTokenMap).toEqual({ ...originalTokens, newbie: 'tok-newbie' })
+      expect(meta.deliveryTokenMap?.['peer-1']).toBe('tok-peer-1')
+      expect(getGroupMailboxTokenForUser(convId, 'peer-1')).toBe('tok-rotated')
+    } finally {
+      resetGroupMailboxOverridesForTests()
+    }
+  })
+
   it('add: does NOT trigger forceRotateGroupSenderKey (rotation only via explicit rotateGroupKey)', () => {
     vi.mocked(forceRotateGroupSenderKey).mockClear()
     useConversationStore

@@ -155,3 +155,21 @@ export async function rotateMyGroupMailboxToken(
   }
   return token
 }
+
+// A member added after another member rotated still reads the old metadata token;
+// send my rotated handle again so the new member reaches my current mailbox.
+export async function sendOwnMailboxHandleToAddedMembers(
+  conversationId: string,
+  addedUserIds: readonly string[]
+): Promise<number> {
+  const ctx = await groupContext(conversationId)
+  if (!ctx) return 0
+  const myToken = ctx.getGroupMailboxTokenOverride(conversationId, ctx.myId)
+  if (!myToken) return 0
+  const targets = Array.from(new Set(addedUserIds)).filter(
+    (id) => id.length > 0 && id !== ctx.myId && ctx.participantIds.includes(id)
+  )
+  if (targets.length === 0) return 0
+  const delivered = await postMailboxHandleControl(conversationId, targets, myToken)
+  return delivered.length
+}

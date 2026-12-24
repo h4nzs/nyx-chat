@@ -3,7 +3,7 @@
 
 import { defineConfig } from 'vitest/config'
 import type { Plugin } from 'vite'
-import { copyFileSync, existsSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 import { compression } from 'vite-plugin-compression2'
@@ -16,6 +16,16 @@ const require = createRequire(import.meta.url)
 
 const sqliteOpfsProxyPath =
   require.resolve('@aztec-labs/sqlite3mc-wasm/vendor/jswasm/sqlite3-opfs-async-proxy.js')
+
+// WebKit 27.2 delays/wakes Atomics.waitAsync unreliably; use the proxy's blocking fallback.
+function patchedSqliteOpfsProxy(): string {
+  const source = readFileSync(sqliteOpfsProxyPath, 'utf8')
+  const waitAsyncProbe = 'const hasWaitAsync = !!Atomics.waitAsync;'
+  if (!source.includes(waitAsyncProbe)) {
+    throw new Error('sqlite3-opfs-async-proxy.js: waitAsync probe not found')
+  }
+  return source.replace(waitAsyncProbe, 'const hasWaitAsync = false;')
+}
 
 function sqliteOpfsProxyAsset(): Plugin {
   let outDir: string | undefined
@@ -33,7 +43,10 @@ function sqliteOpfsProxyAsset(): Plugin {
           if (entry.isDirectory()) {
             copyInto(fullPath)
           } else if (entry.name.startsWith('sqlite.worker-') && entry.name.endsWith('.js')) {
-            copyFileSync(sqliteOpfsProxyPath, path.join(directory, 'sqlite3-opfs-async-proxy.js'))
+            writeFileSync(
+              path.join(directory, 'sqlite3-opfs-async-proxy.js'),
+              patchedSqliteOpfsProxy()
+            )
           }
         }
       }

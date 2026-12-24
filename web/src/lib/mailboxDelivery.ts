@@ -56,21 +56,27 @@ const CURSORS_KEY = 'nyx_mailbox_cursors_v1'
 const PROCESSED_KEY = 'nyx_mailbox_processed_v1'
 let stateLoaded = false
 let stateDirty = false
-const deferredItems = new Map<
-  string,
-  {
-    tag: string
-    conversationId: string
-    item: { seq: string; recipientTag: string; kind: string; payload: string }
-  }
->()
+interface DeferredItemEntry {
+  tag: string
+  conversationId: string
+  item: { seq: string; recipientTag: string; kind: string; payload: string }
+}
+
+const deferredItems = new Map<string, DeferredItemEntry>()
+const DEFERRED_KEY = 'nyx_mailbox_deferred_v1'
 const DEFERRED_MAX = 200
+const DEFERRED_BACKOFF_START_MS = 5_000
+const DEFERRED_BACKOFF_MAX_MS = 5 * 60_000
+let deferredRetryAt = 0
+let deferredBackoffMs = 0
 
 export function resetMailboxDeliveryForTests(): void {
   tagCursors.clear()
   processedSeq.clear()
   failedAttempts.clear()
   deferredItems.clear()
+  deferredRetryAt = 0
+  deferredBackoffMs = 0
   stateLoaded = false
   stateDirty = false
 }
@@ -90,6 +96,23 @@ async function ensureDeliveryStateLoaded(): Promise<void> {
       }
     }
   }
+  const deferred = await readSealedJson<Record<string, DeferredItemEntry>>(DEFERRED_KEY)
+  if (deferred && typeof deferred === 'object') {
+    for (const [seq, entry] of Object.entries(deferred)) {
+      if (
+        typeof entry?.tag === 'string' &&
+        typeof entry.conversationId === 'string' &&
+        entry.item &&
+        typeof entry.item.seq === 'string' &&
+        typeof entry.item.recipientTag === 'string' &&
+        typeof entry.item.kind === 'string' &&
+        typeof entry.item.payload === 'string' &&
+        !deferredItems.has(seq)
+      ) {
+        deferredItems.set(seq, entry)
+      }
+    }
+  }
 }
 
 async function persistDeliveryState(): Promise<void> {
@@ -97,6 +120,7 @@ async function persistDeliveryState(): Promise<void> {
   stateDirty = false
   await writeSealedStringMap(CURSORS_KEY, Object.fromEntries(tagCursors.entries()))
   await writeSealedJson(PROCESSED_KEY, Array.from(processedSeq))
+  await writeSealedJson(DEFERRED_KEY, Object.fromEntries(deferredItems.entries()))
 }
 
 function isUnverifiedSenderError(error: unknown): boolean {
@@ -107,31 +131,47 @@ function rememberDeferredItem(
   tag: string,
   conversationId: string,
   item: { seq: string; recipientTag: string; kind: string; payload: string }
-): void {
-  if (deferredItems.size >= DEFERRED_MAX) {
-    const oldest = deferredItems.keys().next().value
-    if (oldest !== undefined) deferredItems.delete(oldest)
-  }
+): boolean {
+  if (!deferredItems.has(item.seq) && deferredItems.size >= DEFERRED_MAX) return false
   deferredItems.set(item.seq, { tag, conversationId, item })
+  stateDirty = true
+  return true
 }
 
 async function retryDeferredItems(tags: Map<string, unknown>): Promise<number> {
+  if (deferredItems.size === 0 || Date.now() < deferredRetryAt) return 0
   let handled = 0
+  let stillDeferred = false
   for (const [seq, entry] of Array.from(deferredItems.entries())) {
     if (!tags.has(entry.tag)) {
       deferredItems.delete(seq)
+      stateDirty = true
       continue
     }
     try {
       handled += await processPulledItem(entry.tag, entry.conversationId, entry.item)
       deferredItems.delete(seq)
+      stateDirty = true
       rememberSeq(seq)
     } catch (error) {
-      if (!isUnverifiedSenderError(error)) {
-        console.warn('[Mailbox] Deferred sealed item could not be processed:', error)
-        deferredItems.delete(seq)
+      if (isUnverifiedSenderError(error)) {
+        stillDeferred = true
+        continue
       }
+      console.warn('[Mailbox] Deferred sealed item could not be processed:', error)
+      deferredItems.delete(seq)
+      stateDirty = true
     }
+  }
+  if (stillDeferred) {
+    deferredBackoffMs = Math.min(
+      DEFERRED_BACKOFF_MAX_MS,
+      deferredBackoffMs > 0 ? deferredBackoffMs * 2 : DEFERRED_BACKOFF_START_MS
+    )
+    deferredRetryAt = Date.now() + deferredBackoffMs
+  } else {
+    deferredBackoffMs = 0
+    deferredRetryAt = 0
   }
   return handled
 }
@@ -770,7 +810,10 @@ export async function pollOwnMailboxOnce(): Promise<number> {
       stateDirty = true
     }
   }
-  if (tags.size === 0) return 0
+  if (tags.size === 0) {
+    await persistDeliveryState()
+    return 0
+  }
   const credentials = new Map<string, string>()
   for (const [tag, info] of tags.entries()) {
     const credential = await ensureMailboxCredential(info.conversationId, tag).catch(
@@ -778,7 +821,10 @@ export async function pollOwnMailboxOnce(): Promise<number> {
     )
     if (credential) credentials.set(tag, credential)
   }
-  if (credentials.size === 0) return 0
+  if (credentials.size === 0) {
+    await persistDeliveryState()
+    return 0
+  }
   let handled = await retryDeferredItems(tags)
   let stop = false
   for (let pageIndex = 0; pageIndex < MAX_PAGES_PER_POLL && !stop; pageIndex += 1) {
@@ -863,8 +909,12 @@ export async function pollOwnMailboxOnce(): Promise<number> {
         advanceTagCursor(item.recipientTag, item.seq)
       } catch (error) {
         if (isUnverifiedSenderError(error)) {
-          // Keep the item for a later poll; cursor advances so other items still flow.
-          rememberDeferredItem(item.recipientTag, info.conversationId, item)
+          // Keep the item for a later poll; hold the cursor when the deferred store is full.
+          if (!rememberDeferredItem(item.recipientTag, info.conversationId, item)) {
+            console.warn('[Mailbox] Deferred queue full; cursor held for retry')
+            stop = true
+            break
+          }
           rememberSeq(item.seq)
           advanceTagCursor(item.recipientTag, item.seq)
           continue

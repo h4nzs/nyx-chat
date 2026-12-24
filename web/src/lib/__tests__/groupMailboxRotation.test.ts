@@ -8,7 +8,14 @@ const state = vi.hoisted(() => ({
     {
       id: 'group-1',
       isGroup: true,
-      decryptedMetadata: { v: 3 },
+      decryptedMetadata: {
+        v: 3,
+        deliveryTokenMap: {
+          me: 'M'.repeat(43),
+          peer: 'D'.repeat(43),
+          blocked: 'B'.repeat(43)
+        }
+      },
       participants: [{ id: 'me' }, { id: 'peer' }, { id: 'blocked' }]
     }
   ],
@@ -65,8 +72,11 @@ vi.mock('@lib/mailboxGrantSecret', () => ({
   getOrCreateMailboxGrantToken: async () => PRIVATE_GRANT
 }))
 
-const { rotateMyGroupMailboxToken, selectGroupRotationTargets } =
-  await import('@lib/groupMailboxRotation')
+const {
+  rotateMyGroupMailboxToken,
+  selectGroupRotationTargets,
+  sendOwnMailboxHandleToAddedMembers
+} = await import('@lib/groupMailboxRotation')
 const { deriveMailboxTagSeed } = await import('@lib/mailbox')
 
 beforeEach(() => {
@@ -99,6 +109,10 @@ describe('rotateMyGroupMailboxToken', () => {
     const token = await rotateMyGroupMailboxToken('group-1', 'blocked')
     expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/)
     expect(state.overrides.get('group-1|me')).toBe(token)
+    expect(
+      (state.conversations[0]!.decryptedMetadata as { deliveryTokenMap?: Record<string, string> })
+        .deliveryTokenMap
+    ).toEqual({ me: 'M'.repeat(43), peer: 'D'.repeat(43), blocked: 'B'.repeat(43) })
     expect(state.authFetch).toHaveBeenCalledWith('/api/conversations/group-1/membership-token', {
       method: 'POST',
       body: JSON.stringify({
@@ -170,6 +184,19 @@ describe('rotateMyGroupMailboxToken', () => {
     expect(state.buildSealedItemForUser).toHaveBeenCalledTimes(40 + 32)
     const rollbackContent = JSON.parse(String(state.buildSealedItemForUser.mock.calls[40]![3]))
     expect(rollbackContent).toEqual({ v: 1, mailboxHandle: { token: null } })
+  })
+
+  it('sends my rotated handle to a newly added member', async () => {
+    state.conversations[0]!.participants = [{ id: 'me' }, { id: 'peer' }, { id: 'newbie' }]
+    state.overrides.set('group-1|me', 'R'.repeat(43))
+
+    expect(await sendOwnMailboxHandleToAddedMembers('group-1', ['newbie'])).toBe(1)
+    expect(state.buildSealedItemForUser).toHaveBeenCalledTimes(1)
+    expect(state.buildSealedItemForUser.mock.calls[0]![1]).toBe('newbie')
+    expect(JSON.parse(String(state.buildSealedItemForUser.mock.calls[0]![3]))).toEqual({
+      v: 1,
+      mailboxHandle: { token: 'R'.repeat(43) }
+    })
   })
 
   it('fails before changing the handle when one member cannot be sealed', async () => {

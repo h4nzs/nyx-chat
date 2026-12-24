@@ -11,6 +11,7 @@ import { prisma } from '../lib/prisma.js'
 import { redisClient } from '../lib/redis.js'
 import { zodValidate } from '../utils/validate.js'
 import { createCheckRateLimit } from '../utils/redisResilience.js'
+import { clientRateLimitTag } from '../utils/clientIp.js'
 import { env } from '../config.js'
 import { hashGroupToken } from '../utils/groupTokens.js'
 import { incCounter, GROUP_SYNC, PRIVACY_PASS } from '../utils/metrics.js'
@@ -35,6 +36,7 @@ const checkRateLimit = createCheckRateLimit(redisClient)
 
 const MAILBOX_POST_RATE = { limit: 30, windowSeconds: 60 } as const
 const MAILBOX_PULL_RATE = { limit: 120, windowSeconds: 60 } as const
+const MAILBOX_PULL_CLIENT_RATE = { limit: 240, windowSeconds: 60 } as const
 const MAILBOX_IDEM_TTL_SECONDS = 24 * 60 * 60
 
 const tagSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/, 'invalid tag')
@@ -135,20 +137,10 @@ router.post('/post', zodValidate({ body: mailboxPostBodySchema }), async (req, r
       return
     }
 
-    if (
-      !(await tagRateAllows(
-        uniqueTags,
-        'mailbox_post',
-        MAILBOX_POST_RATE.limit,
-        MAILBOX_POST_RATE.windowSeconds
-      ))
-    ) {
-      incCounter(GROUP_SYNC, { result: 'rate_limited' })
-      return res.status(429).json({ error: 'RATE_LIMITED' })
-    }
-
     // 8F: sealed send always needs a Privacy Pass proof scoped to a rotated
-    // handle + daily epoch (default: first item's recipient tag).
+    // handle + daily epoch (default: first item's recipient tag). Reject a
+    // missing proof before any per-tag counter moves, or a caller without a
+    // proof can burn a victim tag's quota.
     if (!ppProof) return res.status(403).json({ error: 'PP_PROOF_REQUIRED' })
     const scopeTag = ppTag ?? uniqueTags[0]
     if (!scopeTag || !isMailboxTag(scopeTag)) {
@@ -169,6 +161,18 @@ router.post('/post', zodValidate({ body: mailboxPostBodySchema }), async (req, r
       return res
         .status(403)
         .json({ error: outcome === 'spent' ? 'PP_PROOF_SPENT' : 'PP_PROOF_REJECTED' })
+    }
+
+    if (
+      !(await tagRateAllows(
+        uniqueTags,
+        'mailbox_post',
+        MAILBOX_POST_RATE.limit,
+        MAILBOX_POST_RATE.windowSeconds
+      ))
+    ) {
+      incCounter(GROUP_SYNC, { result: 'rate_limited' })
+      return res.status(429).json({ error: 'RATE_LIMITED' })
     }
 
     if (
@@ -209,6 +213,18 @@ router.post('/pull', zodValidate({ body: mailboxPullBodySchema }), async (req, r
     const validatedTags = validateMailboxPullTags(rawTags)
     if (!validatedTags.ok) {
       return res.status(400).json({ error: 'MAILBOX_REJECTED', reason: validatedTags.reason })
+    }
+    // Cheap client limiter before credential validation, so bad credentials cannot force DB work.
+    if (
+      !(await checkRateLimit(
+        clientRateLimitTag(req),
+        'mailbox_pull_client',
+        MAILBOX_PULL_CLIENT_RATE.limit,
+        MAILBOX_PULL_CLIENT_RATE.windowSeconds
+      ))
+    ) {
+      incCounter(GROUP_SYNC, { result: 'rate_limited' })
+      return res.status(429).json({ error: 'RATE_LIMITED' })
     }
     const credentialCheck = await validateMailboxCredentials(credentialDb, {
       tags: validatedTags.tags,

@@ -150,13 +150,17 @@ async function issueCredential(
     }
   } catch (error) {
     const apiError = error as MailboxApiError
-    if (
-      attempt === 0 &&
-      ((apiError.status === 404 && apiError.code === 'TOKEN_UNKNOWN') ||
-        (apiError.status === 403 && apiError.code === 'MAILBOX_TAG_MISMATCH'))
-    ) {
-      const { renewMembershipGrant } = await import('./conversationAuth')
-      if (await renewMembershipGrant(conversationId)) return issueCredential(conversationId, tag, 1)
+    if (attempt === 0) {
+      const tagMismatch = apiError.status === 403 && apiError.code === 'MAILBOX_TAG_MISMATCH'
+      const unknownGrant = apiError.status === 404 && apiError.code === 'TOKEN_UNKNOWN'
+      if (tagMismatch || unknownGrant) {
+        const { renewMembershipGrant } = await import('./conversationAuth')
+        // /grant would hand back the stale tag seed, so a mismatch must re-enroll the handle.
+        const renewed = tagMismatch
+          ? await renewMembershipGrant(conversationId, { forceReenroll: true })
+          : await renewMembershipGrant(conversationId)
+        if (renewed) return issueCredential(conversationId, tag, 1)
+      }
     }
     return null
   }

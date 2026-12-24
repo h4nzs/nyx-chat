@@ -99,6 +99,12 @@ const AddParticipantModal = ({
       } catch (rotationError) {
         console.warn('[T1] Active rotation after add failed (will retry lazily):', rotationError)
       }
+      try {
+        const { sendOwnMailboxHandleToAddedMembers } = await import('@lib/groupMailboxRotation')
+        await sendOwnMailboxHandleToAddedMembers(conversationId, selectedUserIds)
+      } catch (handleError) {
+        console.warn('[Mailbox] Handle notice to added member failed:', handleError)
+      }
       toast.success(t('modals:add_participant.success'))
       onClose()
     } catch (error: unknown) {

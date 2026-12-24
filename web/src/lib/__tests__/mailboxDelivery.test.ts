@@ -3,6 +3,21 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+const sealedStore = vi.hoisted(() => new Map<string, unknown>())
+vi.mock('@lib/storage/sealedKv', () => ({
+  readSealedStringMap: async (key: string) =>
+    (sealedStore.get(key) as Record<string, string> | undefined) ?? {},
+  writeSealedStringMap: async (key: string, map: Record<string, string>) => {
+    sealedStore.set(key, map)
+  },
+  readSealedJson: async <T>(key: string) =>
+    sealedStore.has(key) ? (sealedStore.get(key) as T) : null,
+  writeSealedJson: async (key: string, value: unknown | null) => {
+    if (value === null) sealedStore.delete(key)
+    else sealedStore.set(key, value)
+  }
+}))
+
 const conversations: {
   value: Array<{
     id: string
@@ -269,6 +284,7 @@ function openedMessage(
 }
 
 beforeEach(() => {
+  sealedStore.clear()
   conversations.value = [makeConversation()]
   authUser.value = { id: 'me' }
   blockedUserIds.value = []
@@ -581,12 +597,14 @@ describe('sealed mailbox receive path', () => {
     expect(addIncomingMessage).not.toHaveBeenCalled()
 
     resetMailboxDeliveryForTests()
+    sealedStore.clear()
     blockedUserIds.value = []
     messageRequests.value = { 'conv-1': 'DECLINED' }
     expect(await pollOwnMailboxOnce()).toBe(0)
     expect(addIncomingMessage).not.toHaveBeenCalled()
 
     resetMailboxDeliveryForTests()
+    sealedStore.clear()
     messageRequests.value = { 'conv-1': 'PENDING' }
     expect(await pollOwnMailboxOnce()).toBe(3)
     expect(addIncomingMessage).toHaveBeenCalledTimes(3)
@@ -693,6 +711,46 @@ describe('sealed mailbox receive path', () => {
     })
     expect(await pollOwnMailboxOnce()).toBe(1)
     expect(addIncomingMessage).toHaveBeenCalledTimes(1)
+  })
+
+  it('restores deferred unverified items from sealed KV after a restart', async () => {
+    const ownTag = (await directOwnTag())!
+    pullMailboxItems.mockResolvedValueOnce({
+      items: [
+        { seq: '9', recipientTag: ownTag, kind: 'MESSAGE', payload: 'x', createdAtBucket: 1 }
+      ],
+      nextCursor: null,
+      truncated: false
+    })
+    openSealedSenderPayload
+      .mockResolvedValueOnce(openedMessage({ id: 'm-deferred', content: 'c' }, { verified: false }))
+      .mockResolvedValueOnce(openedMessage({ id: 'm-deferred', content: 'c' }))
+
+    expect(await pollOwnMailboxOnce()).toBe(0)
+    resetMailboxDeliveryForTests()
+    pullMailboxItems.mockResolvedValue({ items: [], nextCursor: null, truncated: false })
+    expect(await pollOwnMailboxOnce()).toBe(1)
+    expect(addIncomingMessage).toHaveBeenCalledTimes(1)
+  })
+
+  it('holds the cursor when the deferred queue is full instead of dropping items', async () => {
+    const ownTag = (await directOwnTag())!
+    const items = Array.from({ length: 201 }, (_, index) => ({
+      seq: String(index + 1),
+      recipientTag: ownTag,
+      kind: 'MESSAGE',
+      payload: `x${index}`,
+      createdAtBucket: 1
+    }))
+    pullMailboxItems.mockResolvedValueOnce({ items, nextCursor: null, truncated: false })
+    openSealedSenderPayload.mockResolvedValue(
+      openedMessage({ id: 'm-deferred', content: 'c' }, { verified: false })
+    )
+
+    expect(await pollOwnMailboxOnce()).toBe(0)
+    pullMailboxItems.mockResolvedValue({ items: [], nextCursor: null, truncated: false })
+    await pollOwnMailboxOnce()
+    expect(pullMailboxItems.mock.calls[1]![1]?.after).toBe('200')
   })
 
   it('skips unverified senders and conversation mismatches', async () => {

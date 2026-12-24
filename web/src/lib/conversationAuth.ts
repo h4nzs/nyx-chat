@@ -240,8 +240,12 @@ export async function ensureConversationCredential(conversationId: string): Prom
   await credentialOnce(conversationId)
 }
 
-// Renews the daily mailbox grant anonymously; only a cleared membership hash falls back to auth.
-export async function renewMembershipGrant(conversationId: string): Promise<boolean> {
+// Renews the daily mailbox grant anonymously; a cleared membership hash or a
+// stale tag seed re-enrolls the membership token with the current handle.
+export async function renewMembershipGrant(
+  conversationId: string,
+  options: { forceReenroll?: boolean } = {}
+): Promise<boolean> {
   const isGroup = conversationIsGroup(conversationId) === true
   let groupToken: string | undefined
   let directToken: string | undefined
@@ -268,14 +272,16 @@ export async function renewMembershipGrant(conversationId: string): Promise<bool
     if (!conversationToken) return false
   }
 
-  try {
-    await mailboxRequest('/api/mailbox/grant', { grantToken })
-    return true
-  } catch (error) {
-    const apiError = error as MailboxApiError
-    if (!(apiError instanceof MailboxApiError) || apiError.status !== 404) {
-      console.warn('[ConversationAuth] mailbox grant renewal failed:', error)
-      return false
+  if (!options.forceReenroll) {
+    try {
+      await mailboxRequest('/api/mailbox/grant', { grantToken })
+      return true
+    } catch (error) {
+      const apiError = error as MailboxApiError
+      if (!(apiError instanceof MailboxApiError) || apiError.status !== 404) {
+        console.warn('[ConversationAuth] mailbox grant renewal failed:', error)
+        return false
+      }
     }
   }
 

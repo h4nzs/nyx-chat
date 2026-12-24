@@ -22,6 +22,7 @@ export interface GroupInviteRedis {
   get(key: string): Promise<string | null>
   set(key: string, value: string, options: { EX: number }): Promise<unknown>
   sAdd(key: string, member: string): Promise<unknown>
+  expire(key: string, seconds: number): Promise<unknown>
   sMembers(key: string): Promise<string[]>
   sRem(key: string, member: string): Promise<unknown>
 }
@@ -79,6 +80,7 @@ export async function storeGroupInviteBootstrap(
     EX: GROUP_INVITE_BOOTSTRAP_TTL_SECONDS
   })
   await redis.sAdd(setKey(input.claimTag), input.conversationId)
+  await redis.expire(setKey(input.claimTag), GROUP_INVITE_BOOTSTRAP_TTL_SECONDS)
 }
 
 export async function claimGroupInviteBootstraps(

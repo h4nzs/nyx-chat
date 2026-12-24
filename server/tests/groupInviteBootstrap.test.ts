@@ -38,6 +38,10 @@ function fakeRedis() {
       sets.set(key, set)
       return 1
     },
+    async expire(key, seconds) {
+      ttl.set(key, seconds)
+      return 1
+    },
     async sMembers(key) {
       return [...(sets.get(key) ?? [])]
     },
@@ -75,7 +79,8 @@ test('group invite bootstrap: sealed at rest and stays claimable for its TTL', a
 
   const stored = [...strings.values()][0]!
   assert.equal(stored.includes(rawToken), false, 'raw delivery token must not be stored in Redis')
-  assert.equal([...ttl.values()][0], GROUP_INVITE_BOOTSTRAP_TTL_SECONDS)
+  assert.equal(ttl.get(`nyx:group_invite:${claimTag}`), GROUP_INVITE_BOOTSTRAP_TTL_SECONDS)
+  assert.equal(ttl.get(`nyx:group_invite:${claimTag}:conv-1`), GROUP_INVITE_BOOTSTRAP_TTL_SECONDS)
 
   const claimed = await claimGroupInviteBootstraps(redis, claimTag)
   assert.deepEqual(claimed, [{ conversationId: 'conv-1', deliveryToken: rawToken }])

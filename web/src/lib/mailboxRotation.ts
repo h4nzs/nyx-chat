@@ -50,7 +50,11 @@ export async function clearOwnMailboxHandlesForUnblockedUser(userId: string): Pr
   const { rotateMyDirectMailboxToken } = await import('./directMailbox')
   const { rotateMyGroupMailboxToken } = await import('./groupMailboxRotation')
   for (const conv of conversations) {
-    if (conv.isGroup) await rotateMyGroupMailboxToken(conv.id)
-    else await rotateMyDirectMailboxToken(conv.id, userId)
+    try {
+      if (conv.isGroup) await rotateMyGroupMailboxToken(conv.id)
+      else await rotateMyDirectMailboxToken(conv.id, userId)
+    } catch (error) {
+      console.warn(`[Mailbox] Handle rotation failed for ${conv.id}:`, error)
+    }
   }
 }

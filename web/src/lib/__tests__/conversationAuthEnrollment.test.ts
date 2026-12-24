@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => {
     deriveConversationToken: vi.fn(async () => 'A'.repeat(43)),
     groupToken: { value: undefined as string | undefined },
     groupMailboxToken: { value: undefined as string | undefined },
+    directMailboxToken: { value: undefined as string | undefined },
     conversations: [{ id: 'direct-1', isGroup: false }] as Array<{ id: string; isGroup: boolean }>
   }
 })
@@ -27,7 +28,7 @@ vi.mock('@lib/groupPseudonyms', () => ({
   getMyGroupMailboxToken: () => mocks.groupMailboxToken.value
 }))
 vi.mock('@lib/directMailbox', () => ({
-  getMyDirectMailboxToken: async () => undefined
+  getMyDirectMailboxToken: async () => mocks.directMailboxToken.value
 }))
 const PRIVATE_GRANT = 'P'.repeat(43)
 vi.mock('@lib/mailboxGrantSecret', () => ({
@@ -76,6 +77,7 @@ beforeEach(() => {
   mocks.deriveConversationToken.mockClear()
   mocks.groupToken.value = undefined
   mocks.groupMailboxToken.value = undefined
+  mocks.directMailboxToken.value = undefined
   mocks.conversations = [{ id: 'direct-1', isGroup: false }]
   resetConversationAuthForTests()
 })
@@ -246,6 +248,24 @@ describe('conversation credential', () => {
         token: 'G'.repeat(43),
         mailboxGrantToken: PRIVATE_GRANT,
         mailboxTagToken: await deriveMailboxTagSeed('M'.repeat(43))
+      })
+    })
+  })
+
+  it('re-enrolls the direct handle with the current tag seed on a forced renewal', async () => {
+    mocks.conversations = [{ id: 'direct-1', isGroup: false }]
+    mocks.directMailboxToken.value = 'D'.repeat(43)
+    mocks.authFetch.mockResolvedValue({ tokenEpoch: 3 })
+    const { deriveMailboxTagSeed } = await import('../mailbox')
+
+    expect(await renewMembershipGrant('direct-1', { forceReenroll: true })).toBe(true)
+    expect(mocks.mailboxRequest).not.toHaveBeenCalled()
+    expect(mocks.authFetch).toHaveBeenCalledWith('/api/conversations/direct-1/membership-token', {
+      method: 'POST',
+      body: JSON.stringify({
+        token: 'A'.repeat(43),
+        mailboxGrantToken: PRIVATE_GRANT,
+        mailboxTagToken: await deriveMailboxTagSeed('D'.repeat(43))
       })
     })
   })

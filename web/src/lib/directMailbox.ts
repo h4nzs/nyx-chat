@@ -108,23 +108,38 @@ export async function getDirectMailboxToken(
 }
 
 async function syncDirectMailboxHandle(conversationId: string, token: string): Promise<void> {
-  try {
-    const { deriveConversationToken } = await import('./groupPseudonyms')
-    const { getOrCreateMailboxGrantToken } = await import('./mailboxGrantSecret')
-    const { deriveMailboxTagSeed } = await import('./mailbox')
-    const conversationToken = await deriveConversationToken(conversationId)
-    const grantToken = await getOrCreateMailboxGrantToken(conversationId)
-    const mailboxTagToken = await deriveMailboxTagSeed(token)
-    await authFetch(`/api/conversations/${encodeURIComponent(conversationId)}/membership-token`, {
-      method: 'POST',
-      body: JSON.stringify({
-        token: conversationToken,
-        mailboxGrantToken: grantToken,
-        mailboxTagToken
-      })
+  const { deriveConversationToken } = await import('./groupPseudonyms')
+  const { getOrCreateMailboxGrantToken } = await import('./mailboxGrantSecret')
+  const { deriveMailboxTagSeed } = await import('./mailbox')
+  const conversationToken = await deriveConversationToken(conversationId)
+  const grantToken = await getOrCreateMailboxGrantToken(conversationId)
+  const mailboxTagToken = await deriveMailboxTagSeed(token)
+  await authFetch(`/api/conversations/${encodeURIComponent(conversationId)}/membership-token`, {
+    method: 'POST',
+    body: JSON.stringify({
+      token: conversationToken,
+      mailboxGrantToken: grantToken,
+      mailboxTagToken
     })
-  } catch (error) {
-    console.warn('[Mailbox] Direct handle sync failed:', error)
+  })
+}
+
+async function sendDirectMailboxHandleCover(
+  conversationId: string,
+  targetUserId: string,
+  token: string | null
+): Promise<void> {
+  const { buildSealedItemForUser, postOpaqueMailbox } = await import('./mailboxDelivery')
+  const item = await buildSealedItemForUser(
+    conversationId,
+    targetUserId,
+    'COVER',
+    JSON.stringify({ v: 1, mailboxHandle: { token } })
+  )
+  if (!item) throw new Error('MAILBOX_HANDLE_TARGET_UNAVAILABLE')
+  const result = await postOpaqueMailbox(conversationId, [item])
+  if (!result.duplicate && Number(result.written ?? 0) < 1) {
+    throw new Error('MAILBOX_PARTIAL_WRITE')
   }
 }
 
@@ -136,34 +151,30 @@ export async function rotateMyDirectMailboxToken(
   notifyUserId?: string
 ): Promise<string> {
   const token = bytesToBase64Url(crypto.getRandomValues(new Uint8Array(32)))
-  if (notifyUserId) {
-    const { buildSealedItemForUser, postOpaqueMailbox } = await import('./mailboxDelivery')
-    const item = await buildSealedItemForUser(
-      conversationId,
-      notifyUserId,
-      'COVER',
-      JSON.stringify({ v: 1, mailboxHandle: { token } })
-    )
-    if (!item) throw new Error('MAILBOX_HANDLE_TARGET_UNAVAILABLE')
-    const result = await postOpaqueMailbox(conversationId, [item])
-    if (!result.duplicate && Number(result.written ?? 0) < 1) {
-      throw new Error('MAILBOX_PARTIAL_WRITE')
-    }
-  }
+  const storedOverrides = await readSealedStringMap(OVERRIDES_KEY)
+  const previous = memoryOverrides.get(conversationId) ?? storedOverrides[conversationId]
+  if (notifyUserId) await sendDirectMailboxHandleCover(conversationId, notifyUserId, token)
   memoryOverrides.set(conversationId, token)
-  const stored = await readSealedStringMap(OVERRIDES_KEY)
-  stored[conversationId] = token
-  await writeSealedStringMap(OVERRIDES_KEY, stored)
-  await syncDirectMailboxHandle(conversationId, token)
+  storedOverrides[conversationId] = token
+  await writeSealedStringMap(OVERRIDES_KEY, storedOverrides)
+  try {
+    await syncDirectMailboxHandle(conversationId, token)
+  } catch (error) {
+    if (previous) memoryOverrides.set(conversationId, previous)
+    else memoryOverrides.delete(conversationId)
+    const restored = await readSealedStringMap(OVERRIDES_KEY)
+    if (previous) restored[conversationId] = previous
+    else delete restored[conversationId]
+    await writeSealedStringMap(OVERRIDES_KEY, restored)
+    if (notifyUserId) {
+      await sendDirectMailboxHandleCover(conversationId, notifyUserId, previous ?? null).catch(
+        (rollbackError) =>
+          console.warn('[Mailbox] Direct handle rollback notice failed:', rollbackError)
+      )
+    }
+    throw error
+  }
   return token
-}
-
-export async function clearMyDirectMailboxTokenOverride(conversationId: string): Promise<void> {
-  memoryOverrides.delete(conversationId)
-  const stored = await readSealedStringMap(OVERRIDES_KEY)
-  if (!(conversationId in stored)) return
-  delete stored[conversationId]
-  await writeSealedStringMap(OVERRIDES_KEY, stored)
 }
 
 export async function getMyDirectMailboxToken(conversationId: string): Promise<string | undefined> {
