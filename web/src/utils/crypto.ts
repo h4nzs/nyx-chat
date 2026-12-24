@@ -773,6 +773,7 @@ async function sealSessionKeyForParticipants(
 ): Promise<{
   sessionId: string
   sessionKey: Uint8Array
+  pqPublicKeysByUser: Record<string, string>
   keys: Array<{
     deviceId: string
     encryptedKey: string
@@ -794,8 +795,16 @@ async function sealSessionKeyForParticipants(
   }> = []
 
   const bundlesMap = await fetchPreKeyBundles(userIds)
+  const pqPublicKeysByUser: Record<string, string> = {}
+  const contactUpdates: Array<{ userId: string; pqPublicKey: string }> = []
   for (const uId of userIds) {
     for (const bundle of bundlesMap[uId] || []) {
+      if (bundle.pqIdentityKey && !pqPublicKeysByUser[uId]) {
+        pqPublicKeysByUser[uId] = bundle.pqIdentityKey
+      }
+      if (uId !== myId && bundle.pqIdentityKey) {
+        contactUpdates.push({ userId: uId, pqPublicKey: bundle.pqIdentityKey })
+      }
       if (!options.includeSelf && uId === myId && bundle.pqIdentityKey === myIdentityKeyB64)
         continue
 
@@ -813,7 +822,18 @@ async function sealSessionKeyForParticipants(
     }
   }
 
-  return { sessionId, sessionKey, keys }
+  if (contactUpdates.length > 0) {
+    try {
+      const { upsertContact } = await import('@lib/contactStore')
+      for (const update of contactUpdates) {
+        await upsertContact(update)
+      }
+    } catch (error) {
+      console.warn('[Crypto] Failed to cache peer PQ keys:', error)
+    }
+  }
+
+  return { sessionId, sessionKey, pqPublicKeysByUser, keys }
 }
 
 export async function buildInitialSessionForConversation(userIds: string[]): Promise<{
@@ -821,6 +841,7 @@ export async function buildInitialSessionForConversation(userIds: string[]): Pro
   sessionKey: Uint8Array
   initialKeysPerDevice: Record<string, string>
   initiatorCiphertextsPerDevice: Record<string, string>
+  pqPublicKeysByUser: Record<string, string>
 }> {
   const myId = useAuthStore.getState().user?.id
   const participants = Array.from(new Set([...userIds, ...(myId ? [myId] : [])]))
@@ -833,7 +854,8 @@ export async function buildInitialSessionForConversation(userIds: string[]): Pro
     sessionId: sealed.sessionId,
     sessionKey: sealed.sessionKey,
     initialKeysPerDevice,
-    initiatorCiphertextsPerDevice: {}
+    initiatorCiphertextsPerDevice: {},
+    pqPublicKeysByUser: sealed.pqPublicKeysByUser
   }
 }
 
@@ -990,6 +1012,14 @@ export async function ensureGroupSession(
               `Invalid PQ public key length for device ${bundle.deviceId}: expected ${sodium.crypto_kem_xwing_PUBLICKEYBYTES}, got ${theirPqPublicKey.length}`
             )
             continue
+          }
+          if (uId !== myId) {
+            try {
+              const { upsertContact } = await import('@lib/contactStore')
+              await upsertContact({ userId: uId, pqPublicKey: bundle.pqIdentityKey })
+            } catch (error) {
+              console.warn('[Crypto] Failed to cache group peer PQ key:', error)
+            }
           }
           targetsForDistribution.push({
             userId: uId,

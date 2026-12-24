@@ -562,9 +562,11 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
       let initialSession: InitialSession | undefined
       let localSession: { sessionId: string; sessionKey: Uint8Array } | undefined
       let mailboxTokens: Record<string, string> | undefined
+      let peerPqPublicKey: string | undefined
       try {
         const { buildInitialSessionForConversation } = await import('@utils/crypto')
         const built = await buildInitialSessionForConversation([peerId])
+        peerPqPublicKey = built.pqPublicKeysByUser?.[peerId]
         if (Object.keys(built.initialKeysPerDevice).length > 0) {
           initialSession = {
             sessionId: built.sessionId,
@@ -606,6 +608,7 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
           id: asUserId(peerId),
           name: optimisticProfile?.name || '',
           username: optimisticProfile?.username || '',
+          ...(peerPqPublicKey ? { pqPublicKey: peerPqPublicKey } : {}),
           role: 'MEMBER' as const
         }
       ]

@@ -60,6 +60,14 @@ const localContacts = vi.hoisted(() => ({
 }))
 vi.mock('../contactStore', () => ({
   getContact: async (userId: string) => localContacts.records.get(userId) ?? null,
+  upsertContact: async (input: { userId: string; pqPublicKey?: string }) => {
+    if (!input.userId) return
+    const prev = localContacts.records.get(input.userId)
+    localContacts.records.set(input.userId, {
+      ...prev,
+      ...(input.pqPublicKey ? { pqPublicKey: input.pqPublicKey } : {})
+    })
+  },
   seedContactsFromConversations: async (
     list: Array<{ isGroup?: boolean; participants?: Array<Record<string, unknown>> }>
   ) => {

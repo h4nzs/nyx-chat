@@ -236,6 +236,7 @@ export interface SealedSenderInnerFields {
   senderUserId: string
   senderDeviceKey: Uint8Array
   senderSigningKeyV2: Uint8Array
+  senderUsernameHash?: string
   conversationId: string
   content: string
   groupEnvelope?: string
@@ -272,6 +273,11 @@ function assertInnerFields(fields: SealedSenderInnerFields): void {
   ) {
     malformed('senderSigningKeyV2 must be an ML-DSA-65 public key')
   }
+  if (fields.senderUsernameHash !== undefined) {
+    if (!/^[A-Za-z0-9_-]{43}$/.test(fields.senderUsernameHash)) {
+      malformed('senderUsernameHash must be base64url of 32 bytes')
+    }
+  }
   if (fields.groupEnvelope !== undefined) {
     if (!isNonEmptyString(fields.groupEnvelope)) malformed('groupEnvelope is empty')
     decodeBase64UrlField(fields.groupEnvelope, 'groupEnvelope')
@@ -295,6 +301,7 @@ export function packSealedSenderInner(payload: SealedSenderInnerPayload): Uint8A
     senderUserId: payload.senderUserId,
     senderDeviceKey: sealedSenderBytesToBase64Url(payload.senderDeviceKey),
     senderSigningKeyV2: sealedSenderBytesToBase64Url(payload.senderSigningKeyV2),
+    ...(payload.senderUsernameHash ? { senderUsernameHash: payload.senderUsernameHash } : {}),
     conversationId: payload.conversationId,
     content: payload.content,
     ...(payload.groupEnvelope ? { groupEnvelope: payload.groupEnvelope } : {}),
@@ -310,6 +317,7 @@ const INNER_KEYS = new Set([
   'senderUserId',
   'senderDeviceKey',
   'senderSigningKeyV2',
+  'senderUsernameHash',
   'conversationId',
   'content',
   'groupEnvelope',
@@ -352,6 +360,16 @@ export function parseSealedSenderInner(bytes: Uint8Array): SealedSenderInnerPayl
   if (signature.length !== ML_DSA_65_SIGNATURE_BYTES) {
     malformed('sig must be 3309 bytes')
   }
+  let senderUsernameHash: string | undefined
+  if (parsed.senderUsernameHash !== undefined) {
+    if (
+      !isNonEmptyString(parsed.senderUsernameHash) ||
+      !/^[A-Za-z0-9_-]{43}$/.test(parsed.senderUsernameHash)
+    ) {
+      malformed('senderUsernameHash must be base64url of 32 bytes')
+    }
+    senderUsernameHash = parsed.senderUsernameHash
+  }
   let groupEnvelope: string | undefined
   if (parsed.groupEnvelope !== undefined) {
     if (!isNonEmptyString(parsed.groupEnvelope)) malformed('groupEnvelope is empty')
@@ -363,6 +381,7 @@ export function parseSealedSenderInner(bytes: Uint8Array): SealedSenderInnerPayl
     senderUserId: parsed.senderUserId,
     senderDeviceKey,
     senderSigningKeyV2,
+    ...(senderUsernameHash ? { senderUsernameHash } : {}),
     conversationId: parsed.conversationId,
     content: parsed.content,
     ...(groupEnvelope ? { groupEnvelope } : {}),

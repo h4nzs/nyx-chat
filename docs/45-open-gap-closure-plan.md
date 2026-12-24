@@ -578,6 +578,7 @@ the PQ seal:
   "senderUserId": "<uuid>",
   "senderDeviceKey": "<base64url X-Wing public key, 1216 bytes>",
   "senderSigningKeyV2": "<base64url ML-DSA-65 public key, 1952 bytes>",
+  "senderUsernameHash": "<optional base64url username hash, 32 bytes>",
   "conversationId": "<uuid>",
   "content": "<existing E2EE content string>",
   "groupEnvelope": "<optional existing v5 group envelope>",
@@ -602,7 +603,9 @@ outer handle is its own active handle, rejects a future bucket (an older bucket
 is accepted because mailbox items live 7 days; the server rejects a non-current
 bucket on post), rejects a replay, matches `senderUserId` plus
 `senderDeviceKey`/`senderSigningKeyV2` against the KT pin (`peerIdentityTrust`
-/ `ktBundleProofV2`), and verifies `sig`. Malformed, wrong-recipient, tampered
+/ `ktBundleProofV2`), and verifies `sig`. The optional `senderUsernameHash` is
+inside the PQ seal only and lets a first-contact recipient check the KT log
+before it has the sender profile. Malformed, wrong-recipient, tampered
 or oversized input fails closed. A valid signature whose sender/KT anchor is
 unknown or unavailable is shown as unverified and is fail-closed for trust.
 

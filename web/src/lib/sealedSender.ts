@@ -31,6 +31,7 @@ export interface SealedSenderTrustInput {
   senderUserId: string
   senderDeviceKey: string
   senderSigningKeyV2: string
+  senderUsernameHash?: string
 }
 
 export interface SealedSenderTrustResult {
@@ -54,6 +55,7 @@ export interface CreateSealedSenderInput {
   senderUserId: string
   senderDeviceKey: Uint8Array
   senderSigningKeyV2: Uint8Array
+  senderUsernameHash?: string
   signingSecretKey: Uint8Array
   conversationId: string
   content: string
@@ -133,7 +135,8 @@ export async function defaultVerifyTrust(
     const [{ observePeerIdentityKey, getPeerIdentityTrust }, { KT_CONFIRMATION_TTL_MS }] =
       await Promise.all([import('./peerIdentityTrust'), import('./ktBundleProof')])
     await observePeerIdentityKey(input.senderUserId, input.senderDeviceKey, {
-      signingKeyV2: input.senderSigningKeyV2
+      signingKeyV2: input.senderSigningKeyV2,
+      ...(input.senderUsernameHash ? { usernameHash: input.senderUsernameHash } : {})
     })
     const record = await getPeerIdentityTrust(input.senderUserId)
     if (!record) return unverified('no_identity_pin')
@@ -183,6 +186,7 @@ export async function createSealedSenderPayload(
     senderUserId: input.senderUserId,
     senderDeviceKey: input.senderDeviceKey,
     senderSigningKeyV2: input.senderSigningKeyV2,
+    ...(input.senderUsernameHash ? { senderUsernameHash: input.senderUsernameHash } : {}),
     conversationId: input.conversationId,
     content: input.content,
     ...(input.groupEnvelope ? { groupEnvelope: input.groupEnvelope } : {}),
@@ -270,7 +274,8 @@ export async function openSealedSenderPayload(
     trustResult = await trust({
       senderUserId: inner.senderUserId,
       senderDeviceKey: sealedSenderBytesToBase64Url(inner.senderDeviceKey),
-      senderSigningKeyV2: sealedSenderBytesToBase64Url(inner.senderSigningKeyV2)
+      senderSigningKeyV2: sealedSenderBytesToBase64Url(inner.senderSigningKeyV2),
+      ...(inner.senderUsernameHash ? { senderUsernameHash: inner.senderUsernameHash } : {})
     })
   } catch (error) {
     trustResult = unverified(error instanceof Error ? error.message : 'trust_check_failed')

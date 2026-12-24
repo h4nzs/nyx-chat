@@ -68,6 +68,7 @@ export const TEMPORAL_BUCKETS: Record<string, TemporalField[]> = {
   ],
   MailboxItem: [{ field: 'expiresAt', ...EVENT }],
   MailboxCredential: [{ field: 'expiresAt', ...EVENT }],
+  MailboxGrant: [{ field: 'expiresAt', ...EVENT }],
   BlockedUser: [{ field: 'createdAt', ...ACTIVITY }],
   UploadedObject: [{ field: 'createdAt', ...ACTIVITY }]
 }

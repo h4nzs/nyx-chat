@@ -355,18 +355,27 @@ async function senderKeyMaterial(): Promise<{
   senderUserId: string
   senderDeviceKey: Uint8Array
   senderSigningKeyV2: Uint8Array
+  senderUsernameHash?: string
   signingSecretKey: Uint8Array
 }> {
   const { useAuthStore } = await import('@store/auth')
   const { getMyPqIdentityKeyB64 } = await import('@utils/crypto')
-  const userId = useAuthStore.getState().user?.id
+  const { getKtIdentifier } = await import('@lib/keyStorage')
+  const authUser = useAuthStore.getState().user
+  const userId = authUser?.id
   const signing = await useAuthStore.getState().getSigningV2KeyPair()
   const deviceKeyB64 = await getMyPqIdentityKeyB64()
   if (!userId || !signing || !deviceKeyB64) throw new Error('SEALED_SENDER_KEYS_UNAVAILABLE')
+  const rawUsernameHash = authUser?.usernameHash ?? (await getKtIdentifier().catch(() => undefined))
+  const senderUsernameHash =
+    typeof rawUsernameHash === 'string' && /^[A-Za-z0-9_-]{43}$/.test(rawUsernameHash)
+      ? rawUsernameHash
+      : undefined
   return {
     senderUserId: userId,
     senderDeviceKey: base64UrlToBytes(deviceKeyB64),
     senderSigningKeyV2: new Uint8Array(signing.publicKey),
+    ...(senderUsernameHash ? { senderUsernameHash } : {}),
     signingSecretKey: new Uint8Array(signing.secretKey)
   }
 }
@@ -390,6 +399,7 @@ export async function buildSealedItemForUser(
     senderUserId: keys.senderUserId,
     senderDeviceKey: keys.senderDeviceKey,
     senderSigningKeyV2: keys.senderSigningKeyV2,
+    ...(keys.senderUsernameHash ? { senderUsernameHash: keys.senderUsernameHash } : {}),
     signingSecretKey: keys.signingSecretKey,
     conversationId,
     content,
@@ -595,6 +605,19 @@ async function processPulledItem(
   if (opened.inner.conversationId !== conversationId) {
     console.warn('[Mailbox] Sealed item conversation mismatch')
     return 0
+  }
+  // Keep the verified sender device key locally so a reply can seal without an account lookup.
+  if (opened.inner.senderUserId !== useAuthStore.getState().user?.id) {
+    try {
+      const { upsertContact } = await import('./contactStore')
+      await upsertContact({
+        userId: opened.inner.senderUserId,
+        conversationId,
+        pqPublicKey: bytesToBase64Url(opened.inner.senderDeviceKey)
+      })
+    } catch (error) {
+      console.warn('[Mailbox] Failed to cache sender device key:', error)
+    }
   }
   const isGroup = await (async () => {
     const conversations = await conversationStoreConversations()

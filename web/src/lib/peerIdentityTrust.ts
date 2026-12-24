@@ -49,6 +49,7 @@ export type IdentityObservation =
 
 export interface ObserveOptions {
   username?: string | null
+  usernameHash?: string | null
   signingKeyV2?: string | null
   resolveUsername?: (userId: string) => Promise<string | undefined>
   checkKeyTransparency?: (input: {
@@ -112,6 +113,7 @@ export async function observePeerIdentityKey(
     pqIdentityKey,
     signingKeyV2: options.signingKeyV2,
     username: options.username,
+    usernameHash: options.usernameHash,
     resolveUsername: options.resolveUsername,
     existing,
     now,
@@ -231,6 +233,7 @@ async function checkLog(input: {
   pqIdentityKey: string
   signingKeyV2?: string | null
   username?: string | null
+  usernameHash?: string | null
   resolveUsername?: ObserveOptions['resolveUsername']
   existing?: PeerIdentityTrust
   now: number
@@ -244,15 +247,20 @@ async function checkLog(input: {
     input.now - (input.existing.ktVerifiedAt as number) < KT_CONFIRMATION_TTL_MS
   if (fresh) return { verdict: null }
 
-  const username = await resolveUsernameFor(input)
-  if (!username) return { verdict: 'unknown-subject' }
+  const usernameHash =
+    typeof input.usernameHash === 'string' && /^[A-Za-z0-9_-]{43}$/.test(input.usernameHash)
+      ? input.usernameHash
+      : undefined
+  const username = usernameHash ? undefined : await resolveUsernameFor(input)
+  if (!username && !usernameHash) return { verdict: 'unknown-subject' }
 
   try {
     const check =
       input.check ?? (await import('@lib/ktBundleProof')).checkBundleAgainstKeyTransparency
     const verdict = await check({
       userId: input.peerId,
-      username,
+      ...(username ? { username } : {}),
+      ...(usernameHash ? { usernameHash } : {}),
       pqIdentityKey: input.pqIdentityKey,
       signingKeyV2: input.signingKeyV2
     })

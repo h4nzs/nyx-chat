@@ -34,15 +34,19 @@ overrides:
   ip-address: '>=10.7.4'
   css-what: '>=8.1.0'
 # GHSA-p4f5-76q4-ffq7: Vite dev-server RCE fixed in 8.3.7 (Dependabot #310); web/shared used 8.3.5.
-  vite: '>=8.3.7'
+  vite: '>=8.4.4'
   'semver@6.3.1': '6.3.2'
   'semver@7.8.5': '7.8.6'
 
 # Transitive pins that were previously inert in `resolutions`.
 # Dependabot #229/#230/#233: mysql2 & deepmerge-ts come from the Prisma CLI
 # (dev-only toolchain; the NYX runtime uses Postgres through `postgres`).
-  mysql2: '>=3.23.1'
+  mysql2: '>=3.25.0'
   deepmerge-ts: '>=8.0.0'
+# GHSA-... parse5 <8.1.1 and domutils <4.1.0: parser/build-chain advisories pulled by
+# jsdom, css-select, svgo and astro; fixed upstream, no runtime caller.
+  parse5: '>=8.1.1'
+  domutils: '>=4.1.0'
 # GHSA-g3hv-75wg-m249 (minimatch <11.0.1), GHSA-m5mm-p8h7-m29v
 # (serialize-javascript <7.1.3), GHSA-3g3m-2fjr-6pw4 (glob <=14.0.1). All of them
 # are build tools (workbox/vite-plugin-pwa and toolchain), not runtime, but they
@@ -68,7 +72,7 @@ overrides:
   lodash: '>=4.18.1'
   brace-expansion: '^2.0.3'
   esbuild: '>=0.28.1'
-  '@types/react': '>=19.2.15'
+  '@types/react': '>=19.3.4'
   '@types/react-dom': '>=19.2.3'
 # Dependabot #326 bumps the direct pin to 5.1.5 while @types/express still resolves
 # 5.1.3; two copies of the Router type break server declaration emit (TS2883).

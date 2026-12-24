@@ -77,6 +77,7 @@ export interface KtProofQuery {
 export interface KtBundleCheckInput {
   userId: string
   username?: string | null
+  usernameHash?: string | null
   pqIdentityKey: string
   signingKeyV2?: string | null
   now?: Date | number
@@ -454,7 +455,13 @@ export async function checkBundleAgainstKeyTransparency(
 ): Promise<KtVerdict> {
   const log = deps.log ?? defaultLog
   const username = input.username?.trim()
-  if (!username) return { status: 'unknown-subject', reason: 'peer username is not known yet' }
+  const providedHash =
+    typeof input.usernameHash === 'string' && /^[A-Za-z0-9_-]{43}$/.test(input.usernameHash)
+      ? input.usernameHash
+      : undefined
+  if (!username && !providedHash) {
+    return { status: 'unknown-subject', reason: 'peer username is not known yet' }
+  }
 
   const now =
     input.now === undefined
@@ -468,7 +475,7 @@ export async function checkBundleAgainstKeyTransparency(
 
   try {
     const hashUsername = deps.hashUsername ?? (await import('./crypto-worker-proxy')).hashUsername
-    const usernameHash = await hashUsername(username.toLowerCase())
+    const usernameHash = providedHash ?? (await hashUsername(username!.toLowerCase()))
     const searchKey = ktSearchKeyFromUsernameHash(usernameHash)
 
     const loadStates = deps.loadStates ?? loadKtStates

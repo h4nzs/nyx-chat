@@ -467,6 +467,10 @@ jobs:
         run: pnpm install --frozen-lockfile --reporter=append-only
         env:
           PUPPETEER_SKIP_DOWNLOAD: 'true'
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: server/kt-query/go.mod
+          cache-dependency-path: server/kt-query/go.sum
       # One DB per shard: the service only creates `ci_db`, and each shard uses its own
       # so two concurrent jobs do not wipe each other's test data.
       - name: Create shard DB
@@ -497,7 +501,7 @@ jobs:
           DEBUG: 'pw:webserver,pw:browser'
           NYX_E2E_DATABASE_URL: postgresql://ci:ci@localhost:5432/ci_db_shard${{ matrix.shard }}
           NYX_E2E_BLOB_DIR: blob-report
-        run: pnpm exec playwright test --config playwright.core.config.ts --project=chromium --shard=${{ matrix.shard }}/2
+        run: bash ../scripts/e2e-kt.sh pnpm exec playwright test --config playwright.core.config.ts --project=chromium --shard=${{ matrix.shard }}/2
       # The blob report is the mergeable format (`playwright merge-reports`); the `e2e`
       # job merges both shards and then runs the required-tests gate.
       - name: Upload blob report shard
@@ -565,6 +569,10 @@ jobs:
         run: pnpm install --frozen-lockfile --reporter=append-only
         env:
           PUPPETEER_SKIP_DOWNLOAD: 'true'
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: server/kt-query/go.mod
+          cache-dependency-path: server/kt-query/go.sum
       - name: Prisma generate + db push (DB CI)
         working-directory: server
         env:
@@ -605,7 +613,7 @@ jobs:
           # `e2e-stack` (live sidecar), not here.
           VITE_FORCE_WSS: '1'
           DEBUG: 'pw:webserver,pw:browser'
-        run: pnpm exec playwright test --project=chromium e2e/pqV2.spec.ts
+        run: bash ../scripts/e2e-kt.sh pnpm exec playwright test --project=chromium e2e/pqV2.spec.ts
       # The OHTTP gateway is mounted only when OHTTP_ENABLED=1, so the main suite skips
       # this spec. This step starts its own stack (API 4100 + Vite 5273, P-256 keys made
       # at config load) and proves the search leaves through the relay as an envelope —
@@ -615,7 +623,7 @@ jobs:
         env:
           VITE_FORCE_WSS: '1'
           DEBUG: 'pw:webserver,pw:browser'
-        run: pnpm exec playwright test --config playwright.ohttp.config.ts --project=chromium
+        run: bash ../scripts/e2e-kt.sh pnpm exec playwright test --config playwright.ohttp.config.ts --project=chromium
       # Non-Chromium engine smoke: registration + settings on the production artifact.
       # Runs BEFORE the drill step below because its webServer stack uses the same ports
       # 4000/5173 as the drill API. Firefox only: Playwright WebKit on Linux creates an
