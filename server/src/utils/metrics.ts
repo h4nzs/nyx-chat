@@ -352,12 +352,6 @@ export const LINK_HISTORY_OPS = defineCounter(
   ['op', 'result']
 )
 
-export const GROUP_RELEASE_DELAY_MS = defineHistogram(
-  'nyx_group_release_delay_ms',
-  'Group message release jitter actually used (ms)',
-  [0, 5, 10, 25, 50, 100, 250, 500, 1000, 2000]
-)
-
 export const KT_WRITES = defineCounter(
   'nyx_kt_writes_total',
   'Key Transparency v2 log entry writes, per result',

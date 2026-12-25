@@ -333,7 +333,7 @@ production host number (see `docs/45` §45.3 #3).
 ### P8 — Advanced traffic cover + repo ops — **COMPLETE (2026-10-25)**
 
 - ✅ Group release jitter: `utils/releaseJitter.ts` + histogram
-  `nyx_group_release_delay_ms`; opt-in `GROUP_RELEASE_JITTER_MS` (default off,
+  `nyx_group_release_delay_ms`; opt-in `GROUP_RELEASE_JITTER_MS` (retired 2026-12-25,
   clip 2000 ms), group only, executed **after ACK** on both send paths
   (WT `realtimeHandlers` and REST `routes/messages.ts`). Padding 8 KB / envelope /
   header does not change. Test: `tests/releaseJitter.test.ts` (7 cases).

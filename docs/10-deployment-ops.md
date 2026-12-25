@@ -269,14 +269,13 @@ ls /var/lib/nyx/kt-v2-snapshots/         # verified KT snapshot archive (§10.13
 | `ADMIN_CLEANUP_IP_ALLOWLIST` | [R6] CSV of IPs that can trigger `/api/admin/cleanup`. Blank = no IP restrictions. Checked **before** key |
 | `BACKUP_KEY_SECRET` | HMAC lock backup object R2 (fallback `JWT_SECRET` + warning; must be **STABLE** — JWT_SECRET rotation will leave old cloud backups undiscovered, `docs/31` §31.6b) |
 | `R2_ACCOUNT_ID` / `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` / `R2_BUCKET_NAME` / `R2_PUBLIC_DOMAIN` | Cloudflare R2: encrypted blobs + KT snapshot archive |
-| `GROUP_RELEASE_JITTER_MS` | [docs/37 P8] Group message release jitter (ms, default empty = off, clip 2000). Increase ACK latency? No — ACK is sent first; only the relay is delayed. Metric `nyx_group_release_delay_ms` |
 | `OHTTP_PRIVATE_KEY` / `OHTTP_PUBLIC_KEY` | [docs/45 §45.5 Phase 3] P-256 gateway key pair (key id 1); `OHTTP_NEXT_*` for rotation (key id 2). Generate: `pnpm --filter nyx-server run ohttp-key:generate`. Private key only at `/root/nyx-app/.env` (0600) |
 | `OHTTP_XWING_PRIVATE_KEY` / `OHTTP_XWING_PUBLIC_KEY` | [docs/45 §45.2.4] X-Wing hybrid slot (key id 3; public 1216 bytes). Optional and must be filled in both. New clients request via `Accept: application/ohttp-keys+xwing`; The old client remains P-256. `OHTTP_XWING_NEXT_*` for rotation (key id 4). Generate: `pnpm --filter nyx-server run ohttp-key:generate -- --suite=xwing` |
 | `OHTTP_RELAY_EXTERNAL` | [docs/37 P7] `1` = OHTTP relay is executed by a separate process; The API does not install `/api/ohttp/relay`. Need `nyx-ohttp-relay`; client uses default same-origin `/api/ohttp/relay` (nginx → `:4100`), `VITE_OHTTP_RELAY_URL` only if the relay is on another origin (§10.18) |
 | `OHTTP_TOKEN_MODE` | `on` (default) \| `off`. `off` = relay prints own token (requires session/CSRF, loopback only) — required same `OHTTP_INTERNAL_TOKEN` or `JWT_SECRET` on all workers (§10.18) |
 | `OHTTP_INTERNAL_TOKEN` | [audit F-06/N9-01] Relay secret → gateway **and** relay client tag HMAC key (≥32 characters). When `OHTTP_TOKEN_MODE=off` is empty = HMAC(`JWT_SECRET`) deterministic (without both boot fails); in mode `on` empty = no client tag. Explicit content **also in `on` mode** if the relay is its own process/systemd, with the same values ​​in API and relay (§10.18) |
 | `OHTTP_GATEWAY_TARGET` / `OHTTP_GATEWAY_TRUSTED_HOSTS` | [docs/37 P7] Gateway destination for separate process relay (required loopback unless host is named in CSV `TRUSTED_HOSTS`) — §10.18 |
-| `PP_SYNC_REQUIRED` | [docs/45 §45.2.2] `1` = anonymous sync without proof Privacy Pass valid answer `403 PP_PROOF_REQUIRED` (fail-closed). Blank = proof is only used when the client sends it. Client generated 256-bit token; the server only stores HMAC commits (`NYX_AT_REST_PEPPER` must be stable). Turn it on after all clients use the new protocol; metrics `nyx_privacy_pass_total{route,result}` + alerts `NyxPrivacyPassDenied`. Procedure: §10.22 |
+| `PP_SYNC_REQUIRED` | [docs/45 §45.2.2] Default ON (`1`): anonymous sync without a valid Privacy Pass proof answers `403 PP_PROOF_REQUIRED` (fail-closed); explicit `0` is test-only and production rejects off. Client generates 256-bit token; server stores only HMAC commits (`NYX_AT_REST_PEPPER` must be stable). Metrics `nyx_privacy_pass_total{route,result}` + alert `NyxPrivacyPassDenied`. Procedure: §10.22 |
 | `MAILBOX_PUSH_WAKEUP` | [docs/45 8D] `on` (default): mailbox post sends a content-free push wake-up (`MAILBOX_WAKEUP_PAYLOAD`) to bound capability subscriptions. `off`: no wake-up |
 | `PRIVACY_STRICT_MODE` | [docs/45 8D] `1`: disables mailbox push wake-up even with VAPID keys configured |
 | `TURNSTILE_SECRET_KEY` | Cloudflare Turnstile verify (register/PoW) |
@@ -287,13 +286,13 @@ ls /var/lib/nyx/kt-v2-snapshots/         # verified KT snapshot archive (§10.13
 | `KT_V2_SERVER_URL` / `KT_TIMEOUT_MS` | gRPC test-update log KT v2; equate to `-write-addr` `nyx-kt-query-v2` (`http://127.0.0.1:8088`). Blank = log writing disabled (`docs/32` §32.8). `KT_SERVER_URL` (v1) no longer read — only triggers boot warning |
 | `KT_QUERY_URL` / `KT_QUERY_TIMEOUT_MS` | KT v2 read service (`http://127.0.0.1:8089`). Blank = `/api/keys/kt/*` answers 503 `KT_QUERY_DISABLED` and the client falls to TOFU (metric `result="disabled"`). Designate service v1 = all verdicts `unavailable` (client receives only `abiVersion: 2`) |
 | `KT_SNAPSHOT_DIR` | Archive directory belongs to `nyx-kt-query-v2` (default `/var/lib/nyx/kt-v2-snapshots`); filled = 03:30 daily upload to R2 + 30 day retention (§10.13) |
-| `MIN_CLIENT_VERSION` | [R2] Minimum client version (e.g. `3.0.0`). Clients with smaller versions are rejected `426 CLIENT_TOO_OLD` + “update application” message — not a silent loss of group keys. Empty = gate is off; clients **without** version headers always pass except `CLIENT_VERSION_REQUIRE_MUTATIONS=1` (§10.14) |
-| `CLIENT_VERSION_REQUIRE_MUTATIONS` | [D1] `1` = **mutation** (non-GET/HEAD/OPTIONS) no readable version header rejected `426 CLIENT_VERSION_REQUIRED`; read remains fail-open. Empty = old behavior (fail-open). State only at cutover — see §10.14 |
+| `MIN_CLIENT_VERSION` | [R2] Minimum client version (e.g. `3.0.0`). Clients with smaller versions are rejected `426 CLIENT_TOO_OLD` + “update application” message — not a silent loss of group keys. Empty = app version from `package.json`; clients **without** version headers always pass except `CLIENT_VERSION_REQUIRE_MUTATIONS=1` (§10.14) |
+| `CLIENT_VERSION_REQUIRE_MUTATIONS` | [D1] Default ON (`1`): **mutation** (non-GET/HEAD/OPTIONS) without a readable version header is rejected `426 CLIENT_VERSION_REQUIRED`; reads stay fail-open. Explicit `0` is test-only and production rejects off — see §10.14 |
 | `METRICS_HOST` / `METRICS_PORT` | Loopback metrics exporter (default `127.0.0.1:9464`; `0` = off) — §10.12 |
 | `WSS_GATEWAY` | `api` (default) = socket.io gateway attached to API process; `relay` = only process `nyx-relay` serves it. Change AFTER nginx passes `/socket.io` to `RELAY_PORT` — §10.10.0 |
 | `RELAY_PORT` / `RELAY_HOST` | WSS relay address (default `4001` / `127.0.0.1`). Invalid port refuses boot; empty host falls into loopback |
 | `RELAY_METRICS_PORT` | Exporter metric relay (default `9466`; `0` = off). When `WSS_GATEWAY=relay`, `nyx_wss_ingress_seconds` leave here — §10.10.0 |
-| `ABUSE_REGISTRATION_GUARD` | `on` \| `shadow` \| `off`. `on` = guard burst registration (per HMACized IP, per installation, per ASN) **hold**; `shadow` = full evaluation but did not arrest anyone (measuring NAT false-positives via `nyx_registration_guard_observed_total`); default `off` (no-op). `docs/10` |
+| `ABUSE_REGISTRATION_GUARD` | `on` \| `shadow` \| `off`. Default ON: `on` guards burst registration (per HMACized IP, per installation, per ASN) **hold**; `shadow` evaluates but does not arrest (measuring NAT false positives via `nyx_registration_guard_observed_total`); explicit `off` is test-only and production rejects it. `docs/10` |
 | `ABUSE_REQUIRE_ATTESTATION` | `on` = ALL new accounts require hardware attestation. The per-ASN sybil burst heuristic still requests attestation even though this `off` |
 | `ABUSE_ATTESTATION_FORMATS` / `ABUSE_ATTESTATION_BLOCKED_AAGUIDS` / `ABUSE_ATTESTATION_ROOTS` | Attestation policy: accepted formats, blocked AAGUID, trusted root fingerprint |
 | `ABUSE_ATTESTATION_ALLOW_SELF` / `ABUSE_ATTESTATION_ALLOW_NONE` / `ABUSE_ATTESTATION_ALLOW_SYNCED` / `ABUSE_ATTESTATION_ALLOW_UNATTESTED` / `ABUSE_ATTESTATION_ALLOW_UNVERIFIED_CHAIN` / `ABUSE_ATTESTATION_ALLOW_NO_AIK_EKU` | Relaxation of verification. `ALLOW_NONE=on` + `ALLOW_SYNCED=on` + `none` in `ABUSE_ATTESTATION_FORMATS` = **passkey mode**: accepts Google/Apple synchronized passkeys (`fmt: none`, `multiDevice`) used by default on Android/iOS; gate only proves the authenticator has UV. `ALLOW_UNATTESTED=on` = devices without an authenticator at all may register without proof (only if the request comes from a global policy, not from a per-ASN burst). Both paths create a `isVerified=false` account (sandbox: upload & broad search closed) and raise a boot warning. `ALLOW_SELF`/`ALLOW_UNVERIFIED_CHAIN` remain **test only** — both allow the "hardware" tier to be faked |
@@ -303,7 +302,7 @@ ls /var/lib/nyx/kt-v2-snapshots/         # verified KT snapshot archive (§10.13
 | `WEBAUTHN_ORIGIN` / `WEBAUTHN_RP_ID` | WebAuthn origin list (https, comma-separated) and RP ID; RP ID is derived from the shared parent domain when omitted |
 | `NYX_OPRF_SEED` | Optional base64url 32-byte OPRF seed; default `HMAC(NYX_AT_REST_PEPPER, "NYX_OPRF_SEED_V1")` |
 | `NYX_TRUSTED_PROXIES` | CSV of proxy IPs/CIDRs trusted for `CF-Connecting-IP` (empty = loopback only, §10.18) |
-| `OHTTP_ENABLED` | `1` mounts `/api/ohttp` router; blank = router not mounted (repo/self-host default off). The production profile requires `1` (deploy guard, §10.19) |
+| `OHTTP_ENABLED` | Default ON: mounts `/api/ohttp`; boot fails without OHTTP keys. Explicit `0` is a test-only kill switch (router not mounted); the production guard rejects it (deploy guard, §10.19) |
 | `OHTTP_TRUSTED_PROXIES` | CSV of proxy IPs/CIDRs for the OHTTP relay/gateway limiters (empty = loopback) |
 | `OHTTP_RELAY_TARGET` | API-side relay target (default `http://127.0.0.1:<PORT>/api/ohttp/gateway`); separate relay process uses `OHTTP_GATEWAY_TARGET` |
 | `OHTTP_RELAY_HOST` / `OHTTP_RELAY_PORT` / `OHTTP_RELAY_ALLOW_PUBLIC_BIND` | Separate relay bind (default `127.0.0.1:4100`); non-loopback bind refused unless `ALLOW_PUBLIC_BIND=1` |
@@ -316,7 +315,7 @@ ls /var/lib/nyx/kt-v2-snapshots/         # verified KT snapshot archive (§10.13
 | `GENERAL_RATE_LIMIT_MAX` / `PRESENCE_RATE_LIMIT_MAX` | Rate-limit ceilings (defaults `300` / `2400` per minute) |
 | `SKIP_RATE_LIMIT` | Test-only bypass for rate limits; never set in production |
 | `ABUSE_ATTESTATION_ROOTS_FILE` / `ABUSE_ATTESTATION_ROOTS_META` | PEM bundle of vendor attestation roots and its `.meta.json` (drives boot warning + `NyxAttestationRootBundleStale`, §10.16) |
-| `PIR_*` | Two-server PIR (`PIR_ENABLED`, `PIR_SERVERS`, `PIR_MANIFEST_KEYS`, `PIR_SIGNING_KEYS`, `PIR_SHARD_DIR`, `PIR_ADMIN_TOKEN`, `PIR_RECORD_BYTES`, `PIR_OPRF_ENABLED`, `PIR_DIRTY_REFRESH_CRON`) — see §10.19. The production profile requires `PIR_ENABLED=1` and `PIR_OPRF_ENABLED=1` |
+| `PIR_*` | Two-server PIR (`PIR_ENABLED`, `PIR_SERVERS`, `PIR_MANIFEST_KEYS`, `PIR_SIGNING_KEYS`, `PIR_SHARD_DIR`, `PIR_ADMIN_TOKEN`, `PIR_RECORD_BYTES`, `PIR_OPRF_ENABLED`, `PIR_DIRTY_REFRESH_CRON`) — default ON; boot fails without `PIR_SERVERS`/keys. Explicit `0` is test-only and production rejects off; see §10.19 |
 
 > Note: `RESEND_API_KEY` and `SUPABASE_URL/SUPABASE_SERVICE_KEY` which were previously in this table **are no longer in the code** (there is no use of `process.env.*` or `.env.example`) — do not set them again.
 
@@ -360,7 +359,7 @@ no KT ports should be public.
 | `VITE_WSS_URL` | Origin relay WSS if the client does not pass nginx `/socket.io`; empty = origin API — §10.10.0 |
 | `VITE_FORCE_WSS` | `1` = skip WebTransport and use WSS directly (self-host without sidecar) |
 | `VITE_OHTTP_ENABLED` / `VITE_OHTTP_RELAY_URL` / `VITE_OHTTP_TOKEN_MODE` | OHTTP client switch, optional relay override, token mode synced with the server. The production build bakes `VITE_OHTTP_ENABLED=1` and `VITE_OHTTP_TOKEN_MODE=on` |
-| `VITE_PIR_ENABLED` / `VITE_PIR_OPRF_ENABLED` | Two-server PIR + OPRF search flags (§10.19); the production build bakes both to `1` |
+| `VITE_PIR_ENABLED` / `VITE_PIR_OPRF_ENABLED` | Two-server PIR + OPRF search flags (§10.19); both default ON and the production build bakes both to `1` |
 | `VITE_PIR_MANIFEST_KEYS` / `VITE_PIR_RELAYS` | Pinned manifest ML-DSA keys per server and the two relay URLs; injected from GitHub secrets by `deploy.yml` and asserted (exactly two keys, two different relays) |
 | `VITE_PQ_BENCH` | `1` exposes the PQ device benchmark page in production builds (`PqDeviceBenchPage`) |
 | `INDEXNOW_API_KEY` | Ping IndexNow after build |
@@ -706,7 +705,6 @@ will be rejected metric contract layer in `scripts/drill-alerts.sh`):
 | `nyx_payload_deleted_total{reason}` | Message ciphertext removed, per reason |
 | `nyx_payload_oldest_ciphertext_seconds` | Age of the oldest message ciphertext still stored |
 | `nyx_link_history_ops_total{op,result}` | Linked-device history archive operations |
-| `nyx_group_release_delay_ms` (histogram) | Group message release jitter actually used (ms) |
 | `nyx_group_sync_total{result}` | Anonymous group sync results |
 | `nyx_ohttp_ops_total{route,result}` | OHTTP operations (config/relay/gateway/token), per route and result |
 | `nyx_ohttp_client_tag_total{status}` | OHTTP gateway requests by relay client tag (`tagged`/`untagged`/`untrusted`/`no-token`) |
@@ -1165,16 +1163,15 @@ any symptoms**. Two sides fix it:
 
 Two intentional concessions — don't "fix" without good reason:
 
-1. **Empty = dead gate.** Without `MIN_CLIENT_VERSION`, nothing is rejected.
-2. **No version header = fail-open).** All clients released before
-   3.0.0 does not send this header; to reject it would be to turn off the user base
-   which already exists. Consequently this gate binds **from 3.0.0**, so it
-   not a replacement for migration notes/release notices.
+1. **Empty = app version.** Without `MIN_CLIENT_VERSION`, the gate uses the app
+   version from `package.json`.
+2. **No version header = fail-open for reads.** Clients released before 3.0.0
+   do not send the header; strict mutation mode rejects those writes unless the
+   header is present.
 
-**Strict mode for mutations ([D1] 2026-10-27).** Due to relaxation #2 makes
-an attacker can get away with just not sending a header, this gateway **does**
-can be used as a security control as is. Set
-`CLIENT_VERSION_REQUIRE_MUTATIONS=1` when the gate needs binding:
+**Strict mode for mutations ([D1] 2026-10-27).** `CLIENT_VERSION_REQUIRE_MUTATIONS`
+now defaults ON (`1`); explicit `0` is a test-only kill switch and the production
+guard rejects off. Mutations are checked:
 
 - **Mutation** (`POST`/`PUT`/`PATCH`/`DELETE`, plus unknown method) no header
   parsable version → `426 CLIENT_VERSION_REQUIRED`
@@ -1184,10 +1181,9 @@ can be used as a security control as is. Set
   lose read access altogether. A version that is **self-declared** and too old
   fixed `CLIENT_TOO_OLD` in any method.
 
-Default empty = exact old behavior (fail-open), so turning it on is
-operator decision, not a side effect of the upgrade. Safe order: announce release →
-set `MIN_CLIENT_VERSION` first and monitor `too-old` → after that metric
-flat (the client has sent headers), then set `CLIENT_VERSION_REQUIRE_MUTATIONS=1`.
+Safe order for raising `MIN_CLIENT_VERSION`: announce the release → set
+`MIN_CLIENT_VERSION` and monitor `too-old` until flat. Mutation strict mode is
+already on by default; set it to `0` only in tests.
 
 `/api/health` is never gated (liveness probe). Endpoint ops like
 `/api/admin/cleanup` is called with `curl` without a version header; with strict mode it is
@@ -1317,10 +1313,10 @@ Rules that must not be broken:
 
 Bulk registration (sybil) is held in layers **no PII**: no raw IP
 saved, no new CAPTCHAs, no ML on personal data. All
-The default layer is **off**, so production deployments forget to turn it on
-looks healthy — that's why this §10.16 exists, and why the boot is noisy.
+The default layer is **on** (`ABUSE_REGISTRATION_GUARD=on`); production rejects
+an explicit off. Use shadow mode to calibrate heuristics before go-live.
 
-**Turning on (recommended order).**
+**Turning on / calibrating (recommended order).**
 
 1. **Measure first, don't block:** `ABUSE_REGISTRATION_GUARD=shadow`. Guard
    computes **all** layers exactly like `on` mode, but does not hold
@@ -1724,7 +1720,7 @@ searched index. Shard limits cost per query: `shard = sha256(index) mod shardCou
 | `GET /health` | role + number of loaded shards |
 
 The proxy forwards to `/api/pir/<id>/manifest` and `/api/pir/<id>/query?shard=N`;
-router `/api/pir` **not installed** without `PIR_ENABLED=1` (404). Manifest
+router `/api/pir` **not installed** only with explicit `PIR_ENABLED=0` in tests (404). Manifest
 verified proxy with pinned key before forwarding (defense
 layered); the client still verifies it himself.
 
@@ -1745,9 +1741,9 @@ when on — less than 2 = boot failure), `PIR_MANIFEST_KEYS`
   `VITE_OHTTP_ENABLED=1`, `VITE_PIR_MANIFEST_KEYS`, `VITE_PIR_RELAYS`
 (two relays; one relay is rejected during strict build-mode).
 
-**Production profile (Phase 6 / G7, 2026-12-20).** The production profile
-turns the privacy defaults on; the repo/self-host defaults stay off for hosts
-without the sidecars.
+**Production profile (Phase 6 / G7, 2026-12-20; default-on 2026-12-25).** The
+production profile requires the privacy defaults on; repo/self-host defaults are
+ON too and boot fails when OHTTP/PIR/KT/VAPID config is missing.
 
 - Server `/root/nyx-app/.env` (copied to `server/.env` by deploy): keep
   `OHTTP_ENABLED=1`, `OHTTP_TOKEN_MODE=on`, `OHTTP_PRIVATE_KEY`/`OHTTP_PUBLIC_KEY`
@@ -1879,12 +1875,12 @@ each manifest with a key pinned per server and does not compare
 create different A/B epochs momentarily — run `pir:snapshot` before testing, or
 repeat search (client fail-closed, not false results).
 
-**Rollback.** For an incident, delete `PIR_ENABLED` (router lost, 404) and
-`PIR_OPRF_ENABLED` (search back to `usernameHash` legacy) in `server/.env` and
-restart the API. Sidecar is allowed left to die. The normal `deploy.yml` guard
-intentionally rejects a deploy with the production profile off; a permanent
-rollback must also update the profile in `docs/45`/`deploy.yml`, not just the
-VPS env.
+**Rollback.** For an incident, set `PIR_ENABLED=0` and `PIR_OPRF_ENABLED=0`
+in `server/.env` (explicit 0 is a test-only kill switch; the production guard
+rejects it) and restart the API. Sidecar is allowed left to die. The normal
+`deploy.yml` guard intentionally rejects a deploy with the production profile
+off; a permanent rollback must also update the profile in `docs/45`/`deploy.yml`,
+not just the VPS env.
 
 ## 10.20 Cross-subdomain session cookies — realtime incident 10-2026-25
 
@@ -2021,10 +2017,10 @@ Redis is down — only `/health/ready` detects it. WebTransport sidecar
 
 ## 10.22 Privacy Pass: turn on anonymous gate sync — added 2026-10-27
 
-`PP_SYNC_REQUIRED=1` makes `POST /api/groups/sync` reject (403
-`PP_PROOF_REQUIRED`) any anonymous sync without valid proof of Privacy Pass. Gates
+`PP_SYNC_REQUIRED` defaults ON (`1`) and makes `POST /api/groups/sync` reject (403
+`PP_PROOF_REQUIRED`) any anonymous sync without a valid Privacy Pass proof. Gates
 this is **fail-closed**: if the client cannot publish evidence, discovery group
-is off while the API appears healthy. Therefore the order in which they are turned on is important.
+is off while the API appears healthy. Explicit `0` is test-only; production rejects off.
 
 **Prerequisites**
 
@@ -2069,9 +2065,10 @@ pepper changes are necessary.
 
 **Rollback**
 
-Delete/`0`-right `PP_SYNC_REQUIRED` then `pm2 restart nyx-api --update-env`. Evidence
-those that have been published remain valid until TTL 24 hours; no data is necessary
-cleared (key `pp:spent:*` has TTL).
+Setting `PP_SYNC_REQUIRED=0` is a test-only kill switch; the production guard
+rejects it. A production rollback must also update the profile in `docs/45` and
+`deploy.yml`. Published proofs remain valid until the 24 h TTL; no data needs
+clearing (`pp:spent:*` has a TTL).
 
 **Frank boundaries** (docs/37 §37.9.4): Privacy Pass tokens are a commitment
 SHA-256 over client random bytes, **not** post-quantum unforgeability;

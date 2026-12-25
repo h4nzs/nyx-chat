@@ -26,7 +26,14 @@ async function validEnv(): Promise<NodeJS.ProcessEnv> {
       a: Buffer.from(KEY_A.publicKey).toString('base64url'),
       b: Buffer.from(KEY_B.publicKey).toString('base64url')
     }),
-    PIR_SIGNING_KEYS: JSON.stringify({ a: '/etc/nyx/pir/a.key', b: '/etc/nyx/pir/b.key' })
+    PIR_SIGNING_KEYS: JSON.stringify({ a: '/etc/nyx/pir/a.key', b: '/etc/nyx/pir/b.key' }),
+    ABUSE_REGISTRATION_GUARD: 'on',
+    KT_V2_SERVER_URL: 'http://127.0.0.1:8088',
+    KT_QUERY_URL: 'http://127.0.0.1:8089',
+    VAPID_SUBJECT: 'mailto:ops@nyx.example',
+    VAPID_PUBLIC_KEY:
+      'BNYEcWVRraWl7XItSzjDvBOcuUQn_RwFjC5yyxF2heBW7_LgoPqQPpsSazrX2UzmWzBNL_8n7LtU3Ab-bjY2K2s',
+    VAPID_PRIVATE_KEY: '089Br5lHAdo9JMOCMkt08Q8as0zkdRm3s1tmRyPNktY'
   }
 }
 
@@ -35,12 +42,38 @@ test('production profile guard accepts a complete OHTTP and PIR config', async (
   assert.doesNotThrow(() => validateProductionPrivacyProfile(env))
 })
 
-test('production profile guard requires the privacy flags on', async () => {
+test('production profile guard requires default-on privacy flags not disabled', async () => {
   const env = await validEnv()
-  for (const flag of ['OHTTP_ENABLED', 'PIR_ENABLED', 'PIR_OPRF_ENABLED']) {
+  for (const flag of [
+    'OHTTP_ENABLED',
+    'PIR_ENABLED',
+    'PIR_OPRF_ENABLED',
+    'PP_SYNC_REQUIRED',
+    'CLIENT_VERSION_REQUIRE_MUTATIONS'
+  ]) {
     assert.throws(
-      () => validateProductionPrivacyProfile({ ...env, [flag]: '' }),
-      /production profile requires OHTTP_ENABLED=1, PIR_ENABLED=1 and PIR_OPRF_ENABLED=1/
+      () => validateProductionPrivacyProfile({ ...env, [flag]: '0' }),
+      new RegExp(`production profile requires default-on features enabled: ${flag}`)
+    )
+  }
+})
+
+test('production profile guard requires registration guard on, KT and VAPID config', async () => {
+  const env = await validEnv()
+  assert.throws(
+    () => validateProductionPrivacyProfile({ ...env, ABUSE_REGISTRATION_GUARD: 'off' }),
+    /production profile requires ABUSE_REGISTRATION_GUARD=on/
+  )
+  for (const name of ['KT_V2_SERVER_URL', 'KT_QUERY_URL']) {
+    assert.throws(
+      () => validateProductionPrivacyProfile({ ...env, [name]: '' }),
+      new RegExp(`Required privacy config is missing: ${name}`)
+    )
+  }
+  for (const name of ['VAPID_SUBJECT', 'VAPID_PUBLIC_KEY', 'VAPID_PRIVATE_KEY']) {
+    assert.throws(
+      () => validateProductionPrivacyProfile({ ...env, [name]: '' }),
+      new RegExp(`Required privacy config is missing: ${name}`)
     )
   }
 })

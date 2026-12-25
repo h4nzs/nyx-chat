@@ -68,17 +68,17 @@ test('oprf: wrong element lengths rejected', () => {
   assert.throws(() => evaluateSearchOprf(new Uint8Array(31)))
 })
 
-test('oprf: PIR_OPRF_ENABLED gate only accepts 1/true', () => {
+test('oprf: PIR_OPRF_ENABLED defaults on and accepts explicit 0 as the kill switch', () => {
   const previous = process.env.PIR_OPRF_ENABLED
   try {
     process.env.PIR_OPRF_ENABLED = '1'
     assert.equal(isSearchOprfEnabled(), true)
     process.env.PIR_OPRF_ENABLED = 'true'
     assert.equal(isSearchOprfEnabled(), true)
-    process.env.PIR_OPRF_ENABLED = 'on'
+    process.env.PIR_OPRF_ENABLED = 'off'
     assert.equal(isSearchOprfEnabled(), false)
     delete process.env.PIR_OPRF_ENABLED
-    assert.equal(isSearchOprfEnabled(), false)
+    assert.equal(isSearchOprfEnabled(), true)
   } finally {
     if (previous === undefined) delete process.env.PIR_OPRF_ENABLED
     else process.env.PIR_OPRF_ENABLED = previous
@@ -107,10 +107,10 @@ test('oprf: the server-side index matches client blind/evaluate/finalize', () =>
   }
 })
 
-test('oprf: the index helper does not compute when the gate is off', () => {
+test('oprf: the index helper does not compute when the gate is explicitly off', () => {
   const previous = process.env.PIR_OPRF_ENABLED
   try {
-    delete process.env.PIR_OPRF_ENABLED
+    process.env.PIR_OPRF_ENABLED = '0'
     const encoded = Buffer.from(identifier(9)).toString('base64url')
     assert.equal(searchOprfIndexForIdentifier(encoded), null)
   } finally {

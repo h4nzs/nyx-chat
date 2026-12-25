@@ -6,18 +6,21 @@ import assert from 'node:assert/strict'
 
 import { abuseGuardStates, startupWarnings } from '../src/utils/startupSignals.js'
 
-test('abuseGuardStates: on → 1, off/empty/unknown value → 0', () => {
+test('abuseGuardStates: registration defaults on, explicit off/unknown → 0', () => {
   const on = abuseGuardStates({ ABUSE_REGISTRATION_GUARD: 'on', ABUSE_REQUIRE_ATTESTATION: 'on' })
   assert.deepEqual(on, [
     { guard: 'registration', enabled: 1, mode: 'on' },
     { guard: 'attestation', enabled: 1, mode: 'on' }
   ])
 
-  const off = abuseGuardStates({})
-  assert.deepEqual(off, [
-    { guard: 'registration', enabled: 0, mode: 'off' },
+  const defaults = abuseGuardStates({})
+  assert.deepEqual(defaults, [
+    { guard: 'registration', enabled: 1, mode: 'on' },
     { guard: 'attestation', enabled: 0, mode: 'off' }
   ])
+
+  const off = abuseGuardStates({ ABUSE_REGISTRATION_GUARD: 'off' })
+  assert.equal(off[0]?.enabled, 0)
 
   const bogus = abuseGuardStates({ ABUSE_REGISTRATION_GUARD: 'YES-REALLY' })
   assert.equal(bogus[0]?.enabled, 0)
@@ -37,8 +40,12 @@ test('abuseGuardStates: padded/uppercase env values are normalized', () => {
   assert.equal(states[1]?.enabled, 1)
 })
 
-test('startupWarnings: di production, guard off & attestation off diperingatkan', () => {
-  const warnings = startupWarnings({ NODE_ENV: 'production', CHAT_SECRET: 'x' })
+test('startupWarnings: in production, explicit guard off & attestation off warn', () => {
+  const warnings = startupWarnings({
+    NODE_ENV: 'production',
+    ABUSE_REGISTRATION_GUARD: 'off',
+    CHAT_SECRET: 'x'
+  })
   assert.equal(
     warnings.some((w) => w.includes('ABUSE_REGISTRATION_GUARD is not on in production')),
     true

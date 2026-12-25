@@ -2,12 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { defineConfig, devices } from '@playwright/test'
+import { playwrightServerEnv } from './playwright.serverEnv'
 
-const e2eServerEnv: Record<string, string> = {
-  PIR_ENABLED: '0',
-  SKIP_RATE_LIMIT: '1',
-  ...(process.env.NYX_E2E_DATABASE_URL ? { DATABASE_URL: process.env.NYX_E2E_DATABASE_URL } : {})
-}
+const e2eServerEnv = playwrightServerEnv(
+  process.env.NYX_E2E_DATABASE_URL ? { DATABASE_URL: process.env.NYX_E2E_DATABASE_URL } : {}
+)
 
 const opfsAppE2E = process.env.NYX_E2E_OPFS_APP === '1'
 const ignoredSpecs = [/a11y\.spec\.ts/, /pir\.spec\.ts/, /storage\.spec\.ts/, /pwa\.spec\.ts/]

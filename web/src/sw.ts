@@ -50,6 +50,15 @@ async function forwardVerificationChallenge(raw: unknown): Promise<void> {
   }
 }
 
+self.addEventListener('pushsubscriptionchange', ((event: ExtendableEvent) => {
+  event.waitUntil(
+    (async () => {
+      const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+      for (const client of windows) client.postMessage({ type: 'NYX_PUSH_RESUBSCRIBE' })
+    })()
+  )
+}) as EventListener)
+
 self.addEventListener('push', (event: PushEvent) => {
   if (!event.data) return
 

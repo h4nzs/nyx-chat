@@ -248,5 +248,9 @@
     "in_flight": "in flight",
     "total": "total",
     "ops_per_second": "op/s"
+  },
+  "backup_reminder": {
+    "message": "Your encrypted backup is overdue. Export a new .nyxbak copy from Settings → Data.",
+    "action": "Open Data"
   }
 }

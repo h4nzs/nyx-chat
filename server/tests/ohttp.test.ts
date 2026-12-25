@@ -475,9 +475,9 @@ test('gateway: network identity headers are stripped before dispatch', () => {
   ])
 })
 
-test('config: off by default, and misconfiguration when on fails hard', async () => {
-  assert.equal(loadOhttpConfig({}), null)
-  assert.throws(() => loadOhttpConfig({ OHTTP_ENABLED: '1' }), /OHTTP_PRIVATE_KEY is required/)
+test('config: on by default, misconfiguration fails hard, explicit 0 = off', async () => {
+  assert.throws(() => loadOhttpConfig({}), /OHTTP_PRIVATE_KEY is required/)
+  assert.equal(loadOhttpConfig({ OHTTP_ENABLED: '0' }), null)
   const keyPair = await generateOhttpKeyPair()
   const config = loadOhttpConfig({
     OHTTP_ENABLED: '1',

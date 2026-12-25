@@ -201,7 +201,7 @@ test('makeRegistrationGuard: enabled=false touches no counters at all', async ()
   assert.equal(touched, 0)
 })
 
-test('parseRegistrationGuardMode: only definite values count as on', () => {
+test('parseRegistrationGuardMode: unset defaults on, explicit off stays off', () => {
   assert.equal(parseRegistrationGuardMode('on'), 'on')
   assert.equal(parseRegistrationGuardMode(' TRUE '), 'on')
   assert.equal(parseRegistrationGuardMode('1'), 'on')
@@ -210,8 +210,8 @@ test('parseRegistrationGuardMode: only definite values count as on', () => {
   assert.equal(parseRegistrationGuardMode('off'), 'off')
   // Fail-open and noisy: a typo in env must not lock registration.
   assert.equal(parseRegistrationGuardMode('yes'), 'off')
-  assert.equal(parseRegistrationGuardMode(undefined), 'off')
-  assert.equal(parseRegistrationGuardMode(''), 'off')
+  assert.equal(parseRegistrationGuardMode(undefined), 'on')
+  assert.equal(parseRegistrationGuardMode(''), 'on')
 
   assert.equal(isKnownRegistrationGuardModeValue('on'), true)
   assert.equal(isKnownRegistrationGuardModeValue('shadow'), true)

@@ -24,11 +24,14 @@ export type RegistrationCounterFn = (key: string, ttlSeconds: number) => Promise
 
 export type RegistrationGuardMode = 'off' | 'shadow' | 'on'
 
+// Empty/undefined is the default-on mode; explicit off/false/0 is the kill switch.
 export function parseRegistrationGuardMode(
   value: string | undefined | null
 ): RegistrationGuardMode {
   const normalized = (value ?? '').trim().toLowerCase()
-  if (normalized === 'on' || normalized === 'true' || normalized === '1') return 'on'
+  if (normalized === '' || normalized === 'on' || normalized === 'true' || normalized === '1') {
+    return 'on'
+  }
   if (normalized === 'shadow') return 'shadow'
   return 'off'
 }

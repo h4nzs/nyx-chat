@@ -1,6 +1,6 @@
 # 45 — Open Gap Closure Plan (post Signal audit)
 
-Status: **active** (2026-12-19; Phases 1–7 verified 2026-12-21; Phase 8 implemented except the unscheduled 8H decision gate, verified 2026-12-24; crypto policy tiers agreed 2026-12-21). Replaces `docs/27`, `docs/29`, `docs/30`,
+Status: **active** (2026-12-19; Phases 1–7 verified 2026-12-21; Phase 8 implemented and the 8H decision gate closed as a non-goal 2026-12-25; crypto policy tiers agreed 2026-12-21). Replaces `docs/27`, `docs/29`, `docs/30`,
 `docs/35`, and `docs/43`. Those documents were deleted because their plans are
 implemented, cancelled as non-goal, or absorbed here. The surviving policy is
 `docs/38` (one version, no legacy readers); this document owns the
@@ -117,9 +117,19 @@ by `bash scripts/sim/smoke.sh`.
   Dexie. **Correction:** the old Signal parity note that local DB was not
   full-DB encrypted is stale. Message search uses the `messages_fts` FTS5
   `trigram` virtual table inside that encrypted database (§45.4 Phase 4).
-- **Backups:** framed `NYXB` v1, manual via recovery phrase; no hosted
-  backup/SVR/TEE. Since Phase 4 the archive also carries OPFS attachments and
-  their sealed media keys (§31.6e).
+- **Backups:** framed `NYXB` v1, manual via recovery phrase; no scheduled or
+  hosted backup/SVR/TEE. Since Phase 4 the archive also carries OPFS attachments
+  and their sealed media keys (§31.6e). A local in-app reminder (14 days since
+  the last export, dismissed once per day) points to Settings → Data.
+- **Gap decisions (2026-12-25):** 8H metadata-private delivery stays a non-goal
+  (recipient handles, relay IP and coarse timing residuals stay documented).
+  Native mobile apps stay deferred: the PWA is the mobile client, with
+  `pushsubscriptionchange` resubscription and open-app push repair added first.
+  Calls parity and the protobuf/gRPC protocol ecosystem remain non-goals.
+- **Privacy defaults:** OHTTP, PIR, OPRF, KT read/write, VAPID push, the client
+  version gate, the abuse guard and `PP_SYNC_REQUIRED` are ON by default. Boot
+  fails when required OHTTP/PIR/KT/VAPID config is missing; explicit `0`/`off`
+  is a test-only kill switch and the production guard rejects it.
 
 ### 45.2.5 Properties that remain locked
 
@@ -150,15 +160,15 @@ presence without account socket; dump-replay drill.
 | 2 | SPQR proofs in CI | Proofs exist in `vendor/signal/spqr/proofs/`; no workflow runs ProVerif or hax | §45.4 |
 | 3 | KT interop `cmd/kt-client` | Ported to v2 as `server/kt-query/cmd/nyx-kt-client-v2` + `clientv2/`; fixture `search-upstream-client` verified by WASM (`keyTransparencyV2.test.ts`); production use of the upstream v1 binary remains impossible (v1 gRPC/VRF) | `docs/34` §34.6 |
 | 4 | Second independent KT auditor | Java fork `server/kt-auditor-java-v2` on separate host `auditor-java` (`10.44.0.7`) + Go port on `pir-b-ops`; client supports/requires `auditorKeys` heads; sim verifies both accepted and Java loopback `/metrics`. Production host install remains manual; Java exposes the Go auditor metric names on `:9469` | §45.4, `docs/34` §34.8 |
-| 5 | PIR at scale | Code and sharding exist; `PIR_ENABLED` off by default; no current production-scale figures | `docs/42`, §45.4 |
+| 5 | PIR at scale | Code and sharding exist; on by default since 2026-12-25 (explicit `0` test-only); no current production-scale figures | `docs/42`, §45.4 |
 | 6 | ASN/NAT false positives | Heuristics exist; no field data (blocked pre-launch: no live traffic). Shadow-mode procedure + PromQL baseline queries documented in `docs/10` §10.16; 14-day shadow baseline required before `on` | `docs/10` §10.16, `docs/41` §41.9 |
-| 7 | Native mobile client | Web-only PWA; push/background not guaranteed on mobile | §45.6 |
-| 8 | Calls parity | WebRTC + relay token + coturn done; no RingRTC, call links, SFU-less multi-party, blinded signaling | §45.6 |
-| 9 | Protocol/ecosystem | Custom binary opcodes + TS client vs protobuf/gRPC; no third-party clients | §45.6 |
+| 7 | Native mobile client | Decision 2026-12-25: PWA first. Push `pushsubscriptionchange` resubscription and open-app repair added; native apps deferred until device validation | §45.2.4, §45.6 |
+| 8 | Calls parity | Decision 2026-12-25: remains non-goal; WebRTC + relay token + coturn only, no RingRTC, call links, multi-party SFU or blinded signaling | §45.6 |
+| 9 | Protocol/ecosystem | Decision 2026-12-25: remains custom binary opcodes + TS client; no protobuf/gRPC rewrite or third-party clients | §45.6 |
 | 10 | Production-scale evidence | Fresh local 2026-12-20 PIR/OHTTP latency numbers published (`docs/41` §41.9, `docs/42`); k6 1×/5× and 5-host topology not rerun (no separate load generator; local host saturated). 5× load test failed by host saturation, not auth; existing numbers remain in `docs/44` §44.16.7 | `docs/41` §41.9, `docs/42`, `docs/44` §44.16.7 |
-| 11 | Scheduled/automatic backup | Manual `.nyxbak` only | §45.6 |
+| 11 | Scheduled/automatic backup | Decision 2026-12-25: manual `.nyxbak` plus an in-app reminder after 14 days; scheduled/hosted backup stays non-goal | §45.2.4, §45.6 |
 | 12 | MLS | Postponed until PQ ciphersuite | `docs/26` §26.8.2 |
-| 13 | Features active in code but off by default | KT read/write, OHTTP server, PIR/OPRF, push VAPID, client-version gate, abuse guard, `PP_SYNC_REQUIRED`, group jitter | `docs/10` §10.18–§10.19, §45.4 |
+| 13 | Features active in code but off by default | Resolved 2026-12-25: OHTTP/PIR/OPRF, KT, VAPID, client-version gate, abuse guard and `PP_SYNC_REQUIRED` default ON; missing required config fails boot and production rejects explicit off. Group jitter was retired with its route | `docs/10` §10.18–§10.19, §45.4 |
 
 ### 45.3.3 Infrastructure limits still open (from the old topology plan)
 
@@ -186,7 +196,7 @@ transfer to NYX integration code (see `NOTICE`).
 | G4 | P1 | **SPQR proofs are not run in CI.** Fixed in Phase 5 (2026-12-20): `.github/workflows/proofs.yml` runs weekly + `workflow_dispatch` ProVerif 2.05 on the handwritten models, hax 0.5.0 extracted ProVerif with `PROVERIF_LIBS`, and F* v2026.03.24 type-checking (x86_64 + arm64 GF16), pinned to upstream action/tool versions; `vendor/signal/spqr/hax.py` is now vendored and listed in `scripts/vendor-signal.sh`/`NOTICE`. Proofs cover the crate, not NYX integration. First dispatched run (2026-12-21) passed the ProVerif models job and failed the hax jobs because vendored `hax.py` is mode `100644` (`./hax.py: Permission denied`, exit 126); workflow now invokes `python3 hax.py` (guard test `server/tests/proofsWorkflow.test.ts`). | Phase 5 (done; green rerun after push pending) |
 | G5 | P1 | **Local search is in-memory and capped.** Fixed in Phase 4 (2026-12-20): schema v2 adds `messages_fts` (FTS5 `trigram` tokenizer, shadow tables in `main`) inside the encrypted SQLite database; `store/messageSearch.ts` syncs changed decrypted rows by fingerprint into FTS and queries it, with no 20,000-message default cap. Built-in `trigram` replaces the Signal tokenizer port (Unicode/case-fold/CJK substring parity with the old substring search). `searchIndex.ts` remains only as a parity/bench reference with no default cap. Tests: schema invariant, parity, wrong/no-key reopen (`ftsSearch.test.ts`, `ftsEncryption.test.ts`). | Phase 4 (done) |
 | G6 | P1 | **`.nyxbak` carries SQLite tables only.** Fixed in Phase 4 (2026-12-20): `mediaKeys` and `attachments` join `BACKUP_TABLE_FRAME_TYPE` (25 tables, frame type 8 `Attachment`), sealed under a key derived from the backup key, chunked at 4 MiB, capped at 500 MiB each, and strictly validated on restore (exact fields/types/ids/parts/digest, all media keys opened, sample blob SHA-256 + secretstream final tag). `client-restore-drill` seeds, exports, restores and re-exports two attachments byte-identically. Old clients reject frame type 8, so they cannot restore new archives until updated. Hosted backup/SVR/TEE stay rejected. | Phase 4 (done) |
-| G7 | P1 | **PIR/OPRF/OHTTP are off in server defaults and PIR is off in client defaults.** `PIR_ENABLED` and `OHTTP_ENABLED` default off (`server/src/pir/config.ts:25`, `server/src/ohttp/config.ts:101`); `VITE_PIR_ENABLED` off, `VITE_OHTTP_ENABLED` on; PIR needs at least 2 servers. Enable order is OPRF → `oprfIndex` population → PIR → OHTTP. Fixed in Phase 6 (2026-12-20): the production profile in `deploy.yml` bakes `VITE_OHTTP_ENABLED=1`, `VITE_OHTTP_TOKEN_MODE=on`, `VITE_PIR_ENABLED=1`, `VITE_PIR_OPRF_ENABLED=1`, injects and asserts the two PIR secrets, and the VPS env guard requires `OHTTP_ENABLED=1`, `PIR_ENABLED=1`, `PIR_OPRF_ENABLED=1` plus OHTTP/PIR keys before restart; `/settings/privacy` reports `active` only after fresh round trips (not merely configured). Repo/self-host defaults stay off. Operator pre-deploy gates (production `oprf:readiness`, `test:e2e:pir`/`ohttp`, round-trip evidence, fresh mesh scale measurement) are documented in `docs/10` §10.19; local 2026-11-29 round trips are green, and the 2026-12-20 sim readiness run fails closed with `missing=1`. | Phase 6 (code/profile done; production operator gates pending) |
+| G7 | P1 | **PIR/OPRF/OHTTP were off in server defaults and PIR was off in client defaults.** Resolved 2026-12-25: server and client flags default ON; missing OHTTP/PIR/KT/VAPID config fails boot via `validateRequiredFeatureConfig`, and the production guard rejects explicit off. Phase 6 (2026-12-20) production profile bakes `VITE_OHTTP_ENABLED=1`, `VITE_OHTTP_TOKEN_MODE=on`, `VITE_PIR_ENABLED=1`, `VITE_PIR_OPRF_ENABLED=1`, injects and asserts the two PIR secrets, and the VPS env guard requires `OHTTP_ENABLED=1`, `PIR_ENABLED=1`, `PIR_OPRF_ENABLED=1` plus OHTTP/PIR keys before restart; `/settings/privacy` reports `active` only after fresh round trips (not merely configured). Operator pre-deploy gates (production `oprf:readiness`, `test:e2e:pir`/`ohttp`, round-trip evidence, fresh mesh scale measurement) are documented in `docs/10` §10.19; local 2026-11-29 round trips are green, and the 2026-12-20 sim readiness run fails closed with `missing=1`. | Phase 6 (default-on enforced; production operator gates pending) |
 | G8 | P1 | **Conversation tokens are bearer without a per-sender quota.** Fixed in Phase 5 (2026-12-20): `server/src/utils/privacyPass.ts` adds a separate `'send'` scope with Redis nullifiers `pp:send-issued:<64-hex tag>` / `pp:send-spent:<64-hex tag>` and 24 h TTL; `POST /api/groups/pp/issue` accepts `scope: 'send'` with single-use proofs. After Phase 8G the old `POST /api/messages` route is gone; `POST /api/mailbox/post` always consumes the handle/epoch-scoped proof, rejects replay/cross-epoch proofs and fails closed with `403 PP_PROOF_REQUIRED`/`PP_PROOF_SPENT` (8F removed the `PP_SEND_REQUIRED` toggle). A stored idempotent retry returns `duplicate: true` before proof redemption. Client stock is separate (`nyx_pp_send_tokens`): retries once with a fresh proof on `PP_PROOF_REQUIRED`/`PP_PROOF_REJECTED`, and does not retry `PP_PROOF_SPENT`. | Phase 5 (done; mailbox route in 8C) |
 | G9 | P2 | **Supply chain and native fuzzing.** Fixed cargo-audit part in Phase 7 (2026-12-20): `.github/workflows/supply-chain.yml` runs weekly + on demand `cargo audit -D warnings` with `cargo-audit@0.23.0` on all six Cargo.lock files; non-vendored locks were refreshed with `cargo update`, WASM artifacts/manifest rebuilt, and only documented no-fix proc-macro IDs (`RUSTSEC-2026-0173`, `RUSTSEC-2024-0436`) plus known upstream IDs in the unmodified vendored `vendor/signal/spqr` lock are ignored. Local `cargo-audit 0.23.0` run passed all six; the dispatched CI run 50783908709 succeeded on all six locks, and third-party actions are now pinned to full commit SHAs (`server/tests/supplyChainWorkflow.test.ts`). Residual: native fuzzing still covers the sidecar framing only. | Phase 7 (cargo audit done; CI green) |
 | G10 | P2 | **External audit not started.** `docs/36` was refreshed on 2026-12-24 and narrowed to NYX-specific surfaces (OHTTP message path, PIR/OPRF, Privacy Pass/conversation tokens, NYX-SS1 sealed sender and opaque mailbox, at-rest search/backup, media sanitization, KT v2 fork, SPQR); `docs/audit/README.md` was created as the engagement/findings tracker, with the findings table empty. The packet has not been sent and no reviewer is engaged (operator action, no external reviewer access from this workspace). | Phase 7 (packet refreshed + tracker; review not sent) |
@@ -386,6 +396,9 @@ the snapshot in the same change.
   `VITE_PIR_MANIFEST_KEYS`/`VITE_PIR_RELAYS`, and the VPS env guard requires
   `OHTTP_ENABLED=1`, `PIR_ENABLED=1`, `PIR_OPRF_ENABLED=1`, OHTTP keys and
   `PIR_SERVERS`/`PIR_MANIFEST_KEYS`/`PIR_SIGNING_KEYS` before `pm2 delete`.
+  Since 2026-12-25 the repo defaults are ON too: `validateRequiredFeatureConfig`
+  fails boot without OHTTP/PIR/KT/VAPID config and only explicit off disables
+  them (test-only); the production guard rejects explicit off.
 - [x] Gate before flipping: `pnpm --filter nyx-server run oprf:readiness --
   --require-ready`, `test:e2e:pir`, `test:e2e:ohttp`, round-trip evidence per
   flag (metrics/DB rows), and a fresh scale measurement on the mesh.
@@ -429,9 +442,9 @@ the snapshot in the same change.
   registration traffic. Shadow-mode runbook and PromQL queries are in `docs/10`
   §10.16; collect a ≥14-day shadow baseline before enabling the guard.
 
-### Phase 8 — Sealed sender and unlinkable delivery (G11; 8A–8G, 8I done; 8H decision gate open)
+### Phase 8 — Sealed sender and unlinkable delivery (G11; 8A–8I done; 8H closed 2026-12-25 as non-goal)
 
-**Design decision (2026-12-21): combine, do not replace.** Implementation landed in 8A–8G and 8I; 8H is the only open decision gate. Keep NYX's
+**Design decision (2026-12-21): combine, do not replace.** Implementation landed in 8A–8I; 8H was closed as a non-goal on 2026-12-25. Keep NYX's
 PQ/hybrid identity, SPQR/group envelope, OHTTP, Privacy Pass, KT, at-rest
 sealing, 8 KB padding, 15-minute buckets, and the mailbox/pseudonym model.
 Add one outer sealed layer over the existing E2EE content and move chat
@@ -523,7 +536,7 @@ hides some metadata and pays in latency, trust, or operational cost.
 | `UserHiddenConversation` stores `userId` as `ENC2`; the server has the key. | Split sealed `MailboxCredential` rows from account membership: store only token hash, epoch, expiry and tag, with no `userId` or FK. Group admin/kick/rotate already use capability hashes and epoch; sync/mailbox auth needs only token possession. Move 1:1 block/message-request checks to client-side filtering plus report-reveal, or a separate abuse table that cannot be joined to mailbox rows. Document account-deletion/logout-all revocation (client presents local token list, or TTL + epoch). Do not copy Signal `zkgroup`/KVAC now: no concrete requirement passes the "simpler design" test, and it adds complex classical anonymous credentials; any use needs a Tier B exception under §45.2.1. The 2026 PQ private-group proposal is research, not deployed or audited. | Signal Private Group System stores encrypted membership entries and uses anonymous credentials/ZK proofs so the groups server checks an entry without knowing the account (CCS 2020; Signal blog). It is classical-only and heavy; the 2026 PQ proposal replaces it with key-rerandomizable signatures but is not a shipped library. NYX should remove the stored account join first, not import zkgroup. |
 | `POST /api/messages` still has `targetRecipients`/`targetDeliveryTokens` and resolves `senderUserId`. | Replace the outer write with per-item `POST /api/mailbox/post`: rotating recipient handle, `NYX-SS1` ciphertext, `ppProof`, bucket and idempotency. Server receives no conversation id, no account-id target list, stores no sender, and does not call blocker/message-request/account lookups or `sendJsonToUser(userId)`. One group ciphertext plus a key wrap per recipient device. Push is content-free wake-up through an opaque capability, or off in strict mode. | Signal anonymous `MessageController` accepts a sealed envelope without the sender account, but its multi-recipient path still resolves every recipient account and its server still sees recipient/timestamp; NDSS 2021 "Improving Signal's Sealed Sender" shows recipient/timing and receipts still leak. Copy only the separation of sender from envelope, not the queue/recipient model. |
 | WSS/WebTransport uses access JWT or `{id, deviceId}` transport ticket; sidecar sees IP+account. | Messaging uses OHTTP pull/poll first, with no live account socket. Replace account JWT/transport ticket on the message path with an opaque random delivery capability: server stores hash → channel, no `userId`; issue over OHTTP/Privacy Pass, rotate per session/epoch; keep single-active-device and ban checks at issuance/rotation. If low-latency WebTransport is still needed, put it behind a separate MASQUE/CONNECT-UDP or TLS-proxy trust domain with no account JWT; the proxy sees client IP and the API sees proxy egress IP, so this is not no-trace. Calls, presence/typing and push stay account-bound and are marked as leaks. | OHTTP is not a streaming protocol; the IETF OHTTP WG points to CONNECT/MASQUE or transport proxies for general traffic. Signal TLS Proxy hides client IP from Signal behind a proxy that sees client IP and traffic timing, and exists for censorship resistance, not anonymity. RFC 9298 and Cloudflare Privacy Proxy have the same non-collusion assumption. |
-| Residual: recipient handle, relay IP and coarse timing remain visible. | Phase 8 reduces linkage (rotating handles, batched pulls, 8 KB padding, 15-minute buckets, cover traffic, no stable API IP tag) but does not achieve full metadata privacy. Evaluate the remaining options in decision gate 8H. | Existing two-server XOR-PIR (`docs/42`) has fixed records up to 16 KB, 2 KB default, dirty refresh every 3 min / daily 04:15 and local p95 11.252 ms; extending it to mailboxes still hides only reads, not write targets, needs independent non-colluding operators, and does not fit instant delivery. ORAM/TEE is rejected; Signal's ORAM is an enclave contact-discovery component. Mixnet (Nym/Loopix/Groove) hides network IP/timing, but the destination still sees account/recipient if the app exposes it, and adds seconds-to-32 s latency plus cover bandwidth (Groove: ~32 s at 1M users/50 buddies, ~100 MB/month, +50 mW). |
+| Residual: recipient handle, relay IP and coarse timing remain visible. | Phase 8 reduces linkage (rotating handles, batched pulls, 8 KB padding, 15-minute buckets, cover traffic, no stable API IP tag) but does not achieve full metadata privacy. 8H closed those stronger options as a non-goal on 2026-12-25. | Existing two-server XOR-PIR (`docs/42`) has fixed records up to 16 KB, 2 KB default, dirty refresh every 3 min / daily 04:15 and local p95 11.252 ms; extending it to mailboxes still hides only reads, not write targets, needs independent non-colluding operators, and does not fit instant delivery. ORAM/TEE is rejected; Signal's ORAM is an enclave contact-discovery component. Mixnet (Nym/Loopix/Groove) hides network IP/timing, but the destination still sees account/recipient if the app exposes it, and adds seconds-to-32 s latency plus cover bandwidth (Groove: ~32 s at 1M users/50 buddies, ~100 MB/month, +50 mW). |
 | Privacy Pass is a quota token, not an unlinkable credential. | Keep current token scheme only with the membership split and OHTTP issuance so the server has no stored account link. A standard Blind RSA/VOPRF pilot is allowed only as a Tier B exception under §45.2.1 and 8I, after 8F tests whether the simpler token-only design is enough; if approved, use a dedicated short-lived rotating key, separate suite/flag, no silent fallback, and a "not quantum-safe" label. | RFC 9578 defines VOPRF P-384 and Blind RSA 2048; RFC 9474 §7.7 says Blind RSA is not post-quantum ready. A 2025 PQC survey reports no deployed PQC Privacy Pass. Signal's `PrivacyPassIssuerClient` uses Blind RSA 2048 for content-proxy tokens, not for sealed sender. |
 
 **8A frozen contract (2026-12-21).** This was the contract for 8B–8G; those
@@ -663,7 +676,8 @@ path.
 **Exact residual.** Full no-graph/no-trace is not yet achieved. Recipient
 handles, relay IP, coarse 15-minute timing, push wake-up timing, and
 account-bound calls/presence/typing remain visible; OHTTP depends on relay and
-gateway non-collusion. 8H is the decision gate for stronger privacy.
+gateway non-collusion. 8H closed stronger metadata privacy (PIR/ORAM/mixnet/MASQUE)
+as a non-goal on 2026-12-25.
 
 **Work items.**
 
@@ -871,18 +885,15 @@ gateway non-collusion. 8H is the decision gate for stronger privacy.
   SQLite is the sole older-history source. Audit scripts, dump audit targets,
   E2E/docs and STATUS are updated for the cutover; the live DB still needs
   `prisma db push` on deploy (not run in this workspace).
-- [ ] **8H — Decision gate: metadata-private delivery (not scheduled).**
-  Only if the product goal changes from metadata-minimizing to full
-  no-graph/no-trace. Compare and document: (a) extend two-server XOR-PIR
-  (`docs/42`) to epoch-based mailbox reads (read privacy only; write target
-  still visible; needs independent operators; snapshot/record costs);
-  (b) ORAM/TEE (already rejected; Signal ORAM is enclave contact discovery);
-  (c) mixnet (Nym/Loopix/Groove hides network IP/timing, but destination still
-  sees application account/recipient and caller latency rises to seconds or
-  tens of seconds with continuous cover traffic; unsuitable for calls);
-  (d) MASQUE/TLS proxy hides IP from API only under proxy non-collusion and
-  still leaks timing to the proxy. Requires an explicit written decision and
-  budget before code; §45.6 non-goal stays in force until then.
+- [x] **8H — Decision gate: metadata-private delivery (closed 2026-12-25: non-goal).**
+  The product goal stays metadata-minimizing delivery, not full no-graph/no-trace.
+  Options rejected: (a) extending two-server XOR-PIR (`docs/42`) to mailbox reads
+  hides reads only, leaves write targets visible and needs independent operators;
+  (b) ORAM/TEE (Signal ORAM is enclave contact discovery); (c) mixnet (Nym/Loopix/
+  Groove hides network IP/timing, but destination still sees application
+  account/recipient and call latency rises to seconds with cover traffic);
+  (d) MASQUE/TLS proxy hides IP from API only under proxy non-collusion and still
+  leaks timing. Existing residuals stay documented; §45.6 stays in force.
 - [x] **8I — Tier B exception gate and credential decision.** Update
   `scripts/check-pq-only.mjs` and `scripts/pq-only-exceptions.json` to the
   §45.2.1 policy: allowlist exact file + symbol with `tier`, `rationale`,
@@ -1002,18 +1013,22 @@ gateway non-collusion. 8H is the decision gate for stronger privacy.
   relay; the recipient verifies the sender assertion against KT; recipient
   handles rotate per epoch; message delivery works over OHTTP without an
   account JWT; old outer fields are deleted. Phases 8A–8G and 8I are
-  implemented; the 8H metadata-private delivery decision gate stays open.
+  implemented; the 8H metadata-private delivery decision gate is closed as a
+  non-goal (2026-12-25).
 - Policy: Tier A has zero unlisted classical-only symbols; every Tier B
   entry names file/symbol with `rationale`, `owner`, `reviewBy`,
   `threatModel`, and `removalGate`, and no entry is expired (8I).
 
 ## 45.6 Non-goals (permanent unless a written decision changes them)
 
-Multi-device/device linking history sync; hosted backup, SVR, TEE; phone
-numbers and SGX contact discovery; account-bound sender certificates; full
-zkgroup/pairing integration (Tier B exceptions stay primitive-scoped under
-§45.2.1); RingRTC; protobuf/gRPC rewrite; crypto payment rails; onion/mixnet;
-SFU multi-party; splitting `crypto.worker.ts` or the message pipeline.
+Multi-device/device linking history sync; hosted or scheduled automatic backup,
+SVR, TEE; phone numbers and SGX contact discovery; account-bound sender
+certificates; full zkgroup/pairing integration (Tier B exceptions stay
+primitive-scoped under §45.2.1); RingRTC, call links, multi-party SFU or blinded
+call signaling; protobuf/gRPC rewrite or third-party protocol clients; crypto
+payment rails; onion/mixnet, ORAM/TEE and 8H metadata-private delivery;
+native mobile apps while the PWA remains the mobile client; splitting
+`crypto.worker.ts` or the message pipeline.
 
 ## 45.7 Reference map for deleted documents
 

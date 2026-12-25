@@ -2,14 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { defineConfig, devices } from '@playwright/test'
+import { playwrightServerEnv } from './playwright.serverEnv'
 
 const WEB_PORT = 5173
 
-const serverEnv: Record<string, string> = {
-  PIR_ENABLED: '0',
-  SKIP_RATE_LIMIT: '1',
-  ...(process.env.NYX_E2E_DATABASE_URL ? { DATABASE_URL: process.env.NYX_E2E_DATABASE_URL } : {})
-}
+const serverEnv = playwrightServerEnv(
+  process.env.NYX_E2E_DATABASE_URL ? { DATABASE_URL: process.env.NYX_E2E_DATABASE_URL } : {}
+)
 
 export default defineConfig({
   testDir: './e2e',

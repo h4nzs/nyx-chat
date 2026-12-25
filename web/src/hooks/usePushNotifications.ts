@@ -12,18 +12,11 @@ import {
 } from '@lib/pushVerifyState'
 import { urlBase64ToUint8Array } from '@utils/url'
 import { setMailboxPushSubscription } from '@lib/mailboxCredential'
+import { getOrRenewPushSubscription, getReadyServiceWorker } from '@lib/pushSubscription'
 import toast from 'react-hot-toast'
 import i18n from '../i18n'
 
 const VAPID_PUBLIC_KEY = import.meta.env.VITE_VAPID_PUBLIC_KEY
-
-async function getReadyServiceWorker(timeoutMs = 1500): Promise<ServiceWorkerRegistration | null> {
-  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return null
-  return Promise.race([
-    navigator.serviceWorker.ready,
-    new Promise<null>((resolve) => setTimeout(() => resolve(null), timeoutMs))
-  ])
-}
 
 export function usePushNotifications() {
   const [permission, setPermission] = useState<NotificationPermission>(Notification.permission)
@@ -87,20 +80,17 @@ export function usePushNotifications() {
   useEffect(() => {
     // Gate on isPushSupported(): dev has no sw.js, and awaiting serviceWorker.ready freezes WebKit.
     if (isPushSupported()) {
-      getReadyServiceWorker(1500).then((registration) => {
+      getReadyServiceWorker(1500).then(async (registration) => {
         if (!registration) return
-        registration.pushManager.getSubscription().then((subscription) => {
-          if (!mountedRef.current) return
-          const hasSub = !!subscription
-          setIsSubscribed(hasSub)
+        const subscription = await getOrRenewPushSubscription(registration)
+        if (!mountedRef.current) return
+        const hasSub = !!subscription
+        setIsSubscribed(hasSub)
 
-          if (hasSub) {
-            localStorage.setItem('nyx_push_enabled', 'true')
-            sendSubscriptionToSocket(subscription)
-          } else {
-            localStorage.removeItem('nyx_push_enabled')
-          }
-        })
+        if (subscription) {
+          localStorage.setItem('nyx_push_enabled', 'true')
+          sendSubscriptionToSocket(subscription)
+        }
       })
     }
   }, [sendSubscriptionToSocket])

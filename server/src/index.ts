@@ -1,10 +1,13 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import 'dotenv/config'
 import { connectRedis } from './lib/redis.js'
 import { createServer } from 'http'
+import { validateRequiredFeatureConfig } from './utils/requiredFeatures.js'
 
 async function main() {
+  validateRequiredFeatureConfig(process.env)
   // Redis first: the modules loaded below use it during init.
   await connectRedis()
 

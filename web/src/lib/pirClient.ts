@@ -21,13 +21,14 @@ import {
   type PirClientServer
 } from './pirManifest'
 import type { UserSearchHit } from './userSearch'
+import { isClientFlagEnabled } from './clientFlags'
 
 export { PirError }
 
 const INDEX_HEX = /^[0-9a-f]{64}$/
 
 export function pirEnabled(): boolean {
-  return import.meta.env.VITE_PIR_ENABLED === '1' && ohttpEnabled()
+  return isClientFlagEnabled(import.meta.env.VITE_PIR_ENABLED) && ohttpEnabled()
 }
 
 function toIndex(oprfIndexHex: string): Uint8Array {

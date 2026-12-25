@@ -18,6 +18,7 @@ test(
     process.env.CORS_ORIGIN ??= 'https://app.example.test'
     process.env.PIR_ENABLED = '0'
     process.env.OHTTP_ENABLED = '0'
+    process.env.CLIENT_VERSION_REQUIRE_MUTATIONS = '0'
     process.env.COOKIE_DOMAIN = '.example.test'
 
     const { connectRedis, redisClient } = await import('../src/lib/redis.js')

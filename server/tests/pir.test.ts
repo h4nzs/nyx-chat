@@ -83,10 +83,11 @@ function envFor(config: PirConfig, env: NodeJS.ProcessEnv = {}): NodeJS.ProcessE
   }
 }
 
-test('PIR config: off by default, and on without two servers = boot failure', () => {
-  assert.equal(isPirEnabled({}), false)
-  assert.equal(loadPirConfig({}), null)
-  assert.throws(() => loadPirConfig({ PIR_ENABLED: '1' }), /PIR_SERVERS/)
+test('PIR config: on by default, missing config = boot failure, explicit 0 = off', () => {
+  assert.equal(isPirEnabled({}), true)
+  assert.throws(() => loadPirConfig({}), /PIR_SERVERS/)
+  assert.equal(loadPirConfig({ PIR_ENABLED: '0' }), null)
+  assert.equal(isPirEnabled({ PIR_ENABLED: '0' }), false)
 
   const config = baseConfig()
   const one = { ...config, servers: [config.servers[0]!] }

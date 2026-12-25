@@ -248,5 +248,9 @@
     "in_flight": "em voo",
     "total": "total",
     "ops_per_second": "op/s"
+  },
+  "backup_reminder": {
+    "message": "Seu backup criptografado está atrasado. Exporte uma nova cópia .nyxbak em Configurações → Dados.",
+    "action": "Abrir Dados"
   }
 }

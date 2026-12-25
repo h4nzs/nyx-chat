@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { defineConfig, devices } from '@playwright/test'
+import { playwrightServerEnv } from './playwright.serverEnv'
 
 export default defineConfig({
   testDir: './e2e',
@@ -22,7 +23,7 @@ export default defineConfig({
       url: 'http://localhost:4000/health',
       reuseExistingServer: true,
       timeout: 120 * 1000,
-      env: { PIR_ENABLED: '0', SKIP_RATE_LIMIT: '1' }
+      env: playwrightServerEnv()
     },
     {
       command: 'pnpm --filter nyx-web dev',

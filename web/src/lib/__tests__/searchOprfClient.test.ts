@@ -38,12 +38,14 @@ afterEach(() => {
 })
 
 describe('searchOprfClient', () => {
-  it('the gate only accepts 1/true', () => {
+  it('the gate defaults on and only explicit 0/false/off turns it off', () => {
+    vi.stubEnv('VITE_PIR_OPRF_ENABLED', '')
+    expect(oprfSearchEnabled()).toBe(true)
     vi.stubEnv('VITE_PIR_OPRF_ENABLED', '1')
     expect(oprfSearchEnabled()).toBe(true)
-    vi.stubEnv('VITE_PIR_OPRF_ENABLED', 'true')
-    expect(oprfSearchEnabled()).toBe(true)
-    vi.stubEnv('VITE_PIR_OPRF_ENABLED', 'on')
+    vi.stubEnv('VITE_PIR_OPRF_ENABLED', '0')
+    expect(oprfSearchEnabled()).toBe(false)
+    vi.stubEnv('VITE_PIR_OPRF_ENABLED', 'off')
     expect(oprfSearchEnabled()).toBe(false)
   })
 

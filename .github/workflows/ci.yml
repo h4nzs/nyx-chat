@@ -558,6 +558,14 @@ jobs:
       CHAT_SECRET: ci-chat-secret
       TURNSTILE_SECRET_KEY: ''
       CORS_ORIGIN: http://localhost:5173
+      # Test-only values for default-on privacy features in the alert-scrape step.
+      KT_V2_SERVER_URL: http://127.0.0.1:18088
+      KT_QUERY_URL: http://127.0.0.1:18089
+      VAPID_SUBJECT: mailto:ci@localhost
+      VAPID_PUBLIC_KEY: BNYEcWVRraWl7XItSzjDvBOcuUQn_RwFjC5yyxF2heBW7_LgoPqQPpsSazrX2UzmWzBNL_8n7LtU3Ab-bjY2K2s
+      VAPID_PRIVATE_KEY: 089Br5lHAdo9JMOCMkt08Q8as0zkdRm3s1tmRyPNktY
+      OHTTP_ENABLED: '0'
+      PIR_ENABLED: '0'
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6

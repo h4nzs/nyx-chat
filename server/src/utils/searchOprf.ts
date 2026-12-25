@@ -12,15 +12,15 @@ import {
   type SearchOprfServerKeys
 } from '@nyx/shared'
 import { getAtRestPepper } from './atRestSecrets.js'
+import { isFlagEnabled } from './featureFlags.js'
 
 const SEED_INFO = 'NYX_OPRF_SEED_V1'
 const SEED_BYTES = 32
 
 let cached: { source: string; keys: SearchOprfServerKeys } | null = null
 
-export function isSearchOprfEnabled(): boolean {
-  const value = (process.env.PIR_OPRF_ENABLED || '').trim().toLowerCase()
-  return value === '1' || value === 'true'
+export function isSearchOprfEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return isFlagEnabled(env.PIR_OPRF_ENABLED)
 }
 
 function deriveSeed(): { source: string; seed: Uint8Array } {

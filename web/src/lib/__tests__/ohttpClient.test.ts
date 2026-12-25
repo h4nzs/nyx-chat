@@ -137,7 +137,7 @@ describe('ohttpClient', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it('rejects all requests when the feature is off (default)', async () => {
+  it('rejects all requests when the feature is explicitly off', async () => {
     vi.stubEnv('VITE_OHTTP_ENABLED', '0')
     const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)

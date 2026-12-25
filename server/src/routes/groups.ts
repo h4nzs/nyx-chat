@@ -6,6 +6,7 @@ import { z } from 'zod'
 import { prisma } from '../lib/prisma.js'
 import { redisClient } from '../lib/redis.js'
 import { zodValidate } from '../utils/validate.js'
+import { isFlagEnabled } from '../utils/featureFlags.js'
 import { hoistConvoKeys, toConversation, type RawConversationData } from '../utils/mappers.js'
 import { requireAdminCapability, type AdminCapabilityDb } from '../utils/adminCapability.js'
 import {
@@ -122,7 +123,7 @@ router.post('/sync', zodValidate({ body: syncBodySchema }), async (req, res, nex
     const resolution = await resolveSyncMemberships(syncDb, tokens)
     incCounter(GROUP_SYNC, { result: resolution.stale > 0 ? 'stale' : 'ok' })
 
-    const requiredProof = process.env.PP_SYNC_REQUIRED === '1'
+    const requiredProof = isFlagEnabled(process.env.PP_SYNC_REQUIRED)
     const submittedProofs = proofs ?? []
     if (submittedProofs.length > 0 || requiredProof) {
       const decision = await evaluateSyncProofs({

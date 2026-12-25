@@ -304,6 +304,12 @@ const AppContent = () => {
         endpoint?: unknown
         challenge?: unknown
       } | null
+      if (data?.type === 'NYX_PUSH_RESUBSCRIBE') {
+        void import('@lib/pushSubscription')
+          .then(({ renewPushSubscription }) => renewPushSubscription())
+          .catch(() => {})
+        return
+      }
       if (data?.type === 'NYX_PUSH_CHALLENGE') {
         if (typeof data.endpoint !== 'string' || typeof data.challenge !== 'string') return
         if (transportClient.connected) {
@@ -426,6 +432,19 @@ const AppContent = () => {
     window.addEventListener('load', run, { once: true })
     return () => window.removeEventListener('load', run)
   }, [user])
+
+  useEffect(() => {
+    if (!user || !hasRestoredKeys) return
+    void import('@lib/backupReminder').then(({ showBackupReminderIfDue }) =>
+      showBackupReminderIfDue(Date.now(), {
+        message: i18n.t('common:backup_reminder.message', {
+          defaultValue:
+            'Your encrypted backup is overdue. Export a new .nyxbak copy from Settings → Data.'
+        }),
+        actionText: i18n.t('common:backup_reminder.action', { defaultValue: 'Open Data' })
+      })
+    )
+  }, [user, hasRestoredKeys])
 
   useEffect(() => {
     if (isDeviceFlow(location.pathname)) {

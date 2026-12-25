@@ -248,5 +248,9 @@
     "in_flight": "in-flight",
     "total": "total",
     "ops_per_second": "op/dtk"
+  },
+  "backup_reminder": {
+    "message": "Backup terenkripsi Anda sudah jatuh tempo. Ekspor salinan .nyxbak baru dari Pengaturan → Data.",
+    "action": "Buka Data"
   }
 }

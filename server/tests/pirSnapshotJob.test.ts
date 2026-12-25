@@ -199,10 +199,16 @@ class FakeRedis implements PirDirtyRedis {
 
 test('PIR dirty: the marker is only active when PIR is on and never throws', async () => {
   const redis = new FakeRedis()
-  assert.equal(await markPirSnapshotDirty('register', { redis, env: {} }), false)
+  assert.equal(await markPirSnapshotDirty('register', { redis, env: { PIR_ENABLED: '0' } }), false)
   assert.equal(redis.store.get(PIR_SNAPSHOT_GEN_KEY), undefined, 'feature off = zero Redis writes')
+  const defaultRedis = new FakeRedis()
+  assert.equal(
+    await markPirSnapshotDirty('register', { redis: defaultRedis, env: {} }),
+    true,
+    'default on'
+  )
 
-  assert.equal(await markPirSnapshotDirty('register', { redis, env: { PIR_ENABLED: '1' } }), true)
+  assert.equal(await markPirSnapshotDirty('register', { redis, env: {} }), true)
   assert.equal(await markPirSnapshotDirty('profile', { redis, env: { PIR_ENABLED: '1' } }), true)
   assert.equal(redis.store.get(PIR_SNAPSHOT_GEN_KEY), '2', 'generation rises per change')
 

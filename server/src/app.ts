@@ -62,6 +62,7 @@ import storiesRoutes from './routes/stories.js'
 import webpush from 'web-push'
 import { adminCleanupLimiter, generalLimiter, presenceLimiter } from './middleware/rateLimiter.js'
 import { clientVersionGate } from './middleware/clientVersion.js'
+import { isFlagEnabled } from './utils/featureFlags.js'
 import { cfAwareClientIp, clientIpTag } from './utils/clientIp.js'
 import { reportRoutes } from './routes/reports.js'
 import systemRouter from './routes/system.js'
@@ -241,12 +242,12 @@ app.use(express.urlencoded({ extended: true, limit: '1mb' }))
 
 app.use('/api', generalLimiter)
 
-// Refuse too-old clients before any router; off when MIN_CLIENT_VERSION is unset.
+// Default on: minimum falls back to the app version and mutations require the header.
 app.use(
   '/api',
   clientVersionGate(() => ({
-    minimumVersion: process.env.MIN_CLIENT_VERSION,
-    requireMutations: process.env.CLIENT_VERSION_REQUIRE_MUTATIONS === '1'
+    minimumVersion: process.env.MIN_CLIENT_VERSION?.trim() || env.appVersion,
+    requireMutations: isFlagEnabled(process.env.CLIENT_VERSION_REQUIRE_MUTATIONS)
   }))
 )
 

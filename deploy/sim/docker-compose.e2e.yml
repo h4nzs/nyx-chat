@@ -30,6 +30,8 @@ services:
       # PP_PROOF_REQUIRED). This is a STRICTER product setting than this build's
       # default: plain `up.sh` leaves it empty.
       PP_SYNC_REQUIRED: "1"
+      # The harness registers many users from one IP; the production default is on.
+      ABUSE_REGISTRATION_GUARD: "off"
     ports:
       - "127.0.0.1:19464:9464"
     networks:

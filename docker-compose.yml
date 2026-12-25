@@ -410,7 +410,7 @@ services:
       # Server on by default; without R2 credentials the route still exists and
       # answers `/limits.available=false` (not 404), as the client contract says.
       LINK_HISTORY_ENABLED: "on"
-      ABUSE_REGISTRATION_GUARD: "off"
+      ABUSE_REGISTRATION_GUARD: "on"
       TURN_URLS: "turn:127.0.0.1:3478?transport=udp"
       TURN_STATIC_AUTH_SECRET: ${SIM_TURN_SECRET:-nyx-sim-turn-secret-not-for-prod}
       # OHTTP: a separate relay process in front (nginx → relay → API gateway).

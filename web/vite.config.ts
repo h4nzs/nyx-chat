@@ -122,14 +122,17 @@ export default defineConfig(({ mode }) => {
           ]
         },
         manifest: {
+          id: '/',
           name: 'Nyx Chat',
           short_name: 'Nyx',
           description: 'Zero-knowledge, post-quantum encrypted messenger.',
           theme_color: '#0f172a',
           background_color: '#0f172a',
           display: 'standalone',
+          display_override: ['standalone'],
           orientation: 'portrait',
           start_url: '/',
+          scope: '/',
           icons: [
             {
               src: 'pwa-192x192.png',

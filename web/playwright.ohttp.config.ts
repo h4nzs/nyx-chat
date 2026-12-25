@@ -3,6 +3,7 @@
 import { defineConfig, devices } from '@playwright/test'
 import crypto from 'node:crypto'
 import { OHTTP_KEM_XWING, generateOhttpKeyPair } from '@nyx/shared'
+import { playwrightServerEnv } from './playwright.serverEnv'
 
 const API_PORT = 4100
 const WEB_PORT = 5273
@@ -53,9 +54,8 @@ export default defineConfig({
       url: `http://localhost:${API_PORT}/health`,
       reuseExistingServer: false,
       timeout: 180 * 1000,
-      env: {
+      env: playwrightServerEnv({
         PORT: String(API_PORT),
-        SKIP_RATE_LIMIT: '1',
         OHTTP_ENABLED: '1',
         OHTTP_TOKEN_MODE: 'off',
         PP_SYNC_REQUIRED: '1',
@@ -67,10 +67,9 @@ export default defineConfig({
         OHTTP_INTERNAL_TOKEN: E2E_INTERNAL_TOKEN,
         PIR_ENABLED: '0',
         OHTTP_RELAY_EXTERNAL: '0',
-        ABUSE_REGISTRATION_GUARD: 'off',
         METRICS_PORT: String(E2E_METRICS_PORT),
         ...e2eDatabaseEnv
-      }
+      })
     },
     {
       command: `pnpm --filter nyx-web exec vite --port ${WEB_PORT} --strictPort`,

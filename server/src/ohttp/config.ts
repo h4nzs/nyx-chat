@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { createHmac } from 'node:crypto'
+import { isFlagEnabled } from '../utils/featureFlags.js'
 import {
   OHTTP_AEAD_AES256_GCM,
   OHTTP_KDF_SHA256,
@@ -33,7 +34,7 @@ export interface OhttpConfig {
 }
 
 function decodeKey(name: string, value: string | undefined, expected: number): Uint8Array {
-  if (!value) throw new Error(`OHTTP: ${name} is required when OHTTP_ENABLED=1`)
+  if (!value) throw new Error(`OHTTP: ${name} is required when OHTTP is enabled`)
   const bytes = new Uint8Array(Buffer.from(value, 'base64url'))
   if (bytes.length !== expected) {
     throw new Error(`OHTTP: ${name} must be ${expected} bytes (got ${bytes.length})`)
@@ -97,12 +98,13 @@ function resolveInternalToken(env: NodeJS.ProcessEnv, required: boolean): string
   return createHmac('sha256', secret).update('nyx-ohttp-internal-token-v1').digest('base64url')
 }
 
+// Default on: missing keys fail boot unless OHTTP_ENABLED=0 is set as a kill switch.
 export function isOhttpEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  return env.OHTTP_ENABLED === '1'
+  return isFlagEnabled(env.OHTTP_ENABLED)
 }
 
 export function loadOhttpConfig(env: NodeJS.ProcessEnv = process.env): OhttpConfig | null {
-  if (env.OHTTP_ENABLED !== '1') return null
+  if (!isOhttpEnabled(env)) return null
 
   const port = env.PORT ?? '4000'
   const tokenMode = parseTokenMode(env.OHTTP_TOKEN_MODE)

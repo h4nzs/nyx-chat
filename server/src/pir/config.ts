@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { ML_DSA_65_PUBLIC_KEY_BYTES, PIR_SUITE } from '@nyx/shared'
+import { isFlagEnabled } from '../utils/featureFlags.js'
 import { parsePirRecordBytes } from './snapshot.js'
 
 export interface PirServer {
@@ -21,8 +22,9 @@ export interface PirConfig {
 export const PIR_MIN_SERVERS = 2
 const ID_PATTERN = /^[a-z0-9_-]{1,16}$/
 
+// Default on: missing sidecars/keys fail boot unless PIR_ENABLED=0 is set as a kill switch.
 export function isPirEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  return env.PIR_ENABLED === '1'
+  return isFlagEnabled(env.PIR_ENABLED)
 }
 
 function isLoopbackHostname(hostname: string): boolean {

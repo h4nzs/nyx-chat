@@ -22,6 +22,7 @@ import { ApiError } from '@lib/api'
 import { getDeviceAutoUnlockKey, getEncryptedKeys } from '@lib/keyStorage'
 import { getRecoveryPhrase } from '@lib/crypto-worker-proxy'
 import { useModalStore } from '@store/modal'
+import { recordBackupExport } from '@lib/backupReminder'
 
 interface BackupExportModalProps {
   isOpen: boolean
@@ -185,6 +186,7 @@ export default function BackupExportModal({ isOpen, onClose }: BackupExportModal
         uploadFailure
       })
       setPhase('done')
+      recordBackupExport()
       toast.success(
         t('modals:backup_export.success', 'Backup created: {{records}} records · {{size}}', {
           records: report.records.toLocaleString('en-US'),

@@ -10,6 +10,7 @@ import {
 import { authFetch, getClientInstallationId, getCsrfToken } from '@lib/api'
 import { clientVersionHeaders } from './clientVersion'
 import { evaluateOhttpConfigPin, OHTTP_CONFIG_PIN_KEY, OHTTP_HYBRID_PIN_KEY } from './ohttpPin'
+import { isClientFlagEnabled } from './clientFlags'
 
 export interface OhttpHttpResult {
   status: number
@@ -44,7 +45,7 @@ interface OhttpTokenResponse {
 const TOKEN_REFRESH_SKEW_MS = 20_000
 
 export function ohttpEnabled(): boolean {
-  return import.meta.env.VITE_OHTTP_ENABLED !== '0'
+  return isClientFlagEnabled(import.meta.env.VITE_OHTTP_ENABLED)
 }
 
 function relayUrl(): string {

@@ -7,6 +7,7 @@ import { mkdtempSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { playwrightServerEnv } from './playwright.serverEnv'
 
 const API_PORT = 4101
 const WEB_PORT = 5274
@@ -99,9 +100,8 @@ export default defineConfig({
       url: `http://localhost:${API_PORT}/health`,
       reuseExistingServer: false,
       timeout: 180 * 1000,
-      env: {
+      env: playwrightServerEnv({
         PORT: String(API_PORT),
-        SKIP_RATE_LIMIT: '1',
         OHTTP_ENABLED: '1',
         OHTTP_TOKEN_MODE: 'off',
         OHTTP_RELAY_EXTERNAL: '0',
@@ -111,11 +111,10 @@ export default defineConfig({
         OHTTP_PRIVATE_KEY: ohttpKeys.privateKey,
         OHTTP_PUBLIC_KEY: ohttpKeys.publicKey,
         CORS_ORIGIN: `http://localhost:${WEB_PORT}`,
-        ABUSE_REGISTRATION_GUARD: 'off',
         METRICS_PORT: String(E2E_METRICS_PORT),
         ...(e2eDatabaseEnv.DATABASE_URL ? { DATABASE_URL: e2eDatabaseEnv.DATABASE_URL } : {}),
         ...pirEnv
-      }
+      })
     },
     {
       command: `pnpm --filter nyx-web exec vite --port ${WEB_PORT} --strictPort`,

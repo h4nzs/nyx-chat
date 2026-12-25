@@ -3,13 +3,13 @@
 
 import { SEARCH_OPRF_SUITE, blindSearchIdentifier, finalizeSearchOprfIndex } from '@nyx/shared'
 import { api } from './api'
+import { isClientFlagEnabled } from './clientFlags'
 
 const RAW_IDENTIFIER_RE = /^[A-Za-z0-9_-]{43}$/
 const BASE64URL_RE = /^[A-Za-z0-9_-]+$/
 
 export function oprfSearchEnabled(): boolean {
-  const value = (import.meta.env.VITE_PIR_OPRF_ENABLED || '').trim().toLowerCase()
-  return value === '1' || value === 'true'
+  return isClientFlagEnabled(import.meta.env.VITE_PIR_OPRF_ENABLED)
 }
 
 export function isRawIdentifierHash(value: string): boolean {

@@ -248,5 +248,9 @@
     "in_flight": "en vuelo",
     "total": "total",
     "ops_per_second": "op/s"
+  },
+  "backup_reminder": {
+    "message": "Tu copia de seguridad cifrada está vencida. Exporta una copia .nyxbak nueva desde Ajustes → Datos.",
+    "action": "Abrir Datos"
   }
 }
