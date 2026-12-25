@@ -13,20 +13,18 @@
  * without permission — this script WRITES messages to the DB):
  *
  *   BASE_URL=http://127.0.0.1:4000 \
- *   NYX_CONVERSATION_ID=<uuid> \
- *   NYX_CONVERSATION_TOKENS='["<43-char base64url>", ...]' NYX_TOKEN_EPOCH=0 \
- *   k6 run scripts/load/relay.k6.js
+ *   NYX_MAILBOX_TAGS='[{"tag":"...","credential":"...","grantToken":"..."}]' \
+ *   NYX_LOAD_RUN=<run id> k6 run scripts/load/relay.k6.js
  *
- * Send/fetch are token-only: no login, cookie, CSRF or account is used.
- * `scripts/load-test-user.ts --exports` prints a token pool; VUs spread over it so the
- * 120/min per-token limiter does not become the measured gate.
+ * `server/scripts/load-test-user.ts --exports` prints the tag pool, credentials,
+ * grants and one-use Privacy Pass proofs. Each VU spreads over the tag pool so the
+ * per-handle post/pull limits do not become the measured gate.
  *
  * Notes:
  *   - The WebTransport/WSS path (binary opcodes) is NOT tested here: k6 has no
- *     WebTransport. What is measured is the REST relay path (`POST /api/messages` and
- *     `GET /api/messages/:conversationId`) — the fallback path that also carries
- *     server-side relaying (delivery, tokens, seq). Measuring WT needs a browser
- *     harness.
+ *     WebTransport. What is measured is the REST relay path (`POST /api/mailbox/post`
+ *     and `POST /api/mailbox/pull`) — the fallback path that also carries
+ *     server-side relaying (delivery, tags, seq).
  *   - `NYX_ITER_SLEEP_SECONDS` (default 25) is the pause between iterations per VU.
  *     500 VUs without a pause is thousands of req/s, not the target load (~20 msg/s
  *     aggregate) — its p95 would then measure something else than the gate.
@@ -36,20 +34,31 @@ import http from 'k6/http'
 import { check, fail, sleep } from 'k6'
 import { Trend, Rate } from 'k6/metrics'
 import crypto from 'k6/crypto'
+import encoding from 'k6/encoding'
 
 const relaySend = new Trend('nyx_relay_send_duration', true)
 const relayFetch = new Trend('nyx_relay_fetch_duration', true)
 const relayErrors = new Rate('nyx_relay_errors')
 
-/**
- * Load stages. `NYX_SMOKE=1` uses a small profile (harness validation: the session
- * really travels, 201 + 200) so the full 500-VU drill only runs once the harness is
- * proven. `NYX_MAX_VUS` lowers the VU peak without changing the stage shape (e.g. a
- * local 4-core machine).
- */
 const MAX_VUS = Number(__ENV.NYX_MAX_VUS || 500)
-const SMOKE = __ENV.NYX_SMOKE === '1'
+const SMOKE = __ENV.NYX_SMOKE === '1' || __ENV.NYX_RUN === 'smoke'
+const RUN_MODE = SMOKE ? 'smoke' : 'full'
+const RUN_ID = __ENV.NYX_LOAD_RUN || 'local'
 
+const MAILBOX_TAG_RE = /^[A-Za-z0-9_-]{43}$/
+const MAILBOX_EPOCH_MS = 24 * 60 * 60 * 1000
+const BUCKET_MS = 15 * 60 * 1000
+const SEALED_HEADER_BYTES = 50
+const XWING_CT_BYTES = 1120
+const PQ_SEAL_V2_BYTES = 4 + XWING_CT_BYTES + 24 + 16
+const KIND_MESSAGE = 1
+
+/**
+ * Load stages. `NYX_SMOKE=1` uses a small profile (harness validation: the proof
+ * and credentials really travel, 201 + 200) so the full 500-VU drill only runs once
+ * the harness is proven. `NYX_MAX_VUS` lowers the VU peak without changing the stage
+ * shape (e.g. a local 4-core machine).
+ */
 const stages = SMOKE
   ? [
       { duration: '5s', target: 5 },
@@ -58,9 +67,9 @@ const stages = SMOKE
     ]
   : [
       { duration: '30s', target: Math.round(MAX_VUS * 0.2) }, // ramp
-      { duration: '2m', target: MAX_VUS }, // beban target
-      { duration: '1m', target: MAX_VUS }, // tahan
-      { duration: '30s', target: 0 } // turun
+      { duration: '2m', target: MAX_VUS }, // target load
+      { duration: '1m', target: MAX_VUS }, // hold
+      { duration: '30s', target: 0 } // ramp down
     ]
 
 export const options = {
@@ -94,85 +103,107 @@ export const options = {
 }
 
 const BASE_URL = __ENV.BASE_URL || 'http://127.0.0.1:4000'
-const CONVERSATION_ID = __ENV.NYX_CONVERSATION_ID || ''
-const CONVERSATION_TOKEN = __ENV.NYX_CONVERSATION_TOKEN || ''
-const CONVERSATION_TOKENS_RAW = __ENV.NYX_CONVERSATION_TOKENS || ''
-const TOKEN_EPOCH = __ENV.NYX_TOKEN_EPOCH || '0'
 
 export function setup() {
-  if (!CONVERSATION_ID) {
-    fail('Set NYX_CONVERSATION_ID (load-test-user.ts --exports).')
+  const raw = __ENV.NYX_MAILBOX_TAGS || ''
+  if (!raw) fail('Set NYX_MAILBOX_TAGS (server/scripts/load-test-user.ts --exports).')
+  let tags
+  try {
+    tags = JSON.parse(raw)
+  } catch {
+    fail('NYX_MAILBOX_TAGS must be a JSON array.')
   }
-  let tokens = []
-  if (CONVERSATION_TOKENS_RAW) {
-    try {
-      const parsed = JSON.parse(CONVERSATION_TOKENS_RAW)
-      if (!Array.isArray(parsed)) throw new Error('not an array')
-      tokens = parsed.filter((token) => typeof token === 'string')
-    } catch {
-      fail('NYX_CONVERSATION_TOKENS must be a JSON array of tokens.')
+  if (!Array.isArray(tags) || tags.length === 0) {
+    fail('NYX_MAILBOX_TAGS must contain at least one tag.')
+  }
+  for (const entry of tags) {
+    if (
+      !entry ||
+      !MAILBOX_TAG_RE.test(entry.tag) ||
+      !MAILBOX_TAG_RE.test(entry.credential) ||
+      !MAILBOX_TAG_RE.test(entry.grantToken)
+    ) {
+      fail('Each NYX_MAILBOX_TAGS entry needs 43-char tag, credential and grantToken.')
     }
-  } else if (CONVERSATION_TOKEN) {
-    tokens = [CONVERSATION_TOKEN]
   }
-  if (tokens.length === 0) {
-    fail('Set NYX_CONVERSATION_TOKENS (load-test-user.ts --exports).')
-  }
-  if (tokens.some((token) => !/^[A-Za-z0-9_-]{43}$/.test(token))) {
-    fail('Every conversation token must be a 43-char base64url value.')
-  }
-  return {
-    conversationId: CONVERSATION_ID,
-    tokens,
-    epoch: TOKEN_EPOCH
-  }
+  return { tags }
 }
 
-/** METHOD ‖ path ‖ sha256hex(body) ‖ timestamp. */
-function conversationHeaders(token, epoch, method, path, body) {
-  const timestamp = String(Math.floor(Date.now() / 1000))
-  const digest = crypto.sha256(body || '', 'hex')
-  const proof = crypto.hmac(
-    'sha256',
-    token,
-    [method, path, digest, timestamp].join('\n'),
-    'base64rawurl'
-  )
-  return {
-    'Content-Type': 'application/json',
-    'X-Nyx-Conversation-Token': token,
-    'X-Nyx-Token-Epoch': epoch,
-    'X-Nyx-Token-Time': timestamp,
-    'X-Nyx-Token-Proof': proof
-  }
+// Sealed-sender v2 outer header with a minimal PQ seal v2 body; the server checks
+// only the outer format and bucket, so load traffic does not need real encryption.
+function buildSealedPayload(tag, bucket) {
+  const handle = new Uint8Array(encoding.b64decode(tag, 'rawurl'))
+  const bytes = new Uint8Array(SEALED_HEADER_BYTES + PQ_SEAL_V2_BYTES)
+  bytes[0] = 0x4e
+  bytes[1] = 0x59
+  bytes[2] = 0x53
+  bytes[3] = 0x31
+  bytes[4] = 1
+  bytes[5] = KIND_MESSAGE
+  bytes.set(handle, 6)
+  const hi = Math.floor(bucket / 0x100000000)
+  const lo = bucket >>> 0
+  bytes[38] = (hi >>> 24) & 0xff
+  bytes[39] = (hi >>> 16) & 0xff
+  bytes[40] = (hi >>> 8) & 0xff
+  bytes[41] = hi & 0xff
+  bytes[42] = (lo >>> 24) & 0xff
+  bytes[43] = (lo >>> 16) & 0xff
+  bytes[44] = (lo >>> 8) & 0xff
+  bytes[45] = lo & 0xff
+  bytes[46] = (PQ_SEAL_V2_BYTES >>> 24) & 0xff
+  bytes[47] = (PQ_SEAL_V2_BYTES >>> 16) & 0xff
+  bytes[48] = (PQ_SEAL_V2_BYTES >>> 8) & 0xff
+  bytes[49] = PQ_SEAL_V2_BYTES & 0xff
+  bytes[50] = 0x4e
+  bytes[51] = 0x59
+  bytes[52] = 0x53
+  bytes[53] = 0x32
+  return encoding.b64encode(bytes.buffer, 'rawurl')
 }
 
 const ITER_SLEEP_SECONDS = Number(__ENV.NYX_ITER_SLEEP_SECONDS || 25)
 
 export function relayOps(data) {
-  const token = data.tokens[(__VU - 1) % data.tokens.length]
-  const sendBody = JSON.stringify({
-    conversationId: data.conversationId,
-    content: `k6-${__VU}-${__ITER}`, // placeholder ciphertext (server opaque)
-    tempId: `k6-${__VU}-${__ITER}`
-  })
-  const headers = conversationHeaders(token, data.epoch, 'POST', '/api/messages', sendBody)
+  const now = Date.now()
+  const slot = data.tags[(__VU - 1 + __ITER * 13) % data.tags.length]
+  const ppEpoch = Math.floor(now / MAILBOX_EPOCH_MS)
+  // The matching issued proof is seeded by load-test-user for this run/VU/iteration.
+  const ppProof = crypto.sha256(
+    `nyx-load-pp-v1:${RUN_ID}:${RUN_MODE}:${slot.tag}:${__VU}:${__ITER}`,
+    'base64rawurl'
+  )
+  const headers = { 'Content-Type': 'application/json' }
 
-  // 1. Relay send; the payload is ciphertext and the server cannot read it.
-  const sendRes = http.post(`${BASE_URL}/api/messages`, sendBody, {
+  const sendBody = JSON.stringify({
+    items: [
+      {
+        recipientTag: slot.tag,
+        kind: 'MESSAGE',
+        payload: buildSealedPayload(slot.tag, Math.floor(now / BUCKET_MS))
+      }
+    ],
+    ppProof,
+    ppTag: slot.tag,
+    ppEpoch
+  })
+  const sendRes = http.post(`${BASE_URL}/api/mailbox/post`, sendBody, {
     headers,
     tags: { kind: 'relay' }
   })
   relaySend.add(sendRes.timings.duration)
-  // 4xx counts as an error: 401/403 means the session did not travel, which is not a
-  // valid relay measurement.
+  // 4xx counts as an error: 401/403 means the proof or credentials did not travel,
+  // which is not a valid relay measurement.
   relayErrors.add(sendRes.status >= 400)
   check(sendRes, { 'send 201': (r) => r.status === 201 })
 
-  // 2. Relay fetch a page of messages, cursor by seq.
-  const fetchPath = `/api/messages/${data.conversationId}`
-  const fetchRes = http.get(`${BASE_URL}${fetchPath}?limit=50`, {
-    headers: conversationHeaders(token, data.epoch, 'GET', fetchPath, ''),
+  const fetchBody = JSON.stringify({
+    tags: [slot.tag],
+    credentials: [{ tag: slot.tag, credential: slot.credential, grantToken: slot.grantToken }],
+    limit: 50
+  })
+  const fetchRes = http.post(`${BASE_URL}/api/mailbox/pull`, fetchBody, {
+    headers,
     tags: { kind: 'relay' }
   })
   relayFetch.add(fetchRes.timings.duration)

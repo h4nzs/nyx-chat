@@ -17,6 +17,16 @@ import { hashPassword } from '../src/utils/password.js'
 import { conversationScopedTag, pepperedIdentifier } from '../src/utils/atRestSecrets.js'
 import { hashGroupToken } from '../src/utils/groupTokens.js'
 import { routingIdentity } from '../src/utils/routingIdentity.js'
+import {
+  deriveExpectedMailboxTag,
+  issueMailboxCredential,
+  issueMailboxGrant,
+  mailboxHandleEpoch,
+  type MailboxCredentialDb,
+  type MailboxGrantDb
+} from '../src/utils/mailboxCredential.js'
+import { ppIssueHandleSendCommitments, ppMailboxEpoch } from '../src/utils/privacyPass.js'
+import { connectRedis, redisClient } from '../src/lib/redis.js'
 import { createHash, randomBytes } from 'node:crypto'
 
 const connectionString = process.env.DATABASE_URL
@@ -92,7 +102,8 @@ async function main() {
     select: { id: true }
   })
 
-  // No roster: POST/GET /api/messages is an opaque mailbox and never reads membership.
+  // The mailbox routes never read membership; the conversation is only the seed for
+  // the opaque tag/credential pool.
   const conversation = await prisma.conversation.upsert({
     where: { id: LOAD_CONVERSATION_ID },
     update: {},
@@ -131,13 +142,78 @@ async function main() {
     loadTokens.push(token)
   }
 
+  const mailboxDb = prisma as unknown as MailboxCredentialDb & MailboxGrantDb
+  const now = new Date()
+  const expiresAt = new Date(now.getTime() + 30 * 86400_000)
+  const handleEpoch = mailboxHandleEpoch(now.getTime())
+  const ppEpoch = ppMailboxEpoch(now.getTime())
+  const tagCount = Math.max(1, Math.min(128, Number(process.env.NYX_LOAD_TAG_COUNT || 64)))
+  const maxVus = Math.max(1, Number(process.env.NYX_MAX_VUS || 500))
+  const maxIter = Math.max(1, Math.min(64, Number(process.env.NYX_LOAD_MAX_ITER || 32)))
+  const runId = process.env.NYX_LOAD_RUN || randomBytes(8).toString('base64url')
+
+  const mailboxTags: Array<{ tag: string; credential: string; grantToken: string }> = []
+  for (let index = 0; index < tagCount; index += 1) {
+    const tagSeed = createHash('sha256')
+      .update(`nyx-load-tag-seed-v1:${conversation.id}:${index}`)
+      .digest('base64url')
+    const grantToken = createHash('sha256')
+      .update(`nyx-load-grant-v1:${conversation.id}:${index}`)
+      .digest('base64url')
+    const tag = deriveExpectedMailboxTag({ tagSeed, epoch: handleEpoch })
+    await issueMailboxGrant(mailboxDb, { grantToken, tagSeed, now, expiresAt })
+    const credential = await issueMailboxCredential(mailboxDb, {
+      tag,
+      epoch: handleEpoch,
+      now,
+      expiresAt
+    })
+    mailboxTags.push({ tag, credential: credential.token, grantToken })
+  }
+
+  // k6 derives each one-use proof from run/VU/iteration; seed the issued set in Redis.
+  const ppTokensByTag = new Map<string, string[]>()
+  const runs: Array<{ mode: 'smoke' | 'full'; vus: number }> = [
+    { mode: 'smoke', vus: Math.min(maxVus, 5) },
+    { mode: 'full', vus: maxVus }
+  ]
+  for (const run of runs) {
+    for (let vu = 1; vu <= run.vus; vu += 1) {
+      for (let iter = 0; iter < maxIter; iter += 1) {
+        const tag = mailboxTags[(vu - 1 + iter * 13) % mailboxTags.length]!.tag
+        const token = createHash('sha256')
+          .update(`nyx-load-pp-v1:${runId}:${run.mode}:${tag}:${vu}:${iter}`)
+          .digest('base64url')
+        const commitment = createHash('sha256')
+          .update(Buffer.from(token, 'base64url'))
+          .digest('base64url')
+        const list = ppTokensByTag.get(tag) ?? []
+        list.push(commitment)
+        ppTokensByTag.set(tag, list)
+      }
+    }
+  }
+  await connectRedis()
+  for (const [tag, commitments] of ppTokensByTag) {
+    for (let offset = 0; offset < commitments.length; offset += 10) {
+      await ppIssueHandleSendCommitments(
+        redisClient,
+        tag,
+        ppEpoch,
+        commitments.slice(offset, offset + 10)
+      )
+    }
+  }
+
   const summary = {
     userId: user.id,
     peerId: peer.id,
     deviceId: loadDevice.id,
     conversationId: conversation.id,
     usernameHash,
-    tokenCount: loadTokens.length
+    tokenCount: loadTokens.length,
+    mailboxTagCount: mailboxTags.length,
+    runId
   }
 
   if (process.argv.includes('--exports')) {
@@ -151,18 +227,20 @@ async function main() {
         `export NYX_CONVERSATION_TOKEN='${loadTokens[0]}'`,
         `export NYX_CONVERSATION_TOKENS='${JSON.stringify(loadTokens)}'`,
         `export NYX_TOKEN_EPOCH='0'`,
+        `export NYX_MAILBOX_TAGS='${JSON.stringify(mailboxTags)}'`,
+        `export NYX_LOAD_RUN='${runId}'`,
         ''
       ].join('\n')
     )
   } else {
-    console.log('✅ Load-test account and conversation ready:')
+    console.log('✅ Load-test account, conversation and mailbox pool ready:')
     console.log(JSON.stringify(summary, null, 2))
     console.log('\nRun the load test with:')
     console.log('  eval "$(pnpm --filter nyx-server exec tsx scripts/load-test-user.ts --exports)"')
     console.log('  k6 run scripts/load/relay.k6.js')
     console.log('or without eval:')
-    console.log(`  NYX_CONVERSATION_ID='${conversation.id}' \\`)
-    console.log(`  NYX_CONVERSATION_TOKENS='${JSON.stringify(loadTokens)}' \\`)
+    console.log(`  NYX_MAILBOX_TAGS='${JSON.stringify(mailboxTags)}' \\`)
+    console.log(`  NYX_LOAD_RUN='${runId}' \\`)
     console.log('  k6 run scripts/load/relay.k6.js')
   }
 }
@@ -175,4 +253,5 @@ main()
   .finally(async () => {
     await prisma.$disconnect()
     await pool.end()
+    if (redisClient.isOpen) await redisClient.quit()
   })
