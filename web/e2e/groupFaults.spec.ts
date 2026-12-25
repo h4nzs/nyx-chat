@@ -119,7 +119,7 @@ test.describe('Group era (fault injection)', () => {
       const pullGate = new Promise<void>((resolve) => {
         releasePull = resolve
       })
-      await member.route('**/api/groups/*/mailbox/pull', async (route) => {
+      await member.route('**/api/mailbox/pull', async (route) => {
         heldPulls += 1
         await pullGate
         await route.continue()
@@ -134,13 +134,14 @@ test.describe('Group era (fault injection)', () => {
       await sendChatMessage(admin, afterKeyDelay)
 
       await expect.poll(() => heldPulls, { timeout: 60000 }).toBeGreaterThan(0)
+      await expect(member.locator('main').getByText(afterKeyDelay)).toHaveCount(0)
+      releasePull()
       await expect(member.locator('main').getByText(afterKeyDelay).first()).toBeVisible({
         timeout: 120000
       })
-      releasePull()
-      await member.waitForTimeout(5000)
+      await member.waitForTimeout(6000)
       await expect(member.locator('main').getByText(afterKeyDelay)).toHaveCount(1)
-      await member.unroute('**/api/groups/*/mailbox/pull')
+      await member.unroute('**/api/mailbox/pull')
 
       const rotateRecover = await openRotateButton(admin, groupName)
       await rotateRecover.click()

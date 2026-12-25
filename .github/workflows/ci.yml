@@ -649,8 +649,8 @@ jobs:
           CI: 'true'
           DEBUG: 'pw:webserver,pw:browser'
         run: >-
-          pnpm exec playwright test --config=playwright.browsers.config.ts
-          --project=firefox
+          bash ../scripts/e2e-kt.sh pnpm exec playwright test
+          --config=playwright.browsers.config.ts --project=firefox
       # The "real scrape" layer of the alert drill: the exporter lives on
       # 127.0.0.1:9464 in this very process (Postgres/Redis are already up in this job).
       # It rejects a metric name that is emitted but not declared — a typo means the

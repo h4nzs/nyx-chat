@@ -260,6 +260,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: server/kt-query/go.mod
+          cache-dependency-path: server/kt-query/go.sum
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
@@ -289,7 +293,7 @@ jobs:
         working-directory: web
         env:
           CI: 'true'
-        run: pnpm exec playwright test --config=playwright.browsers.config.ts --project=firefox
+        run: bash ../scripts/e2e-kt.sh pnpm exec playwright test --config=playwright.browsers.config.ts --project=firefox
       - name: Smoke WebKit (build produksi)
         working-directory: web
         env:
@@ -300,7 +304,7 @@ jobs:
           # so the WebKit spec uses a persistent `context` fixture
           # (`e2e/helpers/engine.ts`). Firefox/Chromium keep the default fixture.
           NYX_PERSISTENT_CONTEXT: '1'
-        run: pnpm exec playwright test --config=playwright.browsers.config.ts --project=webkit
+        run: bash ../scripts/e2e-kt.sh pnpm exec playwright test --config=playwright.browsers.config.ts --project=webkit
       - name: Accessibility (axe, pages without a session)
         working-directory: web
         # Dedicated config: no global DB reset. Through the default config this step

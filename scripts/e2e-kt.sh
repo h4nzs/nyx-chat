@@ -54,7 +54,7 @@ PREFIX_KEY="$(rand_hex)"
 OPENING_KEY="$(rand_hex)"
 rand_hex >"$WORK/auditor.key"
 chmod 600 "$WORK/auditor.key"
-AUDITOR_PUB="$("$AUDITOR" -name "$AUDITOR_NAME" -key-file "$WORK/auditor.key" -print-public-key | head -1)"
+AUDITOR_PUB="$("$AUDITOR" -name "$AUDITOR_NAME" -key-file "$WORK/auditor.key" -print-public-key | sed -n '1p')"
 
 cat >"$WORK/config.yaml" <<YAML
 api:
