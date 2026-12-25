@@ -77,11 +77,10 @@ export interface GroupTokenDb {
     }): Promise<GroupTokenConversationRow | null>
   }
   groupState: {
-    update(args: {
-      where: { conversationId: string }
+    updateMany(args: {
+      where: Record<string, unknown>
       data: Record<string, unknown>
-      select?: Record<string, boolean>
-    }): Promise<{ groupEpoch?: number | null }>
+    }): Promise<{ count: number }>
   }
   userHiddenConversation: {
     findUnique(args: { where: { tokenHash: string }; select?: Record<string, boolean> }): Promise<{
@@ -102,27 +101,56 @@ export interface GroupTokenDb {
 export async function rotateGroupToken(
   db: GroupTokenDb,
   conversationId: string,
-  now: Date = new Date()
+  now: Date = new Date(),
+  requestedToken?: string
 ): Promise<{ token: string; epoch: number; expiresAt: Date }> {
-  const token = newOpaqueToken()
+  if (requestedToken !== undefined && !isOpaqueToken(requestedToken)) {
+    throw new Error('INVALID_GROUP_TOKEN')
+  }
+  const token = requestedToken ?? newOpaqueToken()
+  const tokenHash = hashGroupToken(token)
   const expiresAt = groupTokenExpiry(now)
-  const updated = await db.groupState.update({
-    where: { conversationId },
-    data: {
-      authSecret: hashGroupToken(token),
-      groupEpoch: { increment: 1 },
-      groupTokenExpiresAt: expiresAt,
-      epochRotatedAt: now
-    },
-    select: { groupEpoch: true }
-  })
-  const epoch = updated.groupEpoch ?? 0
-  // A group rotation must also refresh member rows, or every row goes stale.
-  await db.userHiddenConversation.updateMany({
-    where: { conversationId },
-    data: { tokenEpoch: epoch }
-  })
-  return { token, epoch, expiresAt }
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const current = await db.conversation.findUnique({
+      where: { id: conversationId },
+      select: {
+        id: true,
+        groupState: { select: { authSecret: true, groupEpoch: true, groupTokenExpiresAt: true } }
+      }
+    })
+    const state = current?.groupState ?? null
+    if (groupTokenMatches(state?.authSecret ?? null, token)) {
+      return {
+        token,
+        epoch: state?.groupEpoch ?? 0,
+        expiresAt: state?.groupTokenExpiresAt ?? expiresAt
+      }
+    }
+
+    const updated = await db.groupState.updateMany({
+      where: {
+        conversationId,
+        ...(state?.authSecret ? { authSecret: state.authSecret } : { authSecret: null })
+      },
+      data: {
+        authSecret: tokenHash,
+        groupEpoch: { increment: 1 },
+        groupTokenExpiresAt: expiresAt,
+        epochRotatedAt: now
+      }
+    })
+    if (updated.count === 0) continue
+
+    const epoch = (state?.groupEpoch ?? 0) + 1
+    // A group rotation must also refresh member rows, or every row goes stale.
+    await db.userHiddenConversation.updateMany({
+      where: { conversationId },
+      data: { tokenEpoch: epoch }
+    })
+    return { token, epoch, expiresAt }
+  }
+  throw new Error('GROUP_EPOCH_ROTATION_CONFLICT')
 }
 
 export async function refreshMemberToken(

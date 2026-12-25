@@ -36,7 +36,10 @@ const conversations: {
     decryptedMetadata?: unknown
   }>
 } = { value: [] }
-const authUser: { value: { id: string } | undefined } = { value: { id: 'me' } }
+const authUser: { value: { id: string; usernameHash?: string } | undefined } = {
+  value: { id: 'me' }
+}
+const ktIdentifier: { value: string | undefined } = { value: undefined }
 const blockedUserIds: { value: string[] } = { value: [] }
 const messageRequests: { value: Record<string, 'PENDING' | 'ACCEPTED' | 'DECLINED'> } = {
   value: {}
@@ -91,6 +94,9 @@ vi.mock('../contactStore', () => ({
 const authFetch = vi.fn(async (..._args: unknown[]): Promise<unknown> => ({}))
 vi.mock('@lib/api', () => ({
   authFetch: (...args: unknown[]) => authFetch(...args)
+}))
+vi.mock('@lib/keyStorage', () => ({
+  getKtIdentifier: async () => ktIdentifier.value
 }))
 vi.mock('@store/conversation', () => ({
   useConversationStore: {
@@ -338,6 +344,7 @@ beforeEach(() => {
   sealedKvControl.failWrite = null
   conversations.value = [makeConversation()]
   authUser.value = { id: 'me' }
+  ktIdentifier.value = undefined
   blockedUserIds.value = []
   messageRequests.value = {}
   messages.value = {}
@@ -428,6 +435,27 @@ describe('mailbox tags and sealed send', () => {
       content: 'ciphertext',
       sessionId: 'sess-1',
       createdAt: expect.any(String)
+    })
+  })
+
+  it('prefers the raw KT identifier over the server username hash', async () => {
+    authUser.value = { id: 'me', usernameHash: 'S'.repeat(43) }
+    ktIdentifier.value = 'K'.repeat(43)
+
+    await buildSealedItemForUser('conv-1', 'peer', 'MESSAGE', 'ct')
+
+    expect(createSealedSenderPayload.mock.calls[0]![0]).toMatchObject({
+      senderUsernameHash: 'K'.repeat(43)
+    })
+  })
+
+  it('falls back to the account username hash when the KT identifier is unavailable', async () => {
+    authUser.value = { id: 'me', usernameHash: 'S'.repeat(43) }
+
+    await buildSealedItemForUser('conv-1', 'peer', 'MESSAGE', 'ct')
+
+    expect(createSealedSenderPayload.mock.calls[0]![0]).toMatchObject({
+      senderUsernameHash: 'S'.repeat(43)
     })
   })
 

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { authFetch } from '@lib/api'
+import { bytesToBase64Url } from '@lib/base64url'
 import { decideEpochRotation, type LocalEpochState } from '@lib/groupEpochPolicy'
 
 export const GROUP_EPOCH_ROTATION_INTERVAL_MS = 15 * 60 * 1000
@@ -30,6 +31,10 @@ function toMs(value: string | null): number | null {
   if (!value) return null
   const parsed = Date.parse(value)
   return Number.isFinite(parsed) ? parsed : null
+}
+
+function newEpochToken(): string {
+  return bytesToBase64Url(crypto.getRandomValues(new Uint8Array(32)))
 }
 
 async function loadStates(): Promise<Record<string, StoredEpochState>> {
@@ -125,20 +130,26 @@ async function rotateGroupEpochOnce(
   }
 
   let token = local?.pendingToken
-  // On resume the server already incremented the epoch when it issued the pending token.
-  let epoch = token ? (local?.epoch ?? status.epoch + 1) : status.epoch + 1
   if (!token) {
-    try {
-      const rotated = await authFetch<{ token: string; epoch: number }>(
-        `/api/groups/${conversationId}/epoch`,
-        { method: 'POST', headers }
-      )
-      token = rotated.token
-      epoch = rotated.epoch
-    } catch (error) {
-      console.warn(`[Epoch] Group token rotation ${conversationId} failed:`, error)
-      return 'unavailable'
-    }
+    token = newEpochToken()
+    // Persist the intent before POST so a reload retries the same token.
+    await writeState(conversationId, {
+      epoch: status.epoch + 1,
+      messageSeq: status.messageSeq,
+      pendingToken: token
+    })
+  }
+
+  let epoch: number
+  try {
+    const rotated = await authFetch<{ token: string; epoch: number }>(
+      `/api/groups/${conversationId}/epoch`,
+      { method: 'POST', headers, body: JSON.stringify({ token }) }
+    )
+    epoch = rotated.epoch
+  } catch (error) {
+    console.warn(`[Epoch] Group token rotation ${conversationId} failed:`, error)
+    return 'unavailable'
   }
 
   const now = Date.now()

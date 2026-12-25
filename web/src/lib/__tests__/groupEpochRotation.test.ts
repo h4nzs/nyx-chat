@@ -55,12 +55,29 @@ const {
   resetGroupEpochStateForTests
 } = await import('@lib/groupEpochRotation')
 
-function statusRoute(status: Record<string, unknown>) {
+function statusRoute(status: Record<string, unknown>, postEpoch?: number) {
+  const applied = new Map<string, number>()
+  const nextEpoch = postEpoch ?? Number(status.epoch ?? 0) + 1
   authFetchMock.mockImplementation(async (path: string, options?: Record<string, unknown>) => {
-    if (options?.method === 'POST') return { token: 'NEW_TOKEN', epoch: 4 }
+    if (options?.method === 'POST') {
+      const body = JSON.parse(String(options.body)) as { token: string }
+      if (!applied.has(body.token)) applied.set(body.token, nextEpoch)
+      return { token: body.token, epoch: applied.get(body.token)! }
+    }
     if (path.endsWith('/epoch')) return status
     throw new Error(`unexpected path ${path}`)
   })
+}
+
+function postedToken(call: [string, Record<string, unknown>?]): string {
+  return (JSON.parse(String(call[1]?.body)) as { token: string }).token
+}
+
+function storedState(conversationId = 'conv-1'): Record<string, unknown> | undefined {
+  const entry = (kv.get('nyx_group_epoch_state') as Record<string, string> | undefined)?.[
+    conversationId
+  ]
+  return entry ? (JSON.parse(entry.slice(5)) as Record<string, unknown>) : undefined
 }
 
 beforeEach(() => {
@@ -114,19 +131,65 @@ describe('maybeRotateGroupEpoch', () => {
 
     const post = authFetchMock.mock.calls.find(([, options]) => options?.method === 'POST')
     expect(post?.[0]).toBe('/api/groups/conv-1/epoch')
+    const token = postedToken(post as [string, Record<string, unknown>?])
+    expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/)
+    expect(rotateGroupKeyMock).toHaveBeenCalledWith('conv-1', 'periodic_rotation', true, token)
+    expect(setLocalGroupTokenMock).toHaveBeenCalledWith(token)
+
+    const stored = storedState()
+    expect(stored).toMatchObject({ epoch: 4, messageSeq: 120 })
+    expect(stored?.pendingToken).toBeUndefined()
+  })
+
+  it('persists pendingToken before the POST request', async () => {
+    const status = {
+      epoch: 3,
+      rotatedAt: new Date(NOW - 48 * 3_600_000).toISOString(),
+      createdAt: null,
+      messageSeq: 10
+    }
+    let pendingAtPost: string | undefined
+    authFetchMock.mockImplementation(async (path: string, options?: Record<string, unknown>) => {
+      if (options?.method === 'POST') {
+        const body = JSON.parse(String(options.body)) as { token: string }
+        pendingAtPost = storedState()?.pendingToken as string | undefined
+        expect(pendingAtPost).toBe(body.token)
+        throw new Error('network down')
+      }
+      if (path.endsWith('/epoch')) return status
+      throw new Error(`unexpected path ${path}`)
+    })
+
+    expect(await maybeRotateGroupEpoch('conv-1', { now: NOW })).toBe('unavailable')
+    expect(pendingAtPost).toMatch(/^[A-Za-z0-9_-]{43}$/)
+    expect(storedState()).toMatchObject({ epoch: 4, pendingToken: pendingAtPost })
+  })
+
+  it('resume POSTs the saved pendingToken even when the policy says skipped', async () => {
+    const pendingToken = 'P'.repeat(43)
+    kv.set('nyx_group_epoch_state', {
+      'conv-1': `ENC1:${JSON.stringify({ epoch: 4, messageSeq: 10, pendingToken })}`
+    })
+    statusRoute(
+      {
+        epoch: 4,
+        rotatedAt: new Date(NOW).toISOString(),
+        createdAt: null,
+        messageSeq: 10
+      },
+      4
+    )
+
+    expect(await maybeRotateGroupEpoch('conv-1', { now: NOW })).toBe('rotated')
+    const post = authFetchMock.mock.calls.find(([, options]) => options?.method === 'POST')
+    expect(postedToken(post as [string, Record<string, unknown>?])).toBe(pendingToken)
     expect(rotateGroupKeyMock).toHaveBeenCalledWith(
       'conv-1',
       'periodic_rotation',
       true,
-      'NEW_TOKEN'
+      pendingToken
     )
-    expect(setLocalGroupTokenMock).toHaveBeenCalledWith('NEW_TOKEN')
-
-    const stored = JSON.parse(
-      String((kv.get('nyx_group_epoch_state') as Record<string, string>)['conv-1']).slice(5)
-    ) as Record<string, unknown>
-    expect(stored).toMatchObject({ epoch: 4, messageSeq: 120 })
-    expect(stored.pendingToken).toBeUndefined()
+    expect(storedState()?.pendingToken).toBeUndefined()
   })
 
   it('a manual rotation bypasses the policy', async () => {
@@ -157,22 +220,28 @@ describe('maybeRotateGroupEpoch', () => {
     )
     expect(postsAfterFailure).toHaveLength(1)
 
-    statusRoute({
-      epoch: 4,
-      rotatedAt: new Date(NOW).toISOString(),
-      createdAt: null,
-      messageSeq: 10
-    })
+    statusRoute(
+      {
+        epoch: 4,
+        rotatedAt: new Date(NOW).toISOString(),
+        createdAt: null,
+        messageSeq: 10
+      },
+      4
+    )
     expect(await maybeRotateGroupEpoch('conv-1', { now: NOW, force: true })).toBe('rotated')
     const postsAfterRecovery = authFetchMock.mock.calls.filter(
       ([, options]) => options?.method === 'POST'
     )
-    expect(postsAfterRecovery).toHaveLength(1)
+    expect(postsAfterRecovery).toHaveLength(2)
+    expect(postedToken(postsAfterFailure[0] as [string, Record<string, unknown>?])).toBe(
+      postedToken(postsAfterRecovery[1] as [string, Record<string, unknown>?])
+    )
     expect(rotateGroupKeyMock).toHaveBeenLastCalledWith(
       'conv-1',
       'periodic_rotation',
       true,
-      'NEW_TOKEN'
+      postedToken(postsAfterRecovery[1] as [string, Record<string, unknown>?])
     )
   })
 
@@ -193,22 +262,22 @@ describe('maybeRotateGroupEpoch', () => {
     rotateGroupKeyMock.mockRejectedValueOnce(new Error('reload in the middle of rotation'))
     expect(await maybeRotateGroupEpoch('conv-1', { now: NOW })).toBe('unavailable')
 
-    statusRoute({
-      epoch: 4,
-      rotatedAt: new Date(NOW).toISOString(),
-      createdAt: null,
-      messageSeq: 10
-    })
-    expect(await maybeRotateGroupEpoch('conv-1', { now: NOW })).toBe('rotated')
-    expect(
-      authFetchMock.mock.calls.filter(([, options]) => options?.method === 'POST')
-    ).toHaveLength(1)
-    expect(rotateGroupKeyMock).toHaveBeenLastCalledWith(
-      'conv-1',
-      'periodic_rotation',
-      true,
-      'NEW_TOKEN'
+    const firstPost = authFetchMock.mock.calls.find(([, options]) => options?.method === 'POST')
+    const token = postedToken(firstPost as [string, Record<string, unknown>?])
+    statusRoute(
+      {
+        epoch: 4,
+        rotatedAt: new Date(NOW).toISOString(),
+        createdAt: null,
+        messageSeq: 10
+      },
+      4
     )
+    expect(await maybeRotateGroupEpoch('conv-1', { now: NOW })).toBe('rotated')
+    const posts = authFetchMock.mock.calls.filter(([, options]) => options?.method === 'POST')
+    expect(posts).toHaveLength(2)
+    expect(postedToken(posts[1] as [string, Record<string, unknown>?])).toBe(token)
+    expect(rotateGroupKeyMock).toHaveBeenLastCalledWith('conv-1', 'periodic_rotation', true, token)
   })
 })
 
@@ -222,18 +291,15 @@ describe('resumePendingGroupRotations', () => {
     })
     rotateGroupKeyMock.mockRejectedValueOnce(new Error('reload in the middle of rotation'))
     expect(await maybeRotateGroupEpoch('conv-a', { now: NOW })).toBe('unavailable')
+    const firstPost = authFetchMock.mock.calls.find(([, options]) => options?.method === 'POST')
+    const token = postedToken(firstPost as [string, Record<string, unknown>?])
 
     authFetchMock.mockClear()
     rotateGroupKeyMock.mockClear()
     await resumePendingGroupRotations(async () => ['conv-a', 'conv-b'])
 
     expect(rotateGroupKeyMock).toHaveBeenCalledTimes(1)
-    expect(rotateGroupKeyMock).toHaveBeenCalledWith(
-      'conv-a',
-      'periodic_rotation',
-      true,
-      'NEW_TOKEN'
-    )
+    expect(rotateGroupKeyMock).toHaveBeenCalledWith('conv-a', 'periodic_rotation', true, token)
     expect(
       authFetchMock.mock.calls.filter(([path]) => String(path).includes('conv-b'))
     ).toHaveLength(0)

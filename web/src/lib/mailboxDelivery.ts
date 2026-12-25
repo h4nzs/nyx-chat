@@ -366,12 +366,12 @@ async function senderKeyMaterial(): Promise<{
   const signing = await useAuthStore.getState().getSigningV2KeyPair()
   const deviceKeyB64 = await getMyPqIdentityKeyB64()
   if (!userId || !signing || !deviceKeyB64) throw new Error('SEALED_SENDER_KEYS_UNAVAILABLE')
-  // The account payload carries the server-peppered hash, not the raw KT identifier.
+  // Signing checks compare the raw KT identifier; the account payload is the peppered hash.
   const authHash =
     typeof authUser?.usernameHash === 'string' && /^[A-Za-z0-9_-]{43}$/.test(authUser.usernameHash)
       ? authUser.usernameHash
       : undefined
-  const rawUsernameHash = authHash ?? (await getKtIdentifier().catch(() => undefined))
+  const rawUsernameHash = (await getKtIdentifier().catch(() => undefined)) ?? authHash
   const senderUsernameHash =
     typeof rawUsernameHash === 'string' && /^[A-Za-z0-9_-]{43}$/.test(rawUsernameHash)
       ? rawUsernameHash
@@ -396,7 +396,10 @@ export async function buildSealedItemForUser(
   const conv = conversations.find((item) => item.id === conversationId)
   if (!conv) return undefined
   const tag = await mailboxTagForUser(conversationId, targetUserId)
-  const targetKey = participantPqPublicKey(conv, targetUserId) ?? targetPqPublicKeyOverride
+  const targetKey =
+    participantPqPublicKey(conv, targetUserId) ??
+    targetPqPublicKeyOverride ??
+    (await lookupUserPqPublicKey(targetUserId))
   if (!tag || !targetKey) return undefined
   const keys = await senderKeyMaterial()
   const sealed = await createSealedSenderPayload({

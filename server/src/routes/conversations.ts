@@ -102,7 +102,10 @@ router.get('/:id/metadata', async (req: Request, res, next) => {
     const id = req.params.id as string
     assertConversationMatches(reader, id)
 
-    const conversation = await prisma.conversation.findUnique({ where: { id } })
+    const conversation = await prisma.conversation.findUnique({
+      where: { id },
+      include: { groupState: { select: { encryptedMetadata: true, groupEpoch: true } } }
+    })
     if (!conversation) return res.status(404).json({ error: 'Conversation not found' })
     const safeConversation = toConversation(hoistConvoKeys(conversation as RawConversationData))
     safeConversation.participants = []

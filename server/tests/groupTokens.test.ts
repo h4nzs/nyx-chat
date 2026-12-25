@@ -84,25 +84,35 @@ test('evaluateMemberToken: epoch mismatch = stale, 24-hour grace, refresh in the
 
 function makeDb(initialEpoch = 0): {
   db: GroupTokenDb
-  state: { authSecret: string; epoch: number; expiresAt: Date | null }
+  state: { authSecret: string | null; epoch: number; expiresAt: Date | null }
   members: Array<{ id: string; conversationId: string; tokenEpoch: number }>
 } {
-  const state = { authSecret: '', epoch: initialEpoch, expiresAt: null as Date | null }
+  const state = {
+    authSecret: null as string | null,
+    epoch: initialEpoch,
+    expiresAt: null as Date | null
+  }
   const members = [{ id: 'row-1', conversationId: 'conv-1', tokenEpoch: initialEpoch }]
   const db: GroupTokenDb = {
     conversation: {
       findUnique: async () => ({
         id: 'conv-1',
-        groupState: { authSecret: state.authSecret, groupEpoch: state.epoch }
+        groupState: {
+          authSecret: state.authSecret,
+          groupEpoch: state.epoch,
+          groupTokenExpiresAt: state.expiresAt
+        }
       })
     },
     groupState: {
-      update: async ({ data }) => {
+      updateMany: async ({ where, data }) => {
+        if (where.conversationId !== 'conv-1') return { count: 0 }
+        if ((where.authSecret ?? null) !== state.authSecret) return { count: 0 }
         if (typeof data.authSecret === 'string') state.authSecret = data.authSecret
         const increment = (data.groupEpoch as { increment?: number } | undefined)?.increment ?? 0
         state.epoch += increment
         if (data.groupTokenExpiresAt instanceof Date) state.expiresAt = data.groupTokenExpiresAt
-        return { groupEpoch: state.epoch }
+        return { count: 1 }
       }
     },
     userHiddenConversation: {
@@ -148,6 +158,40 @@ test('rotateGroupToken: two consecutive rotations yield different epochs', async
   assert.notEqual(first.token, second.token)
 })
 
+test('rotateGroupToken: the same client token retries idempotently', async () => {
+  const { db, state, members } = makeDb(2)
+  const token = 'D'.repeat(43)
+  const firstNow = new Date('2026-10-24T00:00:00Z')
+  const retryNow = new Date('2026-10-24T01:00:00Z')
+
+  const first = await rotateGroupToken(db, 'conv-1', firstNow, token)
+  const retry = await rotateGroupToken(db, 'conv-1', retryNow, token)
+
+  assert.equal(first.token, token)
+  assert.equal(first.epoch, 3)
+  assert.equal(retry.epoch, 3, 'a retry must not raise the epoch again')
+  assert.equal(retry.expiresAt.getTime(), first.expiresAt.getTime())
+  assert.equal(state.authSecret, hashGroupToken(token))
+  assert.equal(members[0]!.tokenEpoch, 3)
+})
+
+test('rotateGroupToken: a different client token rotates again', async () => {
+  const { db } = makeDb(0)
+  const first = await rotateGroupToken(db, 'conv-1', new Date(), 'D'.repeat(43))
+  const second = await rotateGroupToken(db, 'conv-1', new Date(), 'E'.repeat(43))
+  assert.equal(first.epoch, 1)
+  assert.equal(second.epoch, 2)
+  assert.notEqual(first.token, second.token)
+})
+
+test('rotateGroupToken: rejects a malformed client token', async () => {
+  const { db } = makeDb(0)
+  await assert.rejects(
+    () => rotateGroupToken(db, 'conv-1', new Date(), 'short'),
+    /INVALID_GROUP_TOKEN/
+  )
+})
+
 test('refreshMemberToken: sliding TTL, does not change epoch/hash', async () => {
   let updated: Record<string, unknown> | null = null
   const db = {
@@ -155,7 +199,7 @@ test('refreshMemberToken: sliding TTL, does not change epoch/hash', async () => 
       findUnique: async () => null
     },
     groupState: {
-      update: async () => ({ groupEpoch: 0 })
+      updateMany: async () => ({ count: 0 })
     },
     userHiddenConversation: {
       findUnique: async () => null,

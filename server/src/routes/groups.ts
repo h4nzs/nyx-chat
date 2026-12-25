@@ -58,6 +58,7 @@ const syncBodySchema = z.object({
 })
 
 const refreshBodySchema = z.object({ token: tokenSchema })
+const epochRotateBodySchema = z.object({ token: tokenSchema })
 
 const inviteClaimBodySchema = z.object({
   claimTag: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
@@ -394,9 +395,10 @@ router.get('/:id/epoch', async (req, res, next) => {
   }
 })
 
-router.post('/:id/epoch', async (req, res, next) => {
+router.post('/:id/epoch', zodValidate({ body: epochRotateBodySchema }), async (req, res, next) => {
   try {
     const conversationId = String(req.params.id)
+    const { token } = req.body as z.infer<typeof epochRotateBodySchema>
     const gate = await requireAdminCapability(
       adminDb,
       conversationId,
@@ -405,7 +407,7 @@ router.post('/:id/epoch', async (req, res, next) => {
     if (!gate.ok) return res.status(gate.status).json({ error: gate.error })
 
     const rotated = await prisma.$transaction((tx) =>
-      rotateGroupToken(tx as unknown as GroupTokenDb, conversationId)
+      rotateGroupToken(tx as unknown as GroupTokenDb, conversationId, new Date(), token)
     )
     incCounter(GROUP_SYNC, { result: 'epoch_rotated' })
     res.json({

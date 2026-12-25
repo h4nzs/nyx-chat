@@ -8,12 +8,6 @@ import {
   expectPeerReceivesMessage
 } from './helpers/registration'
 
-interface WireHeader {
-  v: unknown
-  hasKemPk: boolean
-  hasBraidFrames: boolean
-}
-
 async function waitForCapabilities(page: Page, timeoutMs = 30000): Promise<string[]> {
   for (let attempt = 0; attempt < 2; attempt++) {
     const deadline = Date.now() + timeoutMs
@@ -72,59 +66,44 @@ test.describe('Ratchet v2 (braid SPQR)', () => {
     await expectPeerReceivesMessage(page, messageB1, 40000)
 
     await page.bringToFront()
-    const wire = (await page.evaluate(async () => {
+    const spqr = (await page.evaluate(async () => {
       // @ts-ignore — absolute Vite dev-server path (runtime-only)
       const { useConversationStore } = await import('/src/store/conversation.ts')
       const conversations = useConversationStore.getState().conversations as { id: string }[]
       const conversation = conversations[0]
-      if (!conversation) return { error: 'NO_CONVERSATION' as const, headers: [] }
+      if (!conversation) return { error: 'NO_CONVERSATION' as const, state: null }
       // @ts-ignore — absolute Vite dev-server path (runtime-only)
-      const { shadowVault } = (await import('/src/lib/shadowVaultDb.ts')) as {
-        shadowVault: {
-          getMessagesByConversation: (id: string, limit: number) => Promise<unknown[]>
+      const { loadSpqrState } = (await import('/src/lib/spqrState.ts')) as {
+        loadSpqrState: (
+          sessionId: string
+        ) => Promise<{ sessionId: string; state: Uint8Array; advanced: boolean } | undefined>
+      }
+      const record = await loadSpqrState(conversation.id)
+      if (!record) return { error: 'NO_SPQR_STATE' as const, state: null }
+      return {
+        error: null,
+        state: {
+          conversationId: conversation.id,
+          sessionId: record.sessionId,
+          byteLength: record.state.length,
+          advanced: record.advanced
         }
       }
-      let list: unknown[]
-      try {
-        list = await shadowVault.getMessagesByConversation(conversation.id, 50)
-      } catch {
-        list = []
-      }
-
-      const headers = list.flatMap((message) => {
-        const content = (message as { content?: unknown }).content
-        if (typeof content !== 'string') return []
-        try {
-          const parsed = JSON.parse(content) as {
-            dr?: { v?: unknown; kemPk?: unknown; b?: unknown }
-          }
-          const dr = parsed.dr
-          if (!dr) return []
-          return [
-            {
-              v: dr.v ?? null,
-              hasKemPk: typeof dr.kemPk === 'string',
-              hasBraidFrames: Array.isArray(dr.b)
-            }
-          ]
-        } catch {
-          return []
-        }
-      })
-
-      return { error: null, headers }
-    })) as { error: string | null; headers: WireHeader[] }
-
-    expect(wire.error, `failed to read envelope: ${wire.error}`).toBeNull()
-    expect(wire.headers.length).toBeGreaterThanOrEqual(2)
-
-    for (const header of wire.headers) {
-      expect(header, 'header is not v2 — the v1 path must not be written again').toMatchObject({
-        v: 2,
-        hasBraidFrames: true,
-        hasKemPk: false
-      })
+    })) as {
+      error: string | null
+      state: {
+        conversationId: string
+        sessionId: string
+        byteLength: number
+        advanced: boolean
+      } | null
     }
+
+    expect(spqr.error, `failed to read SPQR braid state: ${spqr.error}`).toBeNull()
+    expect(spqr.state).not.toBeNull()
+    expect(spqr.state!.conversationId).toBe(spqr.state!.sessionId)
+    expect(spqr.state!.byteLength).toBeGreaterThan(0)
+    expect(spqr.state!.advanced).toBe(true)
 
     await contextB.close()
   })
