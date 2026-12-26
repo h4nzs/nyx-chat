@@ -279,7 +279,8 @@ export interface MailboxRevokePrisma {
 export async function revokeMailboxForRows(
   prisma: MailboxRevokePrisma,
   rows: ReadonlyArray<{ mailboxGrantHash?: string | null; mailboxTagSeed?: string | null }>,
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  options: { keepItems?: boolean } = {}
 ): Promise<void> {
   const grantHashes = rows
     .map((row) => row.mailboxGrantHash)
@@ -302,6 +303,7 @@ export async function revokeMailboxForRows(
   await prisma.mailboxCredential
     ?.deleteMany({ where: { tag: { in: tagList } } })
     .catch(() => ({ count: 0 }))
+  if (options.keepItems === true) return
   await prisma.mailboxItem
     ?.deleteMany({ where: { recipientTag: { in: tagList } } })
     .catch(() => ({ count: 0 }))
@@ -341,7 +343,8 @@ export async function revokeConversationTokens(
         select: { mailboxGrantHash: true, mailboxTagSeed: true }
       })
       .catch(() => [])) ?? []
-  await revokeMailboxForRows(prisma, rows)
+  // Logout keeps queued mailbox items: they must survive until the next login pulls them.
+  await revokeMailboxForRows(prisma, rows, Date.now(), { keepItems: true })
   await prisma.userHiddenConversation
     .updateMany({
       where: { userId: { in: candidates }, mailboxGrantHash: { not: null } },

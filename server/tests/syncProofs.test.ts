@@ -86,7 +86,7 @@ test('an invalid proof does not block sync when not required', async () => {
   )
 })
 
-test('tried conversations are limited to 10 and duplicates dropped', async () => {
+test('every conversation in the request is tried and duplicates are dropped', async () => {
   const { calls, redeem } = fakeRedeem({})
   const conversations = Array.from({ length: 15 }, (_, index) => `conv-${index}`)
 
@@ -97,6 +97,6 @@ test('tried conversations are limited to 10 and duplicates dropped', async () =>
     redeem
   })
 
-  assert.equal(calls.length, 10)
-  assert.equal(new Set(calls.map(([conversationId]) => conversationId)).size, 10)
+  assert.equal(calls.length, 15)
+  assert.equal(new Set(calls.map(([conversationId]) => conversationId)).size, 15)
 })

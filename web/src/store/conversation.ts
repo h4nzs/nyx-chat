@@ -240,6 +240,7 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
       const {
         collectMyDeliveryTokens,
         getMyGroupToken,
+        getMyDeliveryToken,
         hydrateBootstrapDeliveryTokens,
         hydrateGroupMailboxOverrides
       } = await import('@lib/groupPseudonyms')
@@ -257,11 +258,16 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
       const myTokens = collectMyDeliveryTokens()
       if (myTokens.length > 0) {
         const { syncGroupMemberships } = await import('@lib/groupSync')
-        const proofGroup = get().conversations.find((c) => c.isGroup && getMyGroupToken(c.id))
+        const proofByToken: Record<string, string> = {}
+        for (const conversation of get().conversations) {
+          if (!conversation.isGroup || !getMyGroupToken(conversation.id)) continue
+          const token = getMyDeliveryToken(conversation.id)
+          if (token) proofByToken[String(token)] = conversation.id
+        }
         const sync = await syncGroupMemberships(
           myTokens.map((t) => String(t)),
           {
-            conversationId: proofGroup?.id
+            proofByToken
           }
         )
         rawConversations = Array.isArray(sync?.conversations) ? sync.conversations : []

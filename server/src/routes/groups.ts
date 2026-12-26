@@ -20,6 +20,7 @@ import {
 } from '../utils/groupTokens.js'
 import { resolveSyncMemberships, MAX_SYNC_TOKENS, type SyncDb } from '../utils/groupSync.js'
 import { evaluateSyncProofs } from '../utils/syncProofs.js'
+import { revokeMailboxForRows } from '../utils/routingIdentity.js'
 import { createCheckRateLimit } from '../utils/redisResilience.js'
 import {
   claimGroupInviteBootstraps,
@@ -432,7 +433,14 @@ router.delete(
 
       const row = await groupDb.userHiddenConversation.findUnique({
         where: { tokenHash },
-        select: { id: true, conversationId: true, tokenEpoch: true, expiresAt: true }
+        select: {
+          id: true,
+          conversationId: true,
+          tokenEpoch: true,
+          expiresAt: true,
+          mailboxGrantHash: true,
+          mailboxTagSeed: true
+        }
       })
       if (!row || row.conversationId !== conversationId) {
         return res.status(404).json({ error: 'TOKEN_UNKNOWN' })
@@ -447,6 +455,9 @@ router.delete(
         return res.status(410).json({ error: 'TOKEN_STALE' })
       }
 
+      await revokeMailboxForRows(prisma, [
+        row as unknown as { mailboxGrantHash?: string | null; mailboxTagSeed?: string | null }
+      ])
       await groupDb.userHiddenConversation.delete({ where: { id: row.id } })
       incCounter(GROUP_SYNC, { result: 'membership_revoked' })
       res.status(204).end()

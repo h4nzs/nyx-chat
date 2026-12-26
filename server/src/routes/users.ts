@@ -443,53 +443,29 @@ router.delete(
       if (!ok) throw new ApiError(401, 'Invalid password')
 
       const marked = await prisma.user.updateMany({
-        where: { id: userId, deletionStartedAt: null },
+        where: { id: userId },
         data: { deletionStartedAt: new Date() }
       })
-      if (marked.count !== 1) {
-        throw new ApiError(409, 'ACCOUNT_DELETION_IN_PROGRESS')
-      }
+      if (marked.count !== 1) throw new ApiError(404, 'User not found')
 
-      let accountDeleted = false
       try {
-        try {
-          await purgeUserCloudObjects(prisma as unknown as UploadLedgerDb, userId)
-        } catch (error) {
-          console.error(
-            '[Users] failed to delete cloud objects on account deletion:',
-            sanitizeForLog(String(error))
-          )
-          throw new ApiError(503, 'ACCOUNT_DELETE_STORAGE_UNAVAILABLE')
-        }
-
-        await purgeSealedUserRows(prisma as unknown as SealedOwnedRowsPrisma, userId)
-
-        await deleteUserWithTombstone(prisma as unknown as UserDeletionDb, {
-          userId,
-          usernameHash: user.usernameHash,
-          retentionDays: env.deletedAccountRetentionDays
-        })
-        accountDeleted = true
-        await revokeDeletedAccountAccess(
-          redisClient as unknown as AccountRevokeRedis,
-          prisma,
-          userId
+        await purgeUserCloudObjects(prisma as unknown as UploadLedgerDb, userId)
+      } catch (error) {
+        console.error(
+          '[Users] failed to delete cloud objects on account deletion:',
+          sanitizeForLog(String(error))
         )
-      } finally {
-        if (!accountDeleted) {
-          await prisma.user
-            .updateMany({
-              where: { id: userId },
-              data: { deletionStartedAt: null }
-            })
-            .catch((resetError: unknown) => {
-              console.error(
-                '[Users] failed to reset the account deletion marker:',
-                sanitizeForLog(String(resetError))
-              )
-            })
-        }
+        throw new ApiError(503, 'ACCOUNT_DELETE_STORAGE_UNAVAILABLE')
       }
+
+      await purgeSealedUserRows(prisma as unknown as SealedOwnedRowsPrisma, userId)
+
+      await deleteUserWithTombstone(prisma as unknown as UserDeletionDb, {
+        userId,
+        usernameHash: user.usernameHash,
+        retentionDays: env.deletedAccountRetentionDays
+      })
+      await revokeDeletedAccountAccess(redisClient as unknown as AccountRevokeRedis, prisma, userId)
       void markPirSnapshotDirty('account-delete')
 
       clearAuthCookies(res)

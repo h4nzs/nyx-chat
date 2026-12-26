@@ -419,6 +419,68 @@ test('refresh updates lastActiveDay so the dead-man switch does not delete an ac
   }
 })
 
+test('/logout only deletes a push subscription after the session identifies the user', async () => {
+  const push = prisma.pushSubscription as unknown as Record<string, unknown>
+  const hidden = prisma.userHiddenConversation as unknown as Record<string, unknown>
+  const originals = {
+    pushDeleteMany: push.deleteMany,
+    hiddenUpdateMany: hidden.updateMany,
+    hiddenFindMany: hidden.findMany,
+    redisSetEx: redisClient.setEx,
+    redisDel: redisClient.del,
+    redisPublish: redisClient.publish,
+    pubPublish: pubClient.publish
+  }
+  const pushCalls: Array<{ where: Record<string, unknown> }> = []
+  push.deleteMany = async (args: { where: Record<string, unknown> }) => {
+    pushCalls.push(args)
+    return { count: 1 }
+  }
+  hidden.updateMany = async () => ({ count: 0 })
+  hidden.findMany = async () => []
+  redisClient.setEx = async () => 'OK'
+  redisClient.del = async () => 1
+  redisClient.publish = async () => 1
+  pubClient.publish = async () => 1
+
+  const app = buildApp()
+  const { port, close } = await listen(app)
+  try {
+    const anonymous = await fetch(`http://127.0.0.1:${port}/api/auth/logout`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ endpoint: 'https://push.example/victim' })
+    })
+    assert.equal(anonymous.status, 200)
+    assert.equal(pushCalls.length, 0, 'an anonymous caller must not delete a push subscription')
+
+    const access = signAccessToken({
+      id: 'user-logout-push',
+      role: 'USER',
+      deviceId: 'd1',
+      jti: 'aj-push'
+    })
+    const authed = await fetch(`http://127.0.0.1:${port}/api/auth/logout`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: `at=${access}` },
+      body: JSON.stringify({ endpoint: 'https://push.example/own' })
+    })
+    assert.equal(authed.status, 200)
+    assert.equal(pushCalls.length, 1)
+    assert.deepEqual(pushCalls[0]?.where.device, { userId: 'user-logout-push' })
+    assert.equal(typeof pushCalls[0]?.where.endpointSealed, 'string')
+  } finally {
+    push.deleteMany = originals.pushDeleteMany
+    hidden.updateMany = originals.hiddenUpdateMany
+    hidden.findMany = originals.hiddenFindMany
+    redisClient.setEx = originals.redisSetEx
+    redisClient.del = originals.redisDel
+    redisClient.publish = originals.redisPublish
+    pubClient.publish = originals.pubPublish
+    await close()
+  }
+})
+
 test('password login with a device fingerprint mismatch returns 403 and no session', async () => {
   const user = prisma.user as unknown as Record<string, unknown>
   const originals = { userFindFirst: user.findFirst, userUpdate: user.update }

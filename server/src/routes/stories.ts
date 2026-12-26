@@ -88,6 +88,13 @@ router.post(
         if (!owned) {
           return res.status(403).json({ error: 'Media object not owned by user' })
         }
+        const inUse = await prisma.story.findFirst({
+          where: { mediaObjectKey, expiresAt: { gt: new Date() } },
+          select: { id: true }
+        })
+        if (inUse) {
+          return res.status(409).json({ error: 'STORY_MEDIA_IN_USE' })
+        }
       }
 
       const quotaKey = `rl:story-create:${identityTag(userId)}`
@@ -199,7 +206,17 @@ router.delete('/:id', requireAuth, async (req, res) => {
     }
 
     if (story.mediaObjectKey) {
-      await deleteObjectsAndForget(prisma as unknown as UploadLedgerDb, [story.mediaObjectKey])
+      const shared = await prisma.story.findFirst({
+        where: {
+          mediaObjectKey: story.mediaObjectKey,
+          id: { not: story.id },
+          expiresAt: { gt: new Date() }
+        },
+        select: { id: true }
+      })
+      if (!shared) {
+        await deleteObjectsAndForget(prisma as unknown as UploadLedgerDb, [story.mediaObjectKey])
+      }
     }
 
     await prisma.story.delete({ where: { id } })

@@ -274,6 +274,136 @@ test('DELETE /me deletes the account, writes the tombstone, and revokes access',
   }
 })
 
+test('DELETE /me keeps the deletion marker on failure and allows a retry', async () => {
+  const user = prisma.user as unknown as Record<string, unknown>
+  const uploadedObject = prisma.uploadedObject as unknown as Record<string, unknown>
+  const hidden = prisma.userHiddenConversation as unknown as Record<string, unknown>
+  const story = prisma.story as unknown as Record<string, unknown>
+  const blocked = prisma.blockedUser as unknown as Record<string, unknown>
+  const report = prisma.report as unknown as Record<string, unknown>
+  const request = prisma.messageRequest as unknown as Record<string, unknown>
+  const originals = {
+    userFindUnique: user.findUnique,
+    userUpdateMany: user.updateMany,
+    uploadedFindMany: uploadedObject.findMany,
+    hiddenDeleteMany: hidden.deleteMany,
+    hiddenUpdateMany: hidden.updateMany,
+    hiddenFindMany: hidden.findMany,
+    storyDeleteMany: story.deleteMany,
+    blockedDeleteMany: blocked.deleteMany,
+    reportDeleteMany: report.deleteMany,
+    requestDeleteMany: request.deleteMany,
+    transaction: prisma.$transaction,
+    redisGet: redisClient.get,
+    redisSetEx: redisClient.setEx,
+    redisDel: redisClient.del,
+    redisPublish: redisClient.publish,
+    pubPublish: pubClient.publish
+  }
+  const passwordHash = await hashPassword('password123')
+  const store = new Map<string, string>([
+    [identityKey('active_device', 'user-retry'), 'd2'],
+    ['ban_status:user-retry', 'OK']
+  ])
+  const markerCalls: Array<Record<string, unknown>> = []
+  const deletedIds: string[] = []
+  let failStorage = true
+  user.findUnique = async () => ({
+    id: 'user-retry',
+    usernameHash: 'hash-user-retry',
+    passwordHash,
+    bannedAt: null,
+    banReason: null
+  })
+  user.updateMany = async (args: { data?: Record<string, unknown> }) => {
+    markerCalls.push(args.data ?? {})
+    return { count: 1 }
+  }
+  uploadedObject.findMany = async () => {
+    if (failStorage) throw new Error('R2 ledger read failed')
+    return []
+  }
+  hidden.deleteMany = async () => ({ count: 0 })
+  hidden.updateMany = async () => ({ count: 0 })
+  hidden.findMany = async () => []
+  story.deleteMany = async () => ({ count: 0 })
+  blocked.deleteMany = async () => ({ count: 0 })
+  report.deleteMany = async () => ({ count: 0 })
+  request.deleteMany = async () => ({ count: 0 })
+  prisma.$transaction = (async (arg: unknown) => {
+    const tx = {
+      $queryRaw: async () => 1,
+      deletedAccount: { upsert: async () => ({}) },
+      user: {
+        deleteMany: async (args: { where: { id: string } }) => {
+          deletedIds.push(args.where.id)
+          return { count: 1 }
+        }
+      }
+    }
+    if (typeof arg === 'function') return (arg as (t: unknown) => unknown)(tx)
+    return Promise.all(arg as Promise<unknown>[])
+  }) as typeof prisma.$transaction
+  redisClient.get = async (key: string) => store.get(key) ?? null
+  redisClient.setEx = async () => 'OK'
+  redisClient.del = async () => 1
+  redisClient.publish = async () => 1
+  pubClient.publish = async () => 1
+  clearLocalActiveDeviceCache()
+
+  const app = buildApp()
+  const { port, close } = await listen(app)
+  try {
+    const access = signAccessToken({
+      id: 'user-retry',
+      role: 'USER',
+      deviceId: 'd2',
+      jti: 'access-retry'
+    })
+    const first = await fetch(`http://127.0.0.1:${port}/api/users/me`, {
+      method: 'DELETE',
+      headers: { 'content-type': 'application/json', cookie: `at=${access}` },
+      body: JSON.stringify({ password: 'password123' })
+    })
+    assert.equal(first.status, 503)
+    assert.equal(
+      markerCalls.some((data) => data.deletionStartedAt === null),
+      false,
+      'a failed purge must keep deletionStartedAt so the deletion stays resumable'
+    )
+    assert.ok(markerCalls[0]?.deletionStartedAt instanceof Date)
+    assert.deepEqual(deletedIds, [])
+
+    failStorage = false
+    const retry = await fetch(`http://127.0.0.1:${port}/api/users/me`, {
+      method: 'DELETE',
+      headers: { 'content-type': 'application/json', cookie: `at=${access}` },
+      body: JSON.stringify({ password: 'password123' })
+    })
+    assert.equal(retry.status, 204)
+    assert.deepEqual(deletedIds, ['user-retry'])
+  } finally {
+    user.findUnique = originals.userFindUnique
+    user.updateMany = originals.userUpdateMany
+    uploadedObject.findMany = originals.uploadedFindMany
+    hidden.deleteMany = originals.hiddenDeleteMany
+    hidden.updateMany = originals.hiddenUpdateMany
+    hidden.findMany = originals.hiddenFindMany
+    story.deleteMany = originals.storyDeleteMany
+    blocked.deleteMany = originals.blockedDeleteMany
+    report.deleteMany = originals.reportDeleteMany
+    request.deleteMany = originals.requestDeleteMany
+    prisma.$transaction = originals.transaction
+    redisClient.get = originals.redisGet
+    redisClient.setEx = originals.redisSetEx
+    redisClient.del = originals.redisDel
+    redisClient.publish = originals.redisPublish
+    pubClient.publish = originals.pubPublish
+    clearLocalActiveDeviceCache()
+    await close()
+  }
+})
+
 test('DELETE /me/devices keeps the current session when a historical device is removed', async () => {
   const device = prisma.device as unknown as Record<string, unknown>
   const refreshToken = prisma.refreshToken as unknown as Record<string, unknown>

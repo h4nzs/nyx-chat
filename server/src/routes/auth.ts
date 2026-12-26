@@ -1414,13 +1414,6 @@ router.post('/ohttp-token', authLimiter, requireAuth, (req, res) => {
 
 router.post('/logout', async (req, res, next) => {
   const { endpoint } = req.body ?? {}
-  if (endpoint) {
-    try {
-      await prisma.pushSubscription.deleteMany({
-        where: { endpointSealed: await sealAtRest(endpoint) }
-      })
-    } catch (_e) {}
-  }
   try {
     const refreshPayload = verifyTypedToken(String(req.cookies?.rt || ''), ['refresh'])
     const accessPayload = verifyTypedToken(String(req.cookies?.at || ''), ['access'])
@@ -1452,6 +1445,14 @@ router.post('/logout', async (req, res, next) => {
     }
 
     if (userId) {
+      if (endpoint) {
+        try {
+          await prisma.pushSubscription.deleteMany({
+            where: { endpointSealed: await sealAtRest(endpoint), device: { userId } }
+          })
+        } catch (_e) {}
+      }
+
       await revokeSessionAccess(
         { redis: redisClient, prisma },
         {

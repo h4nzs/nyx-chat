@@ -17,6 +17,7 @@ interface OhttpWorkerRequest {
   bodyB64?: string
   csrfToken?: string
   installationId?: string
+  credentials?: 'include' | 'omit'
 }
 
 interface OhttpWorkerSuccess {
@@ -81,7 +82,7 @@ ctx.onmessage = async (event: MessageEvent<OhttpWorkerRequest>) => {
     const relayResponse = await fetch(message.relayUrl, {
       method: 'POST',
       headers: relayHeaders,
-      credentials: 'include',
+      credentials: message.credentials ?? 'omit',
       body: new Uint8Array(sealed.body).buffer
     })
     if (!relayResponse.ok) {

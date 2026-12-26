@@ -172,4 +172,46 @@ describe('ohttpClient', () => {
     await expect(ohttpServerAvailable()).rejects.toThrow(/HTTP 500/)
     expect(fetchMock).toHaveBeenCalledTimes(2)
   })
+
+  it('sends no cookies to the relay in token mode and includes them only when token mode is off', async () => {
+    const posted: Record<string, unknown>[] = []
+    class FakeWorker {
+      onmessage: ((event: { data: Record<string, unknown> }) => void) | null = null
+      constructor(_url: unknown, _options?: unknown) {}
+      terminate(): void {}
+      postMessage(message: Record<string, unknown>): void {
+        posted.push(message)
+        this.onmessage?.({
+          data: { id: message.id, ok: true, status: 200, headers: [], bodyB64: '' }
+        })
+      }
+    }
+    vi.stubGlobal('Worker', FakeWorker)
+    const bytes = collectionBytes(1, 3)
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: unknown) => {
+        if (String(input).includes('/api/csrf-token')) {
+          return { ok: true, status: 200, json: async () => ({ csrfToken: 'csrf-test' }) }
+        }
+        return {
+          ok: true,
+          status: 200,
+          arrayBuffer: async () =>
+            bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
+        }
+      })
+    )
+    vi.stubEnv('VITE_OHTTP_ENABLED', '1')
+
+    vi.stubEnv('VITE_OHTTP_TOKEN_MODE', 'on')
+    await ohttpFetch('/api/users/search?q=abc', {
+      headers: [['authorization', 'Bearer inner-token']]
+    })
+    expect(posted[0]?.credentials).toBe('omit')
+
+    vi.stubEnv('VITE_OHTTP_TOKEN_MODE', 'off')
+    await ohttpFetch('/api/users/search?q=abc')
+    expect(posted[1]?.credentials).toBe('include')
+  })
 })

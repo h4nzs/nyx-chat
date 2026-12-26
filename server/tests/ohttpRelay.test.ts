@@ -5,6 +5,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { readFileSync } from 'node:fs'
 
 import { assertLoopbackGateway, createOhttpRelayApp } from '../src/ohttp/relayApp.js'
 
@@ -200,6 +201,17 @@ test('relay: a non-loopback target is rejected at start (not an open proxy)', ()
   )
   assert.equal(assertLoopbackGateway('http://127.0.0.1:4000/api/ohttp/gateway').port, '4000')
   assert.equal(assertLoopbackGateway('http://localhost:4101/relay').hostname, 'localhost')
+})
+
+test('nginx strips session cookies before forwarding to the OHTTP relay', () => {
+  const conf = readFileSync(new URL('../../ops/nginx/nyx.conf', import.meta.url), 'utf8')
+  const blocks = [...conf.matchAll(/location = \/api\/ohttp\/relay \{([\s\S]*?)\n    \}/g)].map(
+    (match) => match[1] ?? ''
+  )
+  assert.equal(blocks.length, 2)
+  for (const block of blocks) {
+    assert.match(block, /proxy_set_header Cookie "";/)
+  }
 })
 
 test('relay: the Docker host is trusted only when named explicitly', () => {

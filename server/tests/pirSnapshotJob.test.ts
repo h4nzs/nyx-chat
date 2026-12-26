@@ -294,6 +294,28 @@ test('PIR rebuild interval: Redis unreadable = skip, not a blind rebuild', async
   assert.equal(builds, 0)
 })
 
+test('PIR refresh: dbRoot mismatch cancels before any sidecar receives a shard', async () => {
+  const first = [source('u1', 'a'.repeat(64))]
+  const second = [source('u1', 'b'.repeat(64))]
+  let iteration = 0
+  const flip = {
+    [Symbol.iterator]: () => (iteration++ === 0 ? first : second)[Symbol.iterator]()
+  } as unknown as PirRecordSource[]
+  const calls: string[] = []
+  await assert.rejects(
+    refreshPirSnapshot(config(), {
+      collect: async () => flip,
+      fetchImpl: async (input) => {
+        calls.push(String(input))
+        return new Response('{"status":"ok"}', { status: 200 })
+      },
+      signingKeys: signingKeys()
+    }),
+    /dbRoot differs/
+  )
+  assert.deepEqual(calls, [], 'neither sidecar may receive a shard when the roots differ')
+})
+
 test('PIR refresh: sidecar rejects rebuild = job fails visibly', async () => {
   await assert.rejects(
     refreshPirSnapshot(config(), {

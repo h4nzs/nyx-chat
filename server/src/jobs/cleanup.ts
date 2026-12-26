@@ -249,7 +249,20 @@ export async function runCleanup(
       const keys = expired
         .map((row) => row.mediaObjectKey)
         .filter((key): key is string => typeof key === 'string' && key.length > 0)
-      if (keys.length > 0) await options.deleteObjects(keys)
+      let deletable = keys
+      if (keys.length > 0) {
+        const active = await db.story.findMany({
+          where: { mediaObjectKey: { in: keys }, expiresAt: { gt: now } },
+          select: { mediaObjectKey: true }
+        })
+        const shared = new Set(
+          active
+            .map((row) => row.mediaObjectKey)
+            .filter((key): key is string => typeof key === 'string' && key.length > 0)
+        )
+        deletable = keys.filter((key) => !shared.has(key))
+      }
+      if (deletable.length > 0) await options.deleteObjects(deletable)
     }
     const deleted = await db.story.deleteMany({ where: { expiresAt: { lte: now } } })
     report.stories = deleted.count

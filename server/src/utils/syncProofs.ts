@@ -10,15 +10,13 @@ export interface SyncProofDecision {
   accepted: number
 }
 
-const MAX_PROOF_CONVERSATIONS = 10
-
 export async function evaluateSyncProofs(input: {
   proofs: readonly string[]
   conversationIds: readonly string[]
   required: boolean
   redeem: (conversationId: string, token: string) => Promise<SyncProofOutcome>
 }): Promise<SyncProofDecision> {
-  const conversationIds = [...new Set(input.conversationIds)].slice(0, MAX_PROOF_CONVERSATIONS)
+  const conversationIds = [...new Set(input.conversationIds)]
 
   for (const proof of input.proofs) {
     for (const conversationId of conversationIds) {

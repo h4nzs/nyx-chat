@@ -188,6 +188,22 @@ describe('syncGroupMemberships', () => {
     expect(result.truncated).toBe(false)
   })
 
+  it('chooses a proof group that is present inside each batch', async () => {
+    const tokens = Array.from({ length: 201 }, (_, i) => `TOK-${i}`)
+    const bodies: { tokens: string[]; proofs?: string[] }[] = []
+    fetchMock.mockImplementation(async (_url, init) => {
+      bodies.push(JSON.parse(init?.body as string) as { tokens: string[]; proofs?: string[] })
+      return jsonResponse({ conversations: [], memberships: [] })
+    })
+
+    await syncGroupMemberships(tokens, {
+      proofByToken: { 'TOK-200': 'conv-200' }
+    })
+
+    expect(bodies[0]?.proofs).toBeUndefined()
+    expect(bodies[1]?.proofs).toEqual(['PROOF-1'])
+  })
+
   it('returns the successful batches when a later batch fails', async () => {
     const tokens = Array.from({ length: 201 }, (_, i) => `TOK-${i}`)
     fetchMock

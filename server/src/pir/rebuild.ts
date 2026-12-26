@@ -104,7 +104,8 @@ export async function rebuildPirShards(
   // True only when servers report different dbRoots; the desync alert is separate.
   let mismatch = false
   try {
-    if (!config.adminToken) {
+    const adminToken = config.adminToken
+    if (!adminToken) {
       throw new Error('PIR: PIR_ADMIN_TOKEN is empty; the rebuild cannot be sent to the sidecar')
     }
     const fetchImpl = deps.fetchImpl ?? fetch
@@ -114,6 +115,7 @@ export async function rebuildPirShards(
 
     let reference: string[] | null = null
     let shards = 0
+    const planned: Array<{ server: PirServer; artifacts: PirShardArtifact[] }> = []
     for (const server of config.servers) {
       const signingKey = keys.get(server.id)
       if (!signingKey) {
@@ -137,11 +139,15 @@ export async function rebuildPirShards(
         throw new Error('PIR: dbRoot differs between servers; build cancelled before sending')
       }
       shards = artifacts.length
+      planned.push({ server, artifacts })
+    }
 
+    // Write and push only after every server's roots match; a partial push desyncs the pair.
+    for (const { server, artifacts } of planned) {
       if (config.shardDir) {
         await writeShardFiles(path.join(path.resolve(config.shardDir), server.id), artifacts)
       }
-      await pushShards(server, artifacts, config.adminToken, fetchImpl)
+      await pushShards(server, artifacts, adminToken, fetchImpl)
     }
 
     setGauge(PIR_LAST_REBUILD, Math.floor(epoch / 1000))

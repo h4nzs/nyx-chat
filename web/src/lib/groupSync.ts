@@ -41,6 +41,7 @@ function warnIfTruncated(response: GroupSyncResponse): void {
 
 export interface GroupSyncOptions {
   conversationId?: string
+  proofByToken?: Record<string, string>
 }
 
 function parseSyncBody(bytes: Uint8Array): GroupSyncResponse {
@@ -158,11 +159,23 @@ async function syncBatch(tokens: string[], conversationId?: string): Promise<Gro
   }
 }
 
+function proofConversationFor(tokens: string[], options: GroupSyncOptions): string | undefined {
+  if (options.proofByToken) {
+    for (const token of tokens) {
+      const conversationId = options.proofByToken[token]
+      if (conversationId) return conversationId
+    }
+  }
+  return options.conversationId
+}
+
 export async function syncGroupMemberships(
   tokens: string[],
   options: GroupSyncOptions = {}
 ): Promise<GroupSyncResponse> {
-  if (tokens.length <= MAX_SYNC_TOKENS) return syncBatch(tokens, options.conversationId)
+  if (tokens.length <= MAX_SYNC_TOKENS) {
+    return syncBatch(tokens, proofConversationFor(tokens, options))
+  }
 
   const totalBatches = Math.ceil(tokens.length / MAX_SYNC_TOKENS)
   const merged: GroupSyncResponse = {
@@ -180,7 +193,7 @@ export async function syncGroupMemberships(
     const offset = batchIndex * MAX_SYNC_TOKENS
     const batch = tokens.slice(offset, offset + MAX_SYNC_TOKENS)
     try {
-      const response = await syncBatch(batch, options.conversationId)
+      const response = await syncBatch(batch, proofConversationFor(batch, options))
       for (const conversation of response.conversations ?? []) {
         if (seenConversations.has(conversation.id)) continue
         seenConversations.add(conversation.id)

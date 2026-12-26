@@ -57,7 +57,7 @@ test('authCookieOptions: COOKIE_DOMAIN goes into the session cookie; empty = hos
   }
 })
 
-test('revokeSessionAccess: ms watermark, access JTI blacklist, active device clear, mailbox cleanup', async () => {
+test('revokeSessionAccess: ms watermark, access JTI blacklist, active device clear, mailbox items kept', async () => {
   const store = new Map<string, string>([[identityKey('active_device', 'u1'), 'd1']])
   const redis = {
     async setEx(key: string, _seconds: number, value: string) {
@@ -120,7 +120,11 @@ test('revokeSessionAccess: ms watermark, access JTI blacklist, active device cle
     .map((epoch) => deriveExpectedMailboxTag({ tagSeed: seed, epoch }))
     .sort()
   assert.deepEqual([...deleted.credentialTags].sort(), expectedTags)
-  assert.deepEqual([...deleted.itemTags].sort(), expectedTags)
+  assert.deepEqual(
+    deleted.itemTags,
+    [],
+    'queued mailbox items must survive logout for the next login'
+  )
 })
 
 test('guardrail: setting and clearing the session cookie use the same authCookieOptions()', () => {

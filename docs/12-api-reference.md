@@ -90,7 +90,7 @@ Router-level `requireAuth` for all routes.
 | PUT | `/me` | Update `{encryptedProfile?, autoDestructDays?}` (0–365) → returns updated user + emits `user:updated` |
 | POST | `/me/complete-onboarding` | Set `hasCompletedOnboarding` → `{success: true}` |
 | POST | `/me/logout` | Revoke own refresh family + blacklist the access-token JTI (Redis `revoked_jti:`), clear cookies |
-| DELETE | `/me` | Body `{password}`; 204. Marks `deletionStartedAt`, purges R2 objects via ledger `UploadedObject` + cloud backup, purges sealed owned rows, writes a tombstone (`409 ACCOUNT_DELETION_IN_PROGRESS` if already running; `503 ACCOUNT_DELETE_STORAGE_UNAVAILABLE` if R2 purge fails), clears cookies and KICKs the account |
+| DELETE | `/me` | Body `{password}`; 204. Marks `deletionStartedAt` (kept on failure so a retry resumes; presign rejects it in the meantime), purges R2 objects via ledger `UploadedObject` + cloud backup, purges sealed owned rows, writes a tombstone (`503 ACCOUNT_DELETE_STORAGE_UNAVAILABLE` if R2 purge fails), clears cookies and KICKs the account |
 | GET | `/me/devices` | List own devices |
 | DELETE | `/me/devices/:deviceId` | Remove a device |
 | GET | `/me/blocked` | List blocked users |
@@ -220,7 +220,7 @@ allows 30 requests/60 s per token/epoch.
 
 | Method | Path | Notes |
 |---|---|---|
-| POST | `/` | Create story. Body `{encryptedPayload (≤256 KB), mediaObjectKey?}`; `mediaObjectKey` must be owned by the user (ledger R2, 403 otherwise); quota 20 stories/24 h (`429 STORY_RATE_LIMIT`) |
+| POST | `/` | Create story. Body `{encryptedPayload (≤256 KB), mediaObjectKey?}`; `mediaObjectKey` must be owned by the user (ledger R2, 403 otherwise) and not used by another active story (`409 STORY_MEDIA_IN_USE`); quota 20 stories/24 h (`429 STORY_RATE_LIMIT`) |
 | GET | `/user/:userId` | List a user's active stories |
 | GET | `/:id` | Fetch story |
 | DELETE | `/:id` | Delete story + R2 media object |

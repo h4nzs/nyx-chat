@@ -6,7 +6,14 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import express from 'express'
+import cookieParser from 'cookie-parser'
 
+import { prisma } from '../src/lib/prisma.js'
+import { redisClient } from '../src/lib/redis.js'
+import { signAccessToken } from '../src/utils/jwt.js'
 import { openAtRest } from '../src/utils/atRestSecrets.js'
 import {
   blockedUserTag,
@@ -281,6 +288,96 @@ test('story: payload/quota is limited and media is bound to the R2 ledger', () =
     /deleteObjectsAndForget\(prisma as unknown as UploadLedgerDb, \[story\.mediaObjectKey\]\)/,
     'deleting a story deletes the R2 blob, not only the DB row'
   )
+})
+
+test('story media key cannot be shared by an active story; delete keeps a shared blob', async () => {
+  const story = prisma.story as unknown as Record<string, unknown>
+  const uploaded = prisma.uploadedObject as unknown as Record<string, unknown>
+  const originals = {
+    findFirst: story.findFirst,
+    findUnique: story.findUnique,
+    create: story.create,
+    delete: story.delete,
+    uploadedFindFirst: uploaded.findFirst,
+    uploadedDeleteMany: uploaded.deleteMany,
+    redisGet: redisClient.get,
+    redisEval: redisClient.eval
+  }
+  const SHARED_KEY = 'misc/00000000-0000-4000-8000-000000000001'
+  let findFirstResult: Record<string, unknown> | null = { id: 'existing' }
+  let createCalls = 0
+  let uploadedDeleteCalls = 0
+  let deletedStoryId: string | null = null
+  story.findFirst = async () => findFirstResult
+  story.findUnique = async () => ({
+    id: 'story-1',
+    authorTag: await storyAuthorTag('user-story'),
+    encryptedPayload: 'payload',
+    mediaObjectKey: SHARED_KEY,
+    createdAt: new Date(),
+    expiresAt: new Date(Date.now() + 60_000)
+  })
+  story.create = async () => {
+    createCalls += 1
+    return {}
+  }
+  story.delete = async (args: { where: { id: string } }) => {
+    deletedStoryId = args.where.id
+    return {}
+  }
+  uploaded.findFirst = async () => ({ id: 'obj-1' })
+  uploaded.deleteMany = async () => {
+    uploadedDeleteCalls += 1
+    return { count: 0 }
+  }
+  redisClient.get = async (key: string) => (key.startsWith('ban_status:') ? 'OK' : null)
+  redisClient.eval = (async () => 1) as typeof redisClient.eval
+
+  const app = express()
+  app.use(express.json())
+  app.use(cookieParser())
+  const { default: storiesRouter } = await import('../src/routes/stories.js')
+  app.use('/api/stories', storiesRouter)
+  const server = createServer(app)
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const port = (server.address() as AddressInfo).port
+  try {
+    const access = signAccessToken({ id: 'user-story', role: 'USER', jti: 'aj-story' })
+    const duplicate = await fetch(`http://127.0.0.1:${port}/api/stories`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: `at=${access}` },
+      body: JSON.stringify({ encryptedPayload: 'p', mediaObjectKey: SHARED_KEY })
+    })
+    assert.equal(duplicate.status, 409)
+    assert.deepEqual(await duplicate.json(), { error: 'STORY_MEDIA_IN_USE' })
+    assert.equal(createCalls, 0)
+
+    findFirstResult = { id: 'story-other' }
+    const removed = await fetch(`http://127.0.0.1:${port}/api/stories/story-1`, {
+      method: 'DELETE',
+      headers: { cookie: `at=${access}` }
+    })
+    assert.equal(removed.status, 200)
+    assert.equal(deletedStoryId, 'story-1')
+    assert.equal(
+      uploadedDeleteCalls,
+      0,
+      'shared media blob must stay while another active story uses it'
+    )
+  } finally {
+    server.closeAllConnections()
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve()))
+    )
+    story.findFirst = originals.findFirst
+    story.findUnique = originals.findUnique
+    story.create = originals.create
+    story.delete = originals.delete
+    uploaded.findFirst = originals.uploadedFindFirst
+    uploaded.deleteMany = originals.uploadedDeleteMany
+    redisClient.get = originals.redisGet
+    redisClient.eval = originals.redisEval
+  }
 })
 
 test('D8/D9: NULL/plaintext values do not throw, but are not recognized either', async () => {

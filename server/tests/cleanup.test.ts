@@ -21,6 +21,7 @@ interface Recorder {
   sessionKeyWhere?: Where
   storyWhere?: Where
   storyFindWhere?: Where
+  storyActiveFindWhere?: Where
   mailboxWhere?: Where
   reportWhere?: Where
   deletedAccountWhere?: Where
@@ -46,6 +47,7 @@ interface FakeOptions {
   }>
   stories?: number
   storyMedia?: Array<{ mediaObjectKey: string | null }>
+  storyActiveMedia?: Array<{ mediaObjectKey: string | null }>
   mailboxItems?: number
   reports?: number
   deletedAccounts?: number
@@ -157,7 +159,13 @@ function makeDb(options: FakeOptions = {}): { db: CleanupDb; rec: Recorder } {
     story: {
       async findMany(args) {
         if (options.failStep === 'story') throw new Error('story table missing')
-        rec.storyFindWhere = args.where as Where
+        const where = args.where as Where
+        const expiresAt = where.expiresAt as { gt?: unknown; lte?: unknown } | undefined
+        if (expiresAt && 'gt' in expiresAt) {
+          rec.storyActiveFindWhere = where
+          return options.storyActiveMedia ?? []
+        }
+        rec.storyFindWhere = where
         return options.storyMedia ?? []
       },
       async deleteMany(args) {
@@ -287,6 +295,27 @@ test('runCleanup: an expired story deletes the R2 object before the DB row', asy
     'only existing keys are deleted'
   )
   assert.deepEqual(order, ['objects'])
+})
+
+test('runCleanup: a story key still used by an active story is not deleted', async () => {
+  const { db, rec } = makeDb({
+    stories: 1,
+    storyMedia: [{ mediaObjectKey: 'misc/shared' }, { mediaObjectKey: 'misc/only-expired' }],
+    storyActiveMedia: [{ mediaObjectKey: 'misc/shared' }]
+  })
+  const deletedObjects: string[][] = []
+  await runCleanup(db, {
+    now: NOW,
+    deleteObjects: async (keys) => {
+      deletedObjects.push(keys)
+    }
+  })
+
+  assert.deepEqual(deletedObjects, [['misc/only-expired']])
+  assert.deepEqual(rec.storyActiveFindWhere, {
+    mediaObjectKey: { in: ['misc/shared', 'misc/only-expired'] },
+    expiresAt: { gt: NOW }
+  })
 })
 
 test('runCleanup: without media, the story step does not call R2', async () => {

@@ -213,7 +213,8 @@ export async function ohttpFetch(
     headers,
     bodyB64: init.body ? bytesToBase64(init.body) : undefined,
     csrfToken,
-    installationId
+    installationId,
+    credentials: tokenMode === 'off' ? ('include' as const) : ('omit' as const)
   }
 
   return new Promise<OhttpHttpResult>((resolve, reject) => {
