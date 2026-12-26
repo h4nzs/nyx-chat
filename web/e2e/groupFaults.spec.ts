@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
-import { test, expect, Browser } from '@playwright/test'
+import { test, expect, Browser, type Route } from '@playwright/test'
 import { dismissOnboardingTour, registerUser, sendChatMessage } from './helpers/registration'
 
 const ROTATE_BUTTON = /Rotate Encryption Keys Now/i
@@ -119,11 +119,14 @@ test.describe('Group era (fault injection)', () => {
       const pullGate = new Promise<void>((resolve) => {
         releasePull = resolve
       })
-      await member.route('**/api/mailbox/pull', async (route) => {
+      // OHTTP wraps the pull in an encrypted relay POST, so hold both paths.
+      const pullRoutes = [/\/api\/mailbox\/pull$/, /\/api\/ohttp\/relay(?:-[ab])?$/]
+      const holdPull = async (route: Route) => {
         heldPulls += 1
         await pullGate
         await route.continue()
-      })
+      }
+      for (const pattern of pullRoutes) await member.context().route(pattern, holdPull)
 
       const rotateDelay = await openRotateButton(admin, groupName)
       await rotateDelay.click()
@@ -141,7 +144,7 @@ test.describe('Group era (fault injection)', () => {
       })
       await member.waitForTimeout(6000)
       await expect(member.locator('main').getByText(afterKeyDelay)).toHaveCount(1)
-      await member.unroute('**/api/mailbox/pull')
+      for (const pattern of pullRoutes) await member.context().unroute(pattern, holdPull)
 
       const rotateRecover = await openRotateButton(admin, groupName)
       await rotateRecover.click()
