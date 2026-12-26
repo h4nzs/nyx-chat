@@ -19,11 +19,14 @@ import {
   MAILBOX_MAX_ITEMS_PER_POST,
   MAILBOX_MAX_TAGS_PER_PULL,
   MAILBOX_POST_DAILY_QUOTA,
+  claimMailboxIdempotency,
+  isMailboxIdempotentReplay,
   isMailboxTag,
   normalizeMailboxRow,
   parseMailboxAfter,
   postMailboxItems,
   pullMailboxItems,
+  releaseMailboxIdempotency,
   validateMailboxPostItems,
   validateMailboxPullTags,
   type MailboxDb
@@ -98,26 +101,6 @@ async function tagRateAllows(
   return true
 }
 
-function idempotencyKey(recipientTag: string, key: string): string {
-  return `nyx:mailbox:idem:${hashGroupToken(recipientTag)}:${hashGroupToken(key)}`
-}
-
-async function isIdempotentReplay(tags: readonly string[], key: string): Promise<boolean> {
-  for (const tag of tags) {
-    const existing = await redisClient.get(idempotencyKey(tag, key)).catch(() => null)
-    if (!existing) return false
-  }
-  return true
-}
-
-async function rememberIdempotency(tags: readonly string[], key: string): Promise<void> {
-  for (const tag of tags) {
-    await redisClient
-      .set(idempotencyKey(tag, key), '1', { EX: MAILBOX_IDEM_TTL_SECONDS })
-      .catch(() => {})
-  }
-}
-
 router.post('/post', zodValidate({ body: mailboxPostBodySchema }), async (req, res, next) => {
   try {
     const {
@@ -136,7 +119,7 @@ router.post('/post', zodValidate({ body: mailboxPostBodySchema }), async (req, r
     }
     const uniqueTags = [...new Set(validated.items.map((item) => item.recipientTag))]
 
-    if (idemKey && (await isIdempotentReplay(uniqueTags, idemKey))) {
+    if (idemKey && (await isMailboxIdempotentReplay(redisClient, uniqueTags, idemKey))) {
       res.json({ written: 0, duplicate: true })
       return
     }
@@ -212,11 +195,33 @@ router.post('/post', zodValidate({ body: mailboxPostBodySchema }), async (req, r
         .json({ error: redeemed === 'spent' ? 'PP_PROOF_SPENT' : 'PP_PROOF_REJECTED' })
     }
 
-    const written = await postMailboxItems(prisma as unknown as MailboxDb, {
-      items: validated.items,
-      now
-    })
-    if (idemKey) await rememberIdempotency(uniqueTags, idemKey)
+    let idempotencyClaimed = false
+    if (idemKey) {
+      const claim = await claimMailboxIdempotency(
+        redisClient,
+        uniqueTags,
+        idemKey,
+        MAILBOX_IDEM_TTL_SECONDS
+      )
+      if (claim === 'duplicate') {
+        res.json({ written: 0, duplicate: true })
+        return
+      }
+      idempotencyClaimed = claim === 'claimed'
+    }
+
+    let written: number
+    try {
+      written = await postMailboxItems(prisma as unknown as MailboxDb, {
+        items: validated.items,
+        now
+      })
+    } catch (error) {
+      if (idemKey && idempotencyClaimed) {
+        await releaseMailboxIdempotency(redisClient, uniqueTags, idemKey)
+      }
+      throw error
+    }
     if (env.mailboxPushWakeupEnabled) {
       void deliverMailboxWakeups(prisma as unknown as MailboxPushDb, uniqueTags).catch(() => {})
     }

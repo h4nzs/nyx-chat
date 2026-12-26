@@ -3,6 +3,15 @@
 
 import { expect, type APIResponse, type Page } from '@playwright/test'
 import { createHash, createHmac } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+
+const webPackage = JSON.parse(
+  readFileSync(new URL('../../package.json', import.meta.url), 'utf8')
+) as { version: string }
+
+export const CLIENT_VERSION_HEADERS: Record<string, string> = {
+  'x-nyx-client-version': webPackage.version
+}
 
 export type Api = {
   get: (path: string) => Promise<APIResponse>
@@ -12,7 +21,7 @@ export type Api = {
 
 export async function csrfFor(page: Page, installationId: string): Promise<string> {
   const response = await page.request.get('/api/csrf-token', {
-    headers: { 'x-nyx-installation-id': installationId }
+    headers: { ...CLIENT_VERSION_HEADERS, 'x-nyx-installation-id': installationId }
   })
   expect(response.status(), 'GET /api/csrf-token must return 200').toBe(200)
   return ((await response.json()) as { csrfToken: string }).csrfToken
@@ -37,6 +46,7 @@ export async function conversationRequest(
   return page.request.fetch(input.path, {
     method: input.method,
     headers: {
+      ...CLIENT_VERSION_HEADERS,
       'content-type': 'application/json',
       'x-nyx-conversation-token': input.token,
       'x-nyx-token-epoch': String(input.epoch),
@@ -57,6 +67,7 @@ export async function apiFor(page: Page, installationId: string): Promise<Api> {
   await refreshCsrf()
 
   const headers = (extra: Record<string, string> = {}) => ({
+    ...CLIENT_VERSION_HEADERS,
     'x-nyx-installation-id': installationId,
     'csrf-token': csrfToken,
     ...extra

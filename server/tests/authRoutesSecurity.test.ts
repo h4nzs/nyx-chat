@@ -96,7 +96,8 @@ test('/logout-all watermark rejects an access token issued before logout', async
     deviceFindMany: device.findMany,
     refreshFindMany: refreshToken.findMany,
     refreshUpdateMany: refreshToken.updateMany,
-    hiddenUpdateMany: hidden.updateMany
+    hiddenUpdateMany: hidden.updateMany,
+    hiddenFindMany: hidden.findMany
   }
   const store = new Map<string, string>()
   const userId = 'user-logout-all'
@@ -115,24 +116,26 @@ test('/logout-all watermark rejects an access token issued before logout', async
   refreshToken.findMany = async () => []
   refreshToken.updateMany = async () => ({ count: 1 })
   hidden.updateMany = async () => ({ count: 0 })
+  hidden.findMany = async () => []
   clearLocalActiveDeviceCache()
 
   const app = buildApp()
   const { port, close } = await listen(app)
   try {
-    const oldIat = Math.floor(Date.now() / 1000) - 30
+    const sameSecondIatMs = Math.floor(Date.now() / 1000) * 1000
     const access = signAccessToken({
       id: userId,
       role: 'USER',
       deviceId: 'd1',
       jti: 'aj-old',
-      iat: oldIat
+      iatMs: sameSecondIatMs
     })
     const res = await fetch(`http://127.0.0.1:${port}/api/auth/logout-all`, {
       method: 'POST',
       headers: { cookie: `at=${access}` }
     })
     assert.equal(res.status, 200)
+    assert.equal(store.get('revoked_jti:aj-old'), '1', 'the access JTI is blacklisted')
 
     const payload = verifyTypedToken(access, ['access'])
     assert.ok(payload, 'token payload decodes')
@@ -146,7 +149,7 @@ test('/logout-all watermark rejects an access token issued before logout', async
       },
       db: { user: { findUnique: async () => ({ bannedAt: null, banReason: null }) } }
     })
-    assert.equal(gate.ok, false, 'an access token issued before logout-all is rejected')
+    assert.equal(gate.ok, false, 'a same-second access token is rejected after logout-all')
     assert.equal(gate.ok === false && gate.status, 401)
   } finally {
     redisClient.get = originalGet
@@ -159,6 +162,7 @@ test('/logout-all watermark rejects an access token issued before logout', async
     refreshToken.findMany = originals.refreshFindMany
     refreshToken.updateMany = originals.refreshUpdateMany
     hidden.updateMany = originals.hiddenUpdateMany
+    hidden.findMany = originals.hiddenFindMany
     clearLocalActiveDeviceCache()
     await close()
   }

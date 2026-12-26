@@ -47,11 +47,9 @@ type UnknownRecord = Record<string, unknown>
 const OWN_TAG_MAX = 2000
 const MAX_PAGES_PER_POLL = 8
 const POLL_LIMIT = 200
-const MAX_ITEM_PROCESS_ATTEMPTS = 3
 
 const tagCursors = new Map<string, string>()
 const processedSeq = new Set<string>()
-const failedAttempts = new Map<string, number>()
 const CURSORS_KEY = 'nyx_mailbox_cursors_v1'
 const PROCESSED_KEY = 'nyx_mailbox_processed_v1'
 let stateLoaded = false
@@ -74,7 +72,6 @@ let deferredBackoffMs = 0
 export function resetMailboxDeliveryForTests(): void {
   tagCursors.clear()
   processedSeq.clear()
-  failedAttempts.clear()
   deferredItems.clear()
   deferredRetryAt = 0
   deferredBackoffMs = 0
@@ -139,11 +136,6 @@ async function persistDeliveryState(): Promise<void> {
   }
 }
 
-function isDeferredRetryError(error: unknown): boolean {
-  const code = (error as { code?: string } | null)?.code
-  return code === 'SEALED_SENDER_UNVERIFIED' || code === 'MAILBOX_HANDLE_REPLY_FAILED'
-}
-
 function rememberDeferredItem(
   tag: string,
   conversationId: string,
@@ -171,13 +163,8 @@ async function retryDeferredItems(tags: Map<string, unknown>): Promise<number> {
       stateDirty = true
       rememberSeq(seq)
     } catch (error) {
-      if (isDeferredRetryError(error)) {
-        stillDeferred = true
-        continue
-      }
-      console.warn('[Mailbox] Deferred sealed item could not be processed:', error)
-      deferredItems.delete(seq)
-      stateDirty = true
+      console.warn('[Mailbox] Deferred sealed item could not be processed; keeping it:', error)
+      stillDeferred = true
     }
   }
   if (stillDeferred) {
@@ -717,7 +704,9 @@ async function processPulledItem(
       if (!getPseudonymMap(conversationId)) {
         const { requestGroupMetadataSync } = await import('./groupMetadataEvents')
         await requestGroupMetadataSync(conversationId)
-        throw new Error('GROUP_PSEUDONYM_MAP_MISSING')
+        const retryError = new Error('GROUP_PSEUDONYM_MAP_MISSING') as Error & { code: string }
+        retryError.code = 'GROUP_PSEUDONYM_MAP_MISSING'
+        throw retryError
       }
       if (resolvePseudonymToUserId(conversationId, body.sp) !== senderUserId) {
         console.warn('[Mailbox] Group sender pseudonym does not match verified sender')
@@ -1048,33 +1037,19 @@ export async function pollOwnMailboxOnce(): Promise<number> {
       }
       try {
         handled += await processPulledItem(item.recipientTag, info.conversationId, item)
-        failedAttempts.delete(item.seq)
         rememberSeq(item.seq)
         advanceTagCursor(item.recipientTag, item.seq)
       } catch (error) {
-        if (isDeferredRetryError(error)) {
-          // Keep the item for a later poll; hold the cursor when the deferred store is full.
-          if (!rememberDeferredItem(item.recipientTag, info.conversationId, item)) {
-            console.warn('[Mailbox] Deferred queue full; cursor held for retry')
-            stop = true
-            break
-          }
-          rememberSeq(item.seq)
-          advanceTagCursor(item.recipientTag, item.seq)
-          continue
+        // Parse failures return 0 above; a throw is trust, metadata, storage or
+        // crypto state that can clear on a later poll, so never drop the item.
+        if (!rememberDeferredItem(item.recipientTag, info.conversationId, item)) {
+          console.warn('[Mailbox] Deferred queue full; cursor held for retry')
+          stop = true
+          break
         }
-        const attempts = (failedAttempts.get(item.seq) ?? 0) + 1
-        if (attempts >= MAX_ITEM_PROCESS_ATTEMPTS) {
-          console.warn('[Mailbox] Dropping sealed item after repeated failures:', error)
-          failedAttempts.delete(item.seq)
-          rememberSeq(item.seq)
-          advanceTagCursor(item.recipientTag, item.seq)
-          continue
-        }
-        failedAttempts.set(item.seq, attempts)
-        console.warn('[Mailbox] Sealed item processing failed, will retry:', error)
-        stop = true
-        break
+        rememberSeq(item.seq)
+        advanceTagCursor(item.recipientTag, item.seq)
+        console.warn('[Mailbox] Sealed item deferred for a later poll:', error)
       }
     }
     if (stop || !anyTruncated) break

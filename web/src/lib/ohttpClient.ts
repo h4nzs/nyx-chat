@@ -8,7 +8,7 @@ import {
   isOhttpTargetAllowed
 } from '@nyx/shared'
 import { authFetch, getClientInstallationId, getCsrfToken } from '@lib/api'
-import { clientVersionHeaders } from './clientVersion'
+import { CLIENT_VERSION_HEADER, CLIENT_VERSION_VALUE, clientVersionHeaders } from './clientVersion'
 import { evaluateOhttpConfigPin, OHTTP_CONFIG_PIN_KEY, OHTTP_HYBRID_PIN_KEY } from './ohttpPin'
 import { isClientFlagEnabled } from './clientFlags'
 
@@ -195,6 +195,10 @@ export async function ohttpFetch(
     !headers.some(([name]) => name.toLowerCase() === 'authorization')
   ) {
     headers.push(['authorization', `Bearer ${await getOhttpToken()}`])
+  }
+  // The gateway forwards inner requests into the API, which enforces the version gate.
+  if (!headers.some(([name]) => name.toLowerCase() === CLIENT_VERSION_HEADER)) {
+    headers.push([CLIENT_VERSION_HEADER, CLIENT_VERSION_VALUE])
   }
 
   const config = await loadOhttpConfig()

@@ -5,7 +5,12 @@
 
 import { conversationScopedTag, openAtRest, sealAtRest } from './atRestSecrets.js'
 import { evaluateMemberToken, hashGroupToken, memberTokenExpiry } from './groupTokens.js'
-import { deriveMailboxTagSeed, hashMailboxGrantForGrantToken } from './mailboxCredential.js'
+import {
+  deriveExpectedMailboxTag,
+  deriveMailboxTagSeed,
+  hashMailboxGrantForGrantToken,
+  retainedHandleEpochs
+} from './mailboxCredential.js'
 
 const MAILBOX_GRANT_TOKEN_SHAPE = /^[A-Za-z0-9_-]{43}$/
 
@@ -65,6 +70,12 @@ export interface MembershipPrisma extends MembershipLookup {
     deleteMany(args: { where: Record<string, unknown> }): Promise<{ count: number }>
   }
   mailboxGrant: {
+    deleteMany(args: { where: Record<string, unknown> }): Promise<{ count: number }>
+  }
+  mailboxCredential?: {
+    deleteMany(args: { where: Record<string, unknown> }): Promise<{ count: number }>
+  }
+  mailboxItem?: {
     deleteMany(args: { where: Record<string, unknown> }): Promise<{ count: number }>
   }
 }
@@ -252,21 +263,62 @@ export async function enrollMembershipToken(
   }
 }
 
+export interface MailboxRevokePrisma {
+  mailboxGrant?: {
+    deleteMany(args: { where: Record<string, unknown> }): Promise<{ count: number }>
+  }
+  mailboxCredential?: {
+    deleteMany(args: { where: Record<string, unknown> }): Promise<{ count: number }>
+  }
+  mailboxItem?: {
+    deleteMany(args: { where: Record<string, unknown> }): Promise<{ count: number }>
+  }
+}
+
+// Grants, credentials and items have no FK to the membership rows: revoke all three explicitly.
+export async function revokeMailboxForRows(
+  prisma: MailboxRevokePrisma,
+  rows: ReadonlyArray<{ mailboxGrantHash?: string | null; mailboxTagSeed?: string | null }>,
+  nowMs: number = Date.now()
+): Promise<void> {
+  const grantHashes = rows
+    .map((row) => row.mailboxGrantHash)
+    .filter((hash): hash is string => typeof hash === 'string' && hash.length > 0)
+  if (grantHashes.length > 0) {
+    await prisma.mailboxGrant
+      ?.deleteMany({ where: { tokenHash: { in: grantHashes } } })
+      .catch(() => ({ count: 0 }))
+  }
+  const epochs = retainedHandleEpochs(nowMs)
+  const tags = new Set<string>()
+  for (const row of rows) {
+    if (typeof row.mailboxTagSeed !== 'string' || row.mailboxTagSeed.length === 0) continue
+    for (const epoch of epochs) {
+      tags.add(deriveExpectedMailboxTag({ tagSeed: row.mailboxTagSeed, epoch }))
+    }
+  }
+  if (tags.size === 0) return
+  const tagList = [...tags]
+  await prisma.mailboxCredential
+    ?.deleteMany({ where: { tag: { in: tagList } } })
+    .catch(() => ({ count: 0 }))
+  await prisma.mailboxItem
+    ?.deleteMany({ where: { recipientTag: { in: tagList } } })
+    .catch(() => ({ count: 0 }))
+}
+
 // logout-all raises the epoch of 1:1 rows only; a group row's epoch belongs to the group key.
 // Mailbox grants are deleted for every row so revocation does not wait for TTL expiry.
-export interface MembershipRevokeDb {
+export interface MembershipRevokeDb extends MailboxRevokePrisma {
   userHiddenConversation: {
     findMany?(args: {
       where: Record<string, unknown>
-      select: { mailboxGrantHash: true }
-    }): Promise<Array<{ mailboxGrantHash?: string | null }>>
+      select: { mailboxGrantHash: true; mailboxTagSeed?: true }
+    }): Promise<Array<{ mailboxGrantHash?: string | null; mailboxTagSeed?: string | null }>>
     updateMany(args: {
       where: Record<string, unknown>
       data: Record<string, unknown>
     }): Promise<{ count: number }>
-  }
-  mailboxGrant?: {
-    deleteMany(args: { where: Record<string, unknown> }): Promise<{ count: number }>
   }
 }
 
@@ -286,17 +338,10 @@ export async function revokeConversationTokens(
     (await prisma.userHiddenConversation
       .findMany?.({
         where: { userId: { in: candidates } },
-        select: { mailboxGrantHash: true }
+        select: { mailboxGrantHash: true, mailboxTagSeed: true }
       })
       .catch(() => [])) ?? []
-  const grantHashes = rows
-    .map((row) => row.mailboxGrantHash)
-    .filter((hash): hash is string => typeof hash === 'string' && hash.length > 0)
-  if (grantHashes.length > 0) {
-    await prisma.mailboxGrant
-      ?.deleteMany({ where: { tokenHash: { in: grantHashes } } })
-      .catch(() => ({ count: 0 }))
-  }
+  await revokeMailboxForRows(prisma, rows)
   await prisma.userHiddenConversation
     .updateMany({
       where: { userId: { in: candidates }, mailboxGrantHash: { not: null } },
@@ -582,15 +627,12 @@ export const tagCandidates = routingCandidates
 export const blockedUserTag = routingIdentity
 
 // No FK to User: account deletion must delete these sealed rows explicitly.
-export interface SealedOwnedRowsPrisma {
+export interface SealedOwnedRowsPrisma extends MailboxRevokePrisma {
   userHiddenConversation: {
     findMany?(args: {
       where: Record<string, unknown>
-      select: { mailboxGrantHash: true }
-    }): Promise<Array<{ mailboxGrantHash?: string | null }>>
-    deleteMany(args: { where: Record<string, unknown> }): Promise<{ count: number }>
-  }
-  mailboxGrant?: {
+      select: { mailboxGrantHash: true; mailboxTagSeed?: true }
+    }): Promise<Array<{ mailboxGrantHash?: string | null; mailboxTagSeed?: string | null }>>
     deleteMany(args: { where: Record<string, unknown> }): Promise<{ count: number }>
   }
   story: { deleteMany(args: { where: Record<string, unknown> }): Promise<{ count: number }> }
@@ -610,17 +652,10 @@ export async function purgeSealedUserRows(
     (await prisma.userHiddenConversation
       .findMany?.({
         where: { userId: { in: candidates } },
-        select: { mailboxGrantHash: true }
+        select: { mailboxGrantHash: true, mailboxTagSeed: true }
       })
       .catch(() => [])) ?? []
-  const grantHashes = rows
-    .map((row) => row.mailboxGrantHash)
-    .filter((hash): hash is string => typeof hash === 'string' && hash.length > 0)
-  if (grantHashes.length > 0) {
-    await prisma.mailboxGrant
-      ?.deleteMany({ where: { tokenHash: { in: grantHashes } } })
-      .catch(() => ({ count: 0 }))
-  }
+  await revokeMailboxForRows(prisma, rows)
   await prisma.userHiddenConversation.deleteMany({ where: { userId: { in: candidates } } })
   await prisma.story.deleteMany({ where: { authorTag: { in: candidates } } })
   await prisma.blockedUser.deleteMany({
@@ -640,14 +675,9 @@ export async function deleteMembership(
   const candidates = await routingCandidates(input.userId)
   const rows = await prisma.userHiddenConversation.findMany({
     where: { userId: { in: candidates }, conversationId: input.conversationId },
-    select: { mailboxGrantHash: true }
+    select: { mailboxGrantHash: true, mailboxTagSeed: true }
   })
-  const grantHashes = rows
-    .map((row) => row.mailboxGrantHash)
-    .filter((hash): hash is string => typeof hash === 'string' && hash.length > 0)
-  if (grantHashes.length > 0) {
-    await prisma.mailboxGrant.deleteMany({ where: { tokenHash: { in: grantHashes } } })
-  }
+  await revokeMailboxForRows(prisma, rows)
   const result = await prisma.userHiddenConversation.deleteMany({
     where: { userId: { in: candidates }, conversationId: input.conversationId }
   })

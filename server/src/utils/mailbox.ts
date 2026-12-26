@@ -14,6 +14,7 @@ import {
   sealedSenderBytesToBase64Url,
   type SealedSenderKind
 } from '@nyx/shared'
+import { hashGroupToken } from './groupTokens.js'
 
 export const MAILBOX_MAX_ITEMS_PER_POST = 32
 // Per-handle daily send quota; combines with the 30/min post limit and relay IP limit.
@@ -157,6 +158,52 @@ export function validateMailboxPostItems(
     })
   }
   return { ok: true, items: normalized }
+}
+
+export interface MailboxIdempotencyRedis {
+  get(key: string): Promise<string | null>
+  set(key: string, value: string, options: { NX: true; EX: number }): Promise<string | null>
+  del(key: string): Promise<unknown>
+}
+
+export function mailboxIdempotencyKey(tags: readonly string[], key: string): string {
+  const scope = hashGroupToken([...new Set(tags)].sort().join(':'))
+  return `nyx:mailbox:idem:${scope}:${hashGroupToken(key)}`
+}
+
+export async function isMailboxIdempotentReplay(
+  redis: Pick<MailboxIdempotencyRedis, 'get'>,
+  tags: readonly string[],
+  key: string
+): Promise<boolean> {
+  const existing = await redis.get(mailboxIdempotencyKey(tags, key)).catch(() => null)
+  return existing !== null
+}
+
+// NX claims the key before the DB write so concurrent retries cannot both insert.
+export async function claimMailboxIdempotency(
+  redis: Pick<MailboxIdempotencyRedis, 'set'>,
+  tags: readonly string[],
+  key: string,
+  ttlSeconds: number
+): Promise<'claimed' | 'duplicate' | 'unavailable'> {
+  try {
+    const stored = await redis.set(mailboxIdempotencyKey(tags, key), '1', {
+      NX: true,
+      EX: ttlSeconds
+    })
+    return stored === 'OK' ? 'claimed' : 'duplicate'
+  } catch {
+    return 'unavailable'
+  }
+}
+
+export async function releaseMailboxIdempotency(
+  redis: Pick<MailboxIdempotencyRedis, 'del'>,
+  tags: readonly string[],
+  key: string
+): Promise<void> {
+  await redis.del(mailboxIdempotencyKey(tags, key)).catch(() => {})
 }
 
 export async function postMailboxItems(

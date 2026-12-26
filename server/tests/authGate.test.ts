@@ -65,48 +65,44 @@ test('a revoked jti is rejected 401 without touching the DB', async () => {
   assert.equal(db.calls, 0, 'the blacklist alone is enough')
 })
 
-test('an access token issued before recovery is rejected through the watermark', async () => {
+test('a token issued milliseconds before the revocation watermark is rejected', async () => {
   const key = identityKey('tokens_revoked_after', 'u1')
-  const redis = fakeRedis({ store: { [key]: '1700000100' } })
+  const redis = fakeRedis({ store: { [key]: '1700000100250' } })
   const db = fakeDb(null)
 
-  const old = await evaluateTokenGate({ id: 'u1', iat: 1_700_000_099 }, { redis, db })
+  const old = await evaluateTokenGate({ id: 'u1', iatMs: 1_700_000_100_100 }, { redis, db })
   assert.equal(old.ok, false)
   assert.equal(old.ok === false && old.status, 401)
 
-  const fresh = await evaluateTokenGate({ id: 'u1', iat: 1_700_000_100 }, { redis, db })
-  assert.equal(fresh.ok, true, 'a token issued in the recovery second does not die')
+  const fresh = await evaluateTokenGate({ id: 'u1', iatMs: 1_700_000_100_250 }, { redis, db })
+  assert.equal(fresh.ok, true, 'a token issued after the revocation watermark does not die')
 })
 
-test('a token issued before revokeUserTokens is rejected through the watermark', async () => {
+test('a token issued before revokeUserTokens is rejected through the ms watermark', async () => {
   const redis = fakeRedis()
-  await revokeUserTokens(redis, 'u1', 1_700_000_100)
+  await revokeUserTokens(redis, 'u1', 1_700_000_100_500)
 
   assert.equal(TOKEN_REVOCATION_TTL_SECONDS, 16 * 60)
-  assert.equal(redis.store.get(identityKey('tokens_revoked_after', 'u1')), '1700000100')
+  assert.equal(redis.store.get(identityKey('tokens_revoked_after', 'u1')), '1700000100500')
 
-  const old = await evaluateTokenGate({ id: 'u1', iat: 1_700_000_099 }, { redis, db: fakeDb(null) })
+  const old = await evaluateTokenGate(
+    { id: 'u1', iatMs: 1_700_000_100_499 },
+    { redis, db: fakeDb(null) }
+  )
   assert.equal(old.ok, false)
   assert.equal(old.ok === false && old.status, 401)
 
+  const sameSecond = await evaluateTokenGate(
+    { id: 'u1', iatMs: 1_700_000_100_100 },
+    { redis, db: fakeDb(null) }
+  )
+  assert.equal(sameSecond.ok, false, 'a same-second token before logout is rejected')
+
   const fresh = await evaluateTokenGate(
-    { id: 'u1', iat: 1_700_000_100 },
+    { id: 'u1', iatMs: 1_700_000_100_500 },
     { redis, db: fakeDb(null) }
   )
   assert.equal(fresh.ok, true)
-})
-
-test('wiring: logout, logout-all, session revocation and device removal set the watermark', () => {
-  const auth = readFileSync(path.join(here, '../src/routes/auth.ts'), 'utf8')
-  const sessions = readFileSync(path.join(here, '../src/routes/sessions.ts'), 'utf8')
-  const users = readFileSync(path.join(here, '../src/routes/users.ts'), 'utf8')
-
-  const logoutAll = auth.slice(auth.indexOf("router.post('/logout-all'"))
-  assert.match(logoutAll, /revokeUserTokens\(redisClient/)
-  const logout = auth.slice(auth.indexOf("router.post('/logout'"))
-  assert.match(logout, /revokeUserTokens\(redisClient/)
-  assert.match(sessions, /revokeUserTokens\(redisClient/)
-  assert.match(users, /revokeUserTokens\(redisClient/)
 })
 
 test('recovery wiring: the old bundle cache and PIR snapshot are dropped', () => {

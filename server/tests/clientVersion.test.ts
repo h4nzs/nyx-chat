@@ -233,6 +233,10 @@ test('middleware: strict mode → 426 CLIENT_VERSION_REQUIRED for mutations, rea
   )
   assert.equal(runGate({ path: '/health', method: 'POST', headers: {} }, policy).nextCalled, true)
   assert.equal(
+    runGate({ path: '/ohttp/gateway', method: 'POST', headers: {} }, policy).nextCalled,
+    true
+  )
+  assert.equal(
     runGate(
       { path: '/messages', method: 'POST', headers: { [CLIENT_VERSION_HEADER]: '3.1.0' } },
       policy

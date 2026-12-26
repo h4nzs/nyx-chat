@@ -21,7 +21,8 @@ import {
   authCookieOptions,
   clearAuthCookies,
   isEphemeralGuestSubject,
-  revokeFamily
+  revokeFamily,
+  revokeSessionAccess
 } from '../utils/sessionUtils.js'
 import {
   classifyRefreshReplay,
@@ -1058,11 +1059,7 @@ router.post(
       })
 
       try {
-        await redisClient.setEx(
-          identityKey('tokens_revoked_after', user.id),
-          16 * 60,
-          String(Math.floor(Date.now() / 1000))
-        )
+        await revokeUserTokens(redisClient, user.id)
       } catch (revokeErr) {
         console.warn('[Auth] Failed to set recovery revocation watermark:', revokeErr)
       }
@@ -1350,7 +1347,10 @@ router.post(
 router.post('/logout-all', requireAuth, async (req, res, next) => {
   try {
     if (!req.user) throw new ApiError(401, 'Unauthorized')
-    await revokeUserTokens(redisClient, req.user.id)
+    await revokeSessionAccess(
+      { redis: redisClient, prisma },
+      { userId: req.user.id, accessJti: req.user.jti ?? null, scope: 'logout-all' }
+    )
     const userDevices = await prisma.device.findMany({
       where: { userId: req.user.id },
       select: { id: true }
@@ -1367,11 +1367,6 @@ router.post('/logout-all', requireAuth, async (req, res, next) => {
       data: { revokedAt: new Date() }
     })
 
-    await revokeConversationTokens(prisma, req.user.id).catch((e: unknown) => {
-      console.error('[logout-all] failed to bump conversation token epochs:', e)
-      return 0
-    })
-
     await Promise.all(
       tokensToRevoke.map(async (t) => {
         const expiresIn = Math.floor((new Date(t.expiresAt).getTime() - Date.now()) / 1000)
@@ -1382,11 +1377,6 @@ router.post('/logout-all', requireAuth, async (req, res, next) => {
     )
 
     clearAuthCookies(res)
-
-    try {
-      await redisClient.del(identityKey('active_device', req.user.id))
-      await invalidateActiveDeviceCache(req.user.id, redisClient)
-    } catch (_re) {}
 
     try {
       const { emitEventToUser, sendJsonToUser } = await import('../network/redisBridge.js')
@@ -1462,17 +1452,14 @@ router.post('/logout', async (req, res, next) => {
     }
 
     if (userId) {
-      await revokeUserTokens(redisClient, userId)
-
-      try {
-        await redisClient.del(identityKey('active_device', userId))
-        await invalidateActiveDeviceCache(userId, redisClient)
-      } catch (_re) {}
-
-      await revokeConversationTokens(prisma, userId).catch((e: unknown) => {
-        console.error('[logout] failed to bump conversation token epochs:', e)
-        return 0
-      })
+      await revokeSessionAccess(
+        { redis: redisClient, prisma },
+        {
+          userId,
+          accessJti: typeof accessPayload?.jti === 'string' ? accessPayload.jti : null,
+          scope: 'logout'
+        }
+      )
 
       const kick = planDeviceLogoutKick({
         userId,

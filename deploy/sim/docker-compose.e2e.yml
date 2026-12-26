@@ -38,6 +38,14 @@ services:
       data: {}
       e2e-publish: {}
 
+  # `server-b` extends `server` from the base file, so it does not inherit the
+  # `server` override above; the edge load-balances `/api` across both processes.
+  server-b:
+    environment:
+      PIR_DIRTY_REFRESH_CRON: "*/5 * * * * *"
+      PP_SYNC_REQUIRED: "1"
+      ABUSE_REGISTRATION_GUARD: "off"
+
   postgres:
     ports:
       - "127.0.0.1:55432:5432"

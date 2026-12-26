@@ -72,6 +72,7 @@ import {
   enrollMembershipToken,
   membershipTokenEpoch,
   filterConversationMembers,
+  revokeMailboxForRows,
   type MembershipPrisma,
   type MembershipBatchPrisma,
   type MembershipTokenEnrollDb
@@ -151,14 +152,9 @@ async function rememberMailboxGrantByHash(
 async function deleteConversationMailboxGrants(conversationId: string): Promise<void> {
   const rows = await prisma.userHiddenConversation.findMany({
     where: { conversationId },
-    select: { mailboxGrantHash: true }
+    select: { mailboxGrantHash: true, mailboxTagSeed: true }
   })
-  const hashes = rows
-    .map((row) => row.mailboxGrantHash)
-    .filter((hash): hash is string => typeof hash === 'string' && hash.length > 0)
-  if (hashes.length > 0) {
-    await prisma.mailboxGrant.deleteMany({ where: { tokenHash: { in: hashes } } })
-  }
+  await revokeMailboxForRows(prisma, rows)
 }
 
 router.post('/', zodValidate({ body: createConversationBodySchema }), async (req, res, next) => {

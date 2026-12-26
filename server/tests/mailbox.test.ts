@@ -19,9 +19,13 @@ import {
   MAILBOX_MAX_PULL_BYTES,
   MAILBOX_MAX_TAGS_PER_PULL,
   MAILBOX_TTL_MS,
+  claimMailboxIdempotency,
+  isMailboxIdempotentReplay,
+  mailboxIdempotencyKey,
   normalizeMailboxRow,
   postMailboxItems,
   pullMailboxItems,
+  releaseMailboxIdempotency,
   validateMailboxPostItems,
   validateMailboxPullTags,
   type MailboxDb,
@@ -138,6 +142,41 @@ function makeDb(rows: FakeRow[] = []): {
   }
   return { db, rows, created }
 }
+
+test('mailbox idempotency: NX claim blocks a concurrent retry and releases on failure', async () => {
+  const store = new Map<string, string>()
+  const redis = {
+    async get(key: string) {
+      return store.get(key) ?? null
+    },
+    async set(key: string, value: string, options: { NX: true; EX: number }) {
+      if (options.NX && store.has(key)) return null
+      assert.equal(options.EX, 86_400)
+      store.set(key, value)
+      return 'OK'
+    },
+    async del(key: string) {
+      return store.delete(key) ? 1 : 0
+    }
+  }
+  const tags = [TAG, OTHER_TAG]
+  const key = 'idem-key-1234567890'
+
+  assert.equal(await isMailboxIdempotentReplay(redis, tags, key), false)
+  assert.equal(await claimMailboxIdempotency(redis, tags, key, 86_400), 'claimed')
+  assert.equal(await claimMailboxIdempotency(redis, tags, key, 86_400), 'duplicate')
+  assert.equal(await isMailboxIdempotentReplay(redis, tags, key), true)
+  await releaseMailboxIdempotency(redis, tags, key)
+  assert.equal(await claimMailboxIdempotency(redis, [...tags].reverse(), key, 86_400), 'claimed')
+  assert.equal(store.has(mailboxIdempotencyKey(tags, key)), true)
+
+  const failing = {
+    async set() {
+      throw new Error('redis down')
+    }
+  }
+  assert.equal(await claimMailboxIdempotency(failing, tags, key, 86_400), 'unavailable')
+})
 
 test('mailbox validation: closed kinds, tag/header match, fresh bucket, and size caps', () => {
   const good = makePayload({ kind: 'MESSAGE' })

@@ -11,7 +11,8 @@ import {
 
 export const CLIENT_VERSION_HEADER = 'x-nyx-client-version'
 
-const ALWAYS_ALLOWED = new Set(['/health', '/health/live', '/health/ready'])
+// Relay-to-gateway POSTs carry no browser headers; inner OHTTP requests are gated separately.
+const ALWAYS_ALLOWED = new Set(['/health', '/health/live', '/health/ready', '/ohttp/gateway'])
 
 export function clientVersionGate(policyFromEnv: () => ClientVersionPolicy) {
   return (req: Request, res: Response, next: NextFunction): void => {

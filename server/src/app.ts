@@ -60,7 +60,12 @@ import { requireAuth } from './middleware/auth.js'
 import adminRouter from './routes/admin.js'
 import storiesRoutes from './routes/stories.js'
 import webpush from 'web-push'
-import { adminCleanupLimiter, generalLimiter, presenceLimiter } from './middleware/rateLimiter.js'
+import {
+  adminCleanupLimiter,
+  generalLimiter,
+  mailboxIpLimiter,
+  presenceLimiter
+} from './middleware/rateLimiter.js'
 import { clientVersionGate } from './middleware/clientVersion.js'
 import { isFlagEnabled } from './utils/featureFlags.js'
 import { cfAwareClientIp, clientIpTag } from './utils/clientIp.js'
@@ -253,6 +258,7 @@ app.use(
 
 // Token-authenticated routes sit before CSRF; never mount cookie routes here.
 app.use('/api/groups', groupsRouter)
+app.use('/api/mailbox', mailboxIpLimiter)
 app.use('/api/mailbox', mailboxRouter)
 app.use('/api/mailbox', mailboxCredentialRouter)
 

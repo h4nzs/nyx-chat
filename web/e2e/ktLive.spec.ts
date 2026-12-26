@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { test, expect, Page } from '@playwright/test'
 import { registerUser } from './helpers/registration'
+import { CLIENT_VERSION_HEADERS } from './helpers/api'
 
 async function csrfFor(page: Page, installationId: string): Promise<string> {
   const response = await page.request.get('/api/csrf-token', {
-    headers: { 'x-nyx-installation-id': installationId }
+    headers: { ...CLIENT_VERSION_HEADERS, 'x-nyx-installation-id': installationId }
   })
   expect(response.status(), 'GET /api/csrf-token must return 200').toBe(200)
   return ((await response.json()) as { csrfToken: string }).csrfToken
@@ -57,6 +58,7 @@ test.describe('KT live (ABI 2)', () => {
     const installationId = 'e2e-kt-live'
     const searchResponse = await page.request.post('/api/keys/kt/search', {
       headers: {
+        ...CLIENT_VERSION_HEADERS,
         'x-nyx-installation-id': installationId,
         'csrf-token': await csrfFor(page, installationId)
       },

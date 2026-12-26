@@ -1,11 +1,9 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { revokeUserTokens, type TokenGateRedis } from './authGate.js'
 import { deletedAccountExpiry, lockUsername } from './deletedAccount.js'
-import { identityKey } from './redisIdentity.js'
-import { invalidateActiveDeviceCache } from './redisResilience.js'
-import { revokeConversationTokens, type MembershipRevokeDb } from './routingIdentity.js'
+import { revokeSessionAccess, type SessionAccessRedis } from './sessionUtils.js'
+import type { MembershipRevokeDb } from './routingIdentity.js'
 
 export interface UserDeletionTx {
   $queryRaw<T = unknown>(query: TemplateStringsArray, ...values: unknown[]): Promise<T>
@@ -43,29 +41,16 @@ export async function deleteUserWithTombstone(
   })
 }
 
-export interface AccountRevokeRedis extends Pick<TokenGateRedis, 'setEx'> {
-  del(key: string): Promise<unknown>
-  publish(channel: string, message: string): Promise<unknown>
-}
+export type AccountRevokeRedis = SessionAccessRedis
 
 export async function revokeDeletedAccountAccess(
   redis: AccountRevokeRedis,
   prisma: MembershipRevokeDb,
   userId: string
 ): Promise<void> {
-  try {
-    await revokeUserTokens(redis, userId)
-  } catch (error) {
-    console.error('[AccountDeletion] failed to set token revocation watermark:', error)
-  }
-  try {
-    await redis.del(identityKey('active_device', userId))
-  } catch (error) {
-    console.error('[AccountDeletion] failed to clear active device:', error)
-  }
-  await invalidateActiveDeviceCache(userId, redis)
-  await revokeConversationTokens(prisma, userId).catch((error: unknown) => {
-    console.error('[AccountDeletion] failed to bump conversation token epochs:', error)
-    return 0
-  })
+  await revokeSessionAccess({ redis, prisma }, { userId, scope: 'AccountDeletion' }).catch(
+    (error: unknown) => {
+      console.error('[AccountDeletion] failed to revoke session access:', error)
+    }
+  )
 }

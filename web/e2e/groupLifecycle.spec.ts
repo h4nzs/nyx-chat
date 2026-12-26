@@ -3,7 +3,7 @@
 import { test, expect, Browser, Page } from '@playwright/test'
 import { randomBytes, createHash } from 'node:crypto'
 import { registerUser } from './helpers/registration'
-import { apiFor, csrfFor } from './helpers/api'
+import { apiFor, CLIENT_VERSION_HEADERS, csrfFor } from './helpers/api'
 
 const RUN = Date.now()
 
@@ -98,6 +98,7 @@ test.describe('Group lifecycle (API contract)', () => {
           `/api/conversations/${conversationId}/participants`,
           {
             headers: {
+              ...CLIENT_VERSION_HEADERS,
               ...headers,
               'x-nyx-installation-id': 'e2e-group-a',
               'csrf-token': (
@@ -122,6 +123,7 @@ test.describe('Group lifecycle (API contract)', () => {
           `/api/conversations/${conversationId}/key-rotation`,
           {
             headers: {
+              ...CLIENT_VERSION_HEADERS,
               'x-admin-token': adminToken,
               'x-nyx-installation-id': 'e2e-group-a',
               'csrf-token': await csrfFor(pageA, 'e2e-group-a')
@@ -137,6 +139,7 @@ test.describe('Group lifecycle (API contract)', () => {
           `/api/conversations/${conversationId}/participants/${idC}`,
           {
             headers: {
+              ...CLIENT_VERSION_HEADERS,
               'x-admin-token': adminToken,
               'x-nyx-installation-id': 'e2e-group-a',
               'csrf-token': await csrfFor(pageA, 'e2e-group-a')
@@ -149,6 +152,7 @@ test.describe('Group lifecycle (API contract)', () => {
         expect(body.authSecret, 'token must be rotated').not.toBe(groupToken)
 
         const staleHeaders = {
+          ...CLIENT_VERSION_HEADERS,
           'x-nyx-installation-id': 'e2e-group-a',
           'csrf-token': (
             (await (
@@ -188,6 +192,7 @@ test.describe('Group lifecycle (API contract)', () => {
           ).json()) as { csrfToken: string }
         ).csrfToken
         const baseHeaders = {
+          ...CLIENT_VERSION_HEADERS,
           'x-nyx-installation-id': 'e2e-group-a',
           'csrf-token': csrfA
         }
@@ -231,6 +236,7 @@ test.describe('Group lifecycle (API contract)', () => {
           ).csrfToken
           const left = await page.request.delete(`/api/conversations/${conversationId}/leave`, {
             headers: {
+              ...CLIENT_VERSION_HEADERS,
               'x-group-token': groupToken,
               'x-nyx-installation-id': installationId,
               'csrf-token': csrf
@@ -242,6 +248,7 @@ test.describe('Group lifecycle (API contract)', () => {
 
         const purged = await pageA.request.delete(`/api/conversations/${conversationId}/group`, {
           headers: {
+            ...CLIENT_VERSION_HEADERS,
             'x-admin-token': adminToken,
             'x-group-token': groupToken,
             'x-nyx-installation-id': 'e2e-group-a',

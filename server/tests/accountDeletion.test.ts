@@ -163,6 +163,7 @@ test('DELETE /me deletes the account, writes the tombstone, and revokes access',
     uploadedFindMany: uploadedObject.findMany,
     hiddenDeleteMany: hidden.deleteMany,
     hiddenUpdateMany: hidden.updateMany,
+    hiddenFindMany: hidden.findMany,
     storyDeleteMany: story.deleteMany,
     blockedDeleteMany: blocked.deleteMany,
     reportDeleteMany: report.deleteMany,
@@ -194,6 +195,7 @@ test('DELETE /me deletes the account, writes the tombstone, and revokes access',
   uploadedObject.findMany = async () => []
   hidden.deleteMany = async () => ({ count: 0 })
   hidden.updateMany = async () => ({ count: 0 })
+  hidden.findMany = async () => []
   story.deleteMany = async () => ({ count: 0 })
   blocked.deleteMany = async () => ({ count: 0 })
   report.deleteMany = async () => ({ count: 0 })
@@ -256,6 +258,7 @@ test('DELETE /me deletes the account, writes the tombstone, and revokes access',
     uploadedObject.findMany = originals.uploadedFindMany
     hidden.deleteMany = originals.hiddenDeleteMany
     hidden.updateMany = originals.hiddenUpdateMany
+    hidden.findMany = originals.hiddenFindMany
     story.deleteMany = originals.storyDeleteMany
     blocked.deleteMany = originals.blockedDeleteMany
     report.deleteMany = originals.reportDeleteMany
@@ -364,6 +367,7 @@ test('DELETE /me/devices revokes the session when the current device is removed'
     refreshDeleteMany: refreshToken.deleteMany,
     userFindUnique: user.findUnique,
     hiddenUpdateMany: hidden.updateMany,
+    hiddenFindMany: hidden.findMany,
     redisGet: redisClient.get,
     redisSetEx: redisClient.setEx,
     redisDel: redisClient.del,
@@ -381,6 +385,7 @@ test('DELETE /me/devices revokes the session when the current device is removed'
   refreshToken.deleteMany = async () => ({ count: 1 })
   user.findUnique = async () => ({ bannedAt: null, banReason: null })
   hidden.updateMany = async () => ({ count: 0 })
+  hidden.findMany = async () => []
   redisClient.get = async (key: string) => store.get(key) ?? null
   redisClient.setEx = async (key: string) => {
     setExKeys.push(key)
@@ -427,6 +432,7 @@ test('DELETE /me/devices revokes the session when the current device is removed'
     refreshToken.deleteMany = originals.refreshDeleteMany
     user.findUnique = originals.userFindUnique
     hidden.updateMany = originals.hiddenUpdateMany
+    hidden.findMany = originals.hiddenFindMany
     redisClient.get = originals.redisGet
     redisClient.setEx = originals.redisSetEx
     redisClient.del = originals.redisDel

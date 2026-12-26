@@ -19,6 +19,7 @@ export function signOhttpToken(input: OhttpTokenInput): string {
   return jwt.sign(
     {
       id: input.userId,
+      iatMs: Date.now(),
       ...(input.deviceId ? { deviceId: input.deviceId } : {}),
       // Not an access token: requireAuth accepts it only on the OHTTP allowlist.
       typ: 'ohttp',

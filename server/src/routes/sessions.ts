@@ -10,10 +10,7 @@ import { verifyTypedToken } from '../utils/jwt.js'
 import { redisClient } from '../lib/redis.js'
 import { openAtRest } from '../utils/atRestSecrets.js'
 import { revokeSessionFamily, type SessionRevocationDb } from '../utils/sessionRevocation.js'
-import { revokeConversationTokens } from '../utils/routingIdentity.js'
-import { revokeUserTokens } from '../utils/authGate.js'
-import { identityKey } from '../utils/redisIdentity.js'
-import { invalidateActiveDeviceCache } from '../utils/redisResilience.js'
+import { revokeSessionAccess } from '../utils/sessionUtils.js'
 
 const router: Router = Router()
 
@@ -90,17 +87,10 @@ router.delete('/:jti', requireAuth, async (req, res, next) => {
       }
     )
 
-    await revokeUserTokens(redisClient, userId)
-
-    try {
-      await redisClient.del(identityKey('active_device', userId))
-      await invalidateActiveDeviceCache(userId, redisClient)
-    } catch (_re) {}
-
-    await revokeConversationTokens(prisma, userId).catch((e: unknown) => {
-      console.error('[sessions] failed to bump conversation token epochs:', e)
-      return 0
-    })
+    await revokeSessionAccess(
+      { redis: redisClient, prisma },
+      { userId, accessJti: req.user.jti ?? null, scope: 'sessions' }
+    )
 
     try {
       await emitEventToUser(

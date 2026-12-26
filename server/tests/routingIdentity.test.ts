@@ -20,9 +20,15 @@ import {
   upsertMembership,
   upsertMemberships,
   type MembershipBatchPrisma,
+  type MembershipPrisma,
   type SealedOwnedRowsPrisma
 } from '../src/utils/routingIdentity.js'
 import { hashGroupToken } from '../src/utils/groupTokens.js'
+import {
+  deriveExpectedMailboxTag,
+  deriveMailboxTagSeed,
+  retainedHandleEpochs
+} from '../src/utils/mailboxCredential.js'
 
 const TOKEN_1 = 'A'.repeat(43)
 const TOKEN_2 = 'B'.repeat(43)
@@ -113,7 +119,8 @@ function makeFake(rows: UhcRow[] = []): {
             id: row.id,
             userId: row.userId,
             tokenHash: row.tokenHash,
-            mailboxGrantHash: row.mailboxGrantHash ?? null
+            mailboxGrantHash: row.mailboxGrantHash ?? null,
+            mailboxTagSeed: row.mailboxTagSeed ?? null
           }))
       },
       createMany: async ({ data }) => {
@@ -404,8 +411,10 @@ test('removeMembershipAndNotify: delete fails → no removal event is sent', asy
   assert.equal(notified, 0, 'the client must not see removed before the row is deleted')
 })
 
-test('purgeSealedUserRows: clears sealed memberships, stories, and blocks', async () => {
+test('purgeSealedUserRows: clears sealed memberships, stories, blocks and mailbox rows', async () => {
   const tag = await routingIdentity('u-han')
+  const seed = deriveMailboxTagSeed('member-u-han')
+  const otherSeed = deriveMailboxTagSeed('member-u-other')
   const rows: UhcRow[] = [
     {
       id: 'row-1',
@@ -414,6 +423,7 @@ test('purgeSealedUserRows: clears sealed memberships, stories, and blocks', asyn
       tokenHash: 'h1',
       tokenEpoch: 0,
       mailboxGrantHash: 'grant-hash-1',
+      mailboxTagSeed: seed,
       expiresAt: new Date()
     },
     {
@@ -422,19 +432,25 @@ test('purgeSealedUserRows: clears sealed memberships, stories, and blocks', asyn
       conversationId: 'c1',
       tokenHash: 'h3',
       tokenEpoch: 0,
+      mailboxTagSeed: otherSeed,
       expiresAt: new Date()
     }
   ]
   const calls: string[] = []
 
   let deletedGrantHashes: string[] = []
+  let deletedCredentialTags: string[] = []
+  let deletedItemTags: string[] = []
   const prisma: SealedOwnedRowsPrisma = {
     userHiddenConversation: {
       findMany: async ({ where }) => {
         const candidates = (where.userId as { in: string[] }).in
         return rows
           .filter((r) => r.userId !== null && candidates.includes(r.userId))
-          .map((r) => ({ mailboxGrantHash: r.mailboxGrantHash ?? null }))
+          .map((r) => ({
+            mailboxGrantHash: r.mailboxGrantHash ?? null,
+            mailboxTagSeed: r.mailboxTagSeed ?? null
+          }))
       },
       deleteMany: async ({ where }) => {
         calls.push('membership')
@@ -490,18 +506,87 @@ test('purgeSealedUserRows: clears sealed memberships, stories, and blocks', asyn
         deletedGrantHashes = (where as { tokenHash: { in: string[] } }).tokenHash.in
         return { count: deletedGrantHashes.length }
       }
+    },
+    mailboxCredential: {
+      deleteMany: async ({ where }) => {
+        deletedCredentialTags = (where as { tag: { in: string[] } }).tag.in
+        return { count: deletedCredentialTags.length }
+      }
+    },
+    mailboxItem: {
+      deleteMany: async ({ where }) => {
+        deletedItemTags = (where as { recipientTag: { in: string[] } }).recipientTag.in
+        return { count: deletedItemTags.length }
+      }
     }
   }
 
   await purgeSealedUserRows(prisma, 'u-han')
 
   assert.deepEqual(deletedGrantHashes, ['grant-hash-1'])
+  const expectedTags = retainedHandleEpochs()
+    .map((epoch) => deriveExpectedMailboxTag({ tagSeed: seed, epoch }))
+    .sort()
+  const otherTags = retainedHandleEpochs().map((epoch) =>
+    deriveExpectedMailboxTag({ tagSeed: otherSeed, epoch })
+  )
+  assert.deepEqual([...deletedCredentialTags].sort(), expectedTags)
+  assert.deepEqual([...deletedItemTags].sort(), expectedTags)
+  assert.equal(
+    deletedCredentialTags.some((item) => otherTags.includes(item)),
+    false
+  )
+  assert.equal(
+    deletedItemTags.some((item) => otherTags.includes(item)),
+    false
+  )
   assert.deepEqual(
     rows.map((r) => r.id),
     ['row-2'],
     "another user's rows are not deleted"
   )
   assert.deepEqual(calls, ['membership', 'story', 'blockedUser', 'report', 'messageRequest'])
+})
+
+test('deleteMembership: revokes the membership grant and mailbox credential/item rows', async () => {
+  const seed = deriveMailboxTagSeed('member-group-u-han')
+  let deletedGrants: string[] = []
+  let deletedCredentialTags: string[] = []
+  let deletedItemTags: string[] = []
+  const prisma = {
+    userHiddenConversation: {
+      findMany: async () => [{ mailboxGrantHash: 'grant-group-1', mailboxTagSeed: seed }],
+      deleteMany: async () => ({ count: 1 })
+    },
+    mailboxGrant: {
+      deleteMany: async ({ where }: { where: { tokenHash: { in: string[] } } }) => {
+        deletedGrants = where.tokenHash.in
+        return { count: deletedGrants.length }
+      }
+    },
+    mailboxCredential: {
+      deleteMany: async ({ where }: { where: { tag: { in: string[] } } }) => {
+        deletedCredentialTags = where.tag.in
+        return { count: deletedCredentialTags.length }
+      }
+    },
+    mailboxItem: {
+      deleteMany: async ({ where }: { where: { recipientTag: { in: string[] } } }) => {
+        deletedItemTags = where.recipientTag.in
+        return { count: deletedItemTags.length }
+      }
+    }
+  } as unknown as MembershipPrisma
+
+  const removed = await deleteMembership(prisma, { userId: 'u-han', conversationId: 'group-1' })
+
+  assert.equal(removed, 1)
+  assert.deepEqual(deletedGrants, ['grant-group-1'])
+  const expectedTags = retainedHandleEpochs()
+    .map((epoch) => deriveExpectedMailboxTag({ tagSeed: seed, epoch }))
+    .sort()
+  assert.deepEqual([...deletedCredentialTags].sort(), expectedTags)
+  assert.deepEqual([...deletedItemTags].sort(), expectedTags)
 })
 
 test('Tier 1.2 wiring: no raw userId write to UserHiddenConversation', () => {

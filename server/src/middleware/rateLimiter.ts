@@ -130,6 +130,17 @@ export const searchIpLimiter = redisLimiter({
   message: { error: 'SEARCH_RATE_LIMITED: Too many searches from this network.' }
 })
 
+const mailboxIpMax = Number(process.env.MAILBOX_IP_RATE_LIMIT_MAX || 300)
+
+// /api/mailbox is skipped by generalLimiter; cap it per client before any DB lookup.
+export const mailboxIpLimiter = redisLimiter({
+  prefix: 'rl:mailbox-ip:',
+  windowMs: 60 * 1000,
+  max: Number.isFinite(mailboxIpMax) && mailboxIpMax > 0 ? mailboxIpMax : 300,
+  skip: skipRules,
+  message: { error: 'RATE_LIMITED' }
+})
+
 export const ktProofLimiter = redisLimiter({
   prefix: 'rl:ktproof:',
   windowMs: 60 * 1000,

@@ -11,7 +11,7 @@ const read = (relative: string) => readFileSync(new URL(relative, import.meta.ur
 
 const NOW = 1_700_000_000_000
 
-test('every session-revocation path also bumps conversation token epochs', () => {
+test('every session-revocation path uses the shared revocation helper', () => {
   for (const file of [
     '../src/routes/sessions.ts',
     '../src/routes/users.ts',
@@ -19,8 +19,8 @@ test('every session-revocation path also bumps conversation token epochs', () =>
   ]) {
     assert.match(
       read(file),
-      /revokeConversationTokens\(/,
-      `${file} must bump conversation token epochs`
+      /revokeSessionAccess\(/,
+      `${file} must use revokeSessionAccess (watermark, JTI, device, epochs)`
     )
   }
   assert.match(

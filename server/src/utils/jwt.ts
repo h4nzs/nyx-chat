@@ -22,7 +22,7 @@ export function signAccessToken(payload: string | Buffer | object, opts: SignOpt
   }
   const claims =
     typeof payload === 'object' && !Buffer.isBuffer(payload)
-      ? { ...payload, typ: 'access' }
+      ? { iatMs: Date.now(), ...payload, typ: 'access' }
       : payload
   return jwt.sign(claims, env.jwtSecret, { expiresIn: ACCESS_TTL, ...opts })
 }

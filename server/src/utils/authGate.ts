@@ -6,7 +6,7 @@ import { identityKey } from './redisIdentity.js'
 export interface TokenGatePayload {
   id: string
   jti?: string
-  iat?: number
+  iatMs?: number
 }
 
 export interface TokenGateRedis {
@@ -33,15 +33,16 @@ const BAN_CACHE_TTL_SECONDS = 900
 // 15-minute access token plus one minute clock allowance.
 export const TOKEN_REVOCATION_TTL_SECONDS = 16 * 60
 
+// Milliseconds, not seconds: a logout in the same second must still reject the earlier token.
 export async function revokeUserTokens(
   redis: Pick<TokenGateRedis, 'setEx'>,
   userId: string,
-  nowSeconds: number = Math.floor(Date.now() / 1000)
+  nowMs: number = Date.now()
 ): Promise<void> {
   await redis.setEx(
     identityKey('tokens_revoked_after', userId),
     TOKEN_REVOCATION_TTL_SECONDS,
-    String(nowSeconds)
+    String(nowMs)
   )
 }
 
@@ -99,11 +100,11 @@ export async function evaluateTokenGate(
     }
   }
 
-  if (typeof payload.iat === 'number') {
+  if (typeof payload.iatMs === 'number') {
     try {
       const revokedAfter = await deps.redis.get(identityKey('tokens_revoked_after', payload.id))
       const revokedAt = revokedAfter ? Number(revokedAfter) : Number.NaN
-      if (Number.isFinite(revokedAt) && payload.iat < revokedAt) {
+      if (Number.isFinite(revokedAt) && payload.iatMs < revokedAt) {
         return { ok: false, status: 401, error: 'Token revoked. Please login again.' }
       }
     } catch {

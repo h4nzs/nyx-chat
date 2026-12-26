@@ -7,7 +7,18 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 
-import { authCookieOptions, isEphemeralGuestSubject } from '../src/utils/sessionUtils.js'
+import {
+  authCookieOptions,
+  isEphemeralGuestSubject,
+  revokeSessionAccess
+} from '../src/utils/sessionUtils.js'
+import { identityKey } from '../src/utils/redisIdentity.js'
+import {
+  deriveExpectedMailboxTag,
+  deriveMailboxTagSeed,
+  retainedHandleEpochs
+} from '../src/utils/mailboxCredential.js'
+import type { MembershipRevokeDb } from '../src/utils/routingIdentity.js'
 import { env } from '../src/config.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -44,6 +55,72 @@ test('authCookieOptions: COOKIE_DOMAIN goes into the session cookie; empty = hos
   } finally {
     env.cookieDomain = original
   }
+})
+
+test('revokeSessionAccess: ms watermark, access JTI blacklist, active device clear, mailbox cleanup', async () => {
+  const store = new Map<string, string>([[identityKey('active_device', 'u1'), 'd1']])
+  const redis = {
+    async setEx(key: string, _seconds: number, value: string) {
+      store.set(key, value)
+      return 'OK'
+    },
+    async del(key: string) {
+      return store.delete(key) ? 1 : 0
+    },
+    async publish() {
+      return 1
+    }
+  }
+  const seed = deriveMailboxTagSeed('member-token-u1')
+  const rows = [{ mailboxGrantHash: 'grant-hash-1', mailboxTagSeed: seed }]
+  const deleted = {
+    grants: [] as string[],
+    credentialTags: [] as string[],
+    itemTags: [] as string[]
+  }
+  const prisma = {
+    userHiddenConversation: {
+      async findMany() {
+        return rows
+      },
+      async updateMany() {
+        return { count: 1 }
+      }
+    },
+    mailboxGrant: {
+      async deleteMany(args: { where: { tokenHash: { in: string[] } } }) {
+        deleted.grants = args.where.tokenHash.in
+        return { count: deleted.grants.length }
+      }
+    },
+    mailboxCredential: {
+      async deleteMany(args: { where: { tag: { in: string[] } } }) {
+        deleted.credentialTags = args.where.tag.in
+        return { count: deleted.credentialTags.length }
+      }
+    },
+    mailboxItem: {
+      async deleteMany(args: { where: { recipientTag: { in: string[] } } }) {
+        deleted.itemTags = args.where.recipientTag.in
+        return { count: deleted.itemTags.length }
+      }
+    }
+  }
+
+  await revokeSessionAccess(
+    { redis, prisma: prisma as unknown as MembershipRevokeDb },
+    { userId: 'u1', accessJti: 'aj-1', scope: 'test', nowMs: 1_700_000_100_250 }
+  )
+
+  assert.equal(store.get(identityKey('tokens_revoked_after', 'u1')), '1700000100250')
+  assert.equal(store.get('revoked_jti:aj-1'), '1')
+  assert.equal(store.has(identityKey('active_device', 'u1')), false)
+  assert.deepEqual(deleted.grants, ['grant-hash-1'])
+  const expectedTags = retainedHandleEpochs()
+    .map((epoch) => deriveExpectedMailboxTag({ tagSeed: seed, epoch }))
+    .sort()
+  assert.deepEqual([...deleted.credentialTags].sort(), expectedTags)
+  assert.deepEqual([...deleted.itemTags].sort(), expectedTags)
 })
 
 test('guardrail: setting and clearing the session cookie use the same authCookieOptions()', () => {

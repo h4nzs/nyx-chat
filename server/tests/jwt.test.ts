@@ -22,6 +22,11 @@ test('sign + verify access token roundtrip', () => {
   assert.equal((payload as Record<string, unknown>).deviceId, 'dev-1')
   assert.equal((payload as Record<string, unknown>).jti, 'jti-1')
   assert.equal((payload as Record<string, unknown>).typ, 'access')
+  assert.equal(
+    typeof (payload as Record<string, unknown>).iatMs,
+    'number',
+    'ms claim for same-second revoke'
+  )
 })
 
 test('a refresh token cannot pass as an access token', () => {

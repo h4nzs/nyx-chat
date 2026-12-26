@@ -768,38 +768,49 @@ describe('sealed mailbox receive path', () => {
     expect(addIncomingMessage).not.toHaveBeenCalled()
   })
 
-  it('retries a group message until metadata is available instead of dropping it', async () => {
-    conversations.value = [
-      {
-        id: 'conv-1',
-        isGroup: true,
-        decryptedMetadata: { v: 3, deliveryTokenMap: { me: 'tok-me', peer: 'tok-peer' } },
-        participants: [
-          { id: 'me', userId: 'me' },
-          { id: 'peer', userId: 'peer', pqPublicKey: DEVICE_KEY }
-        ]
+  it('retries a group message until metadata is available after more than three polls', async () => {
+    vi.useFakeTimers()
+    try {
+      conversations.value = [
+        {
+          id: 'conv-1',
+          isGroup: true,
+          decryptedMetadata: { v: 3, deliveryTokenMap: { me: 'tok-me', peer: 'tok-peer' } },
+          participants: [
+            { id: 'me', userId: 'me' },
+            { id: 'peer', userId: 'peer', pqPublicKey: DEVICE_KEY }
+          ]
+        }
+      ]
+      pseudonymMap.value = { 'pseudo-peer': 'peer' }
+      pseudonymMapMissing.value = true
+      const ownTag = (await deriveMailboxTag('tok-me'))!
+      pullMailboxItems.mockResolvedValue({
+        items: [
+          { seq: '30', recipientTag: ownTag, kind: 'MESSAGE', payload: 'x', createdAtBucket: 1 }
+        ],
+        nextCursor: null,
+        truncated: false
+      })
+      openSealedSenderPayload.mockResolvedValue(
+        openedMessage({ id: 'm-late-meta', content: 'c', sp: 'pseudo-peer' })
+      )
+
+      expect(await pollOwnMailboxOnce()).toBe(0)
+      expect(addIncomingMessage).not.toHaveBeenCalled()
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        vi.advanceTimersByTime(300_000)
+        expect(await pollOwnMailboxOnce()).toBe(0)
       }
-    ]
-    pseudonymMap.value = { 'pseudo-peer': 'peer' }
-    pseudonymMapMissing.value = true
-    const ownTag = (await deriveMailboxTag('tok-me'))!
-    pullMailboxItems.mockResolvedValue({
-      items: [
-        { seq: '30', recipientTag: ownTag, kind: 'MESSAGE', payload: 'x', createdAtBucket: 1 }
-      ],
-      nextCursor: null,
-      truncated: false
-    })
-    openSealedSenderPayload.mockResolvedValue(
-      openedMessage({ id: 'm-late-meta', content: 'c', sp: 'pseudo-peer' })
-    )
+      expect(addIncomingMessage).not.toHaveBeenCalled()
 
-    expect(await pollOwnMailboxOnce()).toBe(0)
-    expect(addIncomingMessage).not.toHaveBeenCalled()
-
-    pseudonymMapMissing.value = false
-    expect(await pollOwnMailboxOnce()).toBe(1)
-    expect(addIncomingMessage).toHaveBeenCalledTimes(1)
+      pseudonymMapMissing.value = false
+      vi.advanceTimersByTime(300_000)
+      expect(await pollOwnMailboxOnce()).toBe(1)
+      expect(addIncomingMessage).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('passes the idempotency key and counts a duplicate replay as delivered', async () => {
@@ -1079,60 +1090,71 @@ describe('sealed mailbox receive path', () => {
     expect(updateMessage).not.toHaveBeenCalled()
   })
 
-  it('drops a permanently failing item after three attempts and handles the next row', async () => {
-    const { encodeMailboxPayload } = await import('@lib/groupMailbox')
-    const ownTag = (await directOwnTag())!
-    pullMailboxItems.mockResolvedValue({
-      items: [
-        {
-          seq: '50',
-          recipientTag: ownTag,
-          kind: 'KEY_ENVELOPE',
-          payload: 'bad',
-          createdAtBucket: 1
-        },
-        { seq: '51', recipientTag: ownTag, kind: 'RECEIPT', payload: 'ok', createdAtBucket: 1 }
-      ],
-      nextCursor: null,
-      truncated: false
-    })
-    openSealedSenderPayload.mockImplementation(async (input) => {
-      if (String(input.payload) === 'ok') {
+  it('keeps a failing KEY_ENVELOPE deferred beyond three polls and handles the next row', async () => {
+    vi.useFakeTimers()
+    try {
+      const { encodeMailboxPayload } = await import('@lib/groupMailbox')
+      const ownTag = (await directOwnTag())!
+      pullMailboxItems.mockResolvedValue({
+        items: [
+          {
+            seq: '50',
+            recipientTag: ownTag,
+            kind: 'KEY_ENVELOPE',
+            payload: 'bad',
+            createdAtBucket: 1
+          },
+          { seq: '51', recipientTag: ownTag, kind: 'RECEIPT', payload: 'ok', createdAtBucket: 1 }
+        ],
+        nextCursor: null,
+        truncated: false
+      })
+      openSealedSenderPayload.mockImplementation(async (input) => {
+        if (String(input.payload) === 'ok') {
+          return {
+            senderVerified: true,
+            envelope: { kind: 'RECEIPT' },
+            inner: {
+              version: 1,
+              senderUserId: 'peer',
+              senderDeviceKey: new Uint8Array([1]),
+              senderSigningKeyV2: signingKeyBytes,
+              conversationId: 'conv-1',
+              content: JSON.stringify({ v: 1, ciphertext: 'receipt-ct' }),
+              signature: new Uint8Array(64)
+            }
+          }
+        }
         return {
           senderVerified: true,
-          envelope: { kind: 'RECEIPT' },
+          envelope: { kind: 'KEY_ENVELOPE' },
           inner: {
             version: 1,
             senderUserId: 'peer',
             senderDeviceKey: new Uint8Array([1]),
             senderSigningKeyV2: signingKeyBytes,
             conversationId: 'conv-1',
-            content: JSON.stringify({ v: 1, ciphertext: 'receipt-ct' }),
+            content: encodeMailboxPayload({ k: 'bad-key', t: DEVICE_KEY, sp: 'pseudo-peer' }),
             signature: new Uint8Array(64)
           }
         }
-      }
-      return {
-        senderVerified: true,
-        envelope: { kind: 'KEY_ENVELOPE' },
-        inner: {
-          version: 1,
-          senderUserId: 'peer',
-          senderDeviceKey: new Uint8Array([1]),
-          senderSigningKeyV2: signingKeyBytes,
-          conversationId: 'conv-1',
-          content: encodeMailboxPayload({ k: 'bad-key', t: DEVICE_KEY, sp: 'pseudo-peer' }),
-          signature: new Uint8Array(64)
-        }
-      }
-    })
-    storeReceivedSessionKey.mockRejectedValue(new Error('DECRYPTION_FAILED'))
+      })
+      storeReceivedSessionKey.mockRejectedValue(new Error('DECRYPTION_FAILED'))
 
-    expect(await pollOwnMailboxOnce()).toBe(0)
-    expect(await pollOwnMailboxOnce()).toBe(0)
-    expect(await pollOwnMailboxOnce()).toBe(1)
-    expect(storeReceivedSessionKey).toHaveBeenCalledTimes(3)
-    expect(applyIncomingReceiptContent).toHaveBeenCalledTimes(1)
+      expect(await pollOwnMailboxOnce()).toBe(1)
+      expect(storeReceivedSessionKey).toHaveBeenCalledTimes(1)
+      expect(applyIncomingReceiptContent).toHaveBeenCalledTimes(1)
+
+      pullMailboxItems.mockResolvedValue({ items: [], nextCursor: null, truncated: false })
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        vi.advanceTimersByTime(300_000)
+        await pollOwnMailboxOnce()
+      }
+      expect(storeReceivedSessionKey).toHaveBeenCalledTimes(5)
+      expect(applyIncomingReceiptContent).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('retries a failed KEY_ENVELOPE on the next poll instead of losing it', async () => {

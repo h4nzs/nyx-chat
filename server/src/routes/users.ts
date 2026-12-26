@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import { sendJsonToUser, emitEventToUser, emitEventToUsers } from '../network/redisBridge.js'
-import { clearAuthCookies, revokeFamily } from '../utils/sessionUtils.js'
+import { clearAuthCookies, revokeFamily, revokeSessionAccess } from '../utils/sessionUtils.js'
 import { redisClient } from '../lib/redis.js'
 import { TransportOpCode } from '@nyx/shared'
 import { identityTag } from '../utils/redisIdentity.js'
@@ -31,18 +31,15 @@ import {
   openAtRest
 } from '../utils/atRestSecrets.js'
 import { ensureUserShareId } from '../utils/userShareId.js'
-import { ACCESS_TOKEN_TTL_SECONDS, verifyTypedToken } from '../utils/jwt.js'
+import { verifyTypedToken } from '../utils/jwt.js'
 import {
   purgeSealedUserRows,
   resolveRoutingUser,
-  revokeConversationTokens,
   routingCandidates,
   tagCandidates,
   type SealedOwnedRowsPrisma
 } from '../utils/routingIdentity.js'
 import { identityKey } from '../utils/redisIdentity.js'
-import { revokeUserTokens } from '../utils/authGate.js'
-import { invalidateActiveDeviceCache } from '../utils/redisResilience.js'
 import { markPirSnapshotDirty } from '../pir/dirty.js'
 import { evaluateSearchOprf, isSearchOprfEnabled } from '../utils/searchOprf.js'
 import { purgeUserCloudObjects, type UploadLedgerDb } from '../utils/uploadsLedger.js'
@@ -384,17 +381,10 @@ router.delete('/me/devices/:deviceId', async (req, res, next) => {
     const isCurrentDevice = currentDeviceId === targetDeviceId
 
     if (isCurrentDevice) {
-      await revokeUserTokens(redisClient, authUser.id)
-
-      try {
-        await redisClient.del(identityKey('active_device', authUser.id))
-        await invalidateActiveDeviceCache(authUser.id, redisClient)
-      } catch (_re) {}
-
-      await revokeConversationTokens(prisma, authUser.id).catch((e: unknown) => {
-        console.error('[Users] failed to bump conversation token epochs:', e)
-        return 0
-      })
+      await revokeSessionAccess(
+        { redis: redisClient, prisma },
+        { userId: authUser.id, accessJti: authUser.jti ?? null, scope: 'device-delete' }
+      )
 
       try {
         await sendJsonToUser(
@@ -538,24 +528,10 @@ router.post('/me/logout', async (req, res, next) => {
       }
     }
 
-    await revokeUserTokens(redisClient, authUser.id)
-
-    const accessJti = authUser.jti
-    if (accessJti) {
-      await redisClient
-        .setEx(`revoked_jti:${accessJti}`, ACCESS_TOKEN_TTL_SECONDS, '1')
-        .catch((error: unknown) => console.warn('[Auth] Failed to blacklist logout JTI:', error))
-    }
-
-    try {
-      await redisClient.del(identityKey('active_device', authUser.id))
-      await invalidateActiveDeviceCache(authUser.id, redisClient)
-    } catch (_re) {}
-
-    await revokeConversationTokens(prisma, authUser.id).catch((e: unknown) => {
-      console.error('[Users] failed to bump conversation token epochs:', e)
-      return 0
-    })
+    await revokeSessionAccess(
+      { redis: redisClient, prisma },
+      { userId: authUser.id, accessJti: authUser.jti ?? null, scope: 'logout' }
+    )
 
     try {
       const targetDeviceId = deviceId ?? undefined

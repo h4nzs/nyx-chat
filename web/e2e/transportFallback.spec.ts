@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
-import { test } from './helpers/engine'
+import { newUserContext, test } from './helpers/engine'
 import {
   registerUser,
   openDirectChatWith,
@@ -21,7 +21,7 @@ test.describe('Transport fallback (WebTransport → WebSocket)', () => {
     const usernameB = `tfb_${Date.now()}`
     await registerUser(page, 'Alice Fallback', usernameA)
 
-    const contextB = await browser.newContext()
+    const contextB = await newUserContext(browser, test.info())
     const pageB = await contextB.newPage()
     await registerUser(pageB, 'Bob Fallback', usernameB)
 

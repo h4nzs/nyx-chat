@@ -3,7 +3,7 @@
 import { test, expect, Browser } from '@playwright/test'
 import { createHash, randomBytes } from 'node:crypto'
 import { registerUser } from './helpers/registration'
-import { apiFor } from './helpers/api'
+import { apiFor, CLIENT_VERSION_HEADERS } from './helpers/api'
 
 async function currentUserId(page: import('@playwright/test').Page): Promise<string> {
   const response = await page.request.get('/api/users/me')
@@ -24,6 +24,7 @@ test.describe('Anonymous group sync (Privacy Pass)', () => {
     request: import('@playwright/test').APIRequestContext
   }) => {
     const gateProbe = await request.post('/api/groups/sync', {
+      headers: CLIENT_VERSION_HEADERS,
       data: { tokens: [randomBytes(32).toString('base64url')] }
     })
     const gateOn = gateProbe.status() === 403
@@ -65,17 +66,22 @@ test.describe('Anonymous group sync (Privacy Pass)', () => {
         .update(Buffer.from(proof, 'base64url'))
         .digest('base64url')
       const issued = await request.post('/api/groups/pp/issue', {
+        headers: CLIENT_VERSION_HEADERS,
         data: { groupToken: group.authSecret, memberToken, commitments: [commitment] }
       })
       expect(issued.status(), 'commitment issue must return 200').toBe(200)
       expect(await issued.json()).toMatchObject({ accepted: 1 })
 
       const syncBody = { tokens: [memberToken] }
-      const denied = await request.post('/api/groups/sync', { data: syncBody })
+      const denied = await request.post('/api/groups/sync', {
+        headers: CLIENT_VERSION_HEADERS,
+        data: syncBody
+      })
       expect(denied.status(), 'sync without proof while the gate is on must return 403').toBe(403)
       expect(((await denied.json()) as { error: string }).error).toBe('PP_PROOF_REQUIRED')
 
       const accepted = await request.post('/api/groups/sync', {
+        headers: CLIENT_VERSION_HEADERS,
         data: { ...syncBody, proofs: [proof] }
       })
       expect(accepted.status(), 'sync with proof must return 200').toBe(200)
@@ -89,6 +95,7 @@ test.describe('Anonymous group sync (Privacy Pass)', () => {
       )
 
       const replay = await request.post('/api/groups/sync', {
+        headers: CLIENT_VERSION_HEADERS,
         data: { ...syncBody, proofs: [proof] }
       })
       expect(replay.status(), 'an already spent proof must return 403').toBe(403)
