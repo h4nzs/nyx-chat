@@ -38,6 +38,7 @@
     "bench:spqr": "NYX_BENCH=1 vitest run src/lib/__tests__/spqrBench.test.ts",
     "bench:search": "NYX_BENCH=1 vitest run src/lib/__tests__/searchBench.test.ts",
     "bench:pq": "NYX_BENCH=1 vitest run src/lib/__tests__/pqBench.test.ts",
+    "bench:pipeline": "NYX_BENCH=1 vitest run src/lib/__tests__/pipelineBench.test.ts src/lib/__tests__/messageStoreBench.test.ts",
     "build:pq-bench": "tsc -b && VITE_PQ_BENCH=1 vite build",
     "bench:pq:throttle": "NYX_PQ_THROTTLE=1 NYX_E2E_SKIP_RESET=1 playwright test e2e/pqBenchThrottle.spec.ts --project=chromium",
     "fuzz:parsers": "NYX_FUZZ_ITERS=50000 vitest run src/lib/__tests__/fuzzParsers.test.ts",

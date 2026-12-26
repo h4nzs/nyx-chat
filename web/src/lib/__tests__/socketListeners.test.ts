@@ -330,9 +330,15 @@ describe('server events that previously had no listener (GAP 2026-10-18)', () =>
     socketListeners.initSocketListeners()
   }
 
+  async function flushConversationQueue() {
+    await Promise.resolve()
+    await Promise.resolve()
+  }
+
   it('message:deleted_remotely marks an unsent peer message as deleted', async () => {
     await initHandlers()
     deletedRemotelyHandlers[0]!({ conversationId: 'c1', messageId: 'm1', deletedBy: 'u2' })
+    await flushConversationQueue()
     expect(updateMessage).toHaveBeenCalledWith('c1', 'm1', { isDeletedLocal: true, content: null })
   })
 
@@ -348,6 +354,7 @@ describe('server events that previously had no listener (GAP 2026-10-18)', () =>
       conversationId: 'c1',
       messageIds: ['m1', 'm2', 42 as unknown as string]
     })
+    await flushConversationQueue()
     expect(updateMessage).toHaveBeenCalledTimes(2)
     expect(updateMessage).toHaveBeenNthCalledWith(1, 'c1', 'm1', {
       isDeletedLocal: true,
@@ -371,6 +378,7 @@ describe('server events that previously had no listener (GAP 2026-10-18)', () =>
       conversationId: 'c1',
       messageIds: ['regular-old', 'timer', 'not-loaded']
     })
+    await flushConversationQueue()
     expect(updateMessage).toHaveBeenCalledTimes(1)
     expect(updateMessage).toHaveBeenCalledWith('c1', 'timer', {
       isDeletedLocal: true,
@@ -389,6 +397,7 @@ describe('server events that previously had no listener (GAP 2026-10-18)', () =>
   it('message:viewed marks a view-once already opened by the peer as gone', async () => {
     await initHandlers()
     viewedHandlers[0]!({ conversationId: 'c1', messageId: 'm9' })
+    await flushConversationQueue()
     expect(updateMessage).toHaveBeenCalledWith('c1', 'm9', { isDeletedLocal: true, content: null })
   })
 

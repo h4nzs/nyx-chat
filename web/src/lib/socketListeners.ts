@@ -7,6 +7,7 @@ import { useAuthStore, isLogoutInProgress } from '../store/auth'
 import { captureAndLog } from '@utils/feedback'
 import { useConnectionStore } from '../store/connection'
 import { isForceLogoutForThisDevice } from './forceLogout'
+import { enqueueConversationJob } from './conversationQueue'
 import {
   RawServerMessageSchema,
   type RawServerMessage,
@@ -206,17 +207,22 @@ export function initSocketListeners() {
   })
 
   transportClient.on('message:deleted', (data: { conversationId: string; id: string }) => {
-    useMessageStore
-      .getState()
-      .updateMessage(data.conversationId, data.id, { isDeletedLocal: true, content: null })
+    void enqueueConversationJob(data.conversationId, 'message:deleted', () =>
+      useMessageStore
+        .getState()
+        .updateMessage(data.conversationId, data.id, { isDeletedLocal: true, content: null })
+    )
   })
 
   transportClient.on(
     'message:deleted_remotely',
     (data: { conversationId: string; messageId: string; deletedBy?: string }) => {
-      useMessageStore
-        .getState()
-        .updateMessage(data.conversationId, data.messageId, { isDeletedLocal: true, content: null })
+      void enqueueConversationJob(data.conversationId, 'message:deleted_remotely', () =>
+        useMessageStore.getState().updateMessage(data.conversationId, data.messageId, {
+          isDeletedLocal: true,
+          content: null
+        })
+      )
     }
   )
 
@@ -224,22 +230,29 @@ export function initSocketListeners() {
     'message:deleted_batch',
     (data: { conversationId: string; messageIds: string[] }) => {
       if (!data?.conversationId || !Array.isArray(data.messageIds)) return
-      const store = useMessageStore.getState()
-      const loaded = new Map<string, { autoDelete?: boolean }>(
-        (store.messages[data.conversationId] ?? []).map((m) => [String(m.id), m])
-      )
-      for (const messageId of data.messageIds) {
-        if (typeof messageId !== 'string') continue
-        if (loaded.get(messageId)?.autoDelete !== true) continue
-        store.updateMessage(data.conversationId, messageId, { isDeletedLocal: true, content: null })
-      }
+      void enqueueConversationJob(data.conversationId, 'message:deleted_batch', () => {
+        const store = useMessageStore.getState()
+        const loaded = new Map<string, { autoDelete?: boolean }>(
+          (store.messages[data.conversationId] ?? []).map((m) => [String(m.id), m])
+        )
+        for (const messageId of data.messageIds) {
+          if (typeof messageId !== 'string') continue
+          if (loaded.get(messageId)?.autoDelete !== true) continue
+          store.updateMessage(data.conversationId, messageId, {
+            isDeletedLocal: true,
+            content: null
+          })
+        }
+      })
     }
   )
 
   transportClient.on('message:viewed', (data: { conversationId: string; messageId: string }) => {
-    useMessageStore
-      .getState()
-      .updateMessage(data.conversationId, data.messageId, { isDeletedLocal: true, content: null })
+    void enqueueConversationJob(data.conversationId, 'message:viewed', () =>
+      useMessageStore
+        .getState()
+        .updateMessage(data.conversationId, data.messageId, { isDeletedLocal: true, content: null })
+    )
   })
 
   transportClient.on(

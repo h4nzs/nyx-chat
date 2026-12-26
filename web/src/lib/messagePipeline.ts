@@ -511,113 +511,111 @@ export async function decryptMessageObject(
     if (result?.status === 'success') {
       let plainText = String(result.value)
 
-      const stripProfileKey = async (text: string): Promise<string> => {
-        if (!text || !text.trim().startsWith('{')) return text
-        try {
-          const parsed = JSON.parse(text)
-          if (!isPlainObject(parsed)) return text
+      if (!plainText.trimStart().startsWith('{')) {
+        finalMessage = { ...finalMessage, content: plainText }
+      } else {
+        const stripProfileKey = async (text: string): Promise<string> => {
+          if (!text || !text.trim().startsWith('{')) return text
+          try {
+            const parsed = JSON.parse(text)
+            if (!isPlainObject(parsed)) return text
 
-          captureSentAt(parsed as Record<string, unknown>, finalMessage)
-          captureAutoDelete(parsed as Record<string, unknown>, finalMessage)
+            captureSentAt(parsed as Record<string, unknown>, finalMessage)
+            captureAutoDelete(parsed as Record<string, unknown>, finalMessage)
 
-          if (parsed.senderId) {
-            finalMessage.senderId = asUserId(String(parsed.senderId))
-            const canonicalId = await resolveCanonicalProfileIdentity(
-              String(finalMessage.conversationId),
-              String(parsed.senderId)
-            )
-            if (!finalMessage.sender) finalMessage.sender = { id: asUserId(canonicalId) }
-            else finalMessage.sender.id = asUserId(canonicalId)
-          }
-
-          if (parsed.profileKey) {
-            const { saveProfileKey } = await import('@lib/keychainDb')
-            const { useProfileStore } = await import('@store/profile')
-            const canonicalId = await resolveCanonicalProfileIdentity(
-              String(finalMessage.conversationId),
-              String(finalMessage.senderId)
-            )
-            await saveProfileKey(canonicalId, String(parsed.profileKey))
-            const ep =
-              typeof parsed.encryptedProfile === 'string'
-                ? parsed.encryptedProfile
-                : rawMsg.sender?.encryptedProfile || null
-            useProfileStore.getState().decryptAndCache(canonicalId, ep)
-            if (ep && finalMessage.sender) {
-              finalMessage.sender.encryptedProfile = ep
-              finalMessage.sender.id = asUserId(canonicalId)
-            }
-            delete parsed.profileKey
-            delete parsed.encryptedProfile
-          }
-
-          delete parsed.senderId
-          delete parsed.senderDeviceKey
-
-          if (parsed.text !== undefined && Object.keys(parsed).length === 1)
-            return await stripProfileKey(String(parsed.text))
-          if (parsed.content !== undefined && Object.keys(parsed).length === 1)
-            return await stripProfileKey(String(parsed.content))
-
-          if (parsed.content && typeof parsed.content === 'string') {
-            const inner = await stripProfileKey(parsed.content)
-            if (inner !== parsed.content) return inner
-          }
-          if (parsed.text && typeof parsed.text === 'string') {
-            const inner = await stripProfileKey(parsed.text)
-            if (inner !== parsed.text) return inner
-          }
-
-          return JSON.stringify(parsed)
-        } catch {
-          return text
-        }
-      }
-
-      plainText = await stripProfileKey(plainText)
-
-      finalMessage = { ...finalMessage, content: plainText }
-
-      if (plainText.startsWith('{') && plainText.includes('"type":"file"')) {
-        try {
-          const parsed = JSON.parse(plainText)
-          if (isFileMetadata(parsed)) {
-            const metadata = parsed
-            finalMessage = {
-              ...finalMessage,
-              fileUrl: metadata.url,
-              fileKey: metadata.key,
-              fileName: metadata.name ? sanitizeDisplayFilename(metadata.name) : metadata.name,
-              fileSize: metadata.size,
-              fileType: metadata.mimeType,
-              content: null,
-              isBlindAttachment:
-                metadata.type === 'file'
-                  ? ((metadata as { isBlindAttachment?: boolean }).isBlindAttachment ??
-                    finalMessage.isBlindAttachment)
-                  : finalMessage.isBlindAttachment
-            }
-          }
-        } catch (_e) {}
-      }
-
-      if (plainText.startsWith('{') && plainText.includes('"type":"story_reply"')) {
-        try {
-          const parsed = JSON.parse(plainText)
-          if (isStoryReplyPayload(parsed)) {
-            const metadata = parsed
-            finalMessage = {
-              ...finalMessage,
-              content: metadata.text,
-              repliedTo: createRepliedToForStoryReply(
-                rawMsg.conversationId,
-                metadata.storyAuthorId || '',
-                metadata.storyText,
-                metadata.hasMedia
+            if (parsed.senderId) {
+              finalMessage.senderId = asUserId(String(parsed.senderId))
+              const canonicalId = await resolveCanonicalProfileIdentity(
+                String(finalMessage.conversationId),
+                String(parsed.senderId)
               )
+              if (!finalMessage.sender) finalMessage.sender = { id: asUserId(canonicalId) }
+              else finalMessage.sender.id = asUserId(canonicalId)
             }
+
+            if (parsed.profileKey) {
+              const { saveProfileKey } = await import('@lib/keychainDb')
+              const { useProfileStore } = await import('@store/profile')
+              const canonicalId = await resolveCanonicalProfileIdentity(
+                String(finalMessage.conversationId),
+                String(finalMessage.senderId)
+              )
+              await saveProfileKey(canonicalId, String(parsed.profileKey))
+              const ep =
+                typeof parsed.encryptedProfile === 'string'
+                  ? parsed.encryptedProfile
+                  : rawMsg.sender?.encryptedProfile || null
+              useProfileStore.getState().decryptAndCache(canonicalId, ep)
+              if (ep && finalMessage.sender) {
+                finalMessage.sender.encryptedProfile = ep
+                finalMessage.sender.id = asUserId(canonicalId)
+              }
+              delete parsed.profileKey
+              delete parsed.encryptedProfile
+            }
+
+            delete parsed.senderId
+            delete parsed.senderDeviceKey
+
+            if (parsed.text !== undefined && Object.keys(parsed).length === 1)
+              return await stripProfileKey(String(parsed.text))
+            if (parsed.content !== undefined && Object.keys(parsed).length === 1)
+              return await stripProfileKey(String(parsed.content))
+
+            if (parsed.content && typeof parsed.content === 'string') {
+              const inner = await stripProfileKey(parsed.content)
+              if (inner !== parsed.content) return inner
+            }
+            if (parsed.text && typeof parsed.text === 'string') {
+              const inner = await stripProfileKey(parsed.text)
+              if (inner !== parsed.text) return inner
+            }
+
+            return JSON.stringify(parsed)
+          } catch {
+            return text
           }
-        } catch (_e) {}
+        }
+
+        plainText = await stripProfileKey(plainText)
+        finalMessage = { ...finalMessage, content: plainText }
+
+        let parsedPayload: unknown
+        try {
+          parsedPayload = JSON.parse(plainText)
+        } catch (_e) {
+          parsedPayload = undefined
+        }
+
+        if (isFileMetadata(parsedPayload)) {
+          const metadata = parsedPayload
+          finalMessage = {
+            ...finalMessage,
+            fileUrl: metadata.url,
+            fileKey: metadata.key,
+            fileName: metadata.name ? sanitizeDisplayFilename(metadata.name) : metadata.name,
+            fileSize: metadata.size,
+            fileType: metadata.mimeType,
+            content: null,
+            isBlindAttachment:
+              metadata.type === 'file'
+                ? ((metadata as { isBlindAttachment?: boolean }).isBlindAttachment ??
+                  finalMessage.isBlindAttachment)
+                : finalMessage.isBlindAttachment
+          }
+        } else if (isStoryReplyPayload(parsedPayload)) {
+          const metadata = parsedPayload
+          finalMessage = {
+            ...finalMessage,
+            content: metadata.text,
+            repliedTo: createRepliedToForStoryReply(
+              rawMsg.conversationId,
+              metadata.storyAuthorId || '',
+              metadata.storyText,
+              metadata.hasMedia
+            )
+          }
+        }
       }
     } else if (result?.status === 'pending') {
       // An own message that will not decrypt shows waiting_for_key; it never throws.

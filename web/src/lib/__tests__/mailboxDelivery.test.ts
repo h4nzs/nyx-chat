@@ -686,6 +686,39 @@ describe('sealed mailbox receive path', () => {
     })
   })
 
+  it('delivers two sealed messages in mailbox seq order', async () => {
+    const ownTag = (await directOwnTag())!
+    pullMailboxItems.mockResolvedValue({
+      items: [
+        {
+          seq: '8',
+          recipientTag: ownTag,
+          kind: 'MESSAGE',
+          payload: 'sealed-high',
+          createdAtBucket: 1997700
+        },
+        {
+          seq: '7',
+          recipientTag: ownTag,
+          kind: 'MESSAGE',
+          payload: 'sealed-low',
+          createdAtBucket: 1997700
+        }
+      ],
+      nextCursor: '8',
+      truncated: false
+    })
+    openSealedSenderPayload
+      .mockResolvedValueOnce(openedMessage({ id: 'm-low', content: 'c-low' }))
+      .mockResolvedValueOnce(openedMessage({ id: 'm-high', content: 'c-high' }))
+
+    expect(await pollOwnMailboxOnce()).toBe(2)
+    expect(addIncomingMessage.mock.calls.map((call) => (call[1] as { id: string }).id)).toEqual([
+      'm-low',
+      'm-high'
+    ])
+  })
+
   it('uses the bootstrap delivery token for an invited group before metadata decrypts', async () => {
     conversations.value = [
       {
@@ -1455,6 +1488,97 @@ describe('sealed mailbox receive path', () => {
       await vi.advanceTimersByTimeAsync(20_000)
       expect(poll).toHaveBeenCalledTimes(2)
     } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('adaptive loop polls every 15s while idle', async () => {
+    vi.useFakeTimers()
+    try {
+      const poll = vi.fn(async () => 0)
+      const stop = startMailboxDeliveryLoop({ poll })
+      await vi.advanceTimersByTimeAsync(1_500)
+      expect(poll).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(14_999)
+      expect(poll).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(poll).toHaveBeenCalledTimes(2)
+      await vi.advanceTimersByTimeAsync(15_000)
+      expect(poll).toHaveBeenCalledTimes(3)
+      stop()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('adaptive loop polls every 2s for 60s after activity, then returns to 15s', async () => {
+    vi.useFakeTimers()
+    try {
+      const poll = vi.fn().mockResolvedValueOnce(1).mockResolvedValue(0)
+      const stop = startMailboxDeliveryLoop({ poll })
+      await vi.advanceTimersByTimeAsync(1_500)
+      expect(poll).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(1_999)
+      expect(poll).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(poll).toHaveBeenCalledTimes(2)
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(poll).toHaveBeenCalledTimes(31)
+      await vi.advanceTimersByTimeAsync(12_999)
+      expect(poll).toHaveBeenCalledTimes(31)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(poll).toHaveBeenCalledTimes(32)
+      stop()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('adaptive loop stops while hidden and polls immediately when visible again', async () => {
+    vi.useFakeTimers()
+    const original = Object.getOwnPropertyDescriptor(document, 'visibilityState')
+    let visibility: DocumentVisibilityState = 'visible'
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => visibility
+    })
+    try {
+      const poll = vi.fn(async () => 0)
+      const stop = startMailboxDeliveryLoop({ poll })
+      await vi.advanceTimersByTimeAsync(1_500)
+      expect(poll).toHaveBeenCalledTimes(1)
+
+      visibility = 'hidden'
+      document.dispatchEvent(new Event('visibilitychange'))
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(poll).toHaveBeenCalledTimes(1)
+
+      visibility = 'visible'
+      document.dispatchEvent(new Event('visibilitychange'))
+      await vi.advanceTimersByTimeAsync(0)
+      expect(poll).toHaveBeenCalledTimes(2)
+      stop()
+    } finally {
+      if (original) Object.defineProperty(document, 'visibilityState', original)
+      vi.useRealTimers()
+    }
+  })
+
+  it('adaptive loop keeps polling while hidden when pollWhenHidden is set', async () => {
+    vi.useFakeTimers()
+    const original = Object.getOwnPropertyDescriptor(document, 'visibilityState')
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => 'hidden' as DocumentVisibilityState
+    })
+    try {
+      const poll = vi.fn(async () => 0)
+      const stop = startMailboxDeliveryLoop({ poll, pollWhenHidden: true })
+      await vi.advanceTimersByTimeAsync(1_500)
+      expect(poll).toHaveBeenCalledTimes(1)
+      stop()
+    } finally {
+      if (original) Object.defineProperty(document, 'visibilityState', original)
       vi.useRealTimers()
     }
   })

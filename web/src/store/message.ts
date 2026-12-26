@@ -51,6 +51,7 @@ import {
   RECEIPT_JITTER_MAX_MS
 } from '@lib/groupPseudonyms'
 import i18n from '../i18n'
+import { enqueueConversationJob, hasPendingConversationJobs } from '@lib/conversationQueue'
 
 export function stableMessageId(conversationId: string, tempId: number): string {
   const input = `${conversationId}:${tempId}`
@@ -126,8 +127,6 @@ async function sendConversationMessage(
     })
   }
 }
-
-const incomingMessageLocks = new Map<string, Promise<void>>()
 
 let offlineQueueBusy = false
 let offlineQueueRerunNeeded = false
@@ -350,6 +349,125 @@ function persistReceiptRows(changed: Message[]): void {
     .catch(captureAndLog)
 }
 
+const INCOMING_BATCH_FLUSH_MS = 20
+const INCOMING_BATCH_COALESCE_MS = 8
+
+interface PendingIncomingBatch {
+  messages: Message[]
+  timer: ReturnType<typeof setTimeout>
+  startedAt: number
+}
+
+const pendingIncomingBatches = new Map<string, PendingIncomingBatch>()
+const INCOMING_VAULT_RETRY_DELAYS_MS = [250, 1_000, 5_000]
+const pendingVaultRetries = new Map<string, Set<ReturnType<typeof setTimeout>>>()
+
+function clearVaultRetries(conversationId: string): void {
+  const timers = pendingVaultRetries.get(conversationId)
+  if (!timers) return
+  for (const timer of timers) clearTimeout(timer)
+  pendingVaultRetries.delete(conversationId)
+}
+
+function persistIncomingBatch(conversationId: string, batch: Message[], attempt = 0): void {
+  void shadowVault.upsertMessages(batch).catch((error) => {
+    const delay = INCOMING_VAULT_RETRY_DELAYS_MS[attempt]
+    if (delay === undefined) {
+      console.error(`[Vault] Failed to persist incoming batch for ${conversationId}:`, error)
+      captureAndLog(error)
+      return
+    }
+    const timer = setTimeout(() => {
+      const timers = pendingVaultRetries.get(conversationId)
+      if (timers) {
+        timers.delete(timer)
+        if (timers.size === 0) pendingVaultRetries.delete(conversationId)
+      }
+      persistIncomingBatch(conversationId, batch, attempt + 1)
+    }, delay)
+    const timers = pendingVaultRetries.get(conversationId) ?? new Set()
+    timers.add(timer)
+    pendingVaultRetries.set(conversationId, timers)
+  })
+}
+
+function flushIncomingBatch(conversationId: string): void {
+  const pending = pendingIncomingBatches.get(conversationId)
+  if (!pending) return
+  pendingIncomingBatches.delete(conversationId)
+  clearTimeout(pending.timer)
+
+  const knownIds = new Set(
+    (useMessageStore.getState().messages[conversationId] ?? []).map((m) => String(m.id))
+  )
+  const batch = pending.messages.filter((message) => !knownIds.has(String(message.id)))
+  if (batch.length === 0) return
+
+  persistIncomingBatch(conversationId, batch)
+  useMessageStore.setState((state) => {
+    const currentMessages = state.messages[conversationId] || []
+    const currentIds = new Set(currentMessages.map((m) => String(m.id)))
+    const appended = batch.filter((m) => !currentIds.has(String(m.id)))
+    if (appended.length === 0) return state
+    return { messages: { ...state.messages, [conversationId]: [...currentMessages, ...appended] } }
+  })
+
+  for (const message of batch) {
+    if (!message.isSilent) {
+      useConversationStore.getState().updateConversationLastMessage(conversationId, message)
+    }
+  }
+}
+
+function scheduleIncomingBatchFlush(conversationId: string): void {
+  const pending = pendingIncomingBatches.get(conversationId)
+  if (!pending) return
+  const now = Date.now()
+  const deadline = Math.min(
+    pending.startedAt + INCOMING_BATCH_FLUSH_MS,
+    now + INCOMING_BATCH_COALESCE_MS
+  )
+  clearTimeout(pending.timer)
+  pending.timer = setTimeout(() => flushIncomingBatch(conversationId), Math.max(0, deadline - now))
+}
+
+function bufferIncomingMessage(conversationId: string, message: Message): void {
+  const pending = pendingIncomingBatches.get(conversationId)
+  if (pending) {
+    pending.messages.push(message)
+    return
+  }
+  const startedAt = Date.now()
+  const timer = setTimeout(() => flushIncomingBatch(conversationId), INCOMING_BATCH_FLUSH_MS)
+  pendingIncomingBatches.set(conversationId, { messages: [message], timer, startedAt })
+}
+
+function flushAllIncomingBatches(): void {
+  for (const conversationId of Array.from(pendingIncomingBatches.keys())) {
+    flushIncomingBatch(conversationId)
+  }
+}
+
+function discardIncomingBatch(conversationId: string): void {
+  const pending = pendingIncomingBatches.get(conversationId)
+  if (pending) {
+    clearTimeout(pending.timer)
+    pendingIncomingBatches.delete(conversationId)
+  }
+  clearVaultRetries(conversationId)
+}
+
+function cancelIncomingBatches(): void {
+  for (const pending of pendingIncomingBatches.values()) {
+    clearTimeout(pending.timer)
+  }
+  pendingIncomingBatches.clear()
+  for (const timers of pendingVaultRetries.values()) {
+    for (const timer of timers) clearTimeout(timer)
+  }
+  pendingVaultRetries.clear()
+}
+
 export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) => ({
   ...initialState,
 
@@ -378,6 +496,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
   },
 
   reset: () => {
+    cancelIncomingBatches()
     set(initialState)
   },
 
@@ -412,6 +531,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
   },
 
   removeMessages: async (conversationId, messageIds) => {
+    flushIncomingBatch(conversationId)
     const currentMessages = get().messages[conversationId] || []
     const selectedMessages = currentMessages.filter((m) => messageIds.includes(m.id))
 
@@ -1713,6 +1833,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         50,
         oldestMessage.createdAt
       )
+      flushIncomingBatch(conversationId)
       reconstructDirectParticipants(conversationId, localMessages)
       set((state) => {
         const existingMessages = state.messages[conversationId] || []
@@ -1749,6 +1870,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
       const convoId = targetMessage.conversationId
 
       const localMessages = await shadowVault.getMessagesByConversation(convoId, 100)
+      flushIncomingBatch(convoId)
 
       reconstructDirectParticipants(convoId, localMessages)
 
@@ -1772,6 +1894,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
   },
 
   addOptimisticMessage: (conversationId, message) => {
+    flushIncomingBatch(conversationId)
     shadowVault.upsertMessages([message])
     set((state) => {
       const currentMessages = state.messages[conversationId] || []
@@ -1791,17 +1914,13 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
       await new Promise((resolve) => setTimeout(resolve, 100))
     }
 
-    const previousLock = incomingMessageLocks.get(conversationId) || Promise.resolve()
-    const { promise: currentLock, resolve: release } = Promise.withResolvers<void>()
-    incomingMessageLocks.set(conversationId, currentLock)
-
     try {
-      await previousLock
-      return await get().doAddIncomingMessage(conversationId, message)
+      return await enqueueConversationJob(conversationId, 'addIncomingMessage', () =>
+        get().doAddIncomingMessage(conversationId, message)
+      )
     } finally {
-      release()
-      if (incomingMessageLocks.get(conversationId) === currentLock) {
-        incomingMessageLocks.delete(conversationId)
+      if (!hasPendingConversationJobs(conversationId)) {
+        scheduleIncomingBatchFlush(conversationId)
       }
     }
   },
@@ -2059,6 +2178,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
     }
 
     if (silentPayload) {
+      flushIncomingBatch(conversationId)
       decrypted.isSilent = true
 
       if (silentPayload.type === 'STORY_KEY' && silentPayload.key && silentPayload.storyId) {
@@ -2188,6 +2308,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
     }
 
     if (reactionPayload) {
+      flushIncomingBatch(conversationId)
       cleanUpOptimisticBubble()
       const reaction = {
         id: decrypted.id,
@@ -2222,6 +2343,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
           .catch(captureAndLog)
       })
     } else if (editPayload) {
+      flushIncomingBatch(conversationId)
       cleanUpOptimisticBubble()
       set((state) => {
         const currentMessages = state.messages[conversationId] || []
@@ -2259,9 +2381,10 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         get().replaceOptimisticMessage(conversationId, message.tempId, finalDecrypted)
       } else {
         const currentMessagesBeforeSave = get().messages[conversationId] || []
-        if (!currentMessagesBeforeSave.some((m) => m.id === message.id)) {
-          await shadowVault.upsertMessages([finalDecrypted])
-        }
+        const pendingMessages = pendingIncomingBatches.get(conversationId)?.messages ?? []
+        const alreadyKnown =
+          currentMessagesBeforeSave.some((m) => m.id === message.id) ||
+          pendingMessages.some((m) => m.id === message.id)
         const socket = transportClient
         const isLiveReadSafe =
           !finalDecrypted.error &&
@@ -2305,13 +2428,9 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
           }
         }
 
-        set((state) => {
-          const currentMessages = state.messages[conversationId] || []
-          if (currentMessages.some((m) => m.id === message.id)) return state
-          return {
-            messages: { ...state.messages, [conversationId]: [...currentMessages, finalDecrypted] }
-          }
-        })
+        if (!alreadyKnown) {
+          bufferIncomingMessage(conversationId, finalDecrypted)
+        }
 
         const isViewingChat = window.location.pathname.includes(
           `/chat/${finalDecrypted.conversationId}`
@@ -2350,16 +2469,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
             })
             .catch(captureAndLog)
         }
-
-        if (!finalDecrypted.isSilent) {
-          import('@store/conversation')
-            .then((m) => {
-              m.useConversationStore
-                .getState()
-                .updateConversationLastMessage(conversationId, finalDecrypted)
-            })
-            .catch(captureAndLog)
-        }
       }
     }
 
@@ -2367,6 +2476,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
   },
 
   replaceOptimisticMessage: async (conversationId, tempId, newMessage) => {
+    flushIncomingBatch(conversationId)
     const tempIdStr = `temp_${tempId}`
     const tempIdDashStr = `temp-${tempId}`
 
@@ -2471,6 +2581,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
   },
 
   removeMessage: (conversationId, messageId) => {
+    flushIncomingBatch(conversationId)
     const messages = get().messages[conversationId] || []
     const messageToRemove = messages.find((m) => m.id === messageId)
 
@@ -2538,6 +2649,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
   },
 
   updateMessage: (conversationId, messageId, updates) => {
+    flushIncomingBatch(conversationId)
     set((state) => {
       let updatedMessages = (state.messages[conversationId] || []).map((m) =>
         m.id === messageId ? { ...m, ...updates } : m
@@ -2593,7 +2705,8 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
     conversationId,
     messageId,
     reaction: { id: string; emoji: string; userId: string; isMessage?: boolean }
-  ) =>
+  ) => (
+    flushIncomingBatch(conversationId),
     set((state) => ({
       messages: {
         ...state.messages,
@@ -2610,9 +2723,11 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
           return m
         })
       }
-    })),
+    }))
+  ),
 
-  removeLocalReaction: (conversationId, messageId, reactionId) =>
+  removeLocalReaction: (conversationId, messageId, reactionId) => (
+    flushIncomingBatch(conversationId),
     set((state) => ({
       messages: {
         ...state.messages,
@@ -2626,9 +2741,11 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
           return updated
         })
       }
-    })),
+    }))
+  ),
 
-  replaceOptimisticReaction: (conversationId, messageId, tempId, finalReaction) =>
+  replaceOptimisticReaction: (conversationId, messageId, tempId, finalReaction) => (
+    flushIncomingBatch(conversationId),
     set((state) => ({
       messages: {
         ...state.messages,
@@ -2646,9 +2763,11 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
           return m
         })
       }
-    })),
+    }))
+  ),
 
-  updateSenderDetails: (user) =>
+  updateSenderDetails: (user) => {
+    flushAllIncomingBatches()
     set((state) => {
       const newMessages = { ...state.messages }
       for (const convoId in newMessages) {
@@ -2662,9 +2781,11 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         }
       }
       return { messages: newMessages }
-    }),
+    })
+  },
 
   applyReceivedReceipts: (conversationId, messageIds, status) => {
+    flushIncomingBatch(conversationId)
     const meId = useAuthStore.getState().user?.id
     let changed: Message[] = []
     set((state) => {
@@ -2687,6 +2808,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
   },
 
   markMessagesReadByMe: (conversationId, messageIds) => {
+    flushIncomingBatch(conversationId)
     let changed: Message[] = []
     set((state) => {
       const result = applyReceiptToMessages(state.messages[conversationId], {
@@ -2704,6 +2826,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
   },
 
   clearMessagesForConversation: (conversationId, opts) => {
+    discardIncomingBatch(conversationId)
     if (!opts?.preserveVault) {
       shadowVault.deleteConversationMessages(conversationId).catch(captureAndLog)
       import('@utils/crypto')
@@ -2719,6 +2842,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
   },
 
   retrySendMessage: (message: Message) => {
+    flushIncomingBatch(message.conversationId)
     const { conversationId, tempId, preview, fileUrl, fileName, fileType, fileSize, repliedToId } =
       message
     set((state) => ({
@@ -2746,6 +2870,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
   },
 
   addSystemMessage: async (conversationId, content) => {
+    flushIncomingBatch(conversationId)
     const systemMessage: Message = {
       id: asMessageId(`system_${Date.now()}_${Math.random().toString(36).substring(7)}`),
       type: 'SYSTEM',
@@ -2768,6 +2893,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
   },
 
   reDecryptPendingMessages: async (conversationId: string) => {
+    flushIncomingBatch(conversationId)
     const state = get()
     const conversationMessages = state.messages[conversationId] || []
 
@@ -2857,6 +2983,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
   },
 
   failPendingMessages: (conversationId: string, reason: string) => {
+    flushIncomingBatch(conversationId)
     set((state) => {
       const conversationMessages = state.messages[conversationId]
       if (!conversationMessages) return state

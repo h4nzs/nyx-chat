@@ -41,6 +41,7 @@ import {
   writeSealedStringMap
 } from './storage/sealedKv'
 import { base64UrlToBytes, bytesToBase64Url } from './base64url'
+import { enqueueConversationJob } from './conversationQueue'
 
 type UnknownRecord = Record<string, unknown>
 
@@ -768,7 +769,10 @@ async function processPulledItem(
     }
     if (!body.ciphertext) return 0
     const { applyIncomingReceiptContent } = await import('@lib/deliveryReceipts')
-    const applied = await applyIncomingReceiptContent(conversationId, body.ciphertext, isGroup)
+    const ciphertext = body.ciphertext
+    const applied = await enqueueConversationJob(conversationId, 'mailbox:receipt', () =>
+      applyIncomingReceiptContent(conversationId, ciphertext, isGroup)
+    )
     return applied ? 1 : 0
   }
 
@@ -779,7 +783,8 @@ async function processPulledItem(
     } catch {
       return 0
     }
-    if (!body.messageId) return 0
+    const messageId = body.messageId
+    if (!messageId) return 0
     const authState = useAuthStore.getState() as {
       user?: { id?: string }
       blockedUserIds?: string[]
@@ -791,49 +796,55 @@ async function processPulledItem(
     ) {
       return 0
     }
-    const { useMessageStore } = await import('@store/message')
-    const messageState = useMessageStore.getState() as {
-      messages?: Record<string, Message[]>
-      updateMessage: (conversationId: string, messageId: string, updates: Partial<Message>) => void
-    }
-    const target = messageState.messages?.[conversationId]?.find((m) => m.id === body.messageId)
-    const me = authState.user?.id
-    let ownerId = String(target?.senderId ?? '')
-    if (me && ownerId && ownerId !== String(me)) {
-      const { resolvePseudonymToUserId } = await import('./groupPseudonyms')
-      ownerId = resolvePseudonymToUserId(conversationId, ownerId) ?? ownerId
-    }
-    if (!target || target.isViewOnce !== true || !me || ownerId !== String(me)) {
-      console.warn(
-        '[Mailbox] Ignoring VIEW_ONCE control for a message I did not send or that is not view-once'
-      )
-      return 0
-    }
-    if (!senderUserId || senderUserId === String(me)) {
-      console.warn('[Mailbox] Ignoring VIEW_ONCE control from the message owner')
-      return 0
-    }
-    const conversations = await conversationStoreConversations()
-    const conversation = conversations.find((c) => c.id === conversationId)
-    const participantIds = (conversation?.participants ?? [])
-      .map((participant) => getParticipantUserId(participant as never))
-      .filter((id): id is string => typeof id === 'string' && id.length > 0)
-    if (!participantIds.includes(senderUserId)) {
-      console.warn('[Mailbox] Ignoring VIEW_ONCE control from a non-participant')
-      return 0
-    }
-    if (!isGroup) {
-      const peerId = participantIds.find((id) => id !== String(me))
-      if (!peerId || senderUserId !== peerId) {
-        console.warn('[Mailbox] Ignoring VIEW_ONCE control from a non-peer')
+    return enqueueConversationJob(conversationId, 'mailbox:view_once', async () => {
+      const { useMessageStore } = await import('@store/message')
+      const messageState = useMessageStore.getState() as {
+        messages?: Record<string, Message[]>
+        updateMessage: (
+          conversationId: string,
+          messageId: string,
+          updates: Partial<Message>
+        ) => void
+      }
+      const target = messageState.messages?.[conversationId]?.find((m) => m.id === messageId)
+      const me = authState.user?.id
+      let ownerId = String(target?.senderId ?? '')
+      if (me && ownerId && ownerId !== String(me)) {
+        const { resolvePseudonymToUserId } = await import('./groupPseudonyms')
+        ownerId = resolvePseudonymToUserId(conversationId, ownerId) ?? ownerId
+      }
+      if (!target || target.isViewOnce !== true || !me || ownerId !== String(me)) {
+        console.warn(
+          '[Mailbox] Ignoring VIEW_ONCE control for a message I did not send or that is not view-once'
+        )
         return 0
       }
-    }
-    messageState.updateMessage(conversationId, body.messageId, {
-      isDeletedLocal: true,
-      content: null
+      if (!senderUserId || senderUserId === String(me)) {
+        console.warn('[Mailbox] Ignoring VIEW_ONCE control from the message owner')
+        return 0
+      }
+      const conversations = await conversationStoreConversations()
+      const conversation = conversations.find((c) => c.id === conversationId)
+      const participantIds = (conversation?.participants ?? [])
+        .map((participant) => getParticipantUserId(participant as never))
+        .filter((id): id is string => typeof id === 'string' && id.length > 0)
+      if (!participantIds.includes(senderUserId)) {
+        console.warn('[Mailbox] Ignoring VIEW_ONCE control from a non-participant')
+        return 0
+      }
+      if (!isGroup) {
+        const peerId = participantIds.find((id) => id !== String(me))
+        if (!peerId || senderUserId !== peerId) {
+          console.warn('[Mailbox] Ignoring VIEW_ONCE control from a non-peer')
+          return 0
+        }
+      }
+      messageState.updateMessage(conversationId, messageId, {
+        isDeletedLocal: true,
+        content: null
+      })
+      return 1
     })
-    return 1
   }
 
   if (opened.envelope.kind === 'META') {
@@ -1042,38 +1053,89 @@ export async function pollOwnMailboxOnce(): Promise<number> {
 export interface MailboxDeliveryLoopOptions {
   intervalMs?: number
   poll?: () => Promise<number>
+  pollWhenHidden?: boolean
 }
 
+const INITIAL_POLL_DELAY_MS = 1_500
+const ADAPTIVE_ACTIVE_INTERVAL_MS = 2_000
+const ADAPTIVE_IDLE_INTERVAL_MS = 15_000
+const ADAPTIVE_ACTIVE_WINDOW_MS = 60_000
+
 export function startMailboxDeliveryLoop(options: MailboxDeliveryLoopOptions = {}): () => void {
-  const intervalMs = Math.max(2_000, options.intervalMs ?? 5_000)
+  const fixedIntervalMs =
+    options.intervalMs === undefined ? undefined : Math.max(2_000, options.intervalMs)
   const poll = options.poll ?? pollOwnMailboxOnce
+  const pollWhenHidden = options.pollWhenHidden === true
   let stopped = false
   let timer: ReturnType<typeof setTimeout> | undefined
   let running = false
+  let lastActivityAt = 0
+
+  const isHidden = (): boolean =>
+    fixedIntervalMs === undefined &&
+    !pollWhenHidden &&
+    typeof document !== 'undefined' &&
+    document.visibilityState === 'hidden'
+
+  const clearTimer = () => {
+    if (timer) clearTimeout(timer)
+    timer = undefined
+  }
+
+  const nextDelay = (): number => {
+    if (fixedIntervalMs !== undefined) return fixedIntervalMs
+    return Date.now() - lastActivityAt < ADAPTIVE_ACTIVE_WINDOW_MS
+      ? ADAPTIVE_ACTIVE_INTERVAL_MS
+      : ADAPTIVE_IDLE_INTERVAL_MS
+  }
 
   const schedule = (delay: number) => {
-    if (stopped) return
+    if (stopped || isHidden()) return
+    clearTimer()
     timer = setTimeout(tick, delay)
   }
 
   const tick = async () => {
     if (stopped || running) return
+    if (isHidden()) {
+      clearTimer()
+      return
+    }
     running = true
     try {
-      await poll()
+      const handled = await poll()
+      if (typeof handled === 'number' && handled > 0) lastActivityAt = Date.now()
     } catch (error) {
       console.warn('[Mailbox] Poll failed:', error)
     } finally {
       running = false
-      schedule(intervalMs)
+      schedule(nextDelay())
     }
   }
 
-  schedule(1500)
+  const onVisibilityChange = () => {
+    if (stopped || pollWhenHidden || fixedIntervalMs !== undefined) return
+    if (typeof document === 'undefined') return
+    if (document.visibilityState === 'hidden') {
+      clearTimer()
+      return
+    }
+    if (!running) {
+      clearTimer()
+      void tick()
+    }
+  }
+
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', onVisibilityChange)
+  }
+  schedule(INITIAL_POLL_DELAY_MS)
 
   return () => {
     stopped = true
-    if (timer) clearTimeout(timer)
-    timer = undefined
+    clearTimer()
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+    }
   }
 }
