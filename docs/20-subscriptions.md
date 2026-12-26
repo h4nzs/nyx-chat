@@ -1,6 +1,6 @@
 # 20 — Trust Tiers & Paid-Feature Policy
 
-Anti-spam trust tiers, the rule that the core product stays free, and the policy any future payment rail must follow — plus the auxiliary reporting/admin surfaces.
+Anti-spam trust tiers, the rule that the core product stays free, and the policy any future payment rail must follow.
 
 ## 20.1 Trust tiers (anti-spam without PII)
 
@@ -34,19 +34,11 @@ If and when one is added:
 
 Decide the provider before writing code; a new `docs/` page should then describe the flow end to end.
 
-## 20.4 Reports & admin
-
-- `POST /api/reports/user` and `POST /api/reports` store report detail **sealed** in `Report`; the Discord webhook receives only the opaque `reportId`, kind, and time (no userId, no device info).
-- **Admin console** (`/admin-console`, `AdminDashboard`): `GET /api/admin/system-status`, `banned-users`, `reports`, `ban`/`unban`.
-
-## 20.5 Files to know
+## 20.4 Files to know
 
 | File | Role |
 |---|---|
 | `web/src/store/verification.ts` | verified status |
-| `web/src/pages/AdminDashboard.tsx` | admin console |
 | `server/src/routes/auth.ts` | PoW challenge/verify |
-| `server/src/routes/admin.ts` | admin endpoints |
-| `server/src/routes/reports.ts` | Discord reports |
 | `server/src/utils/uploadLimits.ts` | upload size policy |
 | `packages/shared/src/constants.ts` | `LIMITS` |

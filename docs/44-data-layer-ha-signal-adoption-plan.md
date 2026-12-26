@@ -910,9 +910,8 @@ from `web/`. A spec that can skip is not acceptable for these security paths.
    the window must shrink later, change the message retention value, not the
    receipt path.
 5. **Report retention — DECIDED 2026-12-10: configurable and visible.**
-   `REPORT_RETENTION_DAYS` (default 90, invalid values fall back to 90) is in
-   `.env.example` and `server/.env.example`, so an operator sees the knob
-   without reading the code.
+   Superseded: the report feature was removed, together with `Report` and
+   `REPORT_RETENTION_DAYS`.
 6. **View-once durability — DECIDED 2026-12-10: accept reopen.** Redis runs
    without persistence (`--save "" --appendonly no`), so a restart or eviction
    loses `opened` and a recipient can open the message again. Persistence would

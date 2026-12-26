@@ -15,8 +15,6 @@ export interface ApiErrorHint {
 
 const CODE_RE = /^[A-Z][A-Z0-9_]{2,}$/
 
-const ACCESS_DENIED = 'ACCESS DENIED'
-
 export const API_ERROR_CODE_KEYS: Readonly<Record<string, string>> = {
   RATE_LIMITED: 'api_rate_limited',
   SEARCH_RATE_LIMITED: 'api_rate_limited',
@@ -39,8 +37,7 @@ export const API_ERROR_CODE_KEYS: Readonly<Record<string, string>> = {
 
   STORY_BLOCKED: 'api_story_blocked',
   PP_PROOF_REQUIRED: 'api_privacy_proof',
-  PP_TOKEN_REJECTED: 'api_privacy_proof',
-  ACCESS_DENIED: 'api_account_suspended'
+  PP_TOKEN_REJECTED: 'api_privacy_proof'
 }
 
 export const API_ERROR_STATUS_KEYS: Readonly<Record<number, string>> = {
@@ -69,8 +66,6 @@ export const API_ERROR_FALLBACKS: Readonly<Record<string, string>> = {
   api_unverified_limited: 'Unverified accounts are limited. Verify your account to unlock this.',
   api_story_blocked: "You can't interact with this story.",
   api_privacy_proof: 'The privacy proof was rejected. Try again in a moment.',
-  api_account_suspended:
-    'Your account has been suspended. Contact support if you think this is a mistake.',
   api_session_expired: 'Your session has expired. Please sign in again.',
   api_bad_request: 'The request was rejected as invalid. Reload and try again.',
   api_forbidden: "You don't have permission to do that.",
@@ -118,12 +113,6 @@ function applyMachineString(hint: ApiErrorHint, raw: string): ApiErrorHint {
   const separator = text.indexOf(':')
   const head = (separator >= 0 ? text.slice(0, separator) : text).trim()
   const tail = separator >= 0 ? text.slice(separator + 1).trim() : ''
-
-  if (head === ACCESS_DENIED) {
-    hint.code = 'ACCESS_DENIED'
-    if (tail) hint.prose = tail
-    return hint
-  }
 
   if (CODE_RE.test(head)) {
     hint.code = head

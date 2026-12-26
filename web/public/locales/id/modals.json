@@ -254,37 +254,6 @@
       }
     }
   },
-  "report": {
-    "no_reason": "Harap berikan alasan.",
-    "success": "Laporan berhasil dikirim.",
-    "failed": "Gagal mengirim laporan.",
-    "title_user": "Laporkan {{name}}",
-    "desc_user": "Harap berikan detail spesifik mengapa Anda melaporkan pengguna ini. Ini akan dikirim ke tim moderasi.",
-    "placeholder": "Alasan pelaporan (misal: Spam, Pelecehan, Konten Tidak Pantas)...",
-    "submit": "Kirim Laporan",
-    "fill_all": "Harap isi semua kolom",
-    "sending_toast": "Mengirim laporan...",
-    "success_bug": "Laporan terkirim! Terima kasih atas bantuan Anda.",
-    "failed_bug": "Gagal mengirim laporan, silakan coba lagi nanti.",
-    "title_bug": "Laporkan Masalah",
-    "desc_bug": "Menemukan bug? Jelaskan di bawah ini. Info perangkat akan disertakan secara otomatis untuk membantu kami memperbaikinya.",
-    "summary_label": "Ringkasan Masalah",
-    "summary_placeholder": "misal: Tidak bisa mengunggah foto profil",
-    "details_label": "Detail",
-    "details_placeholder": "Jelaskan apa yang terjadi dan langkah-langkah untuk mereproduksi bug..."
-  },
-  "ban": {
-    "no_id": "ID Pengguna wajib diisi.",
-    "no_reason": "Alasan larangan wajib diisi.",
-    "success": "Pengguna Dilarang & Dikeluarkan!",
-    "failed": "Gagal melarang pengguna.",
-    "title": "Larang Pengguna",
-    "id_label": "ID Pengguna Target",
-    "reason_label": "Alasan Larangan",
-    "reason_placeholder": "Alasan penangguhan (terlihat oleh pengguna)...",
-    "execute": "EKSEKUSI LARANGAN",
-    "id_placeholder": "ID pengguna..."
-  },
   "share": {
     "title": "Identitas Anda",
     "desc": "Pindai untuk memulai chat aman"
@@ -365,8 +334,6 @@
     "verify_handshake": "VERIFIKASI JABAT TANGAN ENKRIPSI",
     "unblock_signal": "BUKA BLOKIR",
     "block_signal": "BLOKIR",
-    "report_signal": "LAPORKAN",
-    "prompt_report": "Masukkan alasan melaporkan pengguna ini:",
     "no_data": "Tidak ada data tersedia."
   },
   "logout": {

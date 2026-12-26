@@ -224,7 +224,7 @@ ls /var/lib/nyx/kt-v2-snapshots/         # verified KT snapshot archive (§10.13
 4. Register + send a message between two accounts.
 5. Confirm no `unsafe-eval` CSP errors (Zod jitless must be intact).
 6. [R11] Read boot warning `⚠️  [startup]` in `pm2 logs nyx-api`: guard
-   anti-abuse and unset admin cleanup secrets are reported there, and
+   anti-abuse is reported there, and
    gauge `nyx_abuse_guard_enabled` should generate alert `NyxAbuseGuardDisabled`
    lights up if the guard is intentionally turned off. Don't leave the alert on
    without an explicit decision.
@@ -264,9 +264,6 @@ ls /var/lib/nyx/kt-v2-snapshots/         # verified KT snapshot archive (§10.13
 | `HOST` | Interface bind, default `127.0.0.1` (`server/src/index.ts`) — single host tunnel. In tier 5-host, the OHTTP relay at `edge` requires `HOST=10.44.0.1` (WG address), not `0.0.0.0`; do not open without reason |
 | `APP_URL` | Origin public API (used in links/redirects) |
 | `REDIS_URL` | `redis://127.0.0.1:6379` — bridge pub/sub, rate limit, presence. Cross-host: `redis://:<pass>@10.44.0.1:6379` via WG + `requirepass` (§10.1.1) |
-| `CHAT_SECRET` | Open secret (some features still used) — **fallback** key `/api/admin/cleanup` |
-| `ADMIN_CLEANUP_SECRET` | [R6] SPECIAL Secret `/api/admin/cleanup` (destructive endpoint). Highly recommended separately from `CHAT_SECRET`; blank → `CHAT_SECRET` + boot warning |
-| `ADMIN_CLEANUP_IP_ALLOWLIST` | [R6] CSV of IPs that can trigger `/api/admin/cleanup`. Blank = no IP restrictions. Checked **before** key |
 | `BACKUP_KEY_SECRET` | HMAC lock backup object R2 (fallback `JWT_SECRET` + warning; must be **STABLE** — JWT_SECRET rotation will leave old cloud backups undiscovered, `docs/31` §31.6b) |
 | `R2_ACCOUNT_ID` / `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` / `R2_BUCKET_NAME` / `R2_PUBLIC_DOMAIN` | Cloudflare R2: encrypted blobs + KT snapshot archive |
 | `OHTTP_PRIVATE_KEY` / `OHTTP_PUBLIC_KEY` | [docs/45 §45.5 Phase 3] P-256 gateway key pair (key id 1); `OHTTP_NEXT_*` for rotation (key id 2). Generate: `pnpm --filter nyx-server run ohttp-key:generate`. Private key only at `/root/nyx-app/.env` (0600) |
@@ -297,7 +294,6 @@ ls /var/lib/nyx/kt-v2-snapshots/         # verified KT snapshot archive (§10.13
 | `ABUSE_ATTESTATION_FORMATS` / `ABUSE_ATTESTATION_BLOCKED_AAGUIDS` / `ABUSE_ATTESTATION_ROOTS` | Attestation policy: accepted formats, blocked AAGUID, trusted root fingerprint |
 | `ABUSE_ATTESTATION_ALLOW_SELF` / `ABUSE_ATTESTATION_ALLOW_NONE` / `ABUSE_ATTESTATION_ALLOW_SYNCED` / `ABUSE_ATTESTATION_ALLOW_UNATTESTED` / `ABUSE_ATTESTATION_ALLOW_UNVERIFIED_CHAIN` / `ABUSE_ATTESTATION_ALLOW_NO_AIK_EKU` | Relaxation of verification. `ALLOW_NONE=on` + `ALLOW_SYNCED=on` + `none` in `ABUSE_ATTESTATION_FORMATS` = **passkey mode**: accepts Google/Apple synchronized passkeys (`fmt: none`, `multiDevice`) used by default on Android/iOS; gate only proves the authenticator has UV. `ALLOW_UNATTESTED=on` = devices without an authenticator at all may register without proof (only if the request comes from a global policy, not from a per-ASN burst). Both paths create a `isVerified=false` account (sandbox: upload & broad search closed) and raise a boot warning. `ALLOW_SELF`/`ALLOW_UNVERIFIED_CHAIN` remain **test only** — both allow the "hardware" tier to be faked |
 | `ASN_DB_FILE` | LOCAL `prefix,asn` table (GeoLite2-ASN export). Blank = ASN layer is disabled; the raw IP is never saved, only the peppered value enters Redis |
-| `DISCORD_REPORT_WEBHOOK_URL` | Abuse reports |
 | `COOKIE_DOMAIN` | Session/CSRF cookie domain (e.g. `.nyx.example`); blank = host-only cookie (§10.20) |
 | `WEBAUTHN_ORIGIN` / `WEBAUTHN_RP_ID` | WebAuthn origin list (https, comma-separated) and RP ID; RP ID is derived from the shared parent domain when omitted |
 | `NYX_OPRF_SEED` | Optional base64url 32-byte OPRF seed; default `HMAC(NYX_AT_REST_PEPPER, "NYX_OPRF_SEED_V1")` |
@@ -310,7 +306,6 @@ ls /var/lib/nyx/kt-v2-snapshots/         # verified KT snapshot archive (§10.13
 | `KT_V2_BACKFILL_ON_LOGIN` | `1` = backfill KT v2 log at login (opt-in, off by default) |
 | `LINK_HISTORY_ENABLED` | `on` (default) / `off` for linked-device history archive |
 | `DELETED_ACCOUNT_RETENTION_DAYS` | Retention of deleted-account rows (default `30`) |
-| `REPORT_RETENTION_DAYS` | Abuse/bug report retention in days (default `90`); invalid value falls back to `90` |
 | `DATABASE_POOL_MAX` | Prisma connection pool size (default `10`) |
 | `GENERAL_RATE_LIMIT_MAX` / `PRESENCE_RATE_LIMIT_MAX` | Rate-limit ceilings (defaults `300` / `2400` per minute) |
 | `SKIP_RATE_LIMIT` | Test-only bypass for rate limits; never set in production |
@@ -724,7 +719,6 @@ will be rejected metric contract layer in `scripts/drill-alerts.sh`):
 | `nyx_attestation_registration_total{result,reason}` | Attestation gate results at registration (`accepted`/`rejected`/`missing`/`challenge_invalid`/`malformed`; `reason` = short enum code, `unmapped` = new unmapped code) |
 | `nyx_attestation_roots_expired_certs` | Number of certificates in the root attestation bundle that have passed `validTo` (alert `NyxAttestationRootExpired`) |
 | `nyx_attestation_roots_next_update_timestamp_seconds` | `nextUpdate` FIDO MDS from bundle root metadata (alert `NyxAttestationRootBundleStale`); series does not exist if metadata is missing |
-| `nyx_admin_cleanup_total{result}` | `/api/admin/cleanup` calls — including REJECTED (`forbidden`, `rate_limited`) |
 | `nyx_abuse_guard_enabled{guard}` | 1 = guard on at boot, 0 = off (alert `NyxAbuseGuardDisabled`) |
 | `nyx_client_version_rejected_total{result}` | Request rejected version gate (§10.14): `too-old` = readable version but < minimum; `strict-no-header` = mutation without current header `CLIENT_VERSION_REQUIRE_MUTATIONS=1` |
 | `nyx_metrics_rejected_total{reason}` | Must **always be 0** in production; >0 = there is code trying to send identity to metric |
@@ -1085,30 +1079,19 @@ can alarm himself).
 These two background jobs run without intervention, but **both fail miserably
 silent if not monitored** — that's why the metrics must be on the dashboard.
 
-**Database cleanup.** Cron `jobs/systemSweeper.ts` (00:00) and endpoint
-manual `POST /api/admin/cleanup` (header `x-admin-key`) executes **code
-same** (`jobs/cleanup.ts`): refresh expired/revoked token, session key
+**Database cleanup.** Cron `jobs/systemSweeper.ts` (00:00) executes the cleanup
+(`jobs/cleanup.ts`): refresh expired/revoked token, session key
 expired/stale (> 30 days), dead-man's switch (dormant account, sealed line,
 attachment R2 via ledger, and backup `.nyxbak`), subscription due → FREE,
 story expired (media R2 deleted before its row). Each step is isolated: one
-Failed tables do not hold other steps, and their failure is reported per
+failed step does not hold other steps, and its failure is reported per
 step.
 
 **Mailbox cleanup.** The old minute `messageSweeper` and `Message` / `ReceiptBatch` tables are removed (Phase 8G). `MailboxItem` rows expire by `expiresAt` (server `MAILBOX_TTL_MS`, 7 days) and expired `MailboxCredential` and `MailboxGrant` rows (both 24 h TTL) are removed by the daily `jobs/cleanup.ts` mailbox step; schema changes for `MailboxGrant` (tag/epoch removed) and `UserHiddenConversation.mailboxGrantHash` need `prisma db push` on deploy; local encrypted SQLite keeps older history.
 
-- Endpoint response contains count per type + `errors`. **HTTP 500 if available
-  failed step** — don't read 200 as "all clear".
 - Metric: `nyx_sweeper_last_run_timestamp_seconds{result}` (alert
   `NyxSweeperStale`), `nyx_sweeper_deleted_rows_total{kind}`,
   `nyx_sweeper_duration_seconds`.
-- **This endpoint is destructive** — as of 2026-10-15 it completely deletes rows
-  (previously a stub that simply answered "Cleanup triggered"). Security:
-  special secret `ADMIN_CLEANUP_SECRET` (fallback `CHAT_SECRET`), allow-list IP
-  optional `ADMIN_CLEANUP_IP_ALLOWLIST`, rate limit 5/hour per IP, and metrics
-  `nyx_admin_cleanup_total{result}` (`ok`/`partial`/`error`/`forbidden`/
-`rate_limited`) — so **rejected** calls are visible, not silent.
-- Manual path for operators (private secret first, fallback `CHAT_SECRET`):
-  `curl -sS -X POST -H "x-admin-key: $ADMIN_CLEANUP_SECRET" https://api.nyx.example/api/admin/cleanup`
 
 **Key Transparency log snapshot.** KT logs only exist in proprietary LevelDB
 `nyx-kt-query-v2` (§10.15). Set `NYX_KT_V2_SNAPSHOT_DIR` in that service (eg.
@@ -1185,10 +1168,7 @@ Safe order for raising `MIN_CLIENT_VERSION`: announce the release → set
 `MIN_CLIENT_VERSION` and monitor `too-old` until flat. Mutation strict mode is
 already on by default; set it to `0` only in tests.
 
-`/api/health` is never gated (liveness probe). Endpoint ops like
-`/api/admin/cleanup` is called with `curl` without a version header; with strict mode it is
-**also rejected** (POST without header) — set the version header in the ops command or
-perform maintenance before turning on this mode.
+`/api/health` is never gated (liveness probe).
 
 **What the user sees.** The web client does not display 426 as the second toast:
 code (`CLIENT_TOO_OLD`, `CLIENT_VERSION_REQUIRED`) enter the store
@@ -1489,8 +1469,7 @@ NYX_AT_REST_KEYRING='{"active":"k2026-11","keys":{"k2026-11":"<32+ char>","k2026
 
 Id `p1` is reserved. Key ring that **exists but is invalid** (corrupt JSON, id
 active is missing, material <16 char) makes the request fail — not silently
-back to the pepper key. The safe status is seen in `GET /api/admin/system-status`
-→ `atRest: { ok, activeKeyId, keyCount, envelope, custody }`.
+back to the pepper key. The safe status is logged at boot (`[startup] at-rest seal: activeKeyId=… keyCount=… custody=…`).
 
 **Rotation (pre-launch limit).** No more job re-seal. Added new slots
 just change the new writing key; Old rows can still be opened during the slot

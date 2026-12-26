@@ -11,14 +11,13 @@
 
 | Middleware | File | Notes |
 |---|---|---|
-| `requireAuth` | `middleware/auth.ts` | Cookie/Bearer JWT; validates access or OHTTP-scoped token, token gate (JTI blacklist, banned, revoked-after, active device), OHTTP scope path check |
-| `requireAdmin` | `middleware/auth.ts` | Role gate (`ADMIN`) |
+| `requireAuth` | `middleware/auth.ts` | Cookie/Bearer JWT; validates access or OHTTP-scoped token, token gate (JTI blacklist, revoked-after, active device), OHTTP scope path check |
 | `clientVersion` | `middleware/clientVersion.ts` | Rejects too-old clients (426) |
 | `generalLimiter` | `middleware/rateLimiter.ts` | 300 / 15 min; skips `/presence`, message `/ack`, `OPTIONS`, `SKIP_RATE_LIMIT=1` |
 | `presenceLimiter` | `middleware/rateLimiter.ts` | 2400 / 15 min, owns `/api/presence` (long polls) |
 | `authLimiter` / `uploadLimiter` / `burnerLimiter` | `middleware/rateLimiter.ts` | 20/h auth, 20/h upload, 30/h burner |
 | `searchLimiter` / `searchIpLimiter` / `pirQueryLimiter` | `middleware/rateLimiter.ts` | Search endpoints: per-account and per-network buckets |
-| `ktProofLimiter` / `adminCleanupLimiter` | `middleware/rateLimiter.ts` | KT proof proxy 240/min; admin cleanup 5/h |
+| `ktProofLimiter` | `middleware/rateLimiter.ts` | KT proof proxy 240/min |
 | CSRF | `app.ts` | `csrf-csrf`, state keyed per `x-nyx-installation-id`. `/api/pir/:server/query` is skipped **only** if the request does not carry a session cookie (`at`/`rt`) — OHTTP lines carry scoped tokens in the envelope, not cookies |
 
 All Redis limiters use `RedisStore` with key `clientRateLimitTag(req)`: OHTTP relay tag or OHTTP subject tag first, then the HMAC-peppered client IP tag (`clientIpTag` → `cfAwareClientIp`). `CF-Connecting-IP` is trusted only from a trusted proxy hop (`isTrustedProxyHop`); a Redis dump therefore never holds raw client addresses.
@@ -47,22 +46,19 @@ See [12-api-reference.md](12-api-reference.md) for the complete endpoint catalog
 | `groups.ts` | `/api/groups` | Anonymous group sync (token in body), token refresh, Privacy Pass issue/redeem, group mailbox, epoch read/write, mailbox delete |
 | `callTokens.ts` | `/api/call-tokens` | Call relay token issuance (userId not stored in envelope) |
 | `ktQuery.ts` | `/api/keys/kt` | Key Transparency proxy (`search`, `distinguished`, `monitor`, `config`, `head`) |
-| `admin.ts` | `/api/admin` | Admin console: system status, banned users, reports, ban/unban |
-| `reports.ts` | `/api/reports` | User/bug reports (details sealed in DB; Discord webhook carries only report id/kind/time) |
 | `system.ts` | `/api/system` | `/status` (Redis-cached VPS metrics) |
 | `linkHistory.ts` | `/api/auth/link/history` | Encrypted history-link export/import |
 | `wellKnown.ts` | root | RFC 9727 API catalog, OIDC/OAuth discovery, MCP server card, agent skills index |
 | `ohttp.ts` | `/api/ohttp` | OHTTP relay + gateway (`/config`, `/relay`, `/gateway`), only when `OHTTP_ENABLED=1` |
 | `pir.ts` | `/api/pir` | Opaque proxy to two PIR sidecars (`/:server/manifest`, `/:server/query`) with manifest verification, only when `PIR_ENABLED=1` and ≥2 servers |
 
-There is also `POST /api/admin/cleanup` (guarded by `adminCleanupLimiter` + admin cleanup key) in `app.ts`, and `/api/health`/readiness helpers.
 
 ## 7.4 Jobs
 
 | Job | Schedule | Behavior |
 |---|---|---|
 | `messageSweeper` | every minute (`jobLock` 600 s + `noOverlap`) | Deletes expired messages or messages older than 14 days **oldest `expiresAt` first**, batch 500, up to 20 batches per run (10k/min), notifies recipients with `message:deleted_batch` and records oldest-ciphertext-age metric |
-| `systemSweeper` | daily 00:00 (`jobLock` 3600 s) | Runs `runCleanup`: expired/revoked refresh tokens (revoked kept 7 d), stale session keys (30 d), Dead-Man's-Switch account deletion, expired group mailbox items, reports, username tombstones, unverified push subscriptions (24 h), expired membership rows, expired stories + R2 objects, expired uploaded objects (max 1000/run) |
+| `systemSweeper` | daily 00:00 (`jobLock` 3600 s) | Runs `runCleanup`: expired/revoked refresh tokens (revoked kept 7 d), stale session keys (30 d), Dead-Man's-Switch account deletion, expired group mailbox items, username tombstones, unverified push subscriptions (24 h), expired membership rows, expired stories + R2 objects, expired uploaded objects (max 1000/run) |
 | `ktSnapshot` | daily 03:30 (`jobLock`) | Uploads the verified KT snapshot to R2 (30-day retention) |
 | `pirSnapshot` | daily 04:15 (`PIR_REFRESH_CRON`) **and** every 3 min dirty tick | Snapshots `oprfIndex` and hot-swaps both PIR sidecars (`/admin/rebuild`); the dirty tick rebuilds only when the generation marker (`pir/dirty.ts`) increased |
 
@@ -76,7 +72,6 @@ All user-scoped keys use `identityKey(base, userId)` / `identityTag(userId)` —
 | `active_device:<tag>` | Single-active-device enforcement | 30 d |
 | `tokens_revoked_after:<tag>` | Account-recovery watermark (tokens issued before are rejected) | — |
 | `revoked_jti:<jti>` | Refresh-token blacklist | until token expiry |
-| `ban_status:<tag>` | Ban cache (`BANNED`/`OK`) | 15 m |
 | `cache:keys:bundle:<tag>` / `cache:keys:public:<tag>` | Prekey cache | 1 h (invalidated on rotation) |
 | `nyx:presence:online:<conversationId>` / `nyx:presence:rev:*` | Conversation-scoped presence leases (tags, no userId) | ~45 s lease |
 | `nyx:rest_send:<conversationId>:<senderTag>:<hash>` | REST send idempotency slot | short |
@@ -105,7 +100,7 @@ All increment-based limits use the atomic Lua pattern (`RATE_LIMIT_LUA`, `utils/
 
 ## 7.7 Security invariants
 
-- Timing-safe compares for message `deleteSecret` (`credentialTokenMatches`), group admin capability (`adminCapability.ts`), upload key tokens, OHTTP internal token, admin cleanup key.
+- Timing-safe compares for message `deleteSecret` (`credentialTokenMatches`), group admin capability (`adminCapability.ts`), upload key tokens, OHTTP internal token.
 - `message:unsend` requires sender ownership OR a valid `deleteSecret`; R2 deletion checks `uploadedObject` ownership.
 - Recipient broadcasts are parallelized (`Promise.all`), with a 500-recipient cap (`MAX_RECIPIENTS`; guests 2).
 - Refresh replay is classified (`utils/refreshReplay.ts`), not assumed hostile: **already-ended family** → plain 401 (no alarm), **direct successor within the grace window** (`REFRESH_REPLAY_GRACE_MS`, default 2 min) → benign continuation for lost/slow rotation responses, otherwise → full family revocation. `force_logout` on reuse is **device-scoped** (`deviceId` in payload + target), so revoking one session never logs out the user's other devices.

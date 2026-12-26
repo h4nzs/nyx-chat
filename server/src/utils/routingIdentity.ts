@@ -640,7 +640,6 @@ export interface SealedOwnedRowsPrisma extends MailboxRevokePrisma {
   }
   story: { deleteMany(args: { where: Record<string, unknown> }): Promise<{ count: number }> }
   blockedUser: { deleteMany(args: { where: Record<string, unknown> }): Promise<{ count: number }> }
-  report: { deleteMany(args: { where: Record<string, unknown> }): Promise<{ count: number }> }
   messageRequest: {
     deleteMany(args: { where: Record<string, unknown> }): Promise<{ count: number }>
   }
@@ -663,10 +662,6 @@ export async function purgeSealedUserRows(
   await prisma.story.deleteMany({ where: { authorTag: { in: candidates } } })
   await prisma.blockedUser.deleteMany({
     where: { OR: [{ blockerTag: { in: candidates } }, { blockedTag: { in: candidates } }] }
-  })
-  // Reports naming the user go too: a sealed pair left after deletion breaks the promise.
-  await prisma.report.deleteMany({
-    where: { OR: [{ reporterSealed: { in: candidates } }, { reportedSealed: { in: candidates } }] }
   })
   await prisma.messageRequest.deleteMany({ where: { userId: { in: candidates } } })
 }

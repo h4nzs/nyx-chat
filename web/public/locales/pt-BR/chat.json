@@ -68,9 +68,6 @@
     "security_info": "Dados de Segurança",
     "copy_id": "Copiar ID da Mensagem",
     "block_sender": "Bloquear remetente",
-    "report_sender": "Denunciar remetente",
-    "report_prompt": "Por que você está denunciando este remetente?",
-    "report_sent": "Denúncia enviada.",
     "report_failed": "Não foi possível enviar a denúncia.",
     "sender_blocked": "Remetente bloqueado."
   },

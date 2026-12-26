@@ -23,7 +23,6 @@ interface Recorder {
   storyFindWhere?: Where
   storyActiveFindWhere?: Where
   mailboxWhere?: Where
-  reportWhere?: Where
   deletedAccountWhere?: Where
   pushSubscriptionWhere?: Where
   membershipWhere?: Where
@@ -49,7 +48,6 @@ interface FakeOptions {
   storyMedia?: Array<{ mediaObjectKey: string | null }>
   storyActiveMedia?: Array<{ mediaObjectKey: string | null }>
   mailboxItems?: number
-  reports?: number
   deletedAccounts?: number
   pushSubscriptions?: number
   memberships?: number
@@ -115,12 +113,6 @@ function makeDb(options: FakeOptions = {}): { db: CleanupDb; rec: Recorder } {
     mailboxGrant: {
       async deleteMany() {
         return { count: 0 }
-      }
-    },
-    report: {
-      async deleteMany(args) {
-        rec.reportWhere = args.where as Where
-        return { count: options.reports ?? 0 }
       }
     },
     deletedAccount: {
@@ -226,14 +218,6 @@ test('runCleanup: username reservations past retention are deleted', async () =>
 
   assert.equal(report.deletedAccounts, 2)
   assert.deepEqual(rec.deletedAccountWhere, { expiresAt: { lte: NOW } })
-})
-
-test('runCleanup: reports past retention are deleted, not kept forever', async () => {
-  const { db, rec } = makeDb({ reports: 3 })
-  const report = await runCleanup(db, { now: NOW })
-
-  assert.equal(report.reports, 3)
-  assert.deepEqual(rec.reportWhere, { expiresAt: { lte: NOW } })
 })
 
 test('runCleanup: unverified push subscriptions expire after 24 hours', async () => {
@@ -502,7 +486,6 @@ test('runCleanup: clean database → zero, no errors', async () => {
       accounts: report.accounts,
       stories: report.stories,
       mailboxItems: report.mailboxItems,
-      reports: report.reports,
       deletedAccounts: report.deletedAccounts,
       pushSubscriptions: report.pushSubscriptions,
       memberships: report.memberships,
@@ -515,7 +498,6 @@ test('runCleanup: clean database → zero, no errors', async () => {
       accounts: 0,
       stories: 0,
       mailboxItems: 0,
-      reports: 0,
       deletedAccounts: 0,
       pushSubscriptions: 0,
       memberships: 0,

@@ -43,8 +43,7 @@ test('abuseGuardStates: padded/uppercase env values are normalized', () => {
 test('startupWarnings: in production, explicit guard off & attestation off warn', () => {
   const warnings = startupWarnings({
     NODE_ENV: 'production',
-    ABUSE_REGISTRATION_GUARD: 'off',
-    CHAT_SECRET: 'x'
+    ABUSE_REGISTRATION_GUARD: 'off'
   })
   assert.equal(
     warnings.some((w) => w.includes('ABUSE_REGISTRATION_GUARD is not on in production')),
@@ -60,8 +59,7 @@ test('startupWarnings: shadow is warned as holding no one', () => {
   const warnings = startupWarnings({
     NODE_ENV: 'production',
     ABUSE_REGISTRATION_GUARD: 'shadow',
-    ABUSE_REQUIRE_ATTESTATION: 'on',
-    CHAT_SECRET: 'x'
+    ABUSE_REQUIRE_ATTESTATION: 'on'
   })
   assert.equal(
     warnings.some((w) => w.includes('the guard only MEASURES')),
@@ -81,15 +79,11 @@ test('startupWarnings: unknown env values are reported as defective env', () => 
   )
 })
 
-test('startupWarnings: in dev not noisy about guards, but still about the cleanup secret', () => {
+test('startupWarnings: in dev not noisy about guards', () => {
   const warnings = startupWarnings({ NODE_ENV: 'development' })
   assert.equal(
     warnings.some((w) => w.includes('not on in production')),
     false
-  )
-  assert.equal(
-    warnings.some((w) => w.includes('ALWAYS reject')),
-    true
   )
 })
 
@@ -99,10 +93,7 @@ test('startupWarnings: complete configuration → no warnings', () => {
     ABUSE_REGISTRATION_GUARD: 'on',
     ABUSE_REQUIRE_ATTESTATION: 'on',
     ABUSE_ATTESTATION_ALLOW_UNVERIFIED_CHAIN: 'off',
-    ABUSE_ATTESTATION_ROOTS_FILE: '/etc/nyx/attestation-roots.pem',
-    ADMIN_CLEANUP_SECRET: 'dedicated',
-    ADMIN_CLEANUP_IP_ALLOWLIST: '10.0.0.1',
-    CHAT_SECRET: 'shared'
+    ABUSE_ATTESTATION_ROOTS_FILE: '/etc/nyx/attestation-roots.pem'
   })
   assert.deepEqual(warnings, [])
 })
@@ -112,10 +103,7 @@ test('startupWarnings: strict attestation without a pinned root is warned (real 
     NODE_ENV: 'production',
     ABUSE_REGISTRATION_GUARD: 'on',
     ABUSE_REQUIRE_ATTESTATION: 'on',
-    ABUSE_ATTESTATION_ALLOW_UNVERIFIED_CHAIN: 'off',
-    ADMIN_CLEANUP_SECRET: 'dedicated',
-    ADMIN_CLEANUP_IP_ALLOWLIST: '10.0.0.1',
-    CHAT_SECRET: 'shared'
+    ABUSE_ATTESTATION_ALLOW_UNVERIFIED_CHAIN: 'off'
   })
   assert.equal(
     warnings.some((w) => w.includes('no root is pinned yet')),
@@ -127,10 +115,7 @@ test('startupWarnings: strict attestation without a pinned root is warned (real 
     ABUSE_REGISTRATION_GUARD: 'on',
     ABUSE_REQUIRE_ATTESTATION: 'on',
     ABUSE_ATTESTATION_ALLOW_UNVERIFIED_CHAIN: 'off',
-    ABUSE_ATTESTATION_ROOTS: 'AA:BB:CC:DD',
-    ADMIN_CLEANUP_SECRET: 'dedicated',
-    ADMIN_CLEANUP_IP_ALLOWLIST: '10.0.0.1',
-    CHAT_SECRET: 'shared'
+    ABUSE_ATTESTATION_ROOTS: 'AA:BB:CC:DD'
   })
   assert.equal(
     fpOnly.some((w) => w.includes('no root is pinned yet')),
@@ -145,10 +130,7 @@ test('startupWarnings: ALLOW_NONE is warned as a gate without device proof', () 
     ABUSE_REQUIRE_ATTESTATION: 'on',
     ABUSE_ATTESTATION_ALLOW_UNVERIFIED_CHAIN: 'off',
     ABUSE_ATTESTATION_ALLOW_NONE: 'on',
-    ABUSE_ATTESTATION_ROOTS_FILE: '/etc/nyx/attestation-roots.pem',
-    ADMIN_CLEANUP_SECRET: 'dedicated',
-    ADMIN_CLEANUP_IP_ALLOWLIST: '10.0.0.1',
-    CHAT_SECRET: 'shared'
+    ABUSE_ATTESTATION_ROOTS_FILE: '/etc/nyx/attestation-roots.pem'
   })
 
   assert.equal(
@@ -172,10 +154,7 @@ test('startupWarnings: ALLOW_UNATTESTED is warned (accounts without proof, sandb
     ABUSE_REQUIRE_ATTESTATION: 'on',
     ABUSE_ATTESTATION_ALLOW_UNVERIFIED_CHAIN: 'off',
     ABUSE_ATTESTATION_ALLOW_UNATTESTED: 'on',
-    ABUSE_ATTESTATION_ROOTS_FILE: '/etc/nyx/attestation-roots.pem',
-    ADMIN_CLEANUP_SECRET: 'dedicated',
-    ADMIN_CLEANUP_IP_ALLOWLIST: '10.0.0.1',
-    CHAT_SECRET: 'shared'
+    ABUSE_ATTESTATION_ROOTS_FILE: '/etc/nyx/attestation-roots.pem'
   })
 
   assert.equal(
@@ -193,10 +172,7 @@ test('startupWarnings: disabled chain verification is warned as a security hole'
     NODE_ENV: 'production',
     ABUSE_REGISTRATION_GUARD: 'on',
     ABUSE_REQUIRE_ATTESTATION: 'on',
-    ABUSE_ATTESTATION_ALLOW_UNVERIFIED_CHAIN: 'on',
-    ADMIN_CLEANUP_SECRET: 'dedicated',
-    ADMIN_CLEANUP_IP_ALLOWLIST: '10.0.0.1',
-    CHAT_SECRET: 'shared'
+    ABUSE_ATTESTATION_ALLOW_UNVERIFIED_CHAIN: 'on'
   })
   assert.equal(
     warnings.some((w) => w.includes('attestation chain verification is DISABLED')),

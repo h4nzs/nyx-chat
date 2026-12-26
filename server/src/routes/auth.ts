@@ -563,12 +563,6 @@ router.post(
         await verifyPassword(password, await getDummyPasswordHash()).catch(() => false)
         throw new ApiError(401, 'Invalid credentials')
       }
-      if (user.bannedAt)
-        return res.status(403).json({
-          error: 'ACCESS DENIED: Your account has been suspended.',
-          reason: user.banReason
-        })
-
       const ok = await verifyPassword(password, user.passwordHash)
       if (!ok) throw new ApiError(401, 'Invalid credentials')
 
@@ -850,7 +844,6 @@ router.post('/refresh', async (req, res, next) => {
 
     const user = await prisma.user.findUnique({ where: { id: payload.sub } })
     if (!user) throw new ApiError(401, 'User not found')
-    if (user.bannedAt) throw new ApiError(403, 'ACCESS DENIED: Your account has been suspended.')
 
     const newJtiValue = newJti()
     const access = signAccessToken({
@@ -966,7 +959,6 @@ router.post(
       })
       if (!user || user.devices.length === 0)
         throw new ApiError(404, 'User not found or invalid keys.')
-      if (user.bannedAt) throw new ApiError(403, 'ACCESS DENIED: Your account has been suspended.')
 
       const { getSodium } = await import('../lib/sodium.js')
       const sodium = await getSodium()
@@ -1326,10 +1318,9 @@ router.post(
 
       const user = await prisma.user.findUnique({
         where: { id: pending.userId },
-        select: { usernameHash: true, bannedAt: true, passwordHash: true }
+        select: { usernameHash: true, passwordHash: true }
       })
       if (!user) throw new ApiError(404, 'Account not found.')
-      if (user.bannedAt) throw new ApiError(403, 'ACCESS DENIED: Your account has been suspended.')
       if (!(await verifyPassword(password, user.passwordHash))) {
         throw new ApiError(401, 'Invalid credentials')
       }

@@ -53,7 +53,7 @@ Every device row stores `fingerprint` (SHA-256 of browser signals, stored as `HM
 
 ## 3.5 Rate limiting & anti-abuse
 
-- Global, auth, upload, burner, presence, search, PIR-query, KT-proof, and admin-cleanup limiters via `express-rate-limit` + `RedisStore` (`server/src/middleware/rateLimiter.ts`). The client key comes from `clientRateLimitTag()` (`server/src/utils/clientIp.ts`): OHTTP relay tag / OHTTP subject first, then `HMAC(pepper, IP)`. `cfAwareClientIp()` uses **`CF-Connecting-IP` only from a trusted proxy hop** (`isTrustedProxyHop`, default loopback, configurable via `NYX_TRUSTED_PROXIES`); `req.ip` is the fallback. Full rationale, verification, and topology requirements: `docs/10` §10.10 Step 6 — do not swap the sequence without reading that section (the `X-Forwarded-For` in front can be faked).
+- Global, auth, upload, burner, presence, search, PIR-query, and KT-proof limiters via `express-rate-limit` + `RedisStore` (`server/src/middleware/rateLimiter.ts`). The client key comes from `clientRateLimitTag()` (`server/src/utils/clientIp.ts`): OHTTP relay tag / OHTTP subject first, then `HMAC(pepper, IP)`. `cfAwareClientIp()` uses **`CF-Connecting-IP` only from a trusted proxy hop** (`isTrustedProxyHop`, default loopback, configurable via `NYX_TRUSTED_PROXIES`); `req.ip` is the fallback. Full rationale, verification, and topology requirements: `docs/10` §10.10 Step 6 — do not swap the sequence without reading that section (the `X-Forwarded-For` in front can be faked).
 - Socket-level events use an **atomic Lua INCR+EXPIRE** (`RATE_LIMIT_LUA` in `server/src/utils/redisResilience.ts`) — never a separate INCR then EXPIRE (race = permanent limit).
 - Sandbox for unverified users: 3 new chats/day (same atomic pattern).
 - PoW: client-side Argon2id puzzle (`/api/auth/pow/*`; `minePoW` in `crypto.worker.ts`, verified server-side with the same argon2id parameters), Turnstile for registration (with 5s timeout on verify).
@@ -123,7 +123,7 @@ tag, epoch, account or conversation columns); `UserHiddenConversation` stores
 only an opaque `mailboxGrantHash`. Anonymous `POST /api/mailbox/grant` accepts
 only `grantToken` and looks up that hash, so daily renewal sees no member token
 or account lookup; pull validation requires both the credential and the live
-grant row, and deleting the grant on ban/logout-all/kick/leave makes pulls fail
+grant row, and deleting the grant on logout-all/kick/leave makes pulls fail
 immediately. Residual: the server still sees presented tags/credential hashes
 during a pull and can group items read together in one epoch; post/pull run
 `anonymous: true`; the offline-invite bootstrap handoff uses anonymous OHTTP
@@ -138,14 +138,13 @@ holds the at-rest key for routing, but credential issuance/renewal uses only
 `MailboxGrant` (grant hash + expiry, no tag/account/conversation column, 24 h
 TTL). Handles rotate daily; clients batch pulls across current and retained
 handles, and sealed `COVER` mailbox items are posted through the same path.
-Ban, logout-all, group kick/leave and group purge delete the matching grant
+Logout-all, group kick/leave and group purge delete the matching grant
 rows so valid credentials are rejected immediately. Every sealed post requires
 a handle+epoch Privacy Pass proof (per-handle daily quota plus relay per-IP
 limit); blocking rotates the blocker's own receive handle in direct and group
 chats (group rotation keeps the creator-issued membership token, moves only the
 mailbox handle and its grant hash, and hands the new handle to other members
-through sealed `COVER` mailbox items while skipping the blocked peer), and
-report-reveal verifies the sender assertion before any account is stored.
+through sealed `COVER` mailbox items while skipping the blocked peer).
 OHTTP hides client IP from the API, but relay/gateway separation only holds
 under non-collusion (RFC 9458).
 

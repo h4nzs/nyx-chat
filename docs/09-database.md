@@ -24,11 +24,11 @@ erDiagram
     Conversation ||--o{ MessageRequest : request_state
 ```
 
-Tables without foreign keys intentionally: `Story`, `BlockedUser`, `UserHiddenConversation` (sealed userId), `UploadedObject`, `Report`, `DeletedAccount`, `MailboxItem` — sealed identity/tags instead of a linkable graph (cleanup is explicit).
+Tables without foreign keys intentionally: `Story`, `BlockedUser`, `UserHiddenConversation` (sealed userId), `UploadedObject`, `DeletedAccount`, `MailboxItem` — sealed identity/tags instead of a linkable graph (cleanup is explicit).
 
 | Table | Purpose |
 |---|---|
-| `User` | `usernameHash`, `oprfIndex` (OPRF search), `shareId`, password hash, sealed `encryptedProfile` + `profileVersion` anti-rollback, onboarding/verification flags, sealed contact bundle, bundled timestamps, ban state (`banReason` enum), dead-man's-switch (`lastActiveDay`, `autoDestructDays`), `deletionStartedAt` |
+| `User` | `usernameHash`, `oprfIndex` (OPRF search), `shareId`, password hash, sealed `encryptedProfile` + `profileVersion` anti-rollback, onboarding/verification flags, sealed contact bundle, bundled timestamps, dead-man's-switch (`lastActiveDay`, `autoDestructDays`), `deletionStartedAt` |
 | `Device` | per-device X-Wing public key, ML-DSA-65 `signingKeyV2`, optional encrypted private key, sealed name, peppered `fingerprint` and `installationTag`, bucketed `lastActiveAt` |
 | `PreKeyPage` / `PreKeyBundle` | PQX3DH key material: pages of 50 concatenated X-Wing keys (`startKeyId`/`endKeyId`, `nextIndex`) and one bundle per device (identity key, signed pre-key, ML-DSA-65 `signatureV2`) |
 | `RefreshToken` | rotating refresh tokens with `familyId`, `jti`, `replacedById` chain, `revokedAt`, bucketed `lastUsedAt` |
@@ -46,7 +46,6 @@ Tables without foreign keys intentionally: `Story`, `BlockedUser`, `UserHiddenCo
 | `DeletedAccount` | reserved `usernameHash` tombstone after deletion (retention via `expiresAt`) |
 | `Authenticator` | WebAuthn credentials |
 | `BlockedUser` | block list (`blockerTag`/`blockedTag` sealed tags) |
-| `Report` | sealed report details + kind, expiry (Discord gets only opaque id/kind/time) |
 
 ## 9.3 Indexes
 
@@ -60,12 +59,11 @@ Notable indexes:
 - `MailboxGrant`: `tokenHash` unique, `expiresAt`.
 - `UserHiddenConversation.mailboxGrantHash`: unique hash of the membership's grant token; `POST /api/mailbox/grant` looks up only this opaque hash so revocation needs no account lookup.
 - `UploadedObject`: `ownerTag`, `createdAt`, `deleteAt`.
-- `Report`: `createdAt`, `expiresAt`, `reporterSealed`, `reportedSealed`.
 - `User`: `createdAt`, `[autoDestructDays, lastActiveDay]`.
 
 ## 9.4 At-rest data (server side)
 
-Everything user-generated is opaque: `MailboxItem.payload` (sealed sender envelope), `Conversation`/`GroupState.encryptedMetadata`, `User.encryptedProfile`, `Story.encryptedPayload`, sealed report details, sealed device names and sealed push subscriptions. Identity-shaped values used for lookup/routing (`userId` in sealed tables, `usernameHash`, block/story tags, credential tokens) are sealed or peppered hashes (`ENC2:` via `utils/atRestSecrets.ts`). Only hashes, opaque IDs, bucketed timestamps, and public keys are readable server-side. View-once recipient state and presence live in Redis, not DB rows.
+Everything user-generated is opaque: `MailboxItem.payload` (sealed sender envelope), `Conversation`/`GroupState.encryptedMetadata`, `User.encryptedProfile`, `Story.encryptedPayload`, sealed device names and sealed push subscriptions. Identity-shaped values used for lookup/routing (`userId` in sealed tables, `usernameHash`, block/story tags, credential tokens) are sealed or peppered hashes (`ENC2:` via `utils/atRestSecrets.ts`). Only hashes, opaque IDs, bucketed timestamps, and public keys are readable server-side. View-once recipient state and presence live in Redis, not DB rows.
 
 ## 9.5 Sweepers & retention
 
@@ -74,7 +72,7 @@ Everything user-generated is opaque: `MailboxItem.payload` (sealed sender envelo
 - Old `Message`, `ReceiptBatch` and `MessageType` tables were dropped at the Phase 8G cutover.
 - Session keys: daily sweep (expired or older than 30 days). PreKey pages/bundles are replaced on rotation; there is no separate OTPK expiry job.
 - Blobs in R2 are **blind** (server can't read keys). Expiring uploads (disappearing messages, view-once, burner) carry an expiry in the `UploadedObject.deleteAt` ledger column; the daily sweeper deletes the object first, then the row. Uploads without an expiry (avatars, group images, normal attachments) have `deleteAt = NULL` and are owned by the account-purge path, so **do not configure a blanket bucket-wide age rule** — it would delete live avatars and attachments. Any lifecycle rule must be scoped to an explicit prefix with its own product policy; never apply one to `avatars/`, `groups/`, or permanent `attachments/`.
-- Other daily cleanup steps: expired/revoked refresh tokens (revoked kept 7 days), dead-man's-switch accounts, reports, username tombstones, unverified push subscriptions (24 h), expired membership rows, stories + R2 objects, expired uploaded objects (max 1000/run).
+- Other daily cleanup steps: expired/revoked refresh tokens (revoked kept 7 days), dead-man's-switch accounts, username tombstones, unverified push subscriptions (24 h), expired membership rows, stories + R2 objects, expired uploaded objects (max 1000/run).
 
 ## 9.6 Backup (prod VPS)
 

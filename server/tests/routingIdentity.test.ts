@@ -481,16 +481,6 @@ test('purgeSealedUserRows: clears sealed memberships, stories, blocks and mailbo
         return { count: 2 }
       }
     },
-    report: {
-      deleteMany: async ({ where }) => {
-        calls.push('report')
-        assert.ok(
-          Array.isArray((where as { OR?: unknown[] }).OR),
-          'reports are looked up via OR reporter/reported'
-        )
-        return { count: 1 }
-      }
-    },
     messageRequest: {
       deleteMany: async ({ where }) => {
         calls.push('messageRequest')
@@ -545,7 +535,7 @@ test('purgeSealedUserRows: clears sealed memberships, stories, blocks and mailbo
     ['row-2'],
     "another user's rows are not deleted"
   )
-  assert.deepEqual(calls, ['membership', 'story', 'blockedUser', 'report', 'messageRequest'])
+  assert.deepEqual(calls, ['membership', 'story', 'blockedUser', 'messageRequest'])
 })
 
 test('deleteMembership: revokes the membership grant and mailbox credential/item rows', async () => {

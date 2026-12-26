@@ -254,37 +254,6 @@
       }
     }
   },
-  "report": {
-    "no_reason": "Please provide a reason.",
-    "success": "Report submitted successfully.",
-    "failed": "Failed to submit report.",
-    "title_user": "Report {{name}}",
-    "desc_user": "Please provide specific details about why you are reporting this user. This will be sent to the moderation team.",
-    "placeholder": "Reason for reporting (e.g., Spam, Harassment, Inappropriate Content)...",
-    "submit": "Submit Report",
-    "fill_all": "Please fill in all fields",
-    "sending_toast": "Sending report...",
-    "success_bug": "Report sent! Thanks for your help.",
-    "failed_bug": "Failed to send report, try again later.",
-    "title_bug": "Report a Problem",
-    "desc_bug": "Found a bug? Describe it below. Device info will be included automatically to help us fix it.",
-    "summary_label": "Issue Summary",
-    "summary_placeholder": "e.g. Cannot upload profile picture",
-    "details_label": "Details",
-    "details_placeholder": "Describe what happened and steps to reproduce..."
-  },
-  "ban": {
-    "no_id": "User ID is required.",
-    "no_reason": "Ban reason is required.",
-    "success": "User Banned & Kicked!",
-    "failed": "Failed to ban user.",
-    "title": "Ban User",
-    "id_label": "Target User ID",
-    "reason_label": "Ban Reason",
-    "reason_placeholder": "Reason for suspension (visible to user)...",
-    "execute": "EXECUTE BAN",
-    "id_placeholder": "User ID..."
-  },
   "share": {
     "title": "Your Identity",
     "desc": "Scan to start a secure chat"
@@ -365,8 +334,6 @@
     "verify_handshake": "VERIFY ENCRYPTION HANDSHAKE",
     "unblock_signal": "UNBLOCK SIGNAL",
     "block_signal": "BLOCK SIGNAL",
-    "report_signal": "REPORT SIGNAL",
-    "prompt_report": "Enter reason for reporting this user:",
     "no_data": "No data available."
   },
   "logout": {

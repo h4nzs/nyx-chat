@@ -232,18 +232,11 @@ router.post('/webauthn/login/verify', async (req, res, next) => {
           encryptedProfile: true,
           isVerified: true,
           role: true,
-          bannedAt: true,
-          banReason: true,
           devices: { orderBy: [{ lastActiveAt: 'desc' }, { createdAt: 'desc' }], take: 1 }
         }
       })
 
       if (!safeUser) throw new ApiError(404, 'User not found')
-      if (safeUser.bannedAt)
-        return res.status(403).json({
-          error: 'ACCESS DENIED: Your account has been suspended.',
-          reason: safeUser.banReason
-        })
 
       const fingerprint = indexDeviceFingerprint(req.headers['x-nyx-fingerprint'])
       const _iid = req.headers['x-nyx-installation-id']

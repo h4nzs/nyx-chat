@@ -66,7 +66,6 @@
   "api_unverified_limited": "Unverified accounts are limited. Verify your account to unlock this.",
   "api_story_blocked": "You can't interact with this story.",
   "api_privacy_proof": "The privacy proof was rejected. Try again in a moment.",
-  "api_account_suspended": "Your account has been suspended. Contact support if you think this is a mistake.",
   "api_session_expired": "Your session has expired. Please sign in again.",
   "api_bad_request": "The request was rejected as invalid. Reload and try again.",
   "api_forbidden": "You don't have permission to do that.",

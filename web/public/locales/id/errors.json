@@ -66,7 +66,6 @@
   "api_unverified_limited": "Akun yang belum diverifikasi dibatasi. Verifikasi akunmu untuk membuka ini.",
   "api_story_blocked": "Kamu tidak bisa berinteraksi dengan story ini.",
   "api_privacy_proof": "Bukti privasi ditolak. Coba lagi sebentar lagi.",
-  "api_account_suspended": "Akunmu ditangguhkan. Hubungi dukungan bila menurutmu ini keliru.",
   "api_session_expired": "Sesimu sudah berakhir. Silakan masuk lagi.",
   "api_bad_request": "Permintaan ditolak karena tidak sah. Muat ulang lalu coba lagi.",
   "api_forbidden": "Kamu tidak punya izin untuk itu.",

@@ -7,7 +7,6 @@ import { redisClient } from '../lib/redis.js'
 import { Request, Response, NextFunction } from 'express'
 import { clientRateLimitTag } from '../utils/clientIp.js'
 import { searchRateKey } from '../utils/searchRateKey.js'
-import { ADMIN_CLEANUP, incCounter } from '../utils/metrics.js'
 
 const secureKeyGenerator = (req: Request): string => clientRateLimitTag(req)
 const skipRules = (req: Request) => {
@@ -147,15 +146,4 @@ export const ktProofLimiter = redisLimiter({
   max: 240,
   skip: skipRules,
   message: { error: 'KT_PROOF_RATE_LIMITED: Too many proof requests. Please wait a minute.' }
-})
-
-export const adminCleanupLimiter = redisLimiter({
-  prefix: 'rl:admin-cleanup:',
-  windowMs: 60 * 60 * 1000,
-  max: 5,
-  skip: skipRules,
-  handler: (_req: Request, res: Response, _next: NextFunction) => {
-    incCounter(ADMIN_CLEANUP, { result: 'rate_limited' })
-    res.status(429).json({ error: 'Too many cleanup attempts. Try again later.' })
-  }
 })

@@ -22,7 +22,7 @@ i18n
     backend: {
       loadPath: '/locales/{{lng}}/{{ns}}.json'
     },
-    ns: ['common', 'auth', 'errors', 'chat', 'settings', 'modals', 'admin'],
+    ns: ['common', 'auth', 'errors', 'chat', 'settings', 'modals'],
     defaultNS: 'common',
     partialBundledLanguages: true
   })

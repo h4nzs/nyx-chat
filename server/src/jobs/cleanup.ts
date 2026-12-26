@@ -10,7 +10,6 @@ export type CleanupStep =
   | 'account'
   | 'story'
   | 'mailbox'
-  | 'report'
   | 'deleted_account'
   | 'push_subscription'
   | 'membership'
@@ -22,7 +21,6 @@ export interface CleanupCounts {
   accounts: number
   stories: number
   mailboxItems: number
-  reports: number
   deletedAccounts: number
   pushSubscriptions: number
   memberships: number
@@ -71,9 +69,6 @@ export interface CleanupDb {
     deleteMany(args?: unknown): Promise<{ count: number }>
   }
   mailboxGrant: {
-    deleteMany(args?: unknown): Promise<{ count: number }>
-  }
-  report: {
     deleteMany(args?: unknown): Promise<{ count: number }>
   }
   deletedAccount: {
@@ -126,7 +121,6 @@ export async function runCleanup(
     accounts: 0,
     stories: 0,
     mailboxItems: 0,
-    reports: 0,
     deletedAccounts: 0,
     pushSubscriptions: 0,
     memberships: 0,
@@ -212,11 +206,6 @@ export async function runCleanup(
     }
     await db.mailboxCredential.deleteMany({ where: { expiresAt: { lte: now } } })
     await db.mailboxGrant.deleteMany({ where: { expiresAt: { lte: now } } })
-  })
-  await step('report', async () => {
-    const deleted = await db.report.deleteMany({ where: { expiresAt: { lte: now } } })
-    report.reports = deleted.count
-    if (deleted.count > 0) log(`[Cleanup] ${deleted.count} expired reports deleted.`)
   })
   await step('deleted_account', async () => {
     const deleted = await db.deletedAccount.deleteMany({ where: { expiresAt: { lte: now } } })

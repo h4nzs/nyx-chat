@@ -31,11 +31,8 @@ model User {
   // No @updatedAt: Prisma writes full precision and defeats the 15-minute bucket; lib/temporalBuckets.ts fills it.
   updatedAt        DateTime  @default(now())
   role             String    @default("USER")
-  bannedAt         DateTime?
   // Two-phase marker, set BEFORE objects are purged. Presign rejects a deleting account, and purge retries until no new row lands.
   deletionStartedAt DateTime?
-  // Enum, not free text: the server never stores operator sentences in a dump.
-  banReason        BanReason?
   // Day-truncated (UTC): the dead man's switch needs no seconds, and precision only adds a temporal pattern.
   lastActiveDay    DateTime  @default(now())
   autoDestructDays Int?
@@ -199,16 +196,6 @@ model GroupState {
 }
 
 
-// Stored, shown to admins and sent to the banned account; never free text.
-enum BanReason {
-  TOS_VIOLATION
-  SPAM
-  ABUSE
-  IMPERSONATION
-  SECURITY
-  OTHER
-}
-
 // One row per acknowledgement batch, not per message and reader, sealed with the conversation key.
 // The server learns that someone acknowledged, never which messages or which reader.
 // Accept-before-deliver state for a 1:1 first contact. PENDING holds relay, push and
@@ -364,24 +351,3 @@ model DeletedAccount {
   @@index([expiresAt])
 }
 
-// Details are sealed: Discord gets only an opaque id, kind and time, never the identity mapping.
-model Report {
-  id             String     @id @default(uuid())
-  kind           ReportKind
-  reporterSealed String
-  reportedSealed String?
-  titleSealed    String?    @db.Text
-  detailsSealed  String     @db.Text
-  createdAt      DateTime   @default(now())
-  expiresAt      DateTime
-
-  @@index([createdAt])
-  @@index([expiresAt])
-  @@index([reporterSealed])
-  @@index([reportedSealed])
-}
-
-enum ReportKind {
-  USER
-  BUG
-}

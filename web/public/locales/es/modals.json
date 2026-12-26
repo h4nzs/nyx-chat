@@ -254,37 +254,6 @@
       }
     }
   },
-  "report": {
-    "no_reason": "Por favor, indica un motivo.",
-    "success": "Reporte enviado con éxito.",
-    "failed": "Error al enviar el reporte.",
-    "title_user": "Reportar a {{name}}",
-    "desc_user": "Por favor, detalla por qué estás reportando a este usuario. Esto será enviado al equipo de moderación.",
-    "placeholder": "Motivo del reporte (ej: Spam, Acoso, Contenido Inapropiado)...",
-    "submit": "Enviar reporte",
-    "fill_all": "Por favor, llena todos los campos",
-    "sending_toast": "Enviando reporte...",
-    "success_bug": "¡Reporte enviado! Gracias por tu ayuda.",
-    "failed_bug": "Error al enviar el reporte, por favor intenta más tarde.",
-    "title_bug": "Reportar un problema",
-    "desc_bug": "¿Encontraste un bug? Descríbelo abajo. Se incluirá automáticamente la información de tu dispositivo para ayudarnos a arreglarlo.",
-    "summary_label": "Resumen del problema",
-    "summary_placeholder": "ej: No puedo subir mi foto de perfil",
-    "details_label": "Detalles",
-    "details_placeholder": "Explica qué pasó y los pasos para reproducir el bug..."
-  },
-  "ban": {
-    "no_id": "El ID de usuario es obligatorio.",
-    "no_reason": "El motivo del baneo es obligatorio.",
-    "success": "¡Usuario baneado y expulsado!",
-    "failed": "Error al banear al usuario.",
-    "title": "Banear usuario",
-    "id_label": "ID del usuario objetivo",
-    "reason_label": "Motivo del baneo",
-    "reason_placeholder": "Razón de la suspensión (visible para el usuario)...",
-    "execute": "EJECUTAR BANEO",
-    "id_placeholder": "ID de usuario..."
-  },
   "share": {
     "title": "Tu identidad",
     "desc": "Escanea para iniciar un chat seguro"
@@ -365,8 +334,6 @@
     "verify_handshake": "VERIFICAR ENLACE DE CIFRADO",
     "unblock_signal": "DESBLOQUEAR",
     "block_signal": "BLOQUEAR",
-    "report_signal": "REPORTAR",
-    "prompt_report": "Ingresa el motivo para reportar a este usuario:",
     "no_data": "No hay datos disponibles."
   },
   "logout": {

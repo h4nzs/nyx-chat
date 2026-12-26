@@ -85,7 +85,6 @@ export const env = {
   cookieDomain: normalizeCookieDomain(process.env.COOKIE_DOMAIN),
   vapidPublicKey: process.env.VAPID_PUBLIC_KEY || '',
   vapidPrivateKey: process.env.VAPID_PRIVATE_KEY || '',
-  chatSecret: process.env.CHAT_SECRET || '',
   backupKeySecret: backupKeySecretRaw || process.env.JWT_SECRET || 'dev-backup-secret',
   // Kill switch: off/0/false unmounts the router (404).
   linkHistoryEnabled: !['off', '0', 'false'].includes(
@@ -102,11 +101,6 @@ export const env = {
   r2SecretAccessKey: process.env.R2_SECRET_ACCESS_KEY || '',
   r2BucketName: process.env.R2_BUCKET_NAME || '',
   r2PublicDomain: process.env.R2_PUBLIC_DOMAIN || '',
-  discordReportWebhookUrl: process.env.DISCORD_REPORT_WEBHOOK_URL,
-  reportRetentionDays: (() => {
-    const parsed = Number(process.env.REPORT_RETENTION_DAYS ?? 90)
-    return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : 90
-  })(),
   deletedAccountRetentionDays: (() => {
     const parsed = Number(process.env.DELETED_ACCOUNT_RETENTION_DAYS ?? 30)
     return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : 30

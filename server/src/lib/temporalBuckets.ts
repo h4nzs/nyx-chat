@@ -31,7 +31,6 @@ export const TEMPORAL_BUCKETS: Record<string, TemporalField[]> = {
   User: [
     { field: 'createdAt', ...ACTIVITY },
     { field: 'updatedAt', ...TOUCHED },
-    { field: 'bannedAt', ...EVENT },
     { field: 'lastActiveDay', ...ACTIVITY, bucketMs: DAY_BUCKET_MS },
     // Deletion marker: only present/absent matters, so no precision is needed.
     { field: 'deletionStartedAt', ...EVENT }
@@ -86,12 +85,6 @@ export const TEMPORAL_EXCEPTIONS: Record<string, Record<string, string>> = {
   Conversation: {
     groupTokenExpiresAt:
       'derived from the era rotation time + TTL; truncating it separates the TTL from rotation'
-  },
-  Report: {
-    createdAt:
-      'report time is used by the operator to act on abuse; reporter/reported are stored sealed, so the precision does not identify a user',
-    expiresAt:
-      'retention deadline = createdAt + REPORT_RETENTION_DAYS; the precision is not user activity'
   },
   DeletedAccount: {
     deletedAt: 'account deletion timestamp; only the blind index is stored',

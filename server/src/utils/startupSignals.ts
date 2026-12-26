@@ -5,7 +5,6 @@ import {
   parseRegistrationGuardMode,
   isKnownRegistrationGuardModeValue
 } from './registrationGuard.js'
-import { adminCleanupConfigWarnings } from './adminCleanupAuth.js'
 
 export interface AbuseGuardEnv {
   ABUSE_REGISTRATION_GUARD?: string | undefined
@@ -15,9 +14,6 @@ export interface AbuseGuardEnv {
   ABUSE_ATTESTATION_ALLOW_UNATTESTED?: string | undefined
   ABUSE_ATTESTATION_ROOTS?: string | undefined
   ABUSE_ATTESTATION_ROOTS_FILE?: string | undefined
-  ADMIN_CLEANUP_SECRET?: string | undefined
-  ADMIN_CLEANUP_IP_ALLOWLIST?: string | undefined
-  CHAT_SECRET?: string | undefined
   NODE_ENV?: string | undefined
 }
 
@@ -99,15 +95,6 @@ export function startupWarnings(env: AbuseGuardEnv): string[] {
       )
     }
   }
-
-  warnings.push(
-    ...adminCleanupConfigWarnings({
-      cleanupSecret: env.ADMIN_CLEANUP_SECRET,
-      chatSecret: env.CHAT_SECRET,
-      ipAllowlist: env.ADMIN_CLEANUP_IP_ALLOWLIST,
-      nodeEnv: env.NODE_ENV
-    })
-  )
 
   return warnings
 }

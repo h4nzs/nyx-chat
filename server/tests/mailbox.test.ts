@@ -440,14 +440,6 @@ test('sealed mailbox route and table have no account/conversation/relay-tag look
   )
   assert.equal(route.includes('PP_SEND_REQUIRED'), false, 'sealed send proof is always required')
   assert.match(route, /MAILBOX_POST_DAILY_QUOTA/, 'per-handle daily quota is enforced')
-  const reportRoute = readFileSync(new URL('../src/routes/reports.ts', import.meta.url), 'utf8')
-  assert.match(reportRoute, /'\/reveal'/, 'recipient report-reveal route exists')
-  assert.match(reportRoute, /createRevealedSenderReport/, 'reveal delegates to the verifier')
-  const reportReveal = readFileSync(
-    new URL('../src/utils/reportReveal.ts', import.meta.url),
-    'utf8'
-  )
-  assert.match(reportReveal, /verifyRevealedSenderAssertion/, 'reveal verifies the test proof')
   const grantModel = schema.slice(
     schema.indexOf('model MailboxGrant'),
     schema.indexOf('model Authenticator')

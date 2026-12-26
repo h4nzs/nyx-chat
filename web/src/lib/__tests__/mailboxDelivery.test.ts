@@ -54,7 +54,6 @@ const pseudonymMap: { value: Record<string, string> } = { value: {} }
 const pseudonymMapMissing: { value: boolean } = { value: false }
 const failConv2Credential: { value: boolean } = { value: false }
 const storeReceivedSessionKey = vi.fn(async (_input?: unknown) => {})
-const rememberSealedSenderAssertion = vi.fn(async (_messageId?: string, _assertion?: unknown) => {})
 const updateConversationLastMessage = vi.fn()
 const updateConversation = vi.fn(async () => {})
 const fetchConversationMetadata = vi.fn()
@@ -181,10 +180,6 @@ vi.mock('@utils/crypto', () => ({
   getMyPqIdentityKeyB64: async () => 'AQID',
   storeReceivedSessionKey: (input?: unknown) => storeReceivedSessionKey(input),
   getPseudonymMap: () => undefined
-}))
-vi.mock('@lib/sealedSenderReport', () => ({
-  rememberSealedSenderAssertion: (messageId?: string, assertion?: unknown) =>
-    rememberSealedSenderAssertion(messageId, assertion)
 }))
 
 const postMailboxItems = vi.fn<
@@ -377,8 +372,6 @@ beforeEach(() => {
   updateMessage.mockClear()
   storeReceivedSessionKey.mockReset()
   storeReceivedSessionKey.mockResolvedValue(undefined)
-  rememberSealedSenderAssertion.mockReset()
-  rememberSealedSenderAssertion.mockResolvedValue(undefined)
   resetMailboxDeliveryForTests()
   resetGroupMetadataEventsForTests()
 })
@@ -1279,11 +1272,6 @@ describe('sealed mailbox receive path', () => {
 
     expect(await pollOwnMailboxOnce()).toBe(2)
     expect(addIncomingMessage).toHaveBeenCalledTimes(2)
-    await vi.waitFor(() => expect(rememberSealedSenderAssertion).toHaveBeenCalledTimes(1))
-    expect(rememberSealedSenderAssertion).toHaveBeenCalledWith(
-      'dup',
-      expect.objectContaining({ senderUserId: 'peer' })
-    )
   })
 
   it('applies sealed mailbox handle control messages and drops blocked senders', async () => {

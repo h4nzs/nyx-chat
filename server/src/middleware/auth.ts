@@ -5,9 +5,8 @@ import { Request, Response, NextFunction } from 'express'
 import { AuthPayload } from '../types/auth.js'
 import { verifyTypedToken } from '../utils/jwt.js'
 import { redisClient } from '../lib/redis.js'
-import { prisma } from '../lib/prisma.js'
 import { isOhttpScopeRequestAllowed, isOhttpScopedPayload } from '../utils/ohttpToken.js'
-import { evaluateTokenGate, type TokenGateDb } from '../utils/authGate.js'
+import { evaluateTokenGate } from '../utils/authGate.js'
 
 export async function requireAuth(req: Request, res: Response, next: NextFunction) {
   // Normal session: the HttpOnly cookie. Bearer is the fallback for non-browser clients.
@@ -34,14 +33,9 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
       return res.status(403).json({ error: 'OHTTP_SCOPE_DENIED' })
     }
 
-    const gate = await evaluateTokenGate(payload, {
-      redis: redisClient,
-      db: prisma as unknown as TokenGateDb
-    })
+    const gate = await evaluateTokenGate(payload, { redis: redisClient })
     if (!gate.ok) {
-      return res
-        .status(gate.status)
-        .json(gate.reason ? { error: gate.error, reason: gate.reason } : { error: gate.error })
+      return res.status(gate.status).json({ error: gate.error })
     }
 
     if (payload.deviceId && !isOhttpScopedPayload(payload as unknown as { scope?: unknown })) {
@@ -59,17 +53,6 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
   } catch (err) {
     console.error('Authentication error:', err)
     return res.status(401).json({ error: 'Unauthorized' })
-  }
-}
-
-export const requireAdmin = async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    if (!req.user || req.user.role !== 'ADMIN') {
-      return res.status(403).json({ error: 'Access Denied: Admins Only' })
-    }
-    next()
-  } catch (_error) {
-    res.status(403).json({ error: 'Forbidden' })
   }
 }
 

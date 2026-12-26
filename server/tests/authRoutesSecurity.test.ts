@@ -111,7 +111,7 @@ test('/logout-all watermark rejects an access token issued before logout', async
   redisClient.del = async (key: string) => (store.delete(key) ? 1 : 0)
   redisClient.publish = async () => 1
   pubClient.publish = async () => 1
-  user.findUnique = async () => ({ bannedAt: null, banReason: null })
+  user.findUnique = async () => ({ id: 'user-logout-all' })
   device.findMany = async () => [{ id: 'd1' }]
   refreshToken.findMany = async () => []
   refreshToken.updateMany = async () => ({ count: 1 })
@@ -146,8 +146,7 @@ test('/logout-all watermark rejects an access token issued before logout', async
           store.set(key, value)
           return 'OK'
         }
-      },
-      db: { user: { findUnique: async () => ({ bannedAt: null, banReason: null }) } }
+      }
     })
     assert.equal(gate.ok, false, 'a same-second access token is rejected after logout-all')
     assert.equal(gate.ok === false && gate.status, 401)
@@ -179,8 +178,6 @@ test('password login with a missing fingerprint header returns 403 and no sessio
     encryptedProfile: null,
     isVerified: true,
     role: 'USER',
-    bannedAt: null,
-    banReason: null,
     passwordHash,
     devices: [
       {
@@ -244,8 +241,6 @@ test('password login with keys rejects a device binding mismatch', async () => {
     encryptedProfile: null,
     isVerified: true,
     role: 'USER',
-    bannedAt: null,
-    banReason: null,
     passwordHash,
     devices: [existing]
   })
@@ -302,8 +297,6 @@ test('password login with keys does not create a new device when the account has
     encryptedProfile: null,
     isVerified: true,
     role: 'USER',
-    bannedAt: null,
-    banReason: null,
     passwordHash,
     devices: [
       {
@@ -362,7 +355,7 @@ test('refresh updates lastActiveDay so the dead-man switch does not delete an ac
   }
   const userId = 'user-refresh-active'
   const updateCalls: Array<{ where: Record<string, unknown>; data: Record<string, unknown> }> = []
-  user.findUnique = async () => ({ id: userId, role: 'USER', bannedAt: null })
+  user.findUnique = async () => ({ id: userId, role: 'USER' })
   user.updateMany = async (args: {
     where: Record<string, unknown>
     data: Record<string, unknown>
@@ -492,8 +485,6 @@ test('password login with a device fingerprint mismatch returns 403 and no sessi
     encryptedProfile: null,
     isVerified: true,
     role: 'USER',
-    bannedAt: null,
-    banReason: null,
     passwordHash,
     devices: [
       {

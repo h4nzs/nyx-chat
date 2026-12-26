@@ -858,11 +858,8 @@ as a non-goal on 2026-12-25.
   of keeping the old handle; fetches retry while the app runs and app reload
   also syncs membership metadata. Removed/kicked members and revoked grants are
   not notified, and notices expire after 7 days. Unblocking clears the override
-  and sends the same sealed control item to every member. Recipients can block/report a sealed
-  sender from a direct message; report-reveal sends the stored signed assertion
-  to
-  `POST /api/reports/reveal`, which verifies ML-DSA-65 before storing the
-  sealed report. Issuance remains authenticated by member/group tokens with
+  and sends the same sealed control item to every member. Recipients can block a sealed sender from
+  a direct message. Issuance remains authenticated by member/group tokens with
   commitment storage; a server that logs requests can still correlate
   issuance, so the Blind RSA/VOPRF pilot stays unapproved under 8I and the
   token-only linkability limit is documented.

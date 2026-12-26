@@ -17,7 +17,6 @@ import {
 } from './upstreamOwnership.js'
 import { handleKeySync, handleWebRtcRelay, type RealtimeContext } from './realtimeHandlers.js'
 import { incCounter, RELAY_OPS, SECURITY_BLOCKS } from '../utils/metrics.js'
-import { isUserBanned, type TokenGateDb } from '../utils/authGate.js'
 import { leaveAllRooms, type RoomRedisClient } from '../utils/roomMembership.js'
 
 const redisUrl = process.env.REDIS_URL || 'redis://localhost:6379'
@@ -250,18 +249,6 @@ async function handleUpstreamMessage(
       incCounter(RELAY_OPS, { op: relayOpLabel(opCode), result: 'blocked' })
       console.warn(
         `[Security] Blocked opcode ${opCode} from non-active device ${sanitizeForLog(deviceId)} (user ${identityTag(userId)})`
-      )
-      return
-    }
-
-    if (
-      (await isUserBanned({ redis: redisClient, db: prisma as unknown as TokenGateDb }, userId))
-        .banned
-    ) {
-      incCounter(SECURITY_BLOCKS, { op: relayOpLabel(opCode), reason: 'banned' })
-      incCounter(RELAY_OPS, { op: relayOpLabel(opCode), result: 'blocked' })
-      console.warn(
-        `[Security] Blocked opcode ${opCode} from banned user (user ${identityTag(userId)})`
       )
       return
     }

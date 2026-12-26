@@ -78,7 +78,6 @@ async function reset() {
       prisma.device.deleteMany(),
       prisma.authenticator.deleteMany(),
       prisma.blockedUser.deleteMany(),
-      prisma.report.deleteMany(),
       prisma.uploadedObject.deleteMany(),
       prisma.user.deleteMany()
     ])

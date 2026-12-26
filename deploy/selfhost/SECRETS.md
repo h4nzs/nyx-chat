@@ -15,7 +15,7 @@ Never put values in these files or in git. Value source: `server/.env`,
 | `OHTTP_PRIVATE_KEY`, `OHTTP_NEXT_PRIVATE_KEY` | `server/.env` | Old OHTTP token/gateway not compatible |
 | `KT v2 log keys` | `kt/v2/etc/config.yaml` | Proof of old KT cannot be verified |
 | `KT v2 auditor key` | `kt/v2/etc/auditor.key` | The auditor cannot continue state |
-| `JWT_SECRET`, `CHAT_SECRET`, `CSRF_SECRET` | `server/.env` | All sessions/tokens logout |
+| `JWT_SECRET`, `CSRF_SECRET` | `server/.env` | All sessions/tokens logout |
 | `VAPID_PRIVATE_KEY` | `server/.env` | Push dead old subscriptions |
 | `R2_*` | `server/.env` | Cannot access old object |
 | `CF_TURN_*`, `TURNSTILE_SECRET_KEY` | `server/.env` | TURN/Turnstile stops |

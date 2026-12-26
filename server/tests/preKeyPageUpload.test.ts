@@ -64,7 +64,7 @@ test('[B] upload-otpk stores one page and treats a retry as success', async () =
     stored.push({ deviceId: data.deviceId, startKeyId: data.startKeyId, endKeyId: data.endKeyId })
     return data
   }
-  user.findUnique = async () => ({ bannedAt: null, banReason: null })
+  user.findUnique = async () => ({ id: 'user' })
   redis.get = async () => null
   redis.setEx = async () => 'OK'
 

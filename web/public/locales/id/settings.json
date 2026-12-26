@@ -67,7 +67,6 @@
     "android_guide_steps": "<0>🤖 Android:</0> Instal aplikasi via menu browser. Lalu Pengaturan > Aplikasi > NYX (atau browser Anda) > Baterai > <1>Tidak Dibatasi</1>",
     "ios_guide_steps": "<0>🍎 iOS:</0> Bagikan > Tambah ke Layar Utama. <1>iOS mewajibkan instalasi PWA</1> untuk push latar belakang.",
     "help_center": "Pusat Bantuan",
-    "report_bug": "Laporkan Bug",
     "legal": "Hukum & Privasi"
   },
   "SUPPORT": {

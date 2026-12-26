@@ -428,7 +428,6 @@ test('wiring: paths that overwrite Device.publicKey = 2 written + 1 excluded + 1
   const writers = sources
     .filter((file) => writePattern.test(readFileSync(file, 'utf8')))
     .map((file) => file.slice(srcRoot.length + 1).replace(/\\/g, '/'))
-    .filter((file) => file !== 'utils/reportReveal.ts')
     .sort()
 
   assert.deepEqual(
@@ -442,12 +441,6 @@ test('wiring: paths that overwrite Device.publicKey = 2 written + 1 excluded + 1
     /where: \{ pqPublicKey: Buffer\.from\(/,
     'realtimeHandlers only looks up the device with that key, not overwrites it'
   )
-  assert.match(
-    readSrc('utils/reportReveal.ts'),
-    /where: \{ userId: input\.senderUserId, signingKeyV2: Buffer\.from\(signingKey\) \}/,
-    'reportReveal only looks up a device by signing key, it does not overwrite one'
-  )
-
   for (const logged of ['routes/auth.ts', 'routes/keys.ts'] as const) {
     assert.match(
       readSrc(logged),

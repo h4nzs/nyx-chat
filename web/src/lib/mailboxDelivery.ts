@@ -751,27 +751,8 @@ async function processPulledItem(
       messages?: Record<string, Array<{ id: unknown }>>
       addIncomingMessage: (conversationId: string, message: Message) => Promise<Message | null>
     }
-    const duplicate = Boolean(
-      body.id && addState.messages?.[conversationId]?.some((m) => String(m.id) === body.id)
-    )
     const msg = await addState.addIncomingMessage(conversationId, msgForStore)
     if (!msg) return 0
-    if (!duplicate && body.id) {
-      void import('./sealedSenderReport')
-        .then(({ rememberSealedSenderAssertion }) =>
-          rememberSealedSenderAssertion(body.id!, {
-            kind: 'MESSAGE',
-            conversationId: opened.inner.conversationId,
-            recipientHandle: tag,
-            content: opened.inner.content,
-            bucket: typeof opened.envelope.bucket === 'number' ? opened.envelope.bucket : 0,
-            senderUserId: opened.inner.senderUserId,
-            senderSigningKeyV2: bytesToBase64Url(opened.inner.senderSigningKeyV2),
-            sig: bytesToBase64Url(opened.inner.signature)
-          })
-        )
-        .catch(() => {})
-    }
     if (requestStatus !== 'PENDING') {
       useConversationStore.getState().updateConversationLastMessage(conversationId, msg)
     }
@@ -1066,9 +1047,6 @@ export interface MailboxDeliveryLoopOptions {
 export function startMailboxDeliveryLoop(options: MailboxDeliveryLoopOptions = {}): () => void {
   const intervalMs = Math.max(2_000, options.intervalMs ?? 5_000)
   const poll = options.poll ?? pollOwnMailboxOnce
-  void import('./sealedSenderReport')
-    .then((m) => m.preloadSealedSenderAssertionIndex())
-    .catch(() => {})
   let stopped = false
   let timer: ReturnType<typeof setTimeout> | undefined
   let running = false

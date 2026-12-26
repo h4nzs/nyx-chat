@@ -296,30 +296,6 @@ identities can be repeated — see `utils/guestPolicy.ts`).
 |---|---|---|
 | POST | `/link` | `requireAuth`; body `{ token }` → `{ conversationId }` belonging to the same user. Random token per delivery per subscription, 24 hour TTL on Redis; `404 PUSH_LINK_INVALID` if expired/foreign. `Cache-Control: no-store` |
 
-## admin — `/api/admin`
-
-Admin routes use `requireAuth` + `requireAdmin`. `POST /api/admin/cleanup` is mounted
-separately in `app.ts` (table in Misc below).
-
-| Method | Path | Notes |
-|---|---|---|
-| GET | `/system-status` | `{vps, db, storage, atRest}` (RAM/CPU/uptime, DB/storage status, at-rest status) |
-| GET | `/banned-users` | List banned users |
-| GET | `/reports?limit=` | Report console operator: opens sealed report details (reporter/respondent/title/content), default 50, max 100 |
-| POST | `/ban` | Body `{userId, reason?}` → ban user (invalidates ban cache, KICKs) |
-| POST | `/unban` | Body `{userId}` → unban (invalidates ban cache) |
-
-## reports — `/api/reports`
-
-`generalLimiter` + `requireAuth`. Details are sealed; Discord webhook receives opaque
-reportIds only; reports expire after `REPORT_RETENTION_DAYS` (default 90).
-
-| Method | Path | Notes |
-|---|---|---|
-| POST | `/` | Report a bug `{title, description}` (title ≤200, description ≤10.000) → `{success: true, reportId}` |
-| POST | `/user` | Report a user `{reportedUserId, reason?}` (reason ≤2000) → `{success: true, reportId}` |
-| POST | `/reveal` | Recipient report-reveal `{kind, conversationId, recipientHandle, content, bucket, senderUserId, senderSigningKeyV2, sig, reason?}` → verifies the ML-DSA-65 sender assertion, then stores a sealed user report → `{success: true, reportId}`; invalid proof answers `400 SEALED_SENDER_SIGNATURE_INVALID` |
-
 ## system — `/api/system`
 
 | Method | Path | Notes |
@@ -381,7 +357,6 @@ restarting.
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/api/csrf-token` | Returns `{csrfToken}` and sets the `x-csrf-token` cookie |
-| POST | `/api/admin/cleanup` | Destructive operator endpoint (own limiter, 5/hour); header `x-admin-key` = `ADMIN_CLEANUP_SECRET` (fallback `CHAT_SECRET`), optional IP allowlist (`ADMIN_CLEANUP_IP_ALLOWLIST`). Runs the same cleanup as the cron and returns per-step counts + `errors`; **HTTP 500 if any step failed** (`403 Forbidden` on bad secret) |
 | GET | `/health` | `{"status":"ok"}` — no DB dependency |
 | GET | `/health/live` | `{"status":"live"}` — liveness |
 | GET | `/health/ready` | `{"status":"ready"}` or `503 {"status":"unready"}` — checks Redis `ping` + Postgres `SELECT 1`; failure names only in server logs |

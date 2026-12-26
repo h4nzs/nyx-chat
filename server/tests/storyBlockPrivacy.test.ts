@@ -81,12 +81,6 @@ test('D2/D8/D9: purgeSealedUserRows cleans membership, Story & BlockedUser witho
         return { count: 3 }
       }
     },
-    report: {
-      deleteMany: async ({ where }) => {
-        calls.push({ model: 'report', where })
-        return { count: 4 }
-      }
-    },
     messageRequest: {
       deleteMany: async ({ where }) => {
         calls.push({ model: 'messageRequest', where })
@@ -118,16 +112,6 @@ test('D2/D8/D9: purgeSealedUserRows cleans membership, Story & BlockedUser witho
   )
   assert.deepEqual(
     calls[3],
-    {
-      model: 'report',
-      where: {
-        OR: [{ reporterSealed: { in: candidates } }, { reportedSealed: { in: candidates } }]
-      }
-    },
-    'reports (reporter OR reported) are also deleted'
-  )
-  assert.deepEqual(
-    calls[4],
     { model: 'messageRequest', where: { userId: { in: candidates } } },
     'message-request rows owned by the deleted account go too'
   )

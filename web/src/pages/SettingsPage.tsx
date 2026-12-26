@@ -18,7 +18,6 @@ import {
   FiEdit2,
   FiHeart,
   FiCoffee,
-  FiFlag,
   FiLogOut,
   FiShield,
   FiSmartphone,
@@ -39,7 +38,6 @@ import {
 } from 'react-icons/fi'
 
 import { IoFingerPrint } from 'react-icons/io5'
-import ReportBugModal from '../components/ReportBugModal'
 import BackupRestoreModal from '../components/BackupRestoreModal'
 import BackupExportModal from '../components/BackupExportModal'
 import { api } from '@lib/api'
@@ -224,7 +222,6 @@ export default function SettingsPage() {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [readReceipts, setReadReceiptsState] = useState(sendReadReceipts)
   const [isLoading, setIsLoading] = useState(false)
-  const [showReportModal, setShowReportModal] = useState(false)
   const [showUpgradeModal, setShowUpgradeModal] = useState(false)
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
   const [deletePassword, setDeletePassword] = useState('')
@@ -1106,11 +1103,6 @@ export default function SettingsPage() {
                 }
               />
               <ActionButton
-                label={t('settings:support.report_bug')}
-                icon={FiFlag}
-                onClick={() => setShowReportModal(true)}
-              />
-              <ActionButton
                 label={t('settings:support.legal')}
                 icon={FiShield}
                 onClick={() =>
@@ -1294,7 +1286,6 @@ export default function SettingsPage() {
         </form>
       </ModalBase>
 
-      {showReportModal && <ReportBugModal onClose={() => setShowReportModal(false)} />}
       <BackupRestoreModal isOpen={showRestoreModal} onClose={() => setShowRestoreModal(false)} />
       <BackupExportModal isOpen={showExportModal} onClose={() => setShowExportModal(false)} />
 

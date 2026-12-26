@@ -72,7 +72,7 @@ Both fail silently on error and degrade to plain on-demand loading. When adding 
 
 ## 6.6 i18n
 
-- Locales: `public/locales/{en,es,id,pt-BR}`, 7 runtime namespaces: `common, auth, errors, chat, settings, modals, admin`.
+- Locales: `public/locales/{en,es,id,pt-BR}`, 6 runtime namespaces: `common, auth, errors, chat, settings, modals`.
 - Config (`i18n.ts`): `load: 'languageOnly'` (en-US → en), `fallbackLng: 'en'`, `react.useSuspense: false`, `defaultNS: 'common'`, `partialBundledLanguages: true`, `documentElement.lang` follows `languageChanged`.
 - **Adding a key requires adding it to all four languages** — otherwise the console spams `missingKey`.
 - Extra locale files (`help.json`, `landing.json`, `privacy.json`) belong to the marketing site flow and are not loaded by the app.

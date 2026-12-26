@@ -453,7 +453,6 @@ jobs:
       REDIS_URL: redis://localhost:6379
       JWT_SECRET: ci-jwt-secret-not-for-prod
       CSRF_SECRET: ci-csrf-secret
-      CHAT_SECRET: ci-chat-secret
       TURNSTILE_SECRET_KEY: ''
       CORS_ORIGIN: http://localhost:5173
     steps:
@@ -555,7 +554,6 @@ jobs:
       REDIS_URL: redis://localhost:6379
       JWT_SECRET: ci-jwt-secret-not-for-prod
       CSRF_SECRET: ci-csrf-secret
-      CHAT_SECRET: ci-chat-secret
       TURNSTILE_SECRET_KEY: ''
       CORS_ORIGIN: http://localhost:5173
       # Test-only values for default-on privacy features in the alert-scrape step.
@@ -770,7 +768,6 @@ jobs:
       REDIS_URL: redis://localhost:6379
       JWT_SECRET: ci-jwt-secret-not-for-prod
       CSRF_SECRET: ci-csrf-secret
-      CHAT_SECRET: ci-chat-secret
       CORS_ORIGIN: http://localhost:5173
       TRANSPORT_PORT: 33333
       # Self-hosted coturn: time-limited HMAC credentials issued by `/api/keys/turn`.

@@ -132,8 +132,7 @@ the restored one is newer than the dump.
 ## Secrets that must not be lost
 
 `NYX_AT_REST_PEPPER`, KT v2 log key (`config.yaml`, `auditor.key`), `NYX_OPRF_SEED`,
-`PIR_SIGNING_KEY_FILE` (manifest key), `BACKUP_KEY_SECRET`, OHTTP key, `JWT_SECRET`, `CHAT_SECRET`,
-`CSRF_SECRET`. Details are at `SECRETS.md`.
+`PIR_SIGNING_KEY_FILE` (manifest key), `BACKUP_KEY_SECRET`, OHTTP key, `JWT_SECRET`, `CSRF_SECRET`. Details are at `SECRETS.md`.
 
 ## Notes
 

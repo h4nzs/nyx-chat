@@ -68,9 +68,6 @@
     "security_info": "Security Info",
     "copy_id": "Copy Message ID",
     "block_sender": "Block Sender",
-    "report_sender": "Report Sender",
-    "report_prompt": "Why are you reporting this sender?",
-    "report_sent": "Report sent.",
     "report_failed": "Could not send the report.",
     "sender_blocked": "Sender blocked."
   },

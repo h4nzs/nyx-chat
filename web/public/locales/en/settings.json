@@ -67,7 +67,6 @@
     "android_guide_steps": "<0>🤖 Android:</0> Install app via browser menu. Then Settings > Apps > NYX (or your browser) > Battery > <1>Unrestricted</1>",
     "ios_guide_steps": "<0>🍎 iOS:</0> Share > Add to Home Screen. <1>iOS requires PWA installation</1> for background push.",
     "help_center": "Help Center",
-    "report_bug": "Report Bug",
     "legal": "Legal & Privacy"
   },
   "SUPPORT": {

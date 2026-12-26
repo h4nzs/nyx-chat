@@ -26,8 +26,6 @@ A complete inventory of `server/src`. Feature-level behavior is in `14`–`20`; 
 | `stories.ts` | `/api/stories` | create, `user/:userId`, `:id`, `:id` (DELETE) |
 | `uploads.ts` | `/api/uploads` | `presigned`, `burner-presigned`, `groups/:id/avatar` |
 | `previews.ts` | `/api/previews` | `POST /` (link preview), `GET /image` (proxy) |
-| `admin.ts` | `/api/admin` | `system-status`, `banned-users`, `ban`/`unban` |
-| `reports.ts` | `/api/reports` | `user`, `POST /` (bug); detail ter-seal, webhook opaque |
 | `system.ts` | `/api/system` | `status` |
 | `wellKnown.ts` | `/.well-known` | `api-catalog`, `openid-configuration`, `oauth-*`, `mcp/server-card.json`, `agent-skills/index.json` |
 | `groups.ts` | `/api/groups` | `POST /sync` (token in body, no cookie/JWT — only write path allowed via OHTTP), mailbox/epoch, `tokens` |
@@ -41,7 +39,7 @@ A complete inventory of `server/src`. Feature-level behavior is in `14`–`20`; 
 
 | File | Middleware |
 |---|---|
-| `auth.ts` | `requireAuth` (cookie `at` / Bearer; JTI blacklist; ban cache; sets `req.user`/`req.deviceId`). Tokens with `scope=ohttp` (120 sec) are only accepted for OHTTP allowlist targets (`utils/ohttpToken.ts`), so tokens from the envelope cannot be used to mutate/send anything. `requireAdmin`, `verifyAuth` |
+| `auth.ts` | `requireAuth` (cookie `at` / Bearer; JTI blacklist; sets `req.user`/`req.deviceId`). Tokens with `scope=ohttp` (120 sec) are only accepted for OHTTP allowlist targets (`utils/ohttpToken.ts`), so tokens from the envelope cannot be used to mutate/send anything. `verifyAuth` |
 | `rateLimiter.ts` | `generalLimiter` (300/15m), `authLimiter` (20/d), `uploadLimiter` (20/d), `presenceLimiter` (2400/15m, owns `/api/presence` which `generalLimiter` skips) — RedisStore, key = `clientIpTag(req)` (HMAC pepper over client address, **not** raw IP — `docs/10` WS-H) |
 | `clientVersion.ts` | `clientVersionGate` — read header `x-nyx-client-version`, reject with 426 `CLIENT_TOO_OLD`/`CLIENT_VERSION_REQUIRED` |
 
@@ -65,7 +63,7 @@ The table below highlights helpers that set security limits; `ls server/src/util
 | `senderIdentity.ts` | sender identity at rest (docs/28 Tier 4) |
 | `temporalBucket.ts` | `messageTimeBucket` (15 minutes) for `createdAt`/`expiresAt`/`MessageStatus.updatedAt` |
 | `messageSequence.ts` | `seq` per-conversation (ordering & pagination cursor) |
-| `authGate.ts` | One JTI blacklist rule + ban (used REST `requireAuth` **and** realtime gateway) |
+| `authGate.ts` | One JTI blacklist rule (used REST `requireAuth` **and** realtime gateway) |
 | `ohttpToken.ts` | OHTTP carriage token (scope/aud `ohttp`, 120 sec) + `isOhttpScopeRequestAllowed` (same allowlist as gateway) |
 | `searchOprf.ts` | OPRF server key from at-rest pepper + `searchOprfIndexForIdentifier` (fill in `User.oprfIndex` when registering/logging in) |
 | `groupAccess.ts` | Group path authorization: add/kick member, leave, details, key rotation, purge (`BLIND_AUTH_REQUIRED` / `ADMIN_AUTH_REQUIRED` / `MEMBERS_REMAIN`) |
@@ -105,7 +103,7 @@ The table below highlights helpers that set security limits; `ls server/src/util
 |---|---|---|
 | `messageSweeper.ts` | every minute | delete expired (>expiresAt or >14d) messages ordered by `expiresAt` asc (nulls first), 500/page, ≤20 pages per run; notify via `message:deleted_batch`; single query for affected conversations |
 | `systemSweeper.ts` | daily 00:00 | purge expired refresh tokens + session keys, Dead-Man's-Switch account deletion |
-| `cleanup.ts` | daily 00:00 | retention cleanup (orphan/R2 files, expired rows) with guard `ADMIN_CLEANUP_*` |
+| `cleanup.ts` | daily 00:00 | retention cleanup (orphan/R2 files, expired rows) |
 | `ktSnapshot.ts` | daily 03:30 | upload latest verified KT snapshot to R2 (30 day retention, only when `KT_SNAPSHOT_DIR` exists) |
 | `pirSnapshot.ts` | daily 04:15 + every 3 minutes | build snapshot `User.oprfIndex`, write atomic to `PIR_SNAPSHOT_PATH`, hot-swap sidecar via `/admin/rebuild` (need `PIR_ENABLED` + `PIR_ADMIN_TOKEN`); tick 3 minutes using `refreshPirSnapshotIfDirty` so it only rebuilds if `pir:snapshot:gen` > `pir:snapshot:built` |
 
@@ -116,7 +114,6 @@ The table below highlights helpers that set security limits; `ls server/src/util
 | `nyx:upstream:<op>` / `nyx:downstream` | sidecar↔Node bridge | — |
 | `active_device:<userId>` | single-active-device | 30d |
 | `revoked_jti:<jti>` | refresh blacklist | token expiry |
-| `ban_status:<userId>` | ban cache | 15m |
 | `cache:keys:bundle:<userId>` / `cache:keys:public:<userId>` | prekey cache | 1h |
 | `rate_limit:socket:<event>:<userId>` | socket event limits | per event |
 | `sandbox:newchat:<userId>:<date>` | sandbox chat limit | 1d |

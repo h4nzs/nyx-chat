@@ -12,16 +12,6 @@ import { env } from './config.js'
 import { prisma } from './lib/prisma.js'
 import { redisClient } from './lib/redis.js'
 import { checkReadiness } from './utils/readiness.js'
-import { purgeSealedUserRows } from './utils/routingIdentity.js'
-import {
-  deleteObjectsAndForget,
-  purgeUserCloudObjects,
-  type UploadLedgerDb
-} from './utils/uploadsLedger.js'
-import { authorizeAdminCleanup } from './utils/adminCleanupAuth.js'
-import { runCleanup } from './jobs/cleanup.js'
-import { revokeDeletedAccountAccess, type AccountRevokeRedis } from './utils/accountDeletion.js'
-import { ADMIN_CLEANUP, incCounter } from './utils/metrics.js'
 import { authCookieOptions } from './utils/sessionUtils.js'
 import {
   CONVERSATION_TOKEN_HEADERS,
@@ -57,19 +47,12 @@ import { setOhttpInternalToken } from './ohttp/clientTag.js'
 import createPirRouter from './routes/pir.js'
 import { loadPirConfig } from './pir/config.js'
 import { requireAuth } from './middleware/auth.js'
-import adminRouter from './routes/admin.js'
 import storiesRoutes from './routes/stories.js'
 import webpush from 'web-push'
-import {
-  adminCleanupLimiter,
-  generalLimiter,
-  mailboxIpLimiter,
-  presenceLimiter
-} from './middleware/rateLimiter.js'
+import { generalLimiter, mailboxIpLimiter, presenceLimiter } from './middleware/rateLimiter.js'
 import { clientVersionGate } from './middleware/clientVersion.js'
 import { isFlagEnabled } from './utils/featureFlags.js'
 import { cfAwareClientIp, clientIpTag } from './utils/clientIp.js'
-import { reportRoutes } from './routes/reports.js'
 import systemRouter from './routes/system.js'
 import { isAllowedOrigin as isOriginAllowed } from './utils/allowedOrigin.js'
 import wellKnownRouter from './routes/wellKnown.js'
@@ -269,65 +252,6 @@ app.use((req, res, next) => {
   next()
 })
 
-// Destructive operator endpoint: separate secret, optional IP allowlist, 5/hour.
-// Runs the same cleanup pass as the cron and reports per-step counts.
-app.post('/api/admin/cleanup', adminCleanupLimiter, async (req, res) => {
-  const decision = authorizeAdminCleanup(
-    { providedKey: req.headers['x-admin-key'], clientIp: cfAwareClientIp(req) },
-    {
-      cleanupSecret: process.env.ADMIN_CLEANUP_SECRET,
-      chatSecret: process.env.CHAT_SECRET,
-      ipAllowlist: process.env.ADMIN_CLEANUP_IP_ALLOWLIST
-    }
-  )
-
-  if (!decision.ok) {
-    const result = decision.reason === 'secret-not-configured' ? 'error' : 'forbidden'
-    incCounter(ADMIN_CLEANUP, { result })
-    console.warn(`[Admin] cleanup rejected (${decision.reason})`)
-    return res.status(403).json({ error: 'Forbidden' })
-  }
-
-  try {
-    const ledgerDb = prisma as unknown as UploadLedgerDb
-    const report = await runCleanup(prisma, {
-      purgeObjects: (userId) => purgeUserCloudObjects(ledgerDb, userId),
-      deleteObjects: (keys) => deleteObjectsAndForget(ledgerDb, keys),
-      purgeUser: (userId) => purgeSealedUserRows(prisma, userId),
-      revokeAccess: (userId) =>
-        revokeDeletedAccountAccess(redisClient as unknown as AccountRevokeRedis, prisma, userId),
-      deletedAccountRetentionDays: env.deletedAccountRetentionDays,
-      log: (message) => console.log(message)
-    })
-    // Partial failure answers 500, not a success banner over half-finished work.
-    const status = report.errors.length > 0 ? 500 : 200
-    incCounter(ADMIN_CLEANUP, { result: report.errors.length > 0 ? 'partial' : 'ok' })
-    console.log(
-      `[Admin] manual cleanup finished (secret ${decision.dedicatedSecret ? 'dedicated' : 'CHAT_SECRET'}): ` +
-        `refreshTokens=${report.refreshTokens} sessionKeys=${report.sessionKeys} accounts=${report.accounts} ` +
-        `stories=${report.stories} ` +
-        `memberships=${report.memberships} errors=${report.errors.length}`
-    )
-    res.status(status).json({
-      message:
-        report.errors.length > 0 ? 'Cleanup finished with partial failures' : 'Cleanup finished',
-      counts: {
-        refreshTokens: report.refreshTokens,
-        sessionKeys: report.sessionKeys,
-        accounts: report.accounts,
-        stories: report.stories,
-        pushSubscriptions: report.pushSubscriptions,
-        memberships: report.memberships
-      },
-      errors: report.errors
-    })
-  } catch (error) {
-    incCounter(ADMIN_CLEANUP, { result: 'error' })
-    console.error('[Admin] Cleanup failed:', error)
-    res.status(500).json({ error: 'Cleanup failed' })
-  }
-})
-
 const { doubleCsrfProtection, generateCsrfToken } = doubleCsrf({
   getSecret: () => env.csrfSecret,
   // Per-client state, or parallel tabs overwrite each other's CSRF token.
@@ -425,8 +349,6 @@ app.use('/api/push', pushLinksRouter)
 app.use('/api/session-keys', sessionKeysRouter)
 // Destroy gate that does not depend on a socket.
 app.use('/api/burner', burnerRouter)
-app.use('/api/reports', reportRoutes)
-app.use('/api/admin', adminRouter)
 app.use('/api/sessions', sessionsRouter)
 app.use('/api/stories', storiesRoutes)
 app.use('/api/system', systemRouter)

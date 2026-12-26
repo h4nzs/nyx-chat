@@ -41,6 +41,19 @@ async function main() {
     console.warn(`⚠️  [startup] ${warning}`)
   }
 
+  // Key ids only, never key material: ops checks the seal ring from the boot log.
+  try {
+    const { atRestStatus } = await import('./utils/atRestSecrets.js')
+    const atRest = atRestStatus()
+    console.log(
+      `[startup] at-rest seal: activeKeyId=${atRest.activeKeyId} keyCount=${atRest.keyCount} custody=${atRest.custody.provider}`
+    )
+  } catch (error) {
+    console.warn(
+      `⚠️  [startup] at-rest seal invalid: ${error instanceof Error ? error.message : 'UNKNOWN'}`
+    )
+  }
+
   // Stale attestation roots only show up when a new device gets rejected.
   const { attestationRootsWarnings, readAttestationRootsHealth } =
     await import('./utils/attestationRootsHealth.js')

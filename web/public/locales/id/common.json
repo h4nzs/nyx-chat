@@ -190,7 +190,6 @@
   "secure_session_state_reset_next_message_": "Status sesi aman direset. Pesan berikutnya akan menegosiasikan kunci baru.",
   "posting_story": "Memposting cerita...",
   "added_to_group": "Anda telah ditambahkan ke \"{{groupName}}\"",
-  "user_unbanned": "Pengguna @{{username}} telah di-unban!",
   "security_key_changed": "Kunci keamanan untuk {{name}} telah berubah. Anda mungkin ingin memverifikasi identitas mereka.",
   "security_legacy_group_key": "Kunci grup berformat lama diabaikan. Muat ulang NYX untuk memperbarui — pesan grup bisa hilang sampai semua orang memperbarui.",
   "security_group_sender_mismatch": "Sebuah kunci grup mengklaim identitas anggota lain dan ditolak. Pesan dari perangkat itu tetap diblokir sampai mengirim kunci yang sah.",

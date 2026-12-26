@@ -10,9 +10,7 @@ import path from 'node:path'
 import {
   evaluateTokenGate,
   revokeUserTokens,
-  SUSPENDED_ERROR,
   TOKEN_REVOCATION_TTL_SECONDS,
-  type TokenGateDb,
   type TokenGateRedis
 } from '../src/utils/authGate.js'
 import { identityKey } from '../src/utils/redisIdentity.js'
@@ -37,44 +35,24 @@ function fakeRedis(opts: { store?: Record<string, string>; getThrows?: boolean }
   }
 }
 
-function fakeDb(
-  user: { bannedAt: Date | null; banReason: string | null } | null,
-  opts: { throws?: boolean } = {}
-): TokenGateDb & { calls: number } {
-  const db = {
-    calls: 0,
-    user: {
-      async findUnique(): Promise<{ bannedAt: Date | null; banReason: string | null } | null> {
-        db.calls += 1
-        if (opts.throws) throw new Error('db down')
-        return user
-      }
-    }
-  }
-  return db
-}
-
-test('a revoked jti is rejected 401 without touching the DB', async () => {
+test('a revoked jti is rejected 401', async () => {
   const redis = fakeRedis({ store: { 'revoked_jti:j1': '1' } })
-  const db = fakeDb(null)
 
-  const gate = await evaluateTokenGate({ id: 'u1', jti: 'j1' }, { redis, db })
+  const gate = await evaluateTokenGate({ id: 'u1', jti: 'j1' }, { redis })
 
   assert.equal(gate.ok, false)
   assert.equal(gate.ok === false && gate.status, 401)
-  assert.equal(db.calls, 0, 'the blacklist alone is enough')
 })
 
 test('a token issued milliseconds before the revocation watermark is rejected', async () => {
   const key = identityKey('tokens_revoked_after', 'u1')
   const redis = fakeRedis({ store: { [key]: '1700000100250' } })
-  const db = fakeDb(null)
 
-  const old = await evaluateTokenGate({ id: 'u1', iatMs: 1_700_000_100_100 }, { redis, db })
+  const old = await evaluateTokenGate({ id: 'u1', iatMs: 1_700_000_100_100 }, { redis })
   assert.equal(old.ok, false)
   assert.equal(old.ok === false && old.status, 401)
 
-  const fresh = await evaluateTokenGate({ id: 'u1', iatMs: 1_700_000_100_250 }, { redis, db })
+  const fresh = await evaluateTokenGate({ id: 'u1', iatMs: 1_700_000_100_250 }, { redis })
   assert.equal(fresh.ok, true, 'a token issued after the revocation watermark does not die')
 })
 
@@ -85,23 +63,14 @@ test('a token issued before revokeUserTokens is rejected through the ms watermar
   assert.equal(TOKEN_REVOCATION_TTL_SECONDS, 16 * 60)
   assert.equal(redis.store.get(identityKey('tokens_revoked_after', 'u1')), '1700000100500')
 
-  const old = await evaluateTokenGate(
-    { id: 'u1', iatMs: 1_700_000_100_499 },
-    { redis, db: fakeDb(null) }
-  )
+  const old = await evaluateTokenGate({ id: 'u1', iatMs: 1_700_000_100_499 }, { redis })
   assert.equal(old.ok, false)
   assert.equal(old.ok === false && old.status, 401)
 
-  const sameSecond = await evaluateTokenGate(
-    { id: 'u1', iatMs: 1_700_000_100_100 },
-    { redis, db: fakeDb(null) }
-  )
+  const sameSecond = await evaluateTokenGate({ id: 'u1', iatMs: 1_700_000_100_100 }, { redis })
   assert.equal(sameSecond.ok, false, 'a same-second token before logout is rejected')
 
-  const fresh = await evaluateTokenGate(
-    { id: 'u1', iatMs: 1_700_000_100_500 },
-    { redis, db: fakeDb(null) }
-  )
+  const fresh = await evaluateTokenGate({ id: 'u1', iatMs: 1_700_000_100_500 }, { redis })
   assert.equal(fresh.ok, true)
 })
 
@@ -117,56 +86,10 @@ test('recovery wiring: the old bundle cache and PIR snapshot are dropped', () =>
   assert.match(route, /markPirSnapshotDirty\('recovery'\)/, 'PIR must be marked stale')
 })
 
-test('ban status from cache is rejected 403 without a DB query', async () => {
-  const redis = fakeRedis({ store: { 'ban_status:u1': 'BANNED' } })
-  const db = fakeDb(null)
-
-  const gate = await evaluateTokenGate({ id: 'u1' }, { redis, db })
-
-  assert.equal(gate.ok, false)
-  assert.equal(gate.ok === false && gate.status, 403)
-  assert.equal(gate.ok === false && gate.error, SUSPENDED_ERROR)
-  assert.equal(db.calls, 0)
-})
-
-test('cache miss: ban from the DB is rejected 403 with its reason, then cached', async () => {
-  const redis = fakeRedis()
-  const db = fakeDb({ bannedAt: new Date(), banReason: 'spam' })
-
-  const gate = await evaluateTokenGate({ id: 'u1' }, { redis, db })
-
-  assert.equal(gate.ok, false)
-  assert.equal(gate.ok === false && gate.reason, 'spam')
-  assert.equal(redis.store.get('ban_status:u1'), 'BANNED')
-})
-
-test('clean user: passes and the OK status is cached', async () => {
-  const redis = fakeRedis()
-  const db = fakeDb({ bannedAt: null, banReason: null })
-
-  const gate = await evaluateTokenGate({ id: 'u1' }, { redis, db })
-
-  assert.equal(gate.ok, true)
-  assert.equal(db.calls, 1)
-  assert.equal(redis.store.get('ban_status:u1'), 'OK')
-})
-
-test('Redis down: the blacklist is skipped, bans are still checked via the DB', async () => {
+test('Redis down: the blacklist is skipped and the token passes', async () => {
   const redis = fakeRedis({ getThrows: true })
-  const db = fakeDb({ bannedAt: new Date(), banReason: null })
 
-  const gate = await evaluateTokenGate({ id: 'u1', jti: 'j1' }, { redis, db })
-
-  assert.equal(gate.ok, false)
-  assert.equal(gate.ok === false && gate.status, 403)
-  assert.equal(gate.ok === false && gate.reason, undefined)
-})
-
-test('Redis AND DB down: passes (fail-open), not a total outage', async () => {
-  const redis = fakeRedis({ getThrows: true })
-  const db = fakeDb(null, { throws: true })
-
-  const gate = await evaluateTokenGate({ id: 'u1', jti: 'j1' }, { redis, db })
+  const gate = await evaluateTokenGate({ id: 'u1', jti: 'j1' }, { redis })
 
   assert.equal(gate.ok, true)
 })

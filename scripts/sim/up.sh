@@ -49,7 +49,6 @@ if [[ ! -f "$ENV_FILE" ]]; then
 SIM_DB_PASSWORD=$(rand_hex 16)
 SIM_JWT_SECRET=$(rand_hex 32)
 SIM_CSRF_SECRET=$(rand_hex 32)
-SIM_CHAT_SECRET=$(rand_hex 32)
 SIM_AT_REST_PEPPER=$(rand_hex 32)
 SIM_APP_SECRET=$(rand_url)
 SIM_OHTTP_INTERNAL_TOKEN=$(rand_url)
@@ -59,7 +58,6 @@ SIM_TURNSTILE_SITE_KEY=1x00000000000000000000AA
 SIM_PIR_RELAYS='{"a":"/api/ohttp/relay-a","b":"/api/ohttp/relay-b"}'
 JWT_SECRET=$(rand_hex 32)
 CSRF_SECRET=$(rand_hex 32)
-CHAT_SECRET=$(rand_hex 32)
 NYX_AT_REST_PEPPER=$(rand_hex 32)
 BACKUP_KEY_SECRET=$(rand_hex 32)
 VAPID_SUBJECT=mailto:sim@localhost
@@ -112,7 +110,6 @@ ensure_secret SIM_DB_PASSWORD 16
 ensure_secret SIM_DB_REPLICATION_PASSWORD 24
 ensure_secret SIM_JWT_SECRET 32
 ensure_secret SIM_CSRF_SECRET 32
-ensure_secret SIM_CHAT_SECRET 32
 ensure_secret SIM_AT_REST_PEPPER 32
 ensure_secret SIM_APP_SECRET 48
 ensure_secret SIM_OHTTP_INTERNAL_TOKEN 48
@@ -120,7 +117,6 @@ ensure_secret SIM_PIR_ADMIN_TOKEN 48
 ensure_secret SIM_TURN_SECRET 48
 ensure_secret JWT_SECRET 32
 ensure_secret CSRF_SECRET 32
-ensure_secret CHAT_SECRET 32
 ensure_secret NYX_AT_REST_PEPPER 32
 ensure_secret BACKUP_KEY_SECRET 32
 

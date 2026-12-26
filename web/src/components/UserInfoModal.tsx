@@ -7,9 +7,8 @@ import { useModalStore } from '@store/modal'
 import { useNavigate } from 'react-router-dom'
 import { toAbsoluteUrl } from '@utils/url'
 import { authFetch } from '@lib/api'
-import { apiErrorTranslator, formatApiError, formatApiErrorOr } from '@lib/apiErrorText'
+import { apiErrorTranslator, formatApiError } from '@lib/apiErrorText'
 import { Spinner } from './Spinner'
-import toast from 'react-hot-toast'
 
 import SafetyNumberModal from './SafetyNumberModal'
 import { useConversationStore } from '@store/conversation'
@@ -124,24 +123,6 @@ export default function UserInfoModal() {
         (e instanceof Error ? e.message : t('common:errors.unknown')) ||
           t('modals:user_info.errors.safety_number_failed')
       )
-    }
-  }
-
-  const handleReportUser = async () => {
-    if (!user) return
-    const reason = prompt(
-      t('modals:user_info_modal.prompt_report', 'Enter reason for reporting this user:')
-    )
-    if (!reason) return
-
-    try {
-      await authFetch('/api/reports/user', {
-        method: 'POST',
-        body: JSON.stringify({ reportedUserId: user.id, reason })
-      })
-      toast.success(t('modals:report.success'))
-    } catch (e: unknown) {
-      toast.error(formatApiErrorOr(e, apiErrorTranslator(t), t('modals:report.failed')))
     }
   }
 
@@ -321,19 +302,6 @@ export default function UserInfoModal() {
                           {t('modals:user_info_modal.block_signal')}
                         </button>
                       )}
-
-                      <button
-                        onClick={handleReportUser}
-                        className="
-                          w-full py-3 rounded-xl font-bold uppercase tracking-wider text-xs
-                          bg-bg-main text-text-secondary
-                          shadow-neu-flat dark:shadow-neu-flat-dark 
-                          active:shadow-neu-pressed dark:active:shadow-neu-pressed-dark
-                          hover:text-yellow-500 transition-all
-                        "
-                      >
-                        {t('modals:user_info_modal.report_signal')}
-                      </button>
                     </>
                   )}
                 </div>

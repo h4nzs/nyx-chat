@@ -6,7 +6,7 @@ import type { Server as HttpServer } from 'http'
 import { redisClient } from '../lib/redis.js'
 import { prisma } from '../lib/prisma.js'
 import { verifyAuth } from '../middleware/auth.js'
-import { evaluateTokenGate, isUserBanned, type TokenGateDb } from '../utils/authGate.js'
+import { evaluateTokenGate } from '../utils/authGate.js'
 import { isAllowedOrigin as isOriginAllowed } from '../utils/allowedOrigin.js'
 import { env } from '../config.js'
 import { identityTag } from '../utils/redisIdentity.js'
@@ -141,12 +141,7 @@ let ioRef: Server | null = null
 let downstreamSubRef: typeof redisClient | null = null
 
 async function wssSessionAllowed(userId: string, deviceId: string): Promise<boolean> {
-  if (!(await isActiveDeviceAllowed(userId, deviceId))) return false
-  const ban = await isUserBanned(
-    { redis: redisClient, db: prisma as unknown as TokenGateDb },
-    userId
-  )
-  return !ban.banned
+  return isActiveDeviceAllowed(userId, deviceId)
 }
 
 export const WSS_KEYS_SYNC_EVENTS = [
@@ -273,7 +268,7 @@ export function attachWssGateway(httpServer: HttpServer): void {
       return next(new Error('unauthorized'))
     }
 
-    void evaluateTokenGate(payload, { redis: redisClient, db: prisma as unknown as TokenGateDb })
+    void evaluateTokenGate(payload, { redis: redisClient })
       .then(async (gate) => {
         if (!gate.ok) {
           console.warn(`[WS-Gateway] Connection rejected: ${gate.error}`)
@@ -281,7 +276,7 @@ export function attachWssGateway(httpServer: HttpServer): void {
           return next(new Error('unauthorized'))
         }
         if (!(await wssSessionAllowed(payload.id, payload.deviceId || socket.id))) {
-          console.warn('[WS-Gateway] Connection rejected: inactive device or banned account')
+          console.warn('[WS-Gateway] Connection rejected: inactive device')
           socket.disconnect(true)
           return next(new Error('unauthorized'))
         }

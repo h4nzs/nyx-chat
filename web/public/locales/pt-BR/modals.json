@@ -254,37 +254,6 @@
       }
     }
   },
-  "report": {
-    "no_reason": "Por favor, informe um motivo.",
-    "success": "Denúncia enviada com sucesso.",
-    "failed": "Falha ao enviar a denúncia.",
-    "title_user": "Denunciar {{name}}",
-    "desc_user": "Por favor, detalhe especificamente o motivo de estar denunciando este usuário. Isso será enviado à equipe de moderação.",
-    "placeholder": "Motivo da denúncia (ex: Spam, Assédio, Conteúdo Inapropriado)...",
-    "submit": "Enviar Denúncia",
-    "fill_all": "Por favor, preencha todos os campos",
-    "sending_toast": "Enviando denúncia...",
-    "success_bug": "Relatório enviado! Obrigado pela ajuda.",
-    "failed_bug": "Falha ao enviar o relatório, tente novamente mais tarde.",
-    "title_bug": "Relatar um Problema",
-    "desc_bug": "Encontrou um bug? Descreva abaixo. Informações do dispositivo serão incluídas automaticamente para nos ajudar a consertá-lo.",
-    "summary_label": "Resumo do Problema",
-    "summary_placeholder": "ex: Não consigo enviar minha foto de perfil",
-    "details_label": "Detalhes",
-    "details_placeholder": "Explique o que aconteceu e os passos para reproduzir o bug..."
-  },
-  "ban": {
-    "no_id": "O ID do Usuário é obrigatório.",
-    "no_reason": "O motivo do banimento é obrigatório.",
-    "success": "Usuário Banido e Expulso!",
-    "failed": "Falha ao banir o usuário.",
-    "title": "Banir Usuário",
-    "id_label": "ID do Usuário Alvo",
-    "reason_label": "Motivo do Banimento",
-    "reason_placeholder": "Motivo da suspensão (visível para o usuário)...",
-    "execute": "EXECUTAR BANIMENTO",
-    "id_placeholder": "ID do usuário..."
-  },
   "share": {
     "title": "Sua Identidade",
     "desc": "Escaneie para iniciar uma conversa segura"
@@ -365,8 +334,6 @@
     "verify_handshake": "VERIFICAR HANDSHAKE DE CRIPTOGRAFIA",
     "unblock_signal": "DESBLOQUEAR",
     "block_signal": "BLOQUEAR",
-    "report_signal": "DENUNCIAR",
-    "prompt_report": "Insira o motivo para denunciar este usuário:",
     "no_data": "Nenhum dado disponível."
   },
   "logout": {

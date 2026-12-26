@@ -155,7 +155,6 @@ test('DELETE /me deletes the account, writes the tombstone, and revokes access',
   const hidden = prisma.userHiddenConversation as unknown as Record<string, unknown>
   const story = prisma.story as unknown as Record<string, unknown>
   const blocked = prisma.blockedUser as unknown as Record<string, unknown>
-  const report = prisma.report as unknown as Record<string, unknown>
   const request = prisma.messageRequest as unknown as Record<string, unknown>
   const originals = {
     userFindUnique: user.findUnique,
@@ -166,7 +165,6 @@ test('DELETE /me deletes the account, writes the tombstone, and revokes access',
     hiddenFindMany: hidden.findMany,
     storyDeleteMany: story.deleteMany,
     blockedDeleteMany: blocked.deleteMany,
-    reportDeleteMany: report.deleteMany,
     requestDeleteMany: request.deleteMany,
     transaction: prisma.$transaction,
     redisGet: redisClient.get,
@@ -176,10 +174,7 @@ test('DELETE /me deletes the account, writes the tombstone, and revokes access',
     pubPublish: pubClient.publish
   }
   const passwordHash = await hashPassword('password123')
-  const store = new Map<string, string>([
-    [identityKey('active_device', 'user-1'), 'd2'],
-    ['ban_status:user-1', 'OK']
-  ])
+  const store = new Map<string, string>([[identityKey('active_device', 'user-1'), 'd2']])
   const setExKeys: string[] = []
   const delKeys: string[] = []
   const tombstones: Array<{ usernameHash: string; expiresAt: Date }> = []
@@ -187,9 +182,7 @@ test('DELETE /me deletes the account, writes the tombstone, and revokes access',
   user.findUnique = async () => ({
     id: 'user-1',
     usernameHash: 'hash-user-1',
-    passwordHash,
-    bannedAt: null,
-    banReason: null
+    passwordHash
   })
   user.updateMany = async () => ({ count: 1 })
   uploadedObject.findMany = async () => []
@@ -198,7 +191,6 @@ test('DELETE /me deletes the account, writes the tombstone, and revokes access',
   hidden.findMany = async () => []
   story.deleteMany = async () => ({ count: 0 })
   blocked.deleteMany = async () => ({ count: 0 })
-  report.deleteMany = async () => ({ count: 0 })
   request.deleteMany = async () => ({ count: 0 })
   prisma.$transaction = (async (arg: unknown) => {
     const tx = {
@@ -261,7 +253,6 @@ test('DELETE /me deletes the account, writes the tombstone, and revokes access',
     hidden.findMany = originals.hiddenFindMany
     story.deleteMany = originals.storyDeleteMany
     blocked.deleteMany = originals.blockedDeleteMany
-    report.deleteMany = originals.reportDeleteMany
     request.deleteMany = originals.requestDeleteMany
     prisma.$transaction = originals.transaction
     redisClient.get = originals.redisGet
@@ -280,7 +271,6 @@ test('DELETE /me keeps the deletion marker on failure and allows a retry', async
   const hidden = prisma.userHiddenConversation as unknown as Record<string, unknown>
   const story = prisma.story as unknown as Record<string, unknown>
   const blocked = prisma.blockedUser as unknown as Record<string, unknown>
-  const report = prisma.report as unknown as Record<string, unknown>
   const request = prisma.messageRequest as unknown as Record<string, unknown>
   const originals = {
     userFindUnique: user.findUnique,
@@ -291,7 +281,6 @@ test('DELETE /me keeps the deletion marker on failure and allows a retry', async
     hiddenFindMany: hidden.findMany,
     storyDeleteMany: story.deleteMany,
     blockedDeleteMany: blocked.deleteMany,
-    reportDeleteMany: report.deleteMany,
     requestDeleteMany: request.deleteMany,
     transaction: prisma.$transaction,
     redisGet: redisClient.get,
@@ -311,9 +300,7 @@ test('DELETE /me keeps the deletion marker on failure and allows a retry', async
   user.findUnique = async () => ({
     id: 'user-retry',
     usernameHash: 'hash-user-retry',
-    passwordHash,
-    bannedAt: null,
-    banReason: null
+    passwordHash
   })
   user.updateMany = async (args: { data?: Record<string, unknown> }) => {
     markerCalls.push(args.data ?? {})
@@ -328,7 +315,6 @@ test('DELETE /me keeps the deletion marker on failure and allows a retry', async
   hidden.findMany = async () => []
   story.deleteMany = async () => ({ count: 0 })
   blocked.deleteMany = async () => ({ count: 0 })
-  report.deleteMany = async () => ({ count: 0 })
   request.deleteMany = async () => ({ count: 0 })
   prisma.$transaction = (async (arg: unknown) => {
     const tx = {
@@ -391,7 +377,6 @@ test('DELETE /me keeps the deletion marker on failure and allows a retry', async
     hidden.findMany = originals.hiddenFindMany
     story.deleteMany = originals.storyDeleteMany
     blocked.deleteMany = originals.blockedDeleteMany
-    report.deleteMany = originals.reportDeleteMany
     request.deleteMany = originals.requestDeleteMany
     prisma.$transaction = originals.transaction
     redisClient.get = originals.redisGet
@@ -423,13 +408,10 @@ test('DELETE /me/devices keeps the current session when a historical device is r
   const setExKeys: string[] = []
   const delKeys: string[] = []
   const downstream: string[] = []
-  const store = new Map<string, string>([
-    [identityKey('active_device', 'user-1'), 'd2'],
-    ['ban_status:user-1', 'OK']
-  ])
+  const store = new Map<string, string>([[identityKey('active_device', 'user-1'), 'd2']])
   device.deleteMany = async () => ({ count: 1 })
   refreshToken.deleteMany = async () => ({ count: 1 })
-  user.findUnique = async () => ({ bannedAt: null, banReason: null })
+  user.findUnique = async () => ({ id: 'user' })
   hidden.updateMany = async () => ({ count: 0 })
   redisClient.get = async (key: string) => store.get(key) ?? null
   redisClient.setEx = async (key: string) => {
@@ -507,13 +489,10 @@ test('DELETE /me/devices revokes the session when the current device is removed'
   const setExKeys: string[] = []
   const delKeys: string[] = []
   const downstream: string[] = []
-  const store = new Map<string, string>([
-    [identityKey('active_device', 'user-1'), 'd2'],
-    ['ban_status:user-1', 'OK']
-  ])
+  const store = new Map<string, string>([[identityKey('active_device', 'user-1'), 'd2']])
   device.deleteMany = async () => ({ count: 1 })
   refreshToken.deleteMany = async () => ({ count: 1 })
-  user.findUnique = async () => ({ bannedAt: null, banReason: null })
+  user.findUnique = async () => ({ id: 'user' })
   hidden.updateMany = async () => ({ count: 0 })
   hidden.findMany = async () => []
   redisClient.get = async (key: string) => store.get(key) ?? null

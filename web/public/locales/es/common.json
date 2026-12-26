@@ -192,7 +192,6 @@
   "secure_session_state_reset_next_message_": "Estado de sesión segura restablecido. El próximo mensaje negociará nuevas claves.",
   "posting_story": "Publicando historia...",
   "added_to_group": "Has sido añadido a \"{{groupName}}\"",
-  "user_unbanned": "¡Usuario @{{username}} desbaneado!",
   "security_key_changed": "La clave de seguridad de {{name}} ha cambiado. Es posible que desee verificar su identidad.",
   "security_legacy_group_key": "Se ignoró una clave de grupo en formato antiguo. Recarga NYX para actualizar: pueden faltar mensajes de grupo hasta que todos se actualicen.",
   "security_group_sender_mismatch": "Una clave de grupo reclamó la identidad de otro miembro y fue rechazada. Los mensajes de ese dispositivo siguen bloqueados hasta que envíe una clave válida.",

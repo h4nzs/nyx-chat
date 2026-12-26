@@ -398,12 +398,6 @@ export const SWEEPER_DELETED = defineCounter(
   ['kind']
 )
 
-export const ADMIN_CLEANUP = defineCounter(
-  'nyx_admin_cleanup_total',
-  'Manual maintenance calls to /api/admin/cleanup, per result',
-  ['result']
-)
-
 export const ABUSE_GUARD_ENABLED = defineGauge(
   'nyx_abuse_guard_enabled',
   'Registration anti-abuse guard is on (1) or off (0), per guard',

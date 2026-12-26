@@ -144,9 +144,7 @@ sealed post requires a handle+epoch Privacy Pass proof with a per-handle daily
 quota, the relay keeps a per-IP limit, blocking rotates the blocker's receive
 handle in direct and group chats (group handoff travels through sealed mailbox
 control items to other members, chunked 32 per post and rolled back with a
-correction notice if a later chunk fails; the blocked peer is skipped), and
-reporting reveals a sender only through a verified signed
-assertion (`POST /api/reports/reveal`). Group metadata updates (edit, avatar,
+correction notice if a later chunk fails; the blocked peer is skipped), Group metadata updates (edit, avatar,
 role, owner transfer, rotation) also post a sealed mailbox `META` trigger to
 every current member except the sender; online members get the realtime event,
 offline members refresh the latest signed metadata from the server on their
@@ -299,7 +297,7 @@ Removed parser/verifier, routes, metrics, and allowlist flags; see §37.3.5 and
   `NYX_AT_REST_PEPPER` is always loaded. The bare base64url format (key id 0) does not
   read again (`docs/10` §10.17).
 - ✅ `utils/keyCustody.ts`: provider `env` / `file` (systemd-creds
-`--with-key=host`), state in `/api/admin/system-status` (`atRest`, no value).
+`--with-key=host`), state in the boot log (`[startup] at-rest seal`, key ids only).
 - ✅ Lookup uses one deterministic value (`routingCandidates` returns
   one element) for routing, story, block, and push subscription. Nothing
   job re-seal; Key ring rotation is only safe before the line is sealed.

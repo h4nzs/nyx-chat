@@ -15,7 +15,6 @@ const KeyManagementPage = lazy(() => import('./pages/KeyManagementPage'))
 const SessionManagerPage = lazy(() => import('./pages/SessionManagerPage'))
 const PrivacyStatusPage = lazy(() => import('./pages/PrivacyStatusPage'))
 const ProfilePage = lazy(() => import('./pages/ProfilePage'))
-const AdminDashboard = lazy(() => import('./pages/AdminDashboard'))
 const ConnectPage = lazy(() => import('./pages/ConnectPage'))
 const LinkDevicePage = lazy(() => import('./pages/LinkDevicePage'))
 const PqDeviceBenchPage = lazy(() => import('./pages/PqDeviceBenchPage'))
@@ -860,14 +859,6 @@ const AppContent = () => {
                       element={
                         <PageWrapper>
                           <PrivacyStatusPage />
-                        </PageWrapper>
-                      }
-                    />
-                    <Route
-                      path="/admin-console"
-                      element={
-                        <PageWrapper>
-                          <AdminDashboard />
                         </PageWrapper>
                       }
                     />
