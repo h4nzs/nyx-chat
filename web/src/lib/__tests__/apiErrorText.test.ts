@@ -49,6 +49,17 @@ describe('apiErrorHint: separates status, machine code, and server sentence', ()
     expect(hint.prose).toBe('Invalid or missing X-Admin-Token')
   })
 
+  it('`ACCESS DENIED: …` (space) is still recognized as a contract code', () => {
+    const hint = apiErrorHint(
+      new ApiError(403, 'ACCESS DENIED: Your account has been suspended.', {
+        error: 'ACCESS DENIED: Your account has been suspended.',
+        reason: 'spam'
+      })
+    )
+    expect(hint.code).toBe('ACCESS_DENIED')
+    expect(hint.prose).toBe('Your account has been suspended.')
+  })
+
   it('raw string from a realtime payload is treated the same', () => {
     const hint = apiErrorHint('SANDBOX_LIMIT_REACHED: sandbox limit reached')
     expect(hint.code).toBe('SANDBOX_LIMIT_REACHED')
@@ -113,6 +124,7 @@ describe('formatApiError: never shows machine codes', () => {
     'STORY_BLOCKED',
     'PP_PROOF_REQUIRED',
     'PP_TOKEN_REJECTED',
+    'ACCESS DENIED',
     'SOMETHING_BRAND_NEW'
   ]
 

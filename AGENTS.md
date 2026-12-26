@@ -82,7 +82,7 @@ Version policy: `docs/38`; single-version plan: `docs/45`. If an old format can 
 - Redis pub/sub: `nyx:upstream:<opCode>` / `nyx:downstream`. Relay payloads must not duplicate `content` into `ciphertext`.
 - Group authorization lives in testable utils (`adminCapability.ts`, `groupAccess.ts`), not inline routes. Status strings are client contract; `PUT /:id/details` answers 403 (not 404) for a missing conversation. Group blind-RSA issuance is gone — do not revive it.
 - `ENC2:` values are deterministic, so lookup uses that one value; there is no re-seal job. Do not rotate the key ring while sealed rows exist. Blind-index HMACs cannot be rotated.
-- Admin RBAC stores only a SHA-256 of the `X-Admin-Token` header; **NULL hash = fail-closed**. `DELETE /:id/group` answers 409 `MEMBERS_REMAIN` while delivery tokens exist.
+- Group admin RBAC (not global admin) stores only a SHA-256 of the `X-Admin-Token` header; **NULL hash = fail-closed**. `DELETE /:id/group` answers 409 `MEMBERS_REMAIN` while delivery tokens exist.
 
 ## Frontend gotchas
 

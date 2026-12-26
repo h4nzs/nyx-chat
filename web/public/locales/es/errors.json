@@ -66,6 +66,7 @@
   "api_unverified_limited": "Las cuentas sin verificar tienen límites. Verifica tu cuenta para desbloquearlo.",
   "api_story_blocked": "No puedes interactuar con esta historia.",
   "api_privacy_proof": "La prueba de privacidad fue rechazada. Inténtalo de nuevo en un momento.",
+  "api_account_suspended": "Tu cuenta ha sido suspendida. Contacta con soporte si crees que es un error.",
   "api_session_expired": "Tu sesión ha caducado. Inicia sesión de nuevo.",
   "api_bad_request": "La solicitud fue rechazada por inválida. Recarga e inténtalo de nuevo.",
   "api_forbidden": "No tienes permiso para hacer eso.",

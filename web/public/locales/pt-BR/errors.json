@@ -66,6 +66,7 @@
   "api_unverified_limited": "Contas não verificadas têm limites. Verifique sua conta para liberar isto.",
   "api_story_blocked": "Você não pode interagir com este story.",
   "api_privacy_proof": "A prova de privacidade foi recusada. Tente de novo em instantes.",
+  "api_account_suspended": "Sua conta foi suspensa. Fale com o suporte se achar que é um engano.",
   "api_session_expired": "Sua sessão expirou. Entre novamente.",
   "api_bad_request": "A solicitação foi recusada por ser inválida. Recarregue e tente de novo.",
   "api_forbidden": "Você não tem permissão para isso.",
