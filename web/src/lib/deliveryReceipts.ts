@@ -4,6 +4,9 @@
 import { sendSealedReceipt } from '@lib/mailboxDelivery'
 import { getGroupKey, getSessionKey, listSessionKeys } from '@lib/keychainDb'
 import { workerXChaChaOpen, workerXChaChaSeal } from '@lib/crypto-worker-proxy'
+import { createLogger } from './logger'
+
+const logger = createLogger('lib/deliveryReceipts')
 
 export const RECEIPT_CHUNK_SIZE = 100
 
@@ -148,7 +151,7 @@ export async function sendDeliveryReceipts(
       try {
         await post(conversationId, ciphertext, target)
       } catch (error) {
-        console.warn('[Receipt] batch not stored for one target:', error)
+        logger.warn('[Receipt] batch not stored for one target:', error)
         continue
       }
       posted += 1
@@ -211,7 +214,7 @@ export async function flushReadQueue(): Promise<number> {
       'READ',
       () => entry.target
     ).catch((error: unknown) => {
-      console.warn('[Receipt] READ batch not stored:', error)
+      logger.warn('[Receipt] READ batch not stored:', error)
       return 0
     })
   }

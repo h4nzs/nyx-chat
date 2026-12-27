@@ -5,6 +5,9 @@ import { isPlainObject } from '@utils/typeGuards'
 import { getKvStore } from './storage/appKv'
 import { keyVault } from './storage/idbKv'
 import { getSodium } from './sodiumInitializer'
+import { createLogger } from './logger'
+
+const logger = createLogger('lib/keyStorage')
 
 function hashesEqual(a: string, b: string): boolean {
   if (a.length !== b.length) return false
@@ -44,7 +47,7 @@ const getPanicRecord = async (): Promise<string | undefined> => {
   try {
     return await keyVault.get<string>(STORAGE_KEYS.PANIC_HASH)
   } catch (e) {
-    console.warn('[KeyStorage] Panic password hash cannot be read from the IDB vault:', e)
+    logger.warn('[KeyStorage] Panic password hash cannot be read from the IDB vault:', e)
     return undefined
   }
 }
@@ -114,7 +117,7 @@ export const checkPanicPassword = async (password: string): Promise<boolean> => 
 
     return hashesEqual(derivedHash, record.hash)
   } catch (e) {
-    console.error('Error verifying panic password', e)
+    logger.error('Error verifying panic password', e)
     return false
   }
 }
@@ -123,7 +126,7 @@ export const saveEncryptedKeys = async (keysData: string) => {
   try {
     await keyVault.put({ key: STORAGE_KEYS.ENCRYPTED_KEYS, value: keysData })
   } catch (error) {
-    console.error('Failed to save keys to IndexedDB:', error)
+    logger.error('Failed to save keys to IndexedDB:', error)
     throw new Error('Storage failure')
   }
 }
@@ -133,7 +136,7 @@ export const getEncryptedKeys = async (): Promise<string | undefined> => {
     const value = await keyVault.get<string>(STORAGE_KEYS.ENCRYPTED_KEYS)
     return typeof value === 'string' ? value : undefined
   } catch (error) {
-    console.error('Failed to retrieve keys from IndexedDB:', error)
+    logger.error('Failed to retrieve keys from IndexedDB:', error)
     return undefined
   }
 }
@@ -229,7 +232,7 @@ export const saveKtIdentifier = async (usernameHash: string, userId?: string): P
   try {
     await set(ktIdentifierSlot(userId ?? ktIdentifierScope()), await sealAtRest(usernameHash))
   } catch (e) {
-    console.warn('[KeyStorage] KT identifier not saved (at-rest seal unavailable):', e)
+    logger.warn('[KeyStorage] KT identifier not saved (at-rest seal unavailable):', e)
   }
 }
 
@@ -249,7 +252,7 @@ export const saveDeviceAutoUnlockKey = async (key: string) => {
     const obfKey = obfuscate(key)
     sessionStorage.setItem(consumeScopedKey(STORAGE_KEYS.DEVICE_AUTO_UNLOCK_KEY), obfKey)
   } catch {
-    console.error('Failed to save device auto unlock key')
+    logger.error('Failed to save device auto unlock key')
     throw new Error('Storage failure')
   }
 }
@@ -266,7 +269,7 @@ export const getDeviceAutoUnlockKey = async (): Promise<string | undefined> => {
 
     return resolveStoredAutoUnlockKey(stored)
   } catch {
-    console.error('Failed to retrieve device auto unlock key')
+    logger.error('Failed to retrieve device auto unlock key')
     return undefined
   }
 }
@@ -278,7 +281,7 @@ export const setDeviceAutoUnlockReady = async (isReady: boolean) => {
       isReady ? 'true' : 'false'
     )
   } catch (error) {
-    console.error('Failed to set device auto unlock ready status to sessionStorage:', error)
+    logger.error('Failed to set device auto unlock ready status to sessionStorage:', error)
   }
 }
 
@@ -290,7 +293,7 @@ export const getDeviceAutoUnlockReady = async (): Promise<boolean> => {
     }
     return isReady === 'true'
   } catch (error) {
-    console.error('Failed to get device auto unlock ready status from sessionStorage:', error)
+    logger.error('Failed to get device auto unlock ready status from sessionStorage:', error)
     return false
   }
 }
@@ -303,7 +306,7 @@ export const clearKeys = async () => {
     sessionStorage.removeItem(STORAGE_KEYS.DEVICE_AUTO_UNLOCK_KEY)
     sessionStorage.removeItem(STORAGE_KEYS.DEVICE_AUTO_UNLOCK_READY)
   } catch (error) {
-    console.error('Failed to clear session keys:', error)
+    logger.error('Failed to clear session keys:', error)
   }
 }
 

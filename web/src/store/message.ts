@@ -52,6 +52,9 @@ import {
 } from '@lib/groupPseudonyms'
 import i18n from '../i18n'
 import { enqueueConversationJob, hasPendingConversationJobs } from '@lib/conversationQueue'
+import { createLogger } from '@lib/logger'
+
+const logger = createLogger('MessageStore')
 
 export function stableMessageId(conversationId: string, tempId: number): string {
   const input = `${conversationId}:${tempId}`
@@ -498,7 +501,7 @@ function persistIncomingBatch(
       }
       const delay = INCOMING_VAULT_RETRY_DELAYS_MS[attempt]
       if (delay === undefined) {
-        console.error(`[Vault] Failed to persist incoming batch for ${conversationId}:`, error)
+        logger.error(`[Vault] Failed to persist incoming batch for ${conversationId}:`, error)
         captureAndLog(error)
         recordVaultPersistFailure(
           conversationId,
@@ -744,7 +747,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         )
       }
     } catch (error) {
-      console.error('Failed to repair session:', error)
+      logger.error('Failed to repair session:', error)
       if (!isAuto)
         toast.error(i18n.t('errors:failed_to_repair_session', 'Failed to repair session.'))
     }
@@ -831,7 +834,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
       const { sendSealedCover } = await import('@lib/mailboxDelivery')
       await sendSealedCover(String(conversationId))
     } catch (e) {
-      console.debug('[T4] Cover send failed (ignored):', e)
+      logger.debug('[T4] Cover send failed (ignored):', e)
     }
   },
 
@@ -916,7 +919,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
 
         get().updateMessage(conversationId, `temp_${actualTempId}`, { status: 'SENT' })
       } catch (e) {
-        console.error('Burner encrypt failed:', e)
+        logger.error('Burner encrypt failed:', e)
         toast.error(i18n.t('errors:failed_to_send_burner_message'))
         get().updateMessage(conversationId, `temp_${actualTempId}`, { error: true })
       }
@@ -972,7 +975,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
               .conversations.find((c) => c.id === conversationId)
           }
         } catch (e) {
-          console.warn(
+          logger.warn(
             `[OpaqueMailbox] Failed to fetch conversation ${conversationId} from server`,
             e
           )
@@ -1004,7 +1007,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
           await new Promise((r) => setTimeout(r, 300))
         }
       } catch (e) {
-        console.error('Failed to ensure session', e)
+        logger.error('Failed to ensure session', e)
         toast.error(
           i18n.t(
             'errors:failed_to_establish_secure_session',
@@ -1066,7 +1069,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
           return
         }
       } catch (e) {
-        console.warn('[Security] Failed to check the identity pin (gate skipped):', e)
+        logger.warn('[Security] Failed to check the identity pin (gate skipped):', e)
       }
     }
 
@@ -1127,7 +1130,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
             )
           }
         } catch (e) {
-          console.error('Failed to parse story_reply metadata:', e)
+          logger.error('Failed to parse story_reply metadata:', e)
         }
       } else {
         optimisticMessage.content = optimisticContent
@@ -1208,7 +1211,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
             contentToEncrypt = JSON.stringify(obj)
           }
         } catch (e) {
-          console.error('Failed to inject profile key', e)
+          logger.error('Failed to inject profile key', e)
         }
 
         const isSilentGroupMsg = conversation.isGroup && shouldBeSilent
@@ -1227,7 +1230,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         if (isSilentGroupMsg && savedSenderState) {
           const { saveGroupSenderState } = await import('@lib/keychainDb')
           await saveGroupSenderState(savedSenderState).catch((e) =>
-            console.warn('Failed to restore sender state after silent msg', e)
+            logger.warn('Failed to restore sender state after silent msg', e)
           )
         }
         ciphertext = result.ciphertext
@@ -1311,7 +1314,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         ) => {
           clearSendWatchdog()
           if (err) {
-            console.error('Socket timeout or error:', err)
+            logger.error('Socket timeout or error:', err)
             if (!isReactionPayload && !shouldBeSilent) {
               get().updateMessage(conversationId, `temp_${actualTempId}`, {
                 error: true,
@@ -1449,7 +1452,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                       }
                     }
                   } catch (e) {
-                    console.error('Async self-decrypt failed in callback:', e)
+                    logger.error('Async self-decrypt failed in callback:', e)
                   }
                 })
                 .catch(captureAndLog)
@@ -1531,7 +1534,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
       )
     } catch (error) {
       clearSendWatchdog()
-      console.error('Failed to encrypt/send:', error)
+      logger.error('Failed to encrypt/send:', error)
       if (!isReactionPayload) {
         get().updateMessage(conversationId, `temp_${actualTempId}`, {
           error: true,
@@ -1571,7 +1574,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
       let nextRetryAt = Number.POSITIVE_INFINITY
       for (const item of queue) {
         if (now - item.timestamp > OFFLINE_QUEUE_MAX_AGE_MS) {
-          console.warn(
+          logger.warn(
             `[Queue] Dropping message ${item.tempId} after ${OFFLINE_QUEUE_MAX_AGE_MS}ms.`
           )
           await removeFromQueue(item.tempId)
@@ -1636,7 +1639,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
 
         await new Promise<void>((resolve) => {
           const timeoutId = setTimeout(() => {
-            console.error(`[Queue] Timeout waiting for ACK for message ${tempId}`)
+            logger.error(`[Queue] Timeout waiting for ACK for message ${tempId}`)
             const retryAt = Date.now() + offlineQueueBackoffDelay(attempt + 1)
             nextRetryAt = Math.min(nextRetryAt, retryAt)
             updateQueueAttempt(tempId, attempt + 1, retryAt).then(() => resolve())
@@ -1811,7 +1814,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                           }
                         }
                       } catch (e) {
-                        console.error('Async self-decrypt failed in offline queue callback:', e)
+                        logger.error('Async self-decrypt failed in offline queue callback:', e)
                       }
                     })
                     .catch(captureAndLog)
@@ -1852,7 +1855,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                   )
                 }
               } else {
-                console.error(`[Queue] Failed to send queued message ${tempId}:`, res.error)
+                logger.error(`[Queue] Failed to send queued message ${tempId}:`, res.error)
                 const retryAt = Date.now() + offlineQueueBackoffDelay(attempt + 1)
                 nextRetryAt = Math.min(nextRetryAt, retryAt)
                 await updateQueueAttempt(tempId, attempt + 1, retryAt)
@@ -2005,7 +2008,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
       setTimeout(() => removeActivity(uploadId), 1000)
     } catch (error) {
       removeActivity(uploadId)
-      console.error('File upload failed:', error)
+      logger.error('File upload failed:', error)
       reportSandboxLimit(error)
       toast.error(
         formatApiErrorOr(
@@ -2058,7 +2061,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         }))
       }
     } catch (e) {
-      console.error('[Local Vault] Failed to load messages from IndexedDB:', e)
+      logger.error('[Local Vault] Failed to load messages from IndexedDB:', e)
       set((state) => ({ hasLoadedHistory: { ...state.hasLoadedHistory, [id]: true } }))
     } finally {
       set((state) => ({ isFetchingMore: { ...state.isFetchingMore, [id]: false } }))
@@ -2099,7 +2102,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         }
       })
     } catch (error) {
-      console.error('Failed to load previous messages from Local Vault', error)
+      logger.error('Failed to load previous messages from Local Vault', error)
     } finally {
       set((state) => ({ isFetchingMore: { ...state.isFetchingMore, [conversationId]: false } }))
     }
@@ -2110,7 +2113,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
       const targetMessage = await shadowVault.getMessage(messageId)
 
       if (!targetMessage || !targetMessage.conversationId) {
-        console.warn(`[Local Vault] Message ${messageId} not found in the local database.`)
+        logger.warn(`[Local Vault] Message ${messageId} not found in the local database.`)
         return
       }
 
@@ -2136,7 +2139,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         }
       })
     } catch (error) {
-      console.error(`Failed to load context for message ${messageId} from Local Vault`, error)
+      logger.error(`Failed to load context for message ${messageId} from Local Vault`, error)
     }
   },
 
@@ -2193,7 +2196,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
           await evaluateControlMessage(decryptedControl, conversationId)
         }
       } catch (e) {
-        console.warn(`[Control Message] Failed to process ${message.type} silently.`, e)
+        logger.warn(`[Control Message] Failed to process ${message.type} silently.`, e)
       }
       return null
     }
@@ -2232,7 +2235,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
           }
         }
       } catch (e) {
-        console.warn('[ContactStore] Failed to record contact from an incoming message:', e)
+        logger.warn('[ContactStore] Failed to record contact from an incoming message:', e)
       }
     })()
 
@@ -2269,13 +2272,13 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         !existing.content.startsWith('[') &&
         existing.content !== 'waiting_for_key'
       ) {
-        console.warn(
+        logger.warn(
           `[Shield] Prevented overwriting valid local message ${decrypted.id} with failure.`
         )
         return existing
       }
 
-      console.debug(`[Ratchet] Decryption failed for ${message.id}. Retrying once in 500ms...`)
+      logger.debug(`[Ratchet] Decryption failed for ${message.id}. Retrying once in 500ms...`)
       await new Promise((r) => setTimeout(r, 500))
       const retriedDecrypted = await decryptMessageObject(message)
       if (!retriedDecrypted) return null
@@ -2289,7 +2292,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
           decrypted.repliedTo = repliedMessage
         }
       } catch (e) {
-        console.error('[Vault] Failed to fetch replied message locally', e)
+        logger.error('[Vault] Failed to fetch replied message locally', e)
       }
     }
 
@@ -2319,7 +2322,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
           })
         }
       } catch (e) {
-        console.warn('[PCS] Failed to mark opportunistic rotation:', e)
+        logger.warn('[PCS] Failed to mark opportunistic rotation:', e)
       }
     }
 
@@ -2337,7 +2340,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         existing.content &&
         !existing.content.startsWith('[')
       ) {
-        console.warn(
+        logger.warn(
           `[Shield] Prevented overwriting valid local message ${decrypted.id} with failure.`
         )
         return existing
@@ -2364,7 +2367,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         sessionStorage.setItem(failCountKey, newFailCount.toString())
 
         if (newFailCount > 3) {
-          console.error(
+          logger.error(
             `[Auto-Heal] Critical! Decryption failed >3x for conversation ${conversationId}. Triggering a full PROTOCOL_RESET...`
           )
           sessionStorage.setItem(failCountKey, '0')
@@ -2380,18 +2383,18 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
             const { resolvePseudonymToUserId } = await import('@utils/crypto')
             const targetUserId = resolvePseudonymToUserId(conversationId, failedSenderId)
             if (targetUserId) {
-              console.warn(
+              logger.warn(
                 `[Auto-Heal] Key out of sync (Failed ${newFailCount}x). Targeted request to sender ${targetUserId.slice(0, 8)}…`
               )
               emitGroupKeyRequest(conversationId, targetUserId)
             } else {
-              console.warn(
+              logger.warn(
                 `[Auto-Heal] Key out of sync (Failed ${newFailCount}x). Pseudonym not in the map — broadcast fallback.`
               )
               emitGroupKeyRequest(conversationId)
             }
           } else {
-            console.warn(
+            logger.warn(
               `[Auto-Heal] Key out of sync (Failed ${newFailCount}x). Unknown sender — broadcast fallback.`
             )
             emitGroupKeyRequest(conversationId)
@@ -2434,7 +2437,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
       if (silentPayload.type === 'STORY_KEY' && silentPayload.key && silentPayload.storyId) {
         cleanUpOptimisticBubble()
         saveStoryKey(silentPayload.storyId, silentPayload.key).catch((e) =>
-          console.error('Failed to save story key live', e)
+          logger.error('Failed to save story key live', e)
         )
         return null
       }
@@ -2449,7 +2452,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
 
       if (silentPayload.type === 'GHOST_SYNC') {
         cleanUpOptimisticBubble()
-        console.debug(
+        logger.debug(
           `[Ghost Sync] Received sync from ${decrypted.senderId}. Settle ratchet state silently.`
         )
         return decrypted
@@ -2467,10 +2470,10 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
           const existing = await import('@lib/keychainDb').then((m) => m.getProfileKey(canonicalId))
           if (!existing) {
             await saveProfileKey(canonicalId, String(silentPayload.profileKey))
-            console.debug(`[ProfileSync] Profile key ${canonicalId} saved (silent fallback)`)
+            logger.debug(`[ProfileSync] Profile key ${canonicalId} saved (silent fallback)`)
           }
         } catch (e) {
-          console.warn('[ProfileSync] Failed to save the profile key:', e)
+          logger.warn('[ProfileSync] Failed to save the profile key:', e)
         }
         return decrypted
       }
@@ -2497,9 +2500,9 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
             senderId: (gk.senderId || decrypted.senderId || '') as UserId,
             senderDeviceKey: gk.senderDeviceKey
           })
-          console.debug(`[T2] Pairwise GROUP_KEY stored for conv=${realConvId}`)
+          logger.debug(`[T2] Pairwise GROUP_KEY stored for conv=${realConvId}`)
         } catch (e) {
-          console.warn('[T2] Failed to process pairwise GROUP_KEY:', e)
+          logger.warn('[T2] Failed to process pairwise GROUP_KEY:', e)
         }
         return null
       }
@@ -2673,7 +2676,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                 const sender = m.senderId as string
                 return resolvePseudonymToUserId(conversationId, sender) ?? sender
               }
-            ).catch((error: unknown) => console.warn('[Receipt] live DELIVERED failed:', error))
+            ).catch((error: unknown) => logger.warn('[Receipt] live DELIVERED failed:', error))
           }
 
           if (isEphemeralReceipts(conversationId)) {
@@ -3179,7 +3182,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
           if (enriched) reDecryptedMessages.push(enriched)
         }
       } catch (e) {
-        console.error(`[Re-Decrypt] Failed for msg ${msg.id}:`, e)
+        logger.error(`[Re-Decrypt] Failed for msg ${msg.id}:`, e)
         reDecryptedMessages.push(msg)
       }
     }

@@ -20,6 +20,9 @@ import SEO from '../components/SEO'
 import LanguageSwitcher from '../components/LanguageSwitcher'
 import { Spinner } from '@components/Spinner'
 import { getFullDeviceIdentity } from '../utils/fingerprint'
+import { createLogger } from '../lib/logger'
+
+const logger = createLogger('pages/Register')
 
 export default function Register() {
   const { t } = useTranslation(['auth', 'common'])
@@ -103,7 +106,7 @@ export default function Register() {
         throw new Error(t('auth:errors.verification_failed', 'Verification failed'))
       }
     } catch (error: unknown) {
-      console.error(error)
+      logger.error(error)
       const errorMsg = error instanceof Error ? error.message : t('common:errors.unknown')
       toast.error(
         t('auth:messages.mining_failed', { error: errorMsg, defaultValue: 'Verification failed' }),

@@ -8,6 +8,9 @@ import { captureAndLog } from '@utils/feedback'
 import { useConnectionStore } from '../store/connection'
 import { isForceLogoutForThisDevice } from './forceLogout'
 import { enqueueConversationJob } from './conversationQueue'
+import { createLogger } from './logger'
+
+const logger = createLogger('Socket')
 import {
   deleteInboundEnvelope,
   listInboundEnvelopes,
@@ -84,7 +87,7 @@ async function decodeInboundPayload(
     }
     return RawServerMessageSchema.parse(payload)
   } catch (error) {
-    console.error('[Socket] Failed to decode message:new payload', error)
+    logger.error('[Socket] Failed to decode message:new payload', error)
     return null
   }
 }
@@ -115,7 +118,7 @@ async function processCachedInboundEnvelope(id: string, rawMsg: RawServerMessage
     const handled = await deliverInboundEnvelope(rawMsg)
     if (handled) await deleteInboundEnvelope(id).catch(captureAndLog)
   } catch (error) {
-    console.error('[Socket] Error handling message:new:', error)
+    logger.error('[Socket] Error handling message:new:', error)
   }
 }
 
@@ -125,7 +128,7 @@ async function handleLiveInboundEnvelope(payload: BinaryPayload | RawServerMessa
   try {
     await saveInboundEnvelope(String(rawMsg.id), rawMsg)
   } catch (error) {
-    console.warn('[Inbound] Failed to cache envelope before delivery:', error)
+    logger.warn('[Inbound] Failed to cache envelope before delivery:', error)
   }
   await processCachedInboundEnvelope(String(rawMsg.id), rawMsg)
 }
@@ -139,7 +142,7 @@ export async function replayCachedInboundEnvelopes(): Promise<void> {
     }
   })()
     .catch((error) => {
-      console.warn('[Inbound] Cached envelope replay failed:', error)
+      logger.warn('[Inbound] Cached envelope replay failed:', error)
     })
     .finally(() => {
       inboundReplayInFlight = null
@@ -163,16 +166,16 @@ export async function doSyncMessages() {
       try {
         await messageStore.loadMessagesForConversation(conv.id)
       } catch (convErr) {
-        console.error(`[Offline Sync] Failed to sync conversation ${conv.id}:`, convErr)
+        logger.error(`[Offline Sync] Failed to sync conversation ${conv.id}:`, convErr)
         failed.push(conv.id)
       }
     }
     Promise.resolve(messageStore.processOfflineQueue()).catch((e) => {
-      console.error('[Offline Queue] Failed to process after sync:', e)
+      logger.error('[Offline Queue] Failed to process after sync:', e)
     })
 
     if (failed.length > 0) {
-      console.warn(
+      logger.warn(
         `[Offline Sync] ${failed.length} conversation(s) failed to sync, scheduling one retry.`
       )
       if (syncFailureAttempts < MAX_SYNC_FAILURE_RETRIES) {
@@ -184,7 +187,7 @@ export async function doSyncMessages() {
           }, 5000)
         }
       } else {
-        console.warn(
+        logger.warn(
           `[Offline Sync] Limit of ${MAX_SYNC_FAILURE_RETRIES} failed retries reached — waiting for the next reconnect.`
         )
       }
@@ -192,7 +195,7 @@ export async function doSyncMessages() {
       syncCompleted = true
     }
   } catch (e) {
-    console.error('[Offline Sync] Failed to sync messages on connect:', e)
+    logger.error('[Offline Sync] Failed to sync messages on connect:', e)
   } finally {
     syncInProgress = false
   }
@@ -245,7 +248,7 @@ export function initSocketListeners() {
   })
 
   transportClient.on('connect_error', (message) => {
-    console.warn(`[Transport] Realtime is not authenticated: ${message}`)
+    logger.warn(`[Transport] Realtime is not authenticated: ${message}`)
     useConnectionStore.setState({ status: 'disconnected' })
   })
 
@@ -327,7 +330,7 @@ export function initSocketListeners() {
           ?.isGroup === true
       void import('@lib/deliveryReceipts')
         .then((module) => module.applyIncomingReceipt(data, isGroup))
-        .catch((error: unknown) => console.warn('[Receipt] batch rejected:', error))
+        .catch((error: unknown) => logger.warn('[Receipt] batch rejected:', error))
     }
   )
 
@@ -336,11 +339,11 @@ export function initSocketListeners() {
     if (conversation.isGroup) {
       void import('@lib/groupInvites')
         .then(({ claimGroupInvites }) => claimGroupInvites())
-        .catch((e) => console.warn('[Invite] Claim from conversation:new failed:', e))
+        .catch((e) => logger.warn('[Invite] Claim from conversation:new failed:', e))
     } else if (conversation.participants?.length) {
       void import('@lib/contactStore')
         .then(({ seedContactsFromConversation }) => seedContactsFromConversation(conversation))
-        .catch((e) => console.warn('[ContactStore] Seed from conversation:new failed:', e))
+        .catch((e) => logger.warn('[ContactStore] Seed from conversation:new failed:', e))
     }
   })
 
@@ -393,12 +396,12 @@ export function initSocketListeners() {
           if (added.length > 0) {
             const { sendOwnMailboxHandleToAddedMembers } = await import('@lib/groupMailboxRotation')
             await sendOwnMailboxHandleToAddedMembers(conversationId, added).catch((error) =>
-              console.warn('[Mailbox] Handle notice to added member failed:', error)
+              logger.warn('[Mailbox] Handle notice to added member failed:', error)
             )
           }
         }
       } catch (e) {
-        console.warn('[T1] Failed to refresh metadata after membership change:', e)
+        logger.warn('[T1] Failed to refresh metadata after membership change:', e)
       }
     })()
   })
@@ -418,7 +421,7 @@ export function initSocketListeners() {
       const localDeviceId =
         typeof localStorage !== 'undefined' ? localStorage.getItem('deviceId') : null
       if (!isForceLogoutForThisDevice(data?.deviceId, localDeviceId)) {
-        console.info('[Auth] force_logout for another device ignored')
+        logger.info('[Auth] force_logout for another device ignored')
         return
       }
       const { logout } = auth
@@ -470,7 +473,7 @@ export function initSocketListeners() {
       )
         return
       if (typeof requesterPqPublicKey !== 'string') {
-        console.warn('[Session] Key request without the requester PQ public key — skipped.')
+        logger.warn('[Session] Key request without the requester PQ public key — skipped.')
         return
       }
       import('../utils/crypto').then((m) =>
@@ -496,14 +499,14 @@ export function initSocketListeners() {
   transportClient.on(
     'group:key_request_failed',
     (data: { conversationId: string; reason: string }) => {
-      console.error(`Group Key Request Failed for ${data.conversationId}:`, data.reason)
+      logger.error(`Group Key Request Failed for ${data.conversationId}:`, data.reason)
     }
   )
 
   transportClient.on(
     'session:request_key_failed',
     (data: { sessionId: string; targetId: string; reason: string }) => {
-      console.error(`Session Key Request Failed for ${data.sessionId}:`, data.reason)
+      logger.error(`Session Key Request Failed for ${data.sessionId}:`, data.reason)
     }
   )
 
@@ -514,7 +517,7 @@ export function initSocketListeners() {
     if (!roomId) {
       const onlySession = sessionIds.length === 1 ? sessionIds[0] : undefined
       if (onlySession === undefined) {
-        console.warn(
+        logger.warn(
           `[Burner] Message without roomId & ${sessionIds.length} active sessions — dropped (ambiguous routing).`
         )
         return

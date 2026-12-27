@@ -23,6 +23,9 @@ import { getDeviceAutoUnlockKey, getEncryptedKeys } from '@lib/keyStorage'
 import { getRecoveryPhrase } from '@lib/crypto-worker-proxy'
 import { useModalStore } from '@store/modal'
 import { recordBackupExport } from '@lib/backupReminder'
+import { createLogger } from '../lib/logger'
+
+const logger = createLogger('components/BackupExportModal')
 
 interface BackupExportModalProps {
   isOpen: boolean
@@ -50,7 +53,7 @@ async function acquireRecoveryPhrase(): Promise<string | null> {
       const phrase = await getRecoveryPhrase(encryptedKeysStr, autoUnlockKey)
       if (phrase) return phrase
     } catch (e) {
-      console.warn(
+      logger.warn(
         '[BackupExport] auto-unlock failed, falling back to password prompt:',
         e instanceof Error ? e.message : e
       )
@@ -160,7 +163,7 @@ export default function BackupExportModal({ isOpen, onClose }: BackupExportModal
             { id: 'backup-export-upload' }
           )
         } catch (uploadError) {
-          console.error('[BackupExport] cloud upload failed:', uploadError)
+          logger.error('[BackupExport] cloud upload failed:', uploadError)
           uploadFailure = classifyUploadFailure(uploadError)
           toast.error(
             uploadFailure === 'unverified'
@@ -195,7 +198,7 @@ export default function BackupExportModal({ isOpen, onClose }: BackupExportModal
         { duration: 5000 }
       )
     } catch (e) {
-      console.error('[BackupExport] failed:', e)
+      logger.error('[BackupExport] failed:', e)
       setPhase('idle')
       setError(t('modals:backup_export.failed', 'Failed to create the backup.'))
     } finally {

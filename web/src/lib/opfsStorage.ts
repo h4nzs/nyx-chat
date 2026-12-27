@@ -1,6 +1,9 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { createLogger } from './logger'
+
+const logger = createLogger('lib/opfsStorage')
 const OPFS_DIR_PREFIX = 'nyx_attachments_encrypted'
 const SLOT_DIRS = {
   a: `${OPFS_DIR_PREFIX}_a`,
@@ -78,7 +81,7 @@ export async function saveEncryptedToOPFS(fileId: string, encryptedBlob: Blob): 
     await writeFileToDir(dir, fileId, encryptedBlob)
     clearOldOPFS().catch(() => {})
   } catch (err) {
-    console.warn('[OPFS] Failed to save encrypted blob:', err)
+    logger.warn('[OPFS] Failed to save encrypted blob:', err)
   }
 }
 
@@ -148,10 +151,10 @@ export async function wipeOPFS(): Promise<void> {
     const root = await navigator.storage.getDirectory()
     try {
       await removeAllAttachmentDirs(root)
-      console.log('[OPFS] Wiped attachment cache directory.')
+      logger.info('[OPFS] Wiped attachment cache directory.')
     } catch (_e) {}
   } catch (err) {
-    console.warn('[OPFS] Wipe failed:', err)
+    logger.warn('[OPFS] Wipe failed:', err)
   }
 }
 
@@ -180,9 +183,9 @@ export async function clearOldOPFS(): Promise<void> {
       if (totalSize <= MAX_CACHE_SIZE_BYTES) break
       await dir.removeEntry(f.name)
       totalSize -= f.size
-      console.log(`[OPFS] Evicted ${f.name} to free space.`)
+      logger.info(`[OPFS] Evicted ${f.name} to free space.`)
     }
   } catch (err) {
-    console.warn('[OPFS] Cleanup failed:', err)
+    logger.warn('[OPFS] Cleanup failed:', err)
   }
 }

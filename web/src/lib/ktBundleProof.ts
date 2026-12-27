@@ -31,6 +31,9 @@ import {
   type KtConfig,
   type KtVerifySearchResult
 } from './keyTransparencyV2'
+import { createLogger } from './logger'
+
+const logger = createLogger('lib/ktBundleProof')
 
 export const KT_SEARCH_PREFIX = 0x75
 export const KT_UNAVAILABLE_BACKOFF_MS = 5 * 60 * 1000
@@ -438,7 +441,7 @@ function verifySearchWith(
 
 const defaultLog = (event: string, detail: Record<string, unknown>) => {
   try {
-    console.warn(`[KT] ${event}`, detail)
+    logger.warn(`[KT] ${event}`, detail)
   } catch {}
 }
 

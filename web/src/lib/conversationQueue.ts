@@ -1,6 +1,9 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { createLogger } from './logger'
+
+const logger = createLogger('lib/conversationQueue')
 const tails = new Map<string, Promise<void>>()
 const pendingCounts = new Map<string, number>()
 
@@ -17,7 +20,7 @@ function runWithTimeout<T>(
     const timer = setTimeout(() => {
       if (settled) return
       settled = true
-      console.error(
+      logger.error(
         `[Queue] Job ${name} for ${conversationId} timed out after ${timeoutMs}ms; releasing the queue.`
       )
       reject(new Error(`CONVERSATION_JOB_TIMEOUT:${name}`))

@@ -10,6 +10,9 @@ import {
 } from '@lib/groupPseudonyms'
 import { base64UrlToBytes, bytesToBase64Url } from './base64url'
 import { createSealedSenderPayload } from './sealedSender'
+import { createLogger } from './logger'
+
+const logger = createLogger('lib/groupMailbox')
 
 export { MAILBOX_TAG_LABEL, deriveMailboxTag }
 
@@ -98,7 +101,7 @@ export async function postGroupKeyEnvelopes(
       items.push({ recipientTag: tag, kind: 'KEY_ENVELOPE', payload: sealed.payload })
       delivered.add(envelope.userId)
     } catch (error) {
-      console.warn('[Mailbox] Key envelope seal failed:', error)
+      logger.warn('[Mailbox] Key envelope seal failed:', error)
     }
   }
   if (items.length === 0) return delivered
@@ -111,11 +114,11 @@ export async function postGroupKeyEnvelopes(
       written += res.duplicate ? chunk.length : Number(res?.written ?? 0)
     }
     if (written < items.length) {
-      console.warn(`[Mailbox] ${conversationId}: only ${written}/${items.length} items written`)
+      logger.warn(`[Mailbox] ${conversationId}: only ${written}/${items.length} items written`)
       return new Set()
     }
   } catch (error) {
-    console.warn('[Mailbox] Key envelope post failed, using the old path:', error)
+    logger.warn('[Mailbox] Key envelope post failed, using the old path:', error)
     return new Set()
   }
   return delivered

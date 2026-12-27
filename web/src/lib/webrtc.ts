@@ -27,7 +27,7 @@ const getDynamicIceServers = async (): Promise<RTCIceServer[]> => {
     const res = await api<{ iceServers: RTCIceServer[]; stunOnly?: boolean }>('/api/keys/turn')
     if (res && Array.isArray(res.iceServers) && res.iceServers.length > 0) {
       if (res.stunOnly) {
-        console.warn(
+        logger.warn(
           '[WebRTC] Only STUN is available (TURN is not configured on the server) — calls may fail outside the local network.'
         )
       }
@@ -39,7 +39,7 @@ const getDynamicIceServers = async (): Promise<RTCIceServer[]> => {
     throw new Error('TURN_NOT_AVAILABLE')
   } catch (err) {
     iceUnavailable = true
-    console.error(
+    logger.error(
       '[WebRTC] ICE server unavailable — without TURN only host (LAN) candidates can be used:',
       err
     )
@@ -107,12 +107,12 @@ export const cleanupCall = () => {
 const sendSecureSignal = async (to: string, type: string, payload: object = {}) => {
   const callKey = useCallStore.getState().ephemeralCallKey
   if (!callKey) {
-    console.error(`Cannot send secure signal ${type}: Missing Call Key`)
+    logger.error(`Cannot send secure signal ${type}: Missing Call Key`)
     return
   }
   const relayToken = await callRelayTokenFor(to)
   if (!relayToken) {
-    console.error(`Cannot send secure signal ${type}: relay address unavailable (fail-closed)`)
+    logger.error(`Cannot send secure signal ${type}: relay address unavailable (fail-closed)`)
     return
   }
   try {
@@ -127,7 +127,7 @@ const sendSecureSignal = async (to: string, type: string, payload: object = {}) 
       transportClient.sendStream(TransportOpCode.WEBRTC_SIGNAL, buffer)
     }
   } catch (e) {
-    console.error(`Failed to encrypt signal ${type}`, e)
+    logger.error(`Failed to encrypt signal ${type}`, e)
   }
 }
 
@@ -165,7 +165,7 @@ const getMediaStream = async (video: boolean) => {
     useCallStore.getState().setLocalStream(stream)
     return stream
   } catch (error: unknown) {
-    console.error('Error accessing media devices.', error)
+    logger.error('Error accessing media devices.', error)
     import('react-hot-toast').then((m) =>
       m.default.error(
         `Media Error: ${(error instanceof Error ? error.message : 'Unknown error') || 'Permission denied'}`
@@ -242,7 +242,7 @@ export const startCall = async (to: string, isVideo: boolean, callerProfile: Min
       await sendSecureSignal(to, 'request', { isVideo, callerProfile })
     }
   } catch (err) {
-    console.error('Failed to start call', err)
+    logger.error('Failed to start call', err)
     import('react-hot-toast').then((m) =>
       m.default.error(i18n.t('errors:call_failed', 'Failed to start E2EE call.'))
     )
@@ -269,7 +269,7 @@ export const acceptCall = async () => {
 
     useCallStore.getState().setCallState('connected')
   } catch (err) {
-    console.error('Failed to accept call', err)
+    logger.error('Failed to accept call', err)
     cleanupCall()
   }
 }
@@ -287,6 +287,9 @@ export const hangup = () => {
 }
 
 import type { MinimalProfile } from '../store/callStore'
+import { createLogger } from './logger'
+
+const logger = createLogger('lib/webrtc')
 
 type SignalingPayload =
   | { type?: string; isVideo: boolean; callerProfile: MinimalProfile }
@@ -305,23 +308,20 @@ export const initWebRTCListeners = () => {
       const decoded = new TextDecoder().decode(rawPayload)
       rawJson = JSON.parse(decoded)
     } catch {
-      console.error('Failed to decode and parse webrtc signal payload')
+      logger.error('Failed to decode and parse webrtc signal payload')
       return
     }
 
     const parsed = WebRTCSignalingSchema.safeParse(rawJson)
 
     if (!parsed.success) {
-      console.error(
-        '[WebRTC Zod Shield] Dropping invalid signaling payload:',
-        parsed.error.format()
-      )
+      logger.error('[WebRTC Zod Shield] Dropping invalid signaling payload:', parsed.error.format())
       return
     }
 
     const senderId = await userIdForCallRelayToken(parsed.data.from)
     if (!senderId) {
-      console.warn('[WebRTC] SECURITY BLOCK: Dropping signal with an unknown relay address.')
+      logger.warn('[WebRTC] SECURITY BLOCK: Dropping signal with an unknown relay address.')
       return
     }
     const data = { ...parsed.data, from: asUserId(senderId) }
@@ -336,7 +336,7 @@ export const initWebRTCListeners = () => {
       }
 
       if (!callKey) {
-        console.warn(
+        logger.warn(
           `[WebRTC] SECURITY BLOCK: Dropping signal ${data.type} because callKey is missing after timeout.`
         )
         return
@@ -351,10 +351,10 @@ export const initWebRTCListeners = () => {
       if (typeof data.payload === 'string') {
         decryptedPayload = (await decryptCallSignal(data.payload, callKey)) as SignalingPayload
       } else if (import.meta.env.DEV && typeof data.payload === 'object' && data.payload !== null) {
-        console.warn(`[WebRTC] DEV MODE: Receiving unencrypted payload for type ${data.type}`)
+        logger.warn(`[WebRTC] DEV MODE: Receiving unencrypted payload for type ${data.type}`)
         decryptedPayload = data.payload as SignalingPayload
       } else {
-        console.warn(
+        logger.warn(
           `[WebRTC] SECURITY BLOCK: Dropping signal ${data.type} with unencrypted payload.`
         )
         return
@@ -362,7 +362,7 @@ export const initWebRTCListeners = () => {
 
       if (data.type === 'request') {
         if (typeof (decryptedPayload as { isVideo?: unknown }).isVideo !== 'boolean') {
-          console.warn('[WebRTC] Invalid request payload: isVideo missing or not boolean')
+          logger.warn('[WebRTC] Invalid request payload: isVideo missing or not boolean')
           return
         }
       } else if (data.type === 'offer') {
@@ -374,7 +374,7 @@ export const initWebRTCListeners = () => {
           offer.type !== 'offer' ||
           typeof offer.sdp !== 'string'
         ) {
-          console.warn('[WebRTC] Invalid offer payload')
+          logger.warn('[WebRTC] Invalid offer payload')
           return
         }
       } else if (data.type === 'answer') {
@@ -386,13 +386,13 @@ export const initWebRTCListeners = () => {
           answer.type !== 'answer' ||
           typeof answer.sdp !== 'string'
         ) {
-          console.warn('[WebRTC] Invalid answer payload')
+          logger.warn('[WebRTC] Invalid answer payload')
           return
         }
       } else if (data.type === 'ice-candidate') {
         const candidate = (decryptedPayload as { candidate?: unknown }).candidate
         if (!candidate || typeof candidate !== 'object') {
-          console.warn('[WebRTC] Invalid ice candidate payload')
+          logger.warn('[WebRTC] Invalid ice candidate payload')
           return
         }
       }
@@ -436,7 +436,7 @@ export const initWebRTCListeners = () => {
             await pc.setLocalDescription(offer)
             sendSecureSignal(data.from, 'offer', { offer })
           } catch (e) {
-            console.error('Failed to create offer', e)
+            logger.error('Failed to create offer', e)
           }
           break
         case 'reject':
@@ -468,7 +468,7 @@ export const initWebRTCListeners = () => {
             await pc.setLocalDescription(answer)
             sendSecureSignal(data.from, 'answer', { answer })
           } catch (e) {
-            console.error('Failed to handle offer', e)
+            logger.error('Failed to handle offer', e)
           }
           break
         case 'answer':
@@ -485,12 +485,12 @@ export const initWebRTCListeners = () => {
               for (const c of queue) {
                 await pc
                   .addIceCandidate(new RTCIceCandidate(c))
-                  .catch((e) => console.error('Failed to add queued ice candidate', e))
+                  .catch((e) => logger.error('Failed to add queued ice candidate', e))
               }
               candidateQueues.delete(data.from)
             }
           } catch (e) {
-            console.error('Failed to handle answer', e)
+            logger.error('Failed to handle answer', e)
           }
           break
         case 'ice-candidate':
@@ -502,14 +502,14 @@ export const initWebRTCListeners = () => {
               )
             )
           } catch (e) {
-            console.error('Failed to add ice candidate', e)
+            logger.error('Failed to add ice candidate', e)
           }
           break
       }
     } catch (e) {
-      console.error(`Failed to decrypt and process secure signal ${data.type}`, e)
+      logger.error(`Failed to decrypt and process secure signal ${data.type}`, e)
       if (e instanceof DOMException || (e as Error).name === 'OperationError') {
-        console.warn(
+        logger.warn(
           `[WebRTC] Invalid call key detected for peer ${data.from}. Removing peer from call.`
         )
         const peerIdStr = data.from
@@ -523,7 +523,7 @@ export const initWebRTCListeners = () => {
         store.removeRemoteUser(data.from)
 
         if (useCallStore.getState().remoteUsers.length === 0) {
-          console.warn(`[WebRTC] No peers left. Purging current call state to allow recovery.`)
+          logger.warn(`[WebRTC] No peers left. Purging current call state to allow recovery.`)
           cleanupCall()
         }
       }

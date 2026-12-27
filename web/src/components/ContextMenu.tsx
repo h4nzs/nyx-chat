@@ -9,6 +9,7 @@ import clsx from 'clsx'
 import { FiPlus, FiChevronLeft } from 'react-icons/fi'
 import { useThemeStore } from '@store/theme'
 import { useTranslation } from 'react-i18next'
+import { useRestoreFocus } from '@hooks/useRestoreFocus'
 
 // About 250 KB of emoji picker, loaded only when the panel opens.
 const EmojiPickerPanel = lazy(() => import('./EmojiPickerPanel'))
@@ -26,6 +27,7 @@ export default function ContextMenu() {
     }))
   )
   const theme = useThemeStore((s) => s.theme)
+  useRestoreFocus(isOpen)
   const menuRef = useRef<HTMLDivElement>(null)
   const [position, setPosition] = useState({ top: 0, left: 0 })
   const [showAllEmojis, setShowAllEmojis] = useState(false)

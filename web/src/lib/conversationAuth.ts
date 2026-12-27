@@ -11,6 +11,9 @@ import {
 import { deriveMailboxTagSeed, mailboxRequest, MailboxApiError } from './mailbox'
 import { getOrCreateMailboxGrantToken } from './mailboxGrantSecret'
 import { useConversationStore } from '@store/conversation'
+import { createLogger } from './logger'
+
+const logger = createLogger('lib/conversationAuth')
 
 export const CONVERSATION_TOKEN_HEADERS = {
   token: 'X-Nyx-Conversation-Token',
@@ -179,7 +182,7 @@ async function enrollGroupToken(
     await enrollOwnToken(conversationId, token, grantToken, tagToken)
     return true
   } catch (error) {
-    console.warn('[ConversationAuth] group token enrollment failed:', error)
+    logger.warn('[ConversationAuth] group token enrollment failed:', error)
     return false
   }
 }
@@ -279,7 +282,7 @@ export async function renewMembershipGrant(
     } catch (error) {
       const apiError = error as MailboxApiError
       if (!(apiError instanceof MailboxApiError) || apiError.status !== 404) {
-        console.warn('[ConversationAuth] mailbox grant renewal failed:', error)
+        logger.warn('[ConversationAuth] mailbox grant renewal failed:', error)
         return false
       }
     }
@@ -296,7 +299,7 @@ export async function renewMembershipGrant(
     }
     return true
   } catch (error) {
-    console.warn('[ConversationAuth] mailbox grant re-enrollment failed:', error)
+    logger.warn('[ConversationAuth] mailbox grant re-enrollment failed:', error)
     return false
   }
 }

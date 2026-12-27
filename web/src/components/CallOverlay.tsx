@@ -26,6 +26,9 @@ import toast from 'react-hot-toast'
 import type { UserId } from '@nyx/shared'
 import { useTranslation } from 'react-i18next'
 import FullScreenDialog from './ui/FullScreenDialog'
+import { createLogger } from '../lib/logger'
+
+const logger = createLogger('components/CallOverlay')
 
 const RemoteStream = ({
   userId,
@@ -138,7 +141,7 @@ export default function CallOverlay() {
         try {
           wakeLock = await navigator.wakeLock.request('screen')
         } catch (err) {
-          console.error('Failed to request Wake Lock', err)
+          logger.error('Failed to request Wake Lock', err)
         }
       }
     }
@@ -149,7 +152,7 @@ export default function CallOverlay() {
           await wakeLock.release()
           wakeLock = null
         } catch (err) {
-          console.error('Failed to release Wake Lock', err)
+          logger.error('Failed to release Wake Lock', err)
         }
       }
     }
@@ -185,7 +188,7 @@ export default function CallOverlay() {
     const isRinging = callState === 'calling' || callState === 'ringing'
 
     if (isRinging) {
-      audio.play().catch((e) => console.error('Audio play blocked by browser:', e))
+      audio.play().catch((e) => logger.error('Audio play blocked by browser:', e))
     } else {
       audio.pause()
       audio.currentTime = 0
@@ -235,7 +238,7 @@ export default function CallOverlay() {
       }
       setFacingMode(newMode)
     } catch (err) {
-      console.error('Camera switch failed:', err)
+      logger.error('Camera switch failed:', err)
       toast.error(t('chat:calls.camera_switch_failed'))
     }
   }
@@ -298,7 +301,7 @@ export default function CallOverlay() {
         }
       }
     } catch (err) {
-      console.error('Screen share error:', err)
+      logger.error('Screen share error:', err)
       toast.error(t('chat:calls.screen_share_failed'))
     }
   }

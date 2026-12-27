@@ -5,6 +5,9 @@ import { isPlainObject } from '@utils/typeGuards'
 import { closeDatabaseConnection } from './keychainDb'
 import { clientVersionHeaders } from './clientVersion'
 import { getApiBaseUrl } from './api'
+import { createLogger } from './logger'
+
+const logger = createLogger('lib/nukeProtocol')
 
 const settleWithin = async (task: Promise<unknown>, timeoutMs: number): Promise<void> => {
   await Promise.race([
@@ -15,7 +18,7 @@ const settleWithin = async (task: Promise<unknown>, timeoutMs: number): Promise<
 
 export const executeLocalWipe = async (redirectUrl: string = '/') => {
   try {
-    console.warn('INITIATING NUCLEAR LOCAL WIPE...')
+    logger.warn('INITIATING NUCLEAR LOCAL WIPE...')
 
     // Revoke the server session, but never let a slow or unreachable server keep local
     // secrets on disk: the local wipe must finish within a bounded time.
@@ -119,10 +122,10 @@ export const executeLocalWipe = async (redirectUrl: string = '/') => {
 
     const uniqueDbs = Array.from(new Set(databases))
     for (const dbName of uniqueDbs) {
-      console.log(`[Nuke] Deleting DB: ${dbName}`)
+      logger.info(`[Nuke] Deleting DB: ${dbName}`)
       const req = indexedDB.deleteDatabase(dbName)
       req.onblocked = () => {
-        console.warn(
+        logger.warn(
           `[Nuke] Database ${dbName} is still in use; deletion completes when the page closes.`
         )
       }
@@ -142,11 +145,11 @@ export const executeLocalWipe = async (redirectUrl: string = '/') => {
       }
     }
 
-    console.warn('LOCAL WIPE COMPLETE.')
+    logger.warn('LOCAL WIPE COMPLETE.')
 
     window.location.replace(redirectUrl)
   } catch (e) {
-    console.error('Nuke partially failed, forcing reload:', e)
+    logger.error('Nuke partially failed, forcing reload:', e)
     window.location.replace(redirectUrl)
   }
 }

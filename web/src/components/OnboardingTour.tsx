@@ -8,6 +8,9 @@ import { useShallow } from 'zustand/react/shallow'
 import { api } from '@lib/api'
 import { FiKey, FiShield, FiSmile, FiCoffee } from 'react-icons/fi'
 import { useTranslation, Trans } from 'react-i18next'
+import { createLogger } from '../lib/logger'
+
+const logger = createLogger('components/OnboardingTour')
 
 interface OnboardingTourProps {
   isOpen: boolean
@@ -48,7 +51,7 @@ export default function OnboardingTour({ isOpen, onClose }: OnboardingTourProps)
         setUser({ ...user, hasCompletedOnboarding: true })
       }
     } catch (error) {
-      console.error('Failed to mark onboarding as complete', error)
+      logger.error('Failed to mark onboarding as complete', error)
     } finally {
       onClose()
     }

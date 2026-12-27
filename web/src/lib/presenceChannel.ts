@@ -3,6 +3,7 @@
 
 import { conversationFetch } from './conversationAuth'
 import { ApiError } from './api'
+import { RETRY_AFTER_MIN_MS } from './retryAfter'
 import { usePresenceStore, type PresenceEvent, type PresenceMember } from '@store/presence'
 
 interface SnapshotResponse {
@@ -28,6 +29,7 @@ const POLL_TIMEOUT_MS = 15_000
 const RETRY_DELAY_MS = 2_000
 const RATE_LIMITED_DELAY_MS = 30_000
 const MAX_RETRY_DELAY_MS = 60_000
+const MAX_RATE_LIMITED_DELAY_MS = 5 * 60_000
 const entries = new Map<string, ChannelEntry>()
 
 function sleep(ms: number): Promise<void> {
@@ -85,10 +87,16 @@ async function runLoop(conversationId: string, entry: ChannelEntry): Promise<voi
       if (entry.stopped) return
       failures += 1
       lastRev = null
-      const limited = error instanceof ApiError && error.status === 429
-      const delay = limited
-        ? RATE_LIMITED_DELAY_MS
-        : Math.min(RETRY_DELAY_MS * 2 ** Math.min(failures - 1, 5), MAX_RETRY_DELAY_MS)
+      const limitedDelay =
+        error instanceof ApiError && error.status === 429
+          ? Math.min(
+              Math.max(error.retryAfterMs ?? RATE_LIMITED_DELAY_MS, RETRY_AFTER_MIN_MS),
+              MAX_RATE_LIMITED_DELAY_MS
+            )
+          : undefined
+      const delay =
+        limitedDelay ??
+        Math.min(RETRY_DELAY_MS * 2 ** Math.min(failures - 1, 5), MAX_RETRY_DELAY_MS)
       await sleep(delay)
     }
   }

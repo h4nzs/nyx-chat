@@ -81,6 +81,9 @@ import { useShallow } from 'zustand/react/shallow'
 
 import { transportClient, connectSocket, disconnectSocket } from './lib/transportClient'
 import { initSocketListeners } from './lib/socketListeners'
+import { createLogger } from './lib/logger'
+
+const logger = createLogger('App')
 
 initSocketListeners()
 
@@ -289,7 +292,7 @@ const AppContent = () => {
         armFromStore()
         convMod.useConversationStore.subscribe(armFromStore)
       })
-      .catch((e) => console.warn('[T4] Cover scheduler init failed:', e))
+      .catch((e) => logger.warn('[T4] Cover scheduler init failed:', e))
     return () => {
       mounted = false
     }
@@ -414,7 +417,7 @@ const AppContent = () => {
           }
         }
       } catch (e) {
-        console.log('Bootstrap error (normal for guests):', e)
+        logger.info('Bootstrap error (normal for guests):', e)
       }
     }
     initAuth()
@@ -499,7 +502,7 @@ const AppContent = () => {
         await loadStoredAnchor()
         if (cancelled) return
         stopGossipListener = onKtSplitView((record) => {
-          console.warn('[KT] Split-view tree head detected:', record)
+          logger.warn('[KT] Split-view tree head detected:', record)
           toast(
             i18n.t('chat:banners.kt_split_view', {
               defaultValue:
@@ -509,7 +512,7 @@ const AppContent = () => {
           )
         })
       } catch (error) {
-        console.warn('[KT] Gossip anchor cannot be loaded:', error)
+        logger.warn('[KT] Gossip anchor cannot be loaded:', error)
       }
     })()
 
@@ -541,11 +544,11 @@ const AppContent = () => {
             )
           },
           onError: (error) => {
-            console.warn('[KT] Monitor step failed (loop keeps running):', error)
+            logger.warn('[KT] Monitor step failed (loop keeps running):', error)
           }
         })
       } catch (error) {
-        console.warn('[KT] Monitor loop cannot start:', error)
+        logger.warn('[KT] Monitor loop cannot start:', error)
       }
     })()
 
@@ -567,11 +570,11 @@ const AppContent = () => {
           await import('@lib/groupEpochRotation')
         if (cancelled) return
         void resumePendingGroupRotations().catch((error) => {
-          console.warn('[Epoch] Pending rotation cannot be completed:', error)
+          logger.warn('[Epoch] Pending rotation cannot be completed:', error)
         })
         stop = startGroupEpochLoop()
       } catch (error) {
-        console.warn('[Epoch] Group era rotation loop cannot start:', error)
+        logger.warn('[Epoch] Group era rotation loop cannot start:', error)
       }
     })()
 
@@ -585,7 +588,7 @@ const AppContent = () => {
     if (!user || !hasRestoredKeys) return
     void import('./store/message')
       .then(({ recoverPendingVaultBatches }) => recoverPendingVaultBatches())
-      .catch((error) => console.warn('[Vault] Pending batch recovery failed:', error))
+      .catch((error) => logger.warn('[Vault] Pending batch recovery failed:', error))
     let cancelled = false
     let timer: ReturnType<typeof setInterval> | undefined
     void import('@lib/socketListeners')
@@ -596,7 +599,7 @@ const AppContent = () => {
           void replayCachedInboundEnvelopes()
         }, INBOUND_REPLAY_INTERVAL_MS)
       })
-      .catch((error) => console.warn('[Inbound] Cached envelope replay setup failed:', error))
+      .catch((error) => logger.warn('[Inbound] Cached envelope replay setup failed:', error))
     return () => {
       cancelled = true
       if (timer) clearInterval(timer)
@@ -607,7 +610,7 @@ const AppContent = () => {
     const flushIncoming = () => {
       void import('./store/message')
         .then(({ flushAllIncomingBatches }) => flushAllIncomingBatches())
-        .catch((error) => console.warn('[Incoming] Flush on page hide failed:', error))
+        .catch((error) => logger.warn('[Incoming] Flush on page hide failed:', error))
     }
     const onVisibilityChange = () => {
       if (document.visibilityState === 'hidden') flushIncoming()
@@ -631,7 +634,7 @@ const AppContent = () => {
         if (cancelled) return
         stop = startMailboxDeliveryLoop()
       } catch (error) {
-        console.warn('[Mailbox] Sealed mailbox loop cannot start:', error)
+        logger.warn('[Mailbox] Sealed mailbox loop cannot start:', error)
       }
     })()
 
@@ -654,7 +657,7 @@ const AppContent = () => {
           toast.success(i18n.t('common:link_history_restored', { count: outcome.records }))
         }
       } catch (error) {
-        console.warn('[Link] Automatic history import attempt failed:', error)
+        logger.warn('[Link] Automatic history import attempt failed:', error)
       }
     })()
     return () => {
@@ -692,7 +695,7 @@ const AppContent = () => {
             .getState()
             .resyncState()
             .catch((err) => {
-              console.error('❌ Error during resync:', err)
+              logger.error('❌ Error during resync:', err)
             })
         }
       } else if (document.visibilityState === 'hidden') {
@@ -722,6 +725,12 @@ const AppContent = () => {
   return (
     <MotionConfig reducedMotion="user">
       <>
+        <a
+          href="#main-content"
+          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100000] focus:rounded-lg focus:bg-bg-surface focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-text-primary focus:shadow-neu-flat focus:outline-none focus:ring-2 focus:ring-accent"
+        >
+          {i18n.t('common:actions.skip_to_content')}
+        </a>
         <ClientVersionRequiredPage />
         {serverUnreachable && <ServerDownPage onRetry={checkStatus} />}
         <Toaster
@@ -776,7 +785,11 @@ const AppContent = () => {
             <div className="w-full h-dvh max-w-[1920px] mx-auto relative shadow-2xl overflow-hidden bg-bg-main flex flex-col pt-safe">
               <SystemBanner />
 
-              <div className="flex-1 w-full overflow-hidden relative">
+              <div
+                id="main-content"
+                tabIndex={-1}
+                className="flex-1 w-full overflow-hidden relative focus:outline-none"
+              >
                 <Routes>
                   <Route
                     path="/"

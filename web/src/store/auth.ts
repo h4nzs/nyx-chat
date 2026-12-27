@@ -50,6 +50,9 @@ const apiErrorText = (error: unknown): string =>
   )
 import { prefetchAppChunks } from '@lib/prefetch'
 import { isPushSupported } from '@lib/pushSupport'
+import { createLogger } from '../lib/logger'
+
+const logger = createLogger('store/auth')
 
 let logoutInFlight: Promise<void> | null = null
 
@@ -138,7 +141,7 @@ export async function setupAndUploadPreKeyBundle() {
     lastPrekeySetup = Date.now()
     await checkAndRefillOneTimePreKeys()
   } catch (e) {
-    console.error('Failed to set up and upload pre-key bundle:', e)
+    logger.error('Failed to set up and upload pre-key bundle:', e)
     throw e
   } finally {
     isSettingUpKeys = false
@@ -217,13 +220,13 @@ async function settleWithin<T>(
       promise,
       new Promise<undefined>((resolve) => {
         timer = setTimeout(() => {
-          console.warn(`[logout] ${label} exceeded ${ms} ms; continuing`)
+          logger.warn(`[logout] ${label} exceeded ${ms} ms; continuing`)
           resolve(undefined)
         }, ms)
       })
     ])
   } catch (e) {
-    console.warn(`[logout] ${label} failed:`, e)
+    logger.warn(`[logout] ${label} failed:`, e)
     return undefined
   } finally {
     if (timer) clearTimeout(timer)
@@ -231,7 +234,7 @@ async function settleWithin<T>(
 }
 
 function logoutMark(step: string): void {
-  if (import.meta.env.DEV) console.debug(`[logout] ${step}`)
+  if (import.meta.env.DEV) logger.debug(`[logout] ${step}`)
 }
 
 let privateKeysCache: RetrievedKeys | null = null
@@ -267,11 +270,11 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
       if (validated.success) {
         initialUser = validated.data
       } else {
-        console.warn('[Zustand Persist] Corrupted user data in localStorage, dropping...')
+        logger.warn('[Zustand Persist] Corrupted user data in localStorage, dropping...')
         localStorage.removeItem('user')
       }
     } catch {
-      console.warn('[Zustand Persist] Invalid JSON in localStorage, dropping...')
+      logger.warn('[Zustand Persist] Invalid JSON in localStorage, dropping...')
       localStorage.removeItem('user')
     }
   }
@@ -295,7 +298,7 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
           autoUnlockKey = await getDeviceAutoUnlockKey()
           encryptedKeys = await getEncryptedKeys()
         } catch (_e) {
-          console.error('Failed to read keys/auto-unlock info:', _e)
+          logger.error('Failed to read keys/auto-unlock info:', _e)
         }
 
         if (autoUnlockKey && encryptedKeys) {
@@ -417,7 +420,7 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
         autoUnlockKey = await getDeviceAutoUnlockKey()
         encryptedKeys = await getEncryptedKeys()
       } catch (e) {
-        console.warn('[tryAutoUnlock] Failed to read stored unlock material:', e)
+        logger.warn('[tryAutoUnlock] Failed to read stored unlock material:', e)
         return false
       }
 
@@ -436,18 +439,18 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
 
           import('./auth').then(({ setupAndUploadPreKeyBundle }) => {
             setupAndUploadPreKeyBundle().catch((e) =>
-              console.warn('[Auto-Heal] Failed to upload keys:', e)
+              logger.warn('[Auto-Heal] Failed to upload keys:', e)
             )
           })
 
           return true
         }
         const reason = result.reason ?? 'unknown'
-        console.warn(`[tryAutoUnlock] Auto-unlock failed (decrypt): ${reason}`)
+        logger.warn(`[tryAutoUnlock] Auto-unlock failed (decrypt): ${reason}`)
         toast.error(i18n.t('errors:auto_unlock_failed'), { id: 'auto-unlock-failed' })
         return false
       } catch (e) {
-        console.warn('[tryAutoUnlock] Error during auto-unlock:', e)
+        logger.warn('[tryAutoUnlock] Error during auto-unlock:', e)
         toast.error(i18n.t('errors:auto_unlock_failed'), { id: 'auto-unlock-failed' })
         return false
       } finally {
@@ -474,7 +477,7 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
       if (options?.uploadPrekeyBundle === false) return
       import('./auth').then(({ setupAndUploadPreKeyBundle }) => {
         setupAndUploadPreKeyBundle().catch((e) =>
-          console.warn('[Auto-Heal] Failed to upload keys:', e)
+          logger.warn('[Auto-Heal] Failed to upload keys:', e)
         )
       })
     },
@@ -508,7 +511,7 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
           prefetchAppChunks()
         }
       } catch (error: unknown) {
-        console.debug(
+        logger.debug(
           'Bootstrap failed (No session):',
           error instanceof Error ? error.message : error
         )
@@ -521,7 +524,7 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
           (typeof status === 'number' && status >= 500) ||
           lastRefreshFailureKind === 'transient'
         if (transient && (get().user || localStorage.getItem('user'))) {
-          console.warn('[Bootstrap] Network problem — local session kept, try again later.')
+          logger.warn('[Bootstrap] Network problem — local session kept, try again later.')
           set({ isBootstrapping: false })
           return
         }
@@ -655,7 +658,7 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
                 }
               }
             } catch (e) {
-              console.error('Failed to decrypt keys on login:', e)
+              logger.error('Failed to decrypt keys on login:', e)
               toast.error(
                 i18n.t(
                   'errors:could_not_decrypt_your_stored_keys_pleas',
@@ -682,11 +685,11 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
             try {
               await setupAndUploadPreKeyBundle()
             } catch (e) {
-              console.error('Failed to sync restored keys:', e)
+              logger.error('Failed to sync restored keys:', e)
             }
           } else if (get().hasRestoredKeys) {
             setupAndUploadPreKeyBundle().catch((e) =>
-              console.error('Failed to upload pre-key bundle on login:', e)
+              logger.error('Failed to upload pre-key bundle on login:', e)
             )
           } else {
             toast(
@@ -701,11 +704,11 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
         try {
           await resetOneTimePreKeys()
         } catch (e) {
-          console.error('Reset OTPK failed:', e)
+          logger.error('Reset OTPK failed:', e)
         }
         connectSocket()
       } catch (error: unknown) {
-        console.error('Login error:', error)
+        logger.error('Login error:', error)
         set({ user: null, accessToken: null })
         throw error
       } finally {
@@ -811,7 +814,7 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
         localStorage.setItem('user', JSON.stringify(res.user))
 
         setupAndUploadPreKeyBundle().catch((e) =>
-          console.error('Failed to upload initial pre-key bundle:', e)
+          logger.error('Failed to upload initial pre-key bundle:', e)
         )
         prefetchAppChunks()
 
@@ -839,7 +842,7 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
             }
           }
         } catch (e) {
-          console.warn('Push subscription cannot be read on logout:', e)
+          logger.warn('Push subscription cannot be read on logout:', e)
         }
         logoutMark(`push done (endpoint ${pushEndpoint ? 'present' : 'absent'})`)
 
@@ -864,7 +867,7 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
             }
           }
         } catch (e) {
-          console.error('Logout error', e)
+          logger.error('Logout error', e)
         } finally {
           clearPrivateKeyMaterial()
 
@@ -873,7 +876,7 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
           try {
             disconnectSocket()
           } catch (e) {
-            console.warn('disconnectSocket on logout failed:', e)
+            logger.warn('disconnectSocket on logout failed:', e)
           }
           useConversationStore.getState().reset()
           useMessageStore.getState().reset()
@@ -914,7 +917,7 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
     emergencyLogout: async () => {
       try {
         await api('/api/auth/logout-all', { method: 'POST' }).catch((e) =>
-          console.error('Server kill failed:', e)
+          logger.error('Server kill failed:', e)
         )
 
         if (isPushSupported()) {
@@ -925,7 +928,7 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
           }
         }
       } catch (e) {
-        console.error('Emergency logout error', e)
+        logger.error('Emergency logout error', e)
       } finally {
         clearPrivateKeyMaterial()
 
@@ -966,7 +969,7 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
         )
         return uploaded
       } catch (e: unknown) {
-        console.error(e)
+        logger.error(e)
         const sanitizeFailed = e instanceof Error && e.name === 'MediaSanitizationError'
         toast.error(
           sanitizeFailed
@@ -1081,7 +1084,7 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
         const blockedIds = blockedUsers.map((user) => user.id)
         set({ blockedUserIds: blockedIds })
       } catch (error) {
-        console.error('Failed to load blocked users:', error)
+        logger.error('Failed to load blocked users:', error)
       }
     },
 

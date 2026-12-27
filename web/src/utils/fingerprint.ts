@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { keyVault } from '../lib/storage/idbKv'
+import { createLogger } from '../lib/logger'
+
+const logger = createLogger('utils/fingerprint')
 
 const uuidv4 = () => crypto.randomUUID()
 
@@ -43,7 +46,7 @@ export async function getPersistentInstallationId(): Promise<string> {
     await keyVault.put({ key: 'installation_id', value: newId })
     return newId
   } catch (e) {
-    console.warn('[Fingerprint] Failed to access IndexedDB, falling back to LocalStorage:', e)
+    logger.warn('[Fingerprint] Failed to access IndexedDB, falling back to LocalStorage:', e)
     let lsId = localStorage.getItem('nyx_installation_id')
     if (!lsId) {
       lsId = `nyx_ls_${uuidv4()}`

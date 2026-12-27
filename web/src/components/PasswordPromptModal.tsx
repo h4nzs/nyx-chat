@@ -8,6 +8,9 @@ import { useTranslation } from 'react-i18next'
 import { IoFingerPrint } from 'react-icons/io5'
 import toast from 'react-hot-toast'
 import ModalBase from './ui/ModalBase'
+import { createLogger } from '../lib/logger'
+
+const logger = createLogger('components/PasswordPromptModal')
 
 export default function PasswordPromptModal() {
   const { t } = useTranslation(['modals', 'common', 'auth'])
@@ -83,7 +86,7 @@ export default function PasswordPromptModal() {
         throw new Error(t('auth:errors.biometric_corrupt'))
       }
     } catch (err: unknown) {
-      console.error('Biometric unlock error:', err)
+      logger.error('Biometric unlock error:', err)
       if (
         (err as Error).name !== 'NotAllowedError' &&
         !(err instanceof Error ? err.message : '').includes('cancelled') &&

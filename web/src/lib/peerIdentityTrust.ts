@@ -4,6 +4,9 @@
 import { getKvStore } from './storage/appKv'
 import { decryptValueAtRest, encryptValueAtRest } from './keychainDb'
 import { KT_CONFIRMATION_TTL_MS } from './ktBundleProof'
+import { createLogger } from './logger'
+
+const logger = createLogger('lib/peerIdentityTrust')
 
 const KV_KEY = 'nyx_peer_identity_v1'
 
@@ -20,7 +23,7 @@ function emitKtVerdict(peerId: string): void {
     try {
       listener(peerId)
     } catch (error) {
-      console.warn('[PeerIdentityTrust] KT verdict listener failed:', error)
+      logger.warn('[PeerIdentityTrust] KT verdict listener failed:', error)
     }
   }
 }
@@ -79,7 +82,7 @@ async function loadMap(): Promise<Record<string, PeerIdentityTrust>> {
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
     return parsed as Record<string, PeerIdentityTrust>
   } catch (e) {
-    console.warn('[PeerIdentityTrust] Failed to read the identity pin (fail-open, no pin):', e)
+    logger.warn('[PeerIdentityTrust] Failed to read the identity pin (fail-open, no pin):', e)
     return {}
   }
 }
@@ -90,7 +93,7 @@ async function saveMap(map: Record<string, PeerIdentityTrust>): Promise<void> {
       await getKvStore()
     ).put({ key: KV_KEY, value: await encryptValueAtRest(JSON.stringify(map)) })
   } catch (e) {
-    console.error('[PeerIdentityTrust] Failed to save the identity pin:', e)
+    logger.error('[PeerIdentityTrust] Failed to save the identity pin:', e)
   }
 }
 
@@ -282,7 +285,7 @@ async function checkLog(input: {
       logPqIdentityKey: verdict.logPqIdentityKey
     }
   } catch (error) {
-    console.warn('[PeerIdentityTrust] KT log check failed:', error)
+    logger.warn('[PeerIdentityTrust] KT log check failed:', error)
     return { verdict: 'unavailable' }
   }
 }
@@ -298,7 +301,7 @@ async function resolveUsernameFor(input: {
     const resolve = input.resolveUsername ?? (await import('@lib/ktSubject')).resolvePeerUsername
     return await resolve(input.peerId)
   } catch (error) {
-    console.warn('[PeerIdentityTrust] Failed to derive the peer username for the KT log:', error)
+    logger.warn('[PeerIdentityTrust] Failed to derive the peer username for the KT log:', error)
     return undefined
   }
 }
@@ -427,7 +430,7 @@ export async function clearPeerIdentityTrust(): Promise<void> {
     try {
       await (await getKvStore()).delete(KV_KEY)
     } catch (e) {
-      console.warn('[PeerIdentityTrust] Failed to delete the identity pin:', e)
+      logger.warn('[PeerIdentityTrust] Failed to delete the identity pin:', e)
     }
   })
 }

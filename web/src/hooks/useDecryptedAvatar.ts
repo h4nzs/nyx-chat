@@ -3,6 +3,9 @@
 
 import { useEffect, useState } from 'react'
 import { resolveAvatarObjectUrl } from '@lib/encryptedAvatar'
+import { createLogger } from '../lib/logger'
+
+const logger = createLogger('hooks/useDecryptedAvatar')
 
 // On failure the caller falls back to DefaultAvatar; ciphertext must never reach an <img>.
 export function useDecryptedAvatar(
@@ -35,7 +38,7 @@ export function useDecryptedAvatar(
         if (active) setResolved(objectUrl)
       })
       .catch((error: unknown) => {
-        console.warn('[Avatar] Failed to decrypt group avatar', error)
+        logger.warn('[Avatar] Failed to decrypt group avatar', error)
         if (active) setResolved(undefined)
       })
 

@@ -18,6 +18,9 @@ import { getParticipantUserId } from '@nyx/shared'
 import { useTranslation } from 'react-i18next'
 import { apiErrorTranslator, formatApiErrorOr } from '@lib/apiErrorText'
 import DefaultAvatar from '@/components/ui/DefaultAvatar'
+import { createLogger } from '../lib/logger'
+
+const logger = createLogger('components/StoryViewer')
 
 const DEFAULT_STORY_DURATION_MS = 5000
 const TICK_RATE_MS = 50
@@ -136,7 +139,7 @@ export default function StoryViewer({ userId, onClose }: { userId: UserId; onClo
             }
           }
         } catch (e) {
-          console.error('Failed to load story media', e)
+          logger.error('Failed to load story media', e)
           if (isActive) setIsMediaReady(true)
         }
       }

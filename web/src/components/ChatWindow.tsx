@@ -50,6 +50,9 @@ import { useSettingsStore } from '@store/settings'
 import { getParticipantUserId } from '@nyx/shared'
 import type { MinimalProfile } from '@store/callStore'
 import { asConversationId } from '@nyx/shared'
+import { createLogger } from '../lib/logger'
+
+const logger = createLogger('components/ChatWindow')
 
 const SearchMessages = lazy(() => import('./SearchMessages'))
 const Lightbox = lazy(() => import('./Lightbox'))
@@ -448,7 +451,7 @@ export default function ChatWindow({ id, onMenuClick }: { id: string; onMenuClic
         msgsToAck.map((m) => ({ id: m.id, senderId: m.senderId, sessionId: m.sessionId ?? null })),
         'READ',
         (m) => resolvePseudonymToUserId(id, m.senderId as string) ?? (m.senderId as string)
-      ).catch((error: unknown) => console.warn('[Receipt] READ batch failed:', error))
+      ).catch((error: unknown) => logger.warn('[Receipt] READ batch failed:', error))
     }
 
     markUnreadAsRead()
@@ -544,7 +547,7 @@ export default function ChatWindow({ id, onMenuClick }: { id: string; onMenuClic
       resolveMessageRequest(id, decision === 'accept' ? 'ACCEPTED' : 'DECLINED')
       if (decision === 'accept') void loadMessagesForConversation(id)
     } catch (error) {
-      console.warn('[MessageRequest] decision failed:', error)
+      logger.warn('[MessageRequest] decision failed:', error)
       toast.error(t('banners.message_request_failed'))
     }
   }

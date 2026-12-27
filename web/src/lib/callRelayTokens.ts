@@ -3,6 +3,9 @@
 
 import { CALL_RELAY_TOKEN_PATTERN } from '@nyx/shared'
 import { api } from './api'
+import { createLogger } from './logger'
+
+const logger = createLogger('lib/callRelayTokens')
 
 const tokenByUser = new Map<string, string>()
 const userByToken = new Map<string, string>()
@@ -36,7 +39,7 @@ export async function ensureCallRelayTokens(userIds: string[]): Promise<void> {
       if (isCallRelayToken(token)) remember(userId, token)
     }
   } catch (e) {
-    console.warn('[CallRelay] Failed to fetch the call relay address:', e)
+    logger.warn('[CallRelay] Failed to fetch the call relay address:', e)
   }
 }
 
@@ -63,7 +66,7 @@ export async function userIdForCallRelayToken(token: unknown): Promise<string | 
       return userId
     }
   } catch (e) {
-    console.warn('[CallRelay] Failed to resolve the call relay address:', e)
+    logger.warn('[CallRelay] Failed to resolve the call relay address:', e)
   }
   return null
 }

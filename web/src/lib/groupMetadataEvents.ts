@@ -7,6 +7,9 @@
 
 import { getParticipantUserId, type SealedSenderKind } from '@nyx/shared'
 import { chunkMailboxItemsForPost } from './mailbox'
+import { createLogger } from './logger'
+
+const logger = createLogger('lib/groupMetadataEvents')
 
 const pendingSync = new Set<string>()
 
@@ -53,7 +56,7 @@ export async function sendGroupMetadataNotice(
   for (const target of targets) {
     const item = await buildSealedItemForUser(conversationId, target, 'META', content).catch(
       (error) => {
-        console.warn('[Mailbox] Metadata notice seal failed for one member:', error)
+        logger.warn('[Mailbox] Metadata notice seal failed for one member:', error)
         return undefined
       }
     )
@@ -92,7 +95,7 @@ export async function requestGroupMetadataSync(conversationId: string): Promise<
     if (synced) pendingSync.delete(conversationId)
     return synced
   } catch (error) {
-    console.warn(`[Mailbox] Metadata refresh failed for ${conversationId}:`, error)
+    logger.warn(`[Mailbox] Metadata refresh failed for ${conversationId}:`, error)
     return false
   }
 }
@@ -103,7 +106,7 @@ export async function flushPendingGroupMetadataSync(): Promise<void> {
       const synced = await syncGroupMetadataFromServer(conversationId)
       if (synced) pendingSync.delete(conversationId)
     } catch (error) {
-      console.warn(`[Mailbox] Pending metadata refresh failed for ${conversationId}:`, error)
+      logger.warn(`[Mailbox] Pending metadata refresh failed for ${conversationId}:`, error)
     }
   }
 }

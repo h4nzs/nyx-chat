@@ -4,6 +4,9 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { z } from 'zod'
+import { createLogger } from '../lib/logger'
+
+const logger = createLogger('store/theme')
 
 export const ACCENT_COLORS = ['blue', 'green', 'purple', 'orange', 'red'] as const
 
@@ -47,7 +50,7 @@ export const useThemeStore = create<ThemeState>()(
         if (parsed.success) {
           return { ...currentState, ...parsed.data }
         } else {
-          console.warn('[Zustand Persist] Corrupted theme data in localStorage, dropping...')
+          logger.warn('[Zustand Persist] Corrupted theme data in localStorage, dropping...')
           return currentState
         }
       }

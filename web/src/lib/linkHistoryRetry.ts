@@ -4,6 +4,9 @@
 import { getKvStore } from './storage/appKv'
 import { receiveLinkedHistory, type HistoryImportProgress } from './linkHistoryImport'
 import { clearHistorySignerPin } from './historySignerPinStore'
+import { createLogger } from './logger'
+
+const logger = createLogger('lib/linkHistoryRetry')
 
 export const HISTORY_RETRY_KEY = 'nyx_link_history_pending'
 
@@ -17,7 +20,7 @@ export async function markHistoryImportPending(): Promise<void> {
   try {
     await (await getKvStore()).put({ key: HISTORY_RETRY_KEY, value: true })
   } catch (error) {
-    console.warn('[Link] Failed to mark the pending history import:', error)
+    logger.warn('[Link] Failed to mark the pending history import:', error)
   }
 }
 
@@ -25,7 +28,7 @@ export async function clearHistoryImportPending(): Promise<void> {
   try {
     await (await getKvStore()).delete(HISTORY_RETRY_KEY)
   } catch (error) {
-    console.warn('[Link] Failed to delete the history import marker:', error)
+    logger.warn('[Link] Failed to delete the history import marker:', error)
   }
 }
 
@@ -56,7 +59,7 @@ async function runRetry(opts?: {
     await clearHistorySignerPin()
     return { status: 'imported', records: result.records, messages: result.messages }
   } catch (error) {
-    console.warn('[Link] History import retry failed:', error)
+    logger.warn('[Link] History import retry failed:', error)
     return { status: 'failed', error }
   }
 }

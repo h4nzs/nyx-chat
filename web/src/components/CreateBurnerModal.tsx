@@ -12,6 +12,9 @@ interface Props {
 }
 
 import { useConversationStore } from '@store/conversation'
+import { createLogger } from '../lib/logger'
+
+const logger = createLogger('components/CreateBurnerModal')
 
 export default function CreateBurnerModal({ onClose }: Props) {
   const { t } = useTranslation(['modals', 'common'])
@@ -31,7 +34,7 @@ export default function CreateBurnerModal({ onClose }: Props) {
           setIsGenerating(false)
         }
       } catch (e) {
-        console.error(e)
+        logger.error(e)
         if (mounted) {
           setError(t('modals:burner.generate_failed'))
           setIsGenerating(false)

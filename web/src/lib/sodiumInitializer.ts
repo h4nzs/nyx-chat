@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import * as sodiumExports from 'libsodium-wrappers'
+import { createLogger } from './logger'
+
+const logger = createLogger('lib/sodiumInitializer')
 
 const sodium = sodiumExports.default || sodiumExports
 
@@ -23,7 +26,7 @@ export async function initializeSodium(): Promise<void> {
       isSodiumInitialized = true
     })
     .catch((error: unknown) => {
-      console.error('Failed to initialize libsodium:', error)
+      logger.error('Failed to initialize libsodium:', error)
       sodiumInitPromise = null
       throw error
     })
@@ -39,7 +42,7 @@ export async function getSodium(): Promise<typeof sodium> {
     }
     return sodium
   } catch (error) {
-    console.error('Failed to initialize libsodium:', error)
+    logger.error('Failed to initialize libsodium:', error)
     throw new Error(
       'Libsodium failed to initialize: ' +
         (error instanceof Error ? error.message : 'Unknown error'),

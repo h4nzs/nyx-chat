@@ -42,6 +42,9 @@ import {
 } from './storage/sealedKv'
 import { base64UrlToBytes, bytesToBase64Url } from './base64url'
 import { enqueueConversationJob } from './conversationQueue'
+import { createLogger } from './logger'
+
+const logger = createLogger('lib/mailboxDelivery')
 
 type UnknownRecord = Record<string, unknown>
 
@@ -164,7 +167,7 @@ async function retryDeferredItems(tags: Map<string, unknown>): Promise<number> {
       stateDirty = true
       rememberSeq(seq)
     } catch (error) {
-      console.warn('[Mailbox] Deferred sealed item could not be processed; keeping it:', error)
+      logger.warn('[Mailbox] Deferred sealed item could not be processed; keeping it:', error)
       stillDeferred = true
     }
   }
@@ -478,7 +481,7 @@ export async function sendSealedMessage(
       sealedRecipients.add(targetUserId)
       return true
     } catch (error) {
-      console.warn('[Mailbox] Sealed message seal failed for one recipient:', error)
+      logger.warn('[Mailbox] Sealed message seal failed for one recipient:', error)
       return false
     }
   }
@@ -587,19 +590,19 @@ async function processPulledItem(
   } catch (error) {
     const code = (error as { code?: string }).code
     if (code !== 'SEALED_SENDER_REPLAY') {
-      console.warn('[Mailbox] Sealed item could not be opened:', error)
+      logger.warn('[Mailbox] Sealed item could not be opened:', error)
     }
     return 0
   }
   if (!opened.senderVerified) {
-    console.warn('[Mailbox] Sealed item sender is not verified:', opened.trustReason)
+    logger.warn('[Mailbox] Sealed item sender is not verified:', opened.trustReason)
     throw new SealedSenderError(
       'SEALED_SENDER_UNVERIFIED',
       opened.trustReason ?? 'sender_trust_unavailable'
     )
   }
   if (opened.inner.conversationId !== conversationId) {
-    console.warn('[Mailbox] Sealed item conversation mismatch')
+    logger.warn('[Mailbox] Sealed item conversation mismatch')
     return 0
   }
   // Keep the verified sender device key locally so a reply can seal without an account lookup.
@@ -612,7 +615,7 @@ async function processPulledItem(
         pqPublicKey: bytesToBase64Url(opened.inner.senderDeviceKey)
       })
     } catch (error) {
-      console.warn('[Mailbox] Failed to cache sender device key:', error)
+      logger.warn('[Mailbox] Failed to cache sender device key:', error)
     }
   }
   const isGroup = await (async () => {
@@ -659,13 +662,13 @@ async function processPulledItem(
           .updateConversation(conversationId, { encryptedMetadata: serverConv.encryptedMetadata })
       }
     } catch (error) {
-      console.warn('[Mailbox] Invited group metadata refresh failed:', error)
+      logger.warn('[Mailbox] Invited group metadata refresh failed:', error)
     }
     try {
       const { requestGroupMailboxHandlesIfNeeded } = await import('./groupMailboxRotation')
       await requestGroupMailboxHandlesIfNeeded(conversationId)
     } catch (error) {
-      console.warn('[Mailbox] Group handle request failed:', error)
+      logger.warn('[Mailbox] Group handle request failed:', error)
     }
     return 1
   }
@@ -710,7 +713,7 @@ async function processPulledItem(
         throw retryError
       }
       if (resolvePseudonymToUserId(conversationId, body.sp) !== senderUserId) {
-        console.warn('[Mailbox] Group sender pseudonym does not match verified sender')
+        logger.warn('[Mailbox] Group sender pseudonym does not match verified sender')
         return 0
       }
       senderId = body.sp
@@ -814,13 +817,13 @@ async function processPulledItem(
         ownerId = resolvePseudonymToUserId(conversationId, ownerId) ?? ownerId
       }
       if (!target || target.isViewOnce !== true || !me || ownerId !== String(me)) {
-        console.warn(
+        logger.warn(
           '[Mailbox] Ignoring VIEW_ONCE control for a message I did not send or that is not view-once'
         )
         return 0
       }
       if (!senderUserId || senderUserId === String(me)) {
-        console.warn('[Mailbox] Ignoring VIEW_ONCE control from the message owner')
+        logger.warn('[Mailbox] Ignoring VIEW_ONCE control from the message owner')
         return 0
       }
       const conversations = await conversationStoreConversations()
@@ -829,13 +832,13 @@ async function processPulledItem(
         .map((participant) => getParticipantUserId(participant as never))
         .filter((id): id is string => typeof id === 'string' && id.length > 0)
       if (!participantIds.includes(senderUserId)) {
-        console.warn('[Mailbox] Ignoring VIEW_ONCE control from a non-participant')
+        logger.warn('[Mailbox] Ignoring VIEW_ONCE control from a non-participant')
         return 0
       }
       if (!isGroup) {
         const peerId = participantIds.find((id) => id !== String(me))
         if (!peerId || senderUserId !== peerId) {
-          console.warn('[Mailbox] Ignoring VIEW_ONCE control from a non-peer')
+          logger.warn('[Mailbox] Ignoring VIEW_ONCE control from a non-peer')
           return 0
         }
       }
@@ -886,7 +889,7 @@ async function processPulledItem(
         const { sendOwnMailboxHandleToMember } = await import('./groupMailboxRotation')
         await sendOwnMailboxHandleToMember(conversationId, opened.inner.senderUserId)
       } catch (error) {
-        console.warn('[Mailbox] Sending my rotated handle to requester failed:', error)
+        logger.warn('[Mailbox] Sending my rotated handle to requester failed:', error)
         const retryError = new Error('MAILBOX_HANDLE_REPLY_FAILED') as Error & { code: string }
         retryError.code = 'MAILBOX_HANDLE_REPLY_FAILED'
         throw retryError
@@ -1035,13 +1038,13 @@ export async function pollOwnMailboxOnce(): Promise<number> {
         // Parse failures return 0 above; a throw is trust, metadata, storage or
         // crypto state that can clear on a later poll, so never drop the item.
         if (!rememberDeferredItem(item.recipientTag, info.conversationId, item)) {
-          console.warn('[Mailbox] Deferred queue full; cursor held for retry')
+          logger.warn('[Mailbox] Deferred queue full; cursor held for retry')
           stop = true
           break
         }
         rememberSeq(item.seq)
         advanceTagCursor(item.recipientTag, item.seq)
-        console.warn('[Mailbox] Sealed item deferred for a later poll:', error)
+        logger.warn('[Mailbox] Sealed item deferred for a later poll:', error)
       }
     }
     if (stop || !anyTruncated) break
@@ -1114,7 +1117,7 @@ export function startMailboxDeliveryLoop(options: MailboxDeliveryLoopOptions = {
       const handled = await poll()
       if (typeof handled === 'number' && handled > 0) lastActivityAt = Date.now()
     } catch (error) {
-      console.warn('[Mailbox] Poll failed:', error)
+      logger.warn('[Mailbox] Poll failed:', error)
     } finally {
       running = false
       schedule(nextDelay())

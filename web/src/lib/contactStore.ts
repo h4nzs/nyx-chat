@@ -15,6 +15,9 @@ import { encryptVaultText, decryptVaultText } from './shadowVaultDb'
 import { openLocalNumber, sealLocalNumber } from './localAtRest'
 import { openSqliteKvStore } from './storage/sqliteMessages'
 import type { KvStore } from './storage/types'
+import { createLogger } from './logger'
+
+const logger = createLogger('lib/contactStore')
 
 const CONTACT_KEY_PREFIX = 'contacts:'
 
@@ -152,7 +155,7 @@ export async function upsertContact(input: {
       updatedAt: (await sealLocalNumber(now)) ?? 0
     })
   } catch (e) {
-    console.warn('[ContactStore] Contact not saved (at-rest seal unavailable):', e)
+    logger.warn('[ContactStore] Contact not saved (at-rest seal unavailable):', e)
     return
   }
 
@@ -183,7 +186,7 @@ export async function saveContactRecord(record: ContactRecord): Promise<void> {
       updatedAt: (await sealLocalNumber(record.lastSeenAt || now)) ?? 0
     })
   } catch (e) {
-    console.warn('[ContactStore] Imported contact not saved (at-rest seal unavailable):', e)
+    logger.warn('[ContactStore] Imported contact not saved (at-rest seal unavailable):', e)
     return
   }
   void scheduleContactBundlePush()
@@ -332,7 +335,7 @@ export async function pushContactBundle(options: ContactBundlePushOptions = {}):
       })
       lastPushedVersion = version
     } catch (e) {
-      console.warn('[ContactStore] Push bundle failed (will retry on the next change):', e)
+      logger.warn('[ContactStore] Push bundle failed (will retry on the next change):', e)
     } finally {
       pushInFlight = null
     }
@@ -371,7 +374,7 @@ export async function restoreContactsFromBundle(): Promise<number> {
 
     const bundleJson = await decryptVaultText(res.encryptedBundle)
     if (!bundleJson) {
-      console.warn(
+      logger.warn(
         '[ContactStore] Server bundle cannot be opened by this identity (probably sealed to the identity before linking)' +
           ' — local contacts kept; the blob is replaced on the next push'
       )
@@ -379,7 +382,7 @@ export async function restoreContactsFromBundle(): Promise<number> {
     }
     const bundle = parseContactBundle(bundleJson)
     if (!bundle) {
-      console.warn('[ContactStore] Corrupt or unknown bundle — local contacts kept')
+      logger.warn('[ContactStore] Corrupt or unknown bundle — local contacts kept')
       return 0
     }
 
@@ -399,7 +402,7 @@ export async function restoreContactsFromBundle(): Promise<number> {
     if (added > 0) notifyContactsChanged()
     return added
   } catch (e) {
-    console.warn('[ContactStore] Bundle restore failed:', e)
+    logger.warn('[ContactStore] Bundle restore failed:', e)
     return 0
   }
 }

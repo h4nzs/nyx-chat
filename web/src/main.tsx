@@ -16,6 +16,9 @@ import { clientVersionHeaders } from '@lib/clientVersion'
 import { useAuthStore } from '@store/auth'
 import { installOtpkMidSessionRefill } from '@utils/crypto'
 import { installFormA11y } from '@lib/formA11y'
+import { createLogger } from '@lib/logger'
+
+const globalLog = createLogger('Global')
 
 function initWebMCP(): void {
   if (typeof navigator === 'undefined' || !('modelContext' in navigator)) return
@@ -91,9 +94,9 @@ function initWebMCP(): void {
       ]
     })
 
-    console.log('[WebMCP] Tools registered with navigator.modelContext')
+    globalLog.info('[WebMCP] Tools registered with navigator.modelContext')
   } catch (e) {
-    console.debug('[WebMCP] Not available:', e)
+    globalLog.debug('[WebMCP] Not available:', e)
   }
 }
 
@@ -128,11 +131,11 @@ if (typeof window !== 'undefined') {
 }
 
 window.onerror = function (message, source, lineno, colno) {
-  console.error('[Global] Uncaught error:', message, 'at', source, lineno + ':' + colno)
+  globalLog.error('Uncaught error:', message, 'at', source, lineno + ':' + colno)
 }
 
 window.addEventListener('unhandledrejection', function (event) {
-  console.error('[Global] Unhandled Promise rejection:', event.reason)
+  globalLog.error('Unhandled Promise rejection:', event.reason)
 })
 
 setAuthFailureHandler(async () => {
@@ -148,7 +151,7 @@ if (!import.meta.env.VITE_APP_SECRET) {
   if (import.meta.env.PROD) {
     throw new Error(errorMessage)
   } else {
-    console.warn(`[Config] ${errorMessage}`)
+    globalLog.warn(`[Config] ${errorMessage}`)
   }
 }
 
@@ -157,13 +160,13 @@ if (navigator.storage && navigator.storage.persist) {
     .persist()
     .then((persistent) => {
       if (persistent) {
-        console.log('Storage will not be cleared except by explicit user action.')
+        globalLog.info('Storage will not be cleared except by explicit user action.')
       } else {
-        console.warn('Storage may be cleared by the UA under storage pressure.')
+        globalLog.warn('Storage may be cleared by the UA under storage pressure.')
       }
     })
     .catch((err) => {
-      console.warn('Persistent storage request rejected (best-effort, ignored):', err)
+      globalLog.warn('Persistent storage request rejected (best-effort, ignored):', err)
     })
 }
 

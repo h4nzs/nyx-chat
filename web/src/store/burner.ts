@@ -13,6 +13,9 @@ import {
 import { getSodiumLib } from '../utils/crypto'
 import { useAuthStore } from './auth'
 import { extractBurnerFileData } from '../lib/burnerFileData'
+import { createLogger } from '../lib/logger'
+
+const logger = createLogger('store/burner')
 
 export type BurnerMessage = {
   id: string
@@ -77,7 +80,7 @@ export async function ensureBurnerTransport(
       } catch {}
       token = res.accessToken
     } catch (e) {
-      console.error('[Burner] Failed to get a guest token:', e)
+      logger.error('[Burner] Failed to get a guest token:', e)
       return false
     }
   }
@@ -111,7 +114,7 @@ async function readRoomStatus(roomId: string): Promise<BurnerRoomStatus | null> 
         try {
           return await api<{ roomId: string } & BurnerRoomStatus>(path)
         } catch (retryError) {
-          console.warn('[Burner] Room status cannot be checked (after a new token):', retryError)
+          logger.warn('[Burner] Room status cannot be checked (after a new token):', retryError)
           return null
         }
       }
@@ -208,7 +211,7 @@ export const useBurnerStore = createWithEqualityFn<BurnerState & BurnerActions>(
           return
         }
       } catch (e) {
-        console.warn('[Burner] Room status cannot be checked:', e)
+        logger.warn('[Burner] Room status cannot be checked:', e)
       }
 
       if (status && !status.host) {
@@ -253,7 +256,7 @@ export const useBurnerStore = createWithEqualityFn<BurnerState & BurnerActions>(
         error: null
       }))
     } catch (e) {
-      console.error('Failed to initialize burner session:', e)
+      logger.error('Failed to initialize burner session:', e)
       set({ error: 'Invalid or expired burner link.' })
     }
   },
@@ -382,14 +385,14 @@ export const useBurnerStore = createWithEqualityFn<BurnerState & BurnerActions>(
         }
 
         const reason = res?.error || 'UNKNOWN'
-        console.error('Failed to send burner message:', reason)
+        logger.error('Failed to send burner message:', reason)
         if (reason === 'ROOM_TERMINATED') {
           get().markRoomDestroyed(roomId)
           return { ok: false, error: reason }
         }
         return { ok: false, error: reason }
       } catch (e) {
-        console.error('Burner encrypt failed:', e)
+        logger.error('Burner encrypt failed:', e)
         return { ok: false, error: 'ENCRYPT_FAILED' }
       }
     })
@@ -431,10 +434,7 @@ export const useBurnerStore = createWithEqualityFn<BurnerState & BurnerActions>(
           try {
             decryptionResult = await tryDecrypt(state)
           } catch (e) {
-            console.warn(
-              '[Burner] Decryption failed with existing state, attempting recovery...',
-              e
-            )
+            logger.warn('[Burner] Decryption failed with existing state, attempting recovery...', e)
             state = null
           }
         }
@@ -491,7 +491,7 @@ export const useBurnerStore = createWithEqualityFn<BurnerState & BurnerActions>(
               fileData = extractBurnerFileData(data)
             }
           } catch (e) {
-            console.warn('Failed to parse message JSON:', e)
+            logger.warn('Failed to parse message JSON:', e)
           }
         }
 
@@ -545,7 +545,7 @@ export const useBurnerStore = createWithEqualityFn<BurnerState & BurnerActions>(
 
         set((s) => ({ messages: [...s.messages, msg] }))
       } catch (e) {
-        console.error('Burner decrypt failed:', e)
+        logger.error('Burner decrypt failed:', e)
       }
     })
   },

@@ -36,6 +36,9 @@ import { isPreviewableMessage, pickPreviewLastMessage, withPreview } from '@util
 import i18n from '../i18n'
 import { apiErrorTranslator, formatApiError, hasApiErrorDetail } from '@lib/apiErrorText'
 import { reportSandboxLimit } from '@lib/sandboxLimitNotice'
+import { createLogger } from '../lib/logger'
+
+const logger = createLogger('store/conversation')
 export type { MessageReceipt, RawServerMessage, Message, Participant, Conversation }
 
 function getToastErrorMessage(error: unknown, i18nKey: string, fallback: string): string {
@@ -274,7 +277,7 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
       const users = await searchUsersByHash(searchQuery)
       return users
     } catch (error) {
-      console.error('Failed to search users', error)
+      logger.error('Failed to search users', error)
       throw error
     }
   },
@@ -321,7 +324,7 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
       await hydrateGroupMailboxOverrides()
       const { claimGroupInvites } = await import('@lib/groupInvites')
       await claimGroupInvites().catch((error) => {
-        console.warn('[Invite] Claiming offline group invites failed:', error)
+        logger.warn('[Invite] Claiming offline group invites failed:', error)
       })
 
       const localConversations = await shadowVault.getAllConversations()
@@ -528,7 +531,7 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
           } = await import('@lib/contactStore')
           const restored = await restoreContactsFromBundle()
           if (restored > 0)
-            console.info(`[ContactStore] ${restored} contacts restored from the server backup`)
+            logger.info(`[ContactStore] ${restored} contacts restored from the server backup`)
           const currentConversations = useConversationStore.getState().conversations
           await seedContactsFromConversations(currentConversations)
           for (const c of currentConversations) {
@@ -541,7 +544,7 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
             }
           }
         } catch (e) {
-          console.warn('[ContactStore] Contact warm/restore failed (non-fatal):', e)
+          logger.warn('[ContactStore] Contact warm/restore failed (non-fatal):', e)
         }
       })()
 
@@ -553,7 +556,7 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
         })
         .catch(() => {})
     } catch (error) {
-      console.error('Failed to load conversations', error)
+      logger.error('Failed to load conversations', error)
       set({ error: 'Failed to load conversations.' })
     } finally {
       set({ loading: false, initialLoadCompleted: true })
@@ -586,7 +589,7 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
         const { shadowVault } = await import('@lib/shadowVaultDb')
         await shadowVault.deleteConversation(id)
       } catch (e) {
-        console.error('Failed to delete burner conversation from local DB', e)
+        logger.error('Failed to delete burner conversation from local DB', e)
       }
       return
     }
@@ -594,7 +597,7 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
       await authFetch(`/api/conversations/${id}`, { method: 'DELETE' })
       get().removeConversation(id)
     } catch (error: unknown) {
-      console.error('Failed to delete conversation:', error)
+      logger.error('Failed to delete conversation:', error)
       toast.error(
         getToastErrorMessage(
           error,
@@ -610,7 +613,7 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
       await authFetch(`/api/conversations/${id}`, { method: 'DELETE' })
       get().removeConversation(id)
     } catch (error: unknown) {
-      console.error('Failed to delete group:', error)
+      logger.error('Failed to delete group:', error)
       toast.error(
         getToastErrorMessage(
           error,
@@ -657,7 +660,7 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
           mailboxTokens = await deriveDirectMailboxTokenMap(built.sessionKey, [user.id, peerId])
         }
       } catch (e) {
-        console.warn('[Session] Initial session key cannot be prepared:', e)
+        logger.warn('[Session] Initial session key cannot be prepared:', e)
       }
 
       const conv = await authFetch<Conversation>('/api/conversations', {
@@ -677,7 +680,7 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
           const { storeDirectMailboxSeed } = await import('@lib/directMailbox')
           await storeDirectMailboxSeed(conv.id, localSession.sessionKey)
         } catch (e) {
-          console.warn('[Session] Failed to save the initial session key locally:', e)
+          logger.warn('[Session] Failed to save the initial session key locally:', e)
         }
       }
 
@@ -696,7 +699,7 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
       set({ activeId: conv.id, isSidebarOpen: false })
       return conv.id
     } catch (error: unknown) {
-      console.error('Failed to start conversation:', error)
+      logger.error('Failed to start conversation:', error)
       reportSandboxLimit(error)
       throw error
     }
@@ -813,11 +816,11 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
       return conv.id
     } catch (e) {
       if (conv) {
-        console.error('Create group failed during setup. Rolling back...', e)
+        logger.error('Create group failed during setup. Rolling back...', e)
         try {
           await authFetch(`/api/conversations/${conv!.id}`, { method: 'DELETE' })
         } catch (rollbackError) {
-          console.error('Rollback failed', rollbackError)
+          logger.error('Rollback failed', rollbackError)
         }
       }
       throw e
@@ -883,7 +886,7 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
             })
           }
         } catch (e) {
-          console.warn('Failed to decrypt metadata for conversation', e)
+          logger.warn('Failed to decrypt metadata for conversation', e)
         }
       }
     }
@@ -1075,10 +1078,10 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
               })
             }
           } else {
-            console.warn('Failed to decrypt metadata')
+            logger.warn('Failed to decrypt metadata')
           }
         } catch (e) {
-          console.warn('Failed to decrypt updated metadata', e)
+          logger.warn('Failed to decrypt updated metadata', e)
         }
       }
     }
@@ -1474,7 +1477,7 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
         transportClient.startHandshake(initiatorCiphertexts)
       })
     } catch (e: unknown) {
-      console.error('Handshake failed action:', e)
+      logger.error('Handshake failed action:', e)
       set((state) => ({
         conversations: state.conversations.map((c) =>
           c.id === conversationId ? { ...c, handshakeStatus: 'failed' } : c
@@ -1521,7 +1524,7 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
       const { shadowVault } = await import('@lib/shadowVaultDb')
       await shadowVault.saveConversation(updatedConversation)
     } catch (error) {
-      console.warn('Failed to save pinned conversation:', error)
+      logger.warn('Failed to save pinned conversation:', error)
     }
   }
 }))

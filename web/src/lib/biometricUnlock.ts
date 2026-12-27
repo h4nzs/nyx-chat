@@ -10,6 +10,9 @@ import {
   PublicKeyCredentialRequestOptionsJSON
 } from '@simplewebauthn/browser'
 import { getSodium } from './sodiumInitializer'
+import { createLogger } from './logger'
+
+const logger = createLogger('lib/biometricUnlock')
 
 interface PRFClientExtensionResults {
   prf?: {
@@ -149,7 +152,7 @@ function readVaultMap(): BioVaultMap {
       }
     }
   } catch (e) {
-    console.warn('[Biometric] Failed to parse bio vault map, ignoring:', e)
+    logger.warn('[Biometric] Failed to parse bio vault map, ignoring:', e)
   }
 
   return map
@@ -163,7 +166,7 @@ function writeVaultMap(map: BioVaultMap): void {
       localStorage.setItem(BIO_VAULT_KEY, JSON.stringify(map))
     }
   } catch (e) {
-    console.error('[Biometric] Failed to persist bio vault map:', e)
+    logger.error('[Biometric] Failed to persist bio vault map:', e)
   }
 }
 
@@ -181,7 +184,7 @@ export function clearAllBioVaults(): void {
   try {
     localStorage.removeItem(BIO_VAULT_KEY)
   } catch (e) {
-    console.error('[Biometric] Failed to clear bio vaults:', e)
+    logger.error('[Biometric] Failed to clear bio vaults:', e)
   }
 }
 
@@ -370,7 +373,7 @@ export async function unlockWithBiometric(
         )
       }
     } catch (e) {
-      console.error('[Biometric] Decryption failed:', e)
+      logger.error('[Biometric] Decryption failed:', e)
     }
   }
 

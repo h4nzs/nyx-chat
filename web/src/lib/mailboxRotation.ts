@@ -4,6 +4,9 @@
 // Recipient-side block rotation (docs/45 8F): blocking a peer rotates our
 // receive handle in every direct and group chat that contains that peer.
 
+import { createLogger } from './logger'
+
+const logger = createLogger('lib/mailboxRotation')
 async function blockedUserIds(): Promise<string[]> {
   const { useAuthStore } = await import('@store/auth')
   const blocked = (useAuthStore.getState() as { blockedUserIds?: unknown }).blockedUserIds
@@ -42,7 +45,7 @@ export async function rotateOwnMailboxHandlesForBlockedUser(userId: string): Pro
       if (conv.isGroup) await rotateMyGroupMailboxToken(conv.id, excluded)
       else await rotateMyDirectMailboxToken(conv.id)
     } catch (error) {
-      console.warn(`[Mailbox] Handle rotation failed for ${conv.id}:`, error)
+      logger.warn(`[Mailbox] Handle rotation failed for ${conv.id}:`, error)
       failed.push(conv.id)
     }
   }
@@ -62,7 +65,7 @@ export async function clearOwnMailboxHandlesForUnblockedUser(userId: string): Pr
       if (conv.isGroup) await rotateMyGroupMailboxToken(conv.id, excluded)
       else await rotateMyDirectMailboxToken(conv.id, userId)
     } catch (error) {
-      console.warn(`[Mailbox] Handle rotation failed for ${conv.id}:`, error)
+      logger.warn(`[Mailbox] Handle rotation failed for ${conv.id}:`, error)
     }
   }
 }

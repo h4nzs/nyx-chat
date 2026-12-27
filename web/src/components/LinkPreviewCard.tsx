@@ -5,6 +5,9 @@ import { useEffect, useState } from 'react'
 import { useAuthStore } from '../store/auth'
 import { clientVersionHeaders } from '../lib/clientVersion'
 import { getApiBaseUrl, getClientInstallationId, getCsrfToken } from '../lib/api'
+import { createLogger } from '../lib/logger'
+
+const logger = createLogger('components/LinkPreviewCard')
 
 interface LinkPreviewProps {
   preview: {
@@ -69,7 +72,7 @@ const LinkPreviewCard = ({ preview }: LinkPreviewProps) => {
           if (isMounted) setHasError(true)
         }
       } catch {
-        console.error('Failed to proxy image request.')
+        logger.error('Failed to proxy image request.')
         if (isMounted) setHasError(true)
       } finally {
         if (isMounted) setIsLoading(false)

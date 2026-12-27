@@ -15,6 +15,9 @@ import { setMailboxPushSubscription } from '@lib/mailboxCredential'
 import { getOrRenewPushSubscription, getReadyServiceWorker } from '@lib/pushSubscription'
 import toast from 'react-hot-toast'
 import i18n from '../i18n'
+import { createLogger } from '../lib/logger'
+
+const logger = createLogger('hooks/usePushNotifications')
 
 const VAPID_PUBLIC_KEY = import.meta.env.VITE_VAPID_PUBLIC_KEY
 
@@ -104,7 +107,7 @@ export function usePushNotifications() {
     }
 
     if (!VAPID_PUBLIC_KEY) {
-      console.error('VAPID Public Key is missing in .env')
+      logger.error('VAPID Public Key is missing in .env')
       return
     }
 
@@ -144,7 +147,7 @@ export function usePushNotifications() {
         toast.success(i18n.t('common:notifications_enabled', 'Notifications enabled!'))
       }
     } catch (error: unknown) {
-      console.error('Failed to subscribe:', error)
+      logger.error('Failed to subscribe:', error)
       toast.error(
         i18n.t(
           'errors:failed_to_enable_notifications',
@@ -188,7 +191,7 @@ export function usePushNotifications() {
         toast.success(i18n.t('common:notifications_disabled', 'Notifications disabled'))
       }
     } catch (error) {
-      console.error('Error unsubscribing', error)
+      logger.error('Error unsubscribing', error)
       toast.error(
         i18n.t('errors:failed_to_disable_notifications', 'Failed to disable notifications')
       )

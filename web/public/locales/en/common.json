@@ -1,6 +1,7 @@
 {
   "actions": {
     "loading": "Loading...",
+    "skip_to_content": "Skip to main content",
     "submit": "Submit",
     "cancel": "Cancel",
     "cancel_bracket": "[ CANCEL ]",

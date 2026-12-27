@@ -22,6 +22,9 @@ import {
 import { setupAndUploadPreKeyBundle, useAuthStore } from '@store/auth'
 import { api } from '@lib/api'
 import { useTranslation } from 'react-i18next'
+import { createLogger } from '../lib/logger'
+
+const logger = createLogger('pages/Restore')
 
 export default function RestorePage() {
   const { t } = useTranslation(['auth', 'common'])
@@ -148,7 +151,7 @@ export default function RestorePage() {
           await setDeviceAutoUnlockReady(true)
           await saveKtIdentifier(effectiveIdentifier, restoredUserId)
           await setupAndUploadPreKeyBundle().catch((error) =>
-            console.warn('[Restore] Failed to upload pre-key bundle:', error)
+            logger.warn('[Restore] Failed to upload pre-key bundle:', error)
           )
         }
 
@@ -156,7 +159,7 @@ export default function RestorePage() {
         navigate('/')
       }
     } catch (error: unknown) {
-      console.error('Restore/Verify failed:', error)
+      logger.error('Restore/Verify failed:', error)
       const msg = error instanceof Error ? error.message : t('common:errors.unknown')
 
       if (msg?.includes('mnemonic') || msg?.includes('seed')) {

@@ -4,6 +4,9 @@
 import { authFetch } from '@lib/api'
 import { bytesToBase64Url } from '@lib/base64url'
 import { decideEpochRotation, type LocalEpochState } from '@lib/groupEpochPolicy'
+import { createLogger } from './logger'
+
+const logger = createLogger('lib/groupEpochRotation')
 
 export const GROUP_EPOCH_ROTATION_INTERVAL_MS = 15 * 60 * 1000
 export const GROUP_EPOCH_ROTATION_INITIAL_DELAY_MS = 2 * 60 * 1000
@@ -110,7 +113,7 @@ async function rotateGroupEpochOnce(
   try {
     status = await authFetch<ServerEpochStatus>(`/api/groups/${conversationId}/epoch`, { headers })
   } catch (error) {
-    console.warn(`[Epoch] Era status for ${conversationId} is unreadable:`, error)
+    logger.warn(`[Epoch] Era status for ${conversationId} is unreadable:`, error)
     return 'unavailable'
   }
 
@@ -148,7 +151,7 @@ async function rotateGroupEpochOnce(
     )
     epoch = rotated.epoch
   } catch (error) {
-    console.warn(`[Epoch] Group token rotation ${conversationId} failed:`, error)
+    logger.warn(`[Epoch] Group token rotation ${conversationId} failed:`, error)
     return 'unavailable'
   }
 
@@ -165,7 +168,7 @@ async function rotateGroupEpochOnce(
   try {
     await rotateGroupKey(conversationId, 'periodic_rotation', true, token)
   } catch (error) {
-    console.error(`[Epoch] Re-encrypting the new-era metadata for ${conversationId} failed:`, error)
+    logger.error(`[Epoch] Re-encrypting the new-era metadata for ${conversationId} failed:`, error)
     return 'unavailable'
   }
 
@@ -201,7 +204,7 @@ export async function resumePendingGroupRotations(
     try {
       await maybeRotateGroupEpoch(conversationId)
     } catch (error) {
-      console.warn(`[Epoch] Completing the pending rotation failed for ${conversationId}:`, error)
+      logger.warn(`[Epoch] Completing the pending rotation failed for ${conversationId}:`, error)
     }
   }
 }
@@ -240,7 +243,7 @@ export function startGroupEpochLoop(options: GroupEpochLoopOptions = {}): () => 
         try {
           await rotate(conversationId)
         } catch (error) {
-          console.warn(`[Epoch] Scheduled rotation failed for ${conversationId}:`, error)
+          logger.warn(`[Epoch] Scheduled rotation failed for ${conversationId}:`, error)
         }
       }
     } finally {

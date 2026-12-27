@@ -3,6 +3,9 @@
 
 import { getKvStore } from './storage/appKv'
 import { decryptValueAtRest, encryptValueAtRest } from './keychainDb'
+import { createLogger } from './logger'
+
+const logger = createLogger('lib/spqrState')
 
 // Braid state lives in the KvStore here, sealed with ENC1 and marked v: 2.
 export const SPQR_STATE_KEY_PREFIX = 'nyx_spqr_state_v1:'
@@ -91,7 +94,7 @@ function decodeStoredRow(
       advanced: parsed.a === undefined ? true : parsed.a === 1
     }
   } catch (error) {
-    console.error('[SPQR] Ratchet state is corrupt:', label, error)
+    logger.error('[SPQR] Ratchet state is corrupt:', label, error)
     return undefined
   }
 }
@@ -136,7 +139,7 @@ export async function flushSpqrState(sessionId?: string): Promise<void> {
     try {
       await writeState(entry, Date.now())
     } catch (error) {
-      console.error('[SPQR] Failed to save the ratchet state:', entry.sessionId, error)
+      logger.error('[SPQR] Failed to save the ratchet state:', entry.sessionId, error)
     }
   }
 }
@@ -166,7 +169,7 @@ export async function loadSpqrState(sessionId: string): Promise<SpqrStateRecord 
 
   const plain = await decryptValueAtRest(stored)
   if (!plain) {
-    console.warn('[SPQR] Ratchet state cannot be opened (vault locked?) — session treated as new.')
+    logger.warn('[SPQR] Ratchet state cannot be opened (vault locked?) — session treated as new.')
     return undefined
   }
 
@@ -243,7 +246,7 @@ export async function clearSpqrStates(): Promise<void> {
   try {
     await (await getKvStore()).deleteByPrefix(SPQR_STATE_KEY_PREFIX)
   } catch (error) {
-    console.warn('[SPQR] Failed to delete the braid state:', error)
+    logger.warn('[SPQR] Failed to delete the braid state:', error)
   }
 }
 

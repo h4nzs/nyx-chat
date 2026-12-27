@@ -12,6 +12,9 @@ import { readImageDimensions, type ImageDimensions } from '@lib/imageDimensions'
 import { Spinner } from './Spinner'
 import { useTranslation } from 'react-i18next'
 import { FiDownload, FiX } from 'react-icons/fi'
+import { createLogger } from '../lib/logger'
+
+const logger = createLogger('components/Lightbox')
 
 interface LightboxProps {
   message: Message
@@ -49,7 +52,7 @@ export default function Lightbox({ message, onClose }: LightboxProps) {
           )
         )
         .catch((error: unknown) => {
-          console.warn('[ViewOnce] failed to report open:', error)
+          logger.warn('[ViewOnce] failed to report open:', error)
         })
       useMessageStore
         .getState()
@@ -119,7 +122,7 @@ export default function Lightbox({ message, onClose }: LightboxProps) {
           }
           encryptedBlob = await response.blob()
 
-          saveEncryptedToOPFS(rawFileKey, encryptedBlob).catch(console.warn)
+          saveEncryptedToOPFS(rawFileKey, encryptedBlob).catch(logger.warn)
         }
 
         let originalType = message.fileType?.split(';')[0] || 'application/octet-stream'
@@ -151,7 +154,7 @@ export default function Lightbox({ message, onClose }: LightboxProps) {
           hasDecryptedSuccessfully.current = true
         }
       } catch (e: unknown) {
-        console.error('Lightbox decryption failed:', e)
+        logger.error('Lightbox decryption failed:', e)
         if (isMounted)
           setError(
             (e instanceof Error ? e.message : 'Unknown error') || t('media.decrypt_image_failed')

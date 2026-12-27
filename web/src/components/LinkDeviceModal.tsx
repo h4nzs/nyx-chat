@@ -21,6 +21,9 @@ import {
   readHistoryTables,
   sendHistoryArchive
 } from '@lib/linkHistoryExport'
+import { createLogger } from '../lib/logger'
+
+const logger = createLogger('components/LinkDeviceModal')
 
 const QRCode = ((QRCodeRaw as { default?: { default?: typeof QRCodeRaw } }).default?.default ||
   (QRCodeRaw as { default?: typeof QRCodeRaw }).default ||
@@ -69,7 +72,7 @@ export default function LinkDeviceModal({ onClose }: Props) {
         const tables = await readHistoryTables()
         if (alive) setHistoryCount(countHistoryRecords(tables))
       } catch (e) {
-        console.warn('[Link] Failed to compute movable history:', e)
+        logger.warn('[Link] Failed to compute movable history:', e)
         if (alive) setHistoryCount(0)
       }
     })()
@@ -114,11 +117,11 @@ export default function LinkDeviceModal({ onClose }: Props) {
               )
             }
           } catch (e) {
-            console.warn('[Link] Failed to prepare the signing key pin:', e)
+            logger.warn('[Link] Failed to prepare the signing key pin:', e)
           }
           setLink({ token, secret, ...(signerPin ? { signerPin } : {}) })
         } catch (e) {
-          console.error('[Link] Failed to create the QR secret:', e)
+          logger.error('[Link] Failed to create the QR secret:', e)
           toast.error(t('settings:sessions_page.link_qr_failed'))
         }
       })()
@@ -224,7 +227,7 @@ export default function LinkDeviceModal({ onClose }: Props) {
             toast.success(t('settings:sessions_page.link_history_uploaded'))
           }
         } catch (e) {
-          console.error('[Link] Failed to send the history archive:', e)
+          logger.error('[Link] Failed to send the history archive:', e)
           const tooLarge = parseHistoryTooLarge(e)
           if (tooLarge) {
             const mb = (bytes: number) => (bytes / (1024 * 1024)).toFixed(1)

@@ -10,6 +10,9 @@ import { Spinner } from '@components/Spinner'
 import toast from 'react-hot-toast'
 import { useTranslation } from 'react-i18next'
 import { apiErrorTranslator, formatApiErrorOr } from '@lib/apiErrorText'
+import { createLogger } from '../lib/logger'
+
+const logger = createLogger('pages/ConnectPage')
 
 export default function ConnectPage() {
   const { t } = useTranslation(['common'])
@@ -96,7 +99,7 @@ export default function ConnectPage() {
                 const { useConversationStore } = await import('@store/conversation')
                 await useConversationStore.getState().performHandshake(convId)
               } catch (handshakeErr) {
-                console.warn('Eager handshake failed, will retry on first message:', handshakeErr)
+                logger.warn('Eager handshake failed, will retry on first message:', handshakeErr)
               }
 
               toast.success(t('connect.connected'), { id: 'connect' })
@@ -114,7 +117,7 @@ export default function ConnectPage() {
         )
       } catch (e) {
         if (!active) return
-        console.error('Connect error:', e)
+        logger.error('Connect error:', e)
         toast.error(t('connect.error_processing'))
         navigate('/chat')
       }

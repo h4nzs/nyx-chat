@@ -21,6 +21,9 @@ import { FiLock, FiKey, FiShield, FiSmartphone, FiUpload, FiCpu } from 'react-ic
 import SEO from '../components/SEO'
 import LanguageSwitcher from '../components/LanguageSwitcher'
 import ModalBase from '../components/ui/ModalBase'
+import { createLogger } from '../lib/logger'
+
+const logger = createLogger('pages/Login')
 
 const BackupRestoreModal = lazy(() => import('../components/BackupRestoreModal'))
 
@@ -86,7 +89,7 @@ export default function Login() {
           try {
             await executeLocalWipe()
           } catch (e) {
-            console.error('Wipe failed', e)
+            logger.error('Wipe failed', e)
           } finally {
             toast.dismiss(toastId)
           }
@@ -167,7 +170,7 @@ export default function Login() {
 
           if (!autoUnlockSuccess) {
             if (credentialId && !recoveryPhrase) {
-              console.warn('Biometric PRF key derivation failed or mismatched.')
+              logger.warn('Biometric PRF key derivation failed or mismatched.')
               toast.error(t('auth:errors.biometric_corrupt'))
               removeBioVaultEntry(credentialId)
             }
@@ -188,7 +191,7 @@ export default function Login() {
                     try {
                       await executeLocalWipe()
                     } catch (e) {
-                      console.error('Wipe failed', e)
+                      logger.error('Wipe failed', e)
                     } finally {
                       toast.dismiss(toastId)
                     }
@@ -236,7 +239,7 @@ export default function Login() {
         setShowRecoveryOptions(true)
         return
       }
-      console.error('Biometric login error:', err)
+      logger.error('Biometric login error:', err)
 
       if (
         (err as Error).name === 'NotAllowedError' ||
@@ -275,7 +278,7 @@ export default function Login() {
               try {
                 await executeLocalWipe()
               } catch (e) {
-                console.error('Wipe failed', e)
+                logger.error('Wipe failed', e)
               } finally {
                 toast.dismiss(toastId)
               }

@@ -28,6 +28,9 @@ import { apiErrorTranslator, formatApiOrLocalError } from '@lib/apiErrorText'
 import { useSettingsStore } from '@store/settings'
 import { estimateDailyCoverBytes } from '@lib/coverTraffic'
 import clsx from 'clsx'
+import { createLogger } from '../lib/logger'
+
+const logger = createLogger('components/GroupInfoPanel')
 
 const CoverTrafficCard = ({ conversationId }: { conversationId: ConversationId }) => {
   const { t } = useTranslation(['modals'])
@@ -258,7 +261,7 @@ const GroupInfoPanel = ({
       const { sendGroupMetadataNotice: notifyMetadataUpdate } =
         await import('@lib/groupMetadataEvents')
       await notifyMetadataUpdate(conversation.id).catch((e) =>
-        console.warn('[T1] Metadata notice after avatar update failed:', e)
+        logger.warn('[T1] Metadata notice after avatar update failed:', e)
       )
 
       if (updated?.encryptedMetadata) {
@@ -284,7 +287,7 @@ const GroupInfoPanel = ({
       toast.success(t('modals:group_info.toasts.avatar_updated'), { id: toastId })
       setAvatarCropTarget(null)
     } catch (error: unknown) {
-      console.error('Avatar upload failed')
+      logger.error('Avatar upload failed')
       const msg = formatApiOrLocalError(error, apiErrorTranslator(t), t('common:errors.unknown'))
       toast.error(t('modals:group_info.toasts.upload_failed', { error: msg }), { id: toastId })
       setAvatarCropTarget(null)
@@ -355,11 +358,11 @@ const GroupInfoPanel = ({
         })
         const { sendGroupMetadataNotice } = await import('@lib/groupMetadataEvents')
         await sendGroupMetadataNotice(conversation.id).catch((e) =>
-          console.warn('[T1] Metadata notice after owner leave failed:', e)
+          logger.warn('[T1] Metadata notice after owner leave failed:', e)
         )
         if (successor) {
           await distributeAdminToken(conversation.id, successor.userId).catch((e) =>
-            console.warn('[RBAC] Failed to transfer admin token on owner leave:', e)
+            logger.warn('[RBAC] Failed to transfer admin token on owner leave:', e)
           )
         }
       }

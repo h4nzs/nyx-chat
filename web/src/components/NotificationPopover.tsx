@@ -6,6 +6,7 @@ import { Link } from 'react-router-dom'
 import { useShallow } from 'zustand/react/shallow'
 import { FiBell } from 'react-icons/fi'
 import { useTranslation } from 'react-i18next'
+import { useNowThatUpdatesEveryMinute } from '@hooks/useNowThatUpdatesEveryMinute'
 
 const NotificationItem = ({
   notification
@@ -13,8 +14,9 @@ const NotificationItem = ({
   notification: { message: string; timestamp: number; link?: string }
 }) => {
   const { t } = useTranslation(['common'])
+  const now = useNowThatUpdatesEveryMinute()
   const timeAgo = (timestamp: number) => {
-    const seconds = Math.floor((new Date().getTime() - timestamp) / 1000)
+    const seconds = Math.floor((now - timestamp) / 1000)
     let interval = seconds / 31536000
     if (interval > 1) return t('time.ago_y', { count: Math.floor(interval) })
     interval = seconds / 2592000

@@ -11,6 +11,9 @@ import {
   ensurePrivacyPassProof,
   takePrivacyPassProof
 } from '@lib/privacyPass'
+import { createLogger } from './logger'
+
+const logger = createLogger('lib/groupSync')
 
 export interface GroupSyncMembership {
   index: number
@@ -33,7 +36,7 @@ let nextBatchCursor = 0
 
 function warnIfTruncated(response: GroupSyncResponse): void {
   if (response.truncated) {
-    console.warn(
+    logger.warn(
       '[GroupSync] Some tokens are not synced yet; the failed batch goes first on the next sync.'
     )
   }
@@ -84,7 +87,7 @@ async function refreshDueMemberships(
     due.map(async (membership) => {
       const token = tokens[membership.index]!
       await anonymousPost('/api/groups/token/refresh', JSON.stringify({ token })).catch((error) => {
-        console.warn('[GroupSync] Member token refresh failed:', error)
+        logger.warn('[GroupSync] Member token refresh failed:', error)
       })
     })
   )
@@ -111,7 +114,7 @@ async function syncOnce(
         withToken: false
       })
     } catch (error) {
-      console.warn('[OHTTP] Sync failed inside the envelope:', error)
+      logger.warn('[OHTTP] Sync failed inside the envelope:', error)
       throw error
     }
     if (result.status >= 200 && result.status < 300) {
@@ -128,7 +131,7 @@ async function syncOnce(
         throw new Error('PP_PROOF_REQUIRED')
       }
     }
-    console.warn(`[OHTTP] Sync answered HTTP ${result.status}`)
+    logger.warn(`[OHTTP] Sync answered HTTP ${result.status}`)
     throw new Error(`GROUP_SYNC_OHTTP_${result.status}`)
   }
 
@@ -142,7 +145,7 @@ async function syncOnce(
 async function syncBatch(tokens: string[], conversationId?: string): Promise<GroupSyncResponse> {
   const proof = conversationId
     ? await takePrivacyPassProof(conversationId).catch((error) => {
-        console.warn('[PP] Privacy Pass proof is not available:', error)
+        logger.warn('[PP] Privacy Pass proof is not available:', error)
         return undefined
       })
     : undefined
@@ -208,7 +211,7 @@ export async function syncGroupMemberships(
       nextBatchCursor = batchIndex
       merged.truncated = true
       lastError = error
-      console.warn(`[GroupSync] Batch ${batchIndex + 1}/${totalBatches} failed:`, error)
+      logger.warn(`[GroupSync] Batch ${batchIndex + 1}/${totalBatches} failed:`, error)
       break
     }
   }

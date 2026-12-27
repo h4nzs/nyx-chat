@@ -8,6 +8,9 @@
 import { getParticipantUserId } from '@nyx/shared'
 import { bytesToBase64Url } from './base64url'
 import { chunkMailboxItemsForPost } from './mailbox'
+import { createLogger } from './logger'
+
+const logger = createLogger('lib/groupMailboxRotation')
 
 export function selectGroupRotationTargets(
   participantIds: readonly string[],
@@ -179,7 +182,7 @@ export async function rotateMyGroupMailboxToken(
     )
     if (deliveredTargets.length > 0) {
       await postMailboxHandleControl(conversationId, deliveredTargets, previousToken ?? null).catch(
-        (rollbackError) => console.warn('[Mailbox] Handle rollback notice failed:', rollbackError)
+        (rollbackError) => logger.warn('[Mailbox] Handle rollback notice failed:', rollbackError)
       )
     }
     throw error
@@ -232,7 +235,7 @@ export async function requestGroupMailboxHandlesIfNeeded(conversationId: string)
     requestedHandleRosters.set(conversationId, roster)
     return delivered
   } catch (error) {
-    console.warn('[Mailbox] Handle request failed:', error)
+    logger.warn('[Mailbox] Handle request failed:', error)
     return 0
   }
 }

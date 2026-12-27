@@ -133,7 +133,7 @@ vi.mock('@lib/privacyPass', () => ({
   dropPrivacyPassSendTokens: vi.fn().mockResolvedValue(undefined)
 }))
 vi.mock('@lib/shadowVaultDb', () => ({
-  shadowVault: { upsertMessages: vi.fn() },
+  shadowVault: { upsertMessages: vi.fn().mockResolvedValue(undefined) },
   saveStoryKey: vi.fn()
 }))
 

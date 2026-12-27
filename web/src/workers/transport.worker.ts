@@ -7,6 +7,9 @@ import {
   takeTransportFrame,
   type TransportFrame
 } from '../lib/transportFrames'
+import { createLogger } from '../lib/logger'
+
+const logger = createLogger('transport')
 
 let transport: WebTransport | null = null
 let connectionGeneration = 0
@@ -97,12 +100,12 @@ function enqueueSend(
 ) {
   pendingSends++
   if (import.meta.env.DEV && pendingSends > 10) {
-    console.debug(`[perf:transport] send chain depth ${pendingSends}`)
+    logger.debug(`[perf:transport] send chain depth ${pendingSends}`)
   }
   sendChain = sendChain
     .then(() => sendFrameItem(item))
     .catch((e) => {
-      console.debug(
+      logger.debug(
         'Transport: failed to send frame (connection closing):',
         e instanceof Error ? e.message : e
       )
@@ -136,7 +139,7 @@ async function chaffingLoop() {
 }
 
 function startChaffing() {
-  chaffingLoop().catch(console.error)
+  chaffingLoop().catch(logger.error)
 }
 
 function stopChaffing() {
@@ -235,9 +238,9 @@ async function initWebTransport(
     startChaffing()
     flushRetryQueue()
 
-    readIncomingStreams(wt.incomingUnidirectionalStreams).catch(console.error)
-    readIncomingBidirectionalStreams(wt.incomingBidirectionalStreams).catch(console.error)
-    readIncomingDatagrams(wt.datagrams.readable).catch(console.error)
+    readIncomingStreams(wt.incomingUnidirectionalStreams).catch(logger.error)
+    readIncomingBidirectionalStreams(wt.incomingBidirectionalStreams).catch(logger.error)
+    readIncomingDatagrams(wt.datagrams.readable).catch(logger.error)
   } catch (error: unknown) {
     if (!isCurrent()) return
     const msg = error instanceof Error ? error.message : 'Connection failed'
@@ -252,7 +255,7 @@ async function readIncomingStreams(readable: ReadableStream<ReadableStream<Uint8
       const { value, done } = await reader.read()
       if (done) break
       if (value) {
-        readSingleStream(value).catch(console.error)
+        readSingleStream(value).catch(logger.error)
       }
     }
   } finally {
@@ -269,7 +272,7 @@ async function readIncomingBidirectionalStreams(
       const { value, done } = await reader.read()
       if (done) break
       if (value) {
-        handleBidirectionalStream(value).catch(console.error)
+        handleBidirectionalStream(value).catch(logger.error)
       }
     }
   } finally {
@@ -335,7 +338,7 @@ async function readIncomingDatagrams(readable: ReadableStream<Uint8Array>) {
         try {
           processChunk(value)
         } catch (error) {
-          console.warn('[transport] datagram rejected', error)
+          logger.warn('[transport] datagram rejected', error)
         }
       }
     }
@@ -453,7 +456,7 @@ self.onmessage = async (event: MessageEvent<MainToTransportWorker>) => {
             }
           }
         } catch (e) {
-          console.debug(
+          logger.debug(
             'Transport: capability HELLO failed to send:',
             e instanceof Error ? e.message : e
           )
@@ -499,7 +502,7 @@ self.onmessage = async (event: MessageEvent<MainToTransportWorker>) => {
           } satisfies TransportWorkerToMain)
         } catch (e: unknown) {
           const msg = e instanceof Error ? e.message : 'Handshake failed'
-          console.error('Handshake failed:', e)
+          logger.error('Handshake failed:', e)
           postMessage({
             type: 'HANDSHAKE_COMPLETED',
             success: false,

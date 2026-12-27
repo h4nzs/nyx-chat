@@ -19,6 +19,9 @@ import {
   openFramedBackupWithPhrase
 } from '@lib/backupRestore'
 import { downloadCloudBackup, readBackupFile } from '@lib/backupTransport'
+import { createLogger } from '../lib/logger'
+
+const logger = createLogger('components/BackupRestoreModal')
 
 interface BackupRestoreModalProps {
   isOpen: boolean
@@ -144,7 +147,7 @@ export default function BackupRestoreModal({ isOpen, onClose }: BackupRestoreMod
         if (typeof window !== 'undefined') window.location.reload()
       }, 1500)
     } catch (err) {
-      console.error('[BackupRestore] restore failed:', err)
+      logger.error('[BackupRestore] restore failed:', err)
       const message =
         err instanceof Error && /authentication failed|wrong key/i.test(err.message)
           ? t('modals:backup_restore.wrong_phrase', 'Wrong recovery phrase or corrupt archive.')

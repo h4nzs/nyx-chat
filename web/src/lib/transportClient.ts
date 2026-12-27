@@ -21,6 +21,9 @@ import { resolveChaffProfile } from './chaff'
 import { useAuthStore } from '../store/auth'
 
 import type { User, Conversation } from '@nyx/shared'
+import { createLogger } from './logger'
+
+const logger = createLogger('lib/transportClient')
 
 const ANNOUNCED_CLIENT_CAPABILITIES: string[] = [
   CLIENT_CAPABILITIES.HELLO_V1,
@@ -204,7 +207,7 @@ export class NyxWebTransportClient extends EventEmitter<TransportEvents> {
       return
     }
     if (!resolveTransportUrl(url)) {
-      console.info(
+      logger.info(
         '[Transport] VITE_TRANSPORT_URL is not set (and VITE_API_URL is relative) — ' +
           'WebTransport skipped, using WebSocket.'
       )
@@ -231,7 +234,7 @@ export class NyxWebTransportClient extends EventEmitter<TransportEvents> {
       urlObj.searchParams.set('ticket', ticket)
       finalUrlWithTicket = urlObj.toString()
     } catch (e) {
-      console.warn(
+      logger.warn(
         '[Transport] Could not fetch connection ticket, falling back to pure Token Auth:',
         e
       )
@@ -252,7 +255,7 @@ export class NyxWebTransportClient extends EventEmitter<TransportEvents> {
       const identity = await getFullDeviceIdentity()
       deviceIdentity = JSON.stringify(identity)
     } catch (e) {
-      console.warn('[Transport] Could not generate device identity:', e)
+      logger.warn('[Transport] Could not generate device identity:', e)
     }
 
     this.worker.postMessage({
@@ -301,7 +304,7 @@ export class NyxWebTransportClient extends EventEmitter<TransportEvents> {
     socket.on('capabilities', (caps: unknown) => {
       const parsed = sanitizeCapabilityList(caps)
       if (!parsed) {
-        console.warn('[Transport] Invalid WSS capability reply — ignored (legacy mode).')
+        logger.warn('[Transport] Invalid WSS capability reply — ignored (legacy mode).')
         return
       }
       this.finishCapabilityNegotiation(
@@ -317,7 +320,7 @@ export class NyxWebTransportClient extends EventEmitter<TransportEvents> {
 
     socket.on('connect_error', (err: Error) => {
       const message = err?.message || 'connect_error'
-      console.warn(`[Transport] WebSocket rejected by the gateway: ${message}`)
+      logger.warn(`[Transport] WebSocket rejected by the gateway: ${message}`)
       this.emit('connect_error', message)
     })
 
@@ -404,7 +407,7 @@ export class NyxWebTransportClient extends EventEmitter<TransportEvents> {
           this.lastWtGeneration = generation
         }
         if (this.mode === 'wss') break
-        console.error('Transport Worker Error:', data.error)
+        logger.error('Transport Worker Error:', data.error)
         if (this.wtConnecting || this.wasRecentlyConnected()) {
           this.handleWtFailure()
         }
@@ -459,7 +462,7 @@ export class NyxWebTransportClient extends EventEmitter<TransportEvents> {
 
         const disposition = classifyKickPayload(json, currentDeviceId)
         if (disposition.action === 'ignore') {
-          console.log('Ignored kick for different device ID:', disposition.deviceId)
+          logger.info('Ignored kick for different device ID:', disposition.deviceId)
         } else if (disposition.action === 'auth_banned') {
           this.emit('auth:banned', { reason: disposition.reason })
         } else {
@@ -493,12 +496,12 @@ export class NyxWebTransportClient extends EventEmitter<TransportEvents> {
       const message: MainToTransportWorker = { type: 'CAPABILITY_HELLO', payload }
       this.worker.postMessage(message, [payload.buffer])
     } catch (e) {
-      console.warn('[Transport] Failed to send capability HELLO:', e)
+      logger.warn('[Transport] Failed to send capability HELLO:', e)
     }
     this.helloTimer = setTimeout(() => {
       this.helloTimer = null
       resetCapabilityState(true)
-      console.info('[Transport] No HELLO reply — running in legacy mode (no capabilities).')
+      logger.info('[Transport] No HELLO reply — running in legacy mode (no capabilities).')
       this.emit('capabilities', [])
     }, HELLO_ACK_TIMEOUT_MS)
   }
@@ -508,7 +511,7 @@ export class NyxWebTransportClient extends EventEmitter<TransportEvents> {
     resetCapabilityState(false)
     this.helloTimer = setTimeout(() => {
       this.helloTimer = null
-      console.info(
+      logger.info(
         '[Transport] WSS gateway did not reply with capabilities — running in legacy mode (no capabilities).'
       )
       this.finishCapabilityNegotiation([], 'wss')
@@ -520,7 +523,7 @@ export class NyxWebTransportClient extends EventEmitter<TransportEvents> {
     capabilityNegotiationDone = true
     this.clearHelloTimer()
     const protocol = negotiatedProtocolVersion > 0 ? ` protocol v${negotiatedProtocolVersion}` : ''
-    console.info(
+    logger.info(
       `[Transport] Kapabilitas ${source}${protocol} dinegosiasikan: ${agreed.length > 0 ? agreed.join(', ') : '—'}`
     )
     this.emit('capabilities', agreed)
@@ -529,7 +532,7 @@ export class NyxWebTransportClient extends EventEmitter<TransportEvents> {
   private handleCapabilityHelloReply(payload: BinaryPayload): void {
     const parsed = parseTransportHello(payload)
     if (!parsed) {
-      console.warn('[Transport] Invalid HELLO reply — ignored (legacy mode).')
+      logger.warn('[Transport] Invalid HELLO reply — ignored (legacy mode).')
       return
     }
     const agreed = negotiateCapabilities(ANNOUNCED_CLIENT_CAPABILITIES, parsed.caps)
@@ -561,7 +564,7 @@ export class NyxWebTransportClient extends EventEmitter<TransportEvents> {
         clearTimeout(p.timeoutId)
         if (import.meta.env.DEV) {
           const duration = performance.now() - p.startedAt
-          console.debug(`[perf:transport] ack ${json.msgId}: ${duration.toFixed(1)}ms`)
+          logger.debug(`[perf:transport] ack ${json.msgId}: ${duration.toFixed(1)}ms`)
         }
         p.resolve(json.data)
         this.pendingAcks.delete(json.msgId)
@@ -592,11 +595,11 @@ export class NyxWebTransportClient extends EventEmitter<TransportEvents> {
     })
 
     if (decision.shouldSwitchToWss) {
-      console.info(
+      logger.info(
         `[Transport] WebTransport failed ${this.wtFailCount} times in a row, switching to the WebSocket fallback.`
       )
       if (import.meta.env.DEV) {
-        console.info(
+        logger.info(
           `[Transport] DEV: check VITE_TRANSPORT_CERT_HASH against the hash printed by the sidecar ` +
             `(local certificate valid for 10 days; the sidecar rotates and prints a new hash when it expires).`
         )
@@ -604,7 +607,7 @@ export class NyxWebTransportClient extends EventEmitter<TransportEvents> {
       this.mode = 'wss'
       this.connectWss()
     } else if (decision.shouldRetryWt) {
-      console.info(`[Transport] WebTransport attempt ${this.wtFailCount} failed, retrying...`)
+      logger.info(`[Transport] WebTransport attempt ${this.wtFailCount} failed, retrying...`)
       void this.connectWt(
         this.lastConnectParams.url,
         this.lastConnectParams.token,
@@ -687,7 +690,7 @@ export class NyxWebTransportClient extends EventEmitter<TransportEvents> {
       case 'noop':
         if (!this.silentNoopOpcodes.has(opCode)) {
           this.silentNoopOpcodes.add(opCode)
-          console.info(
+          logger.info(
             `[Transport] WebSocket fallback: opCode 0x${opCode.toString(16)} is not supported, ignored.`
           )
         }
@@ -855,7 +858,7 @@ export async function emitGroupKeyDistribution(
   try {
     const { sendGroupKeyDistributionPairwise } = await import('../utils/crypto')
     const { pairwise } = await sendGroupKeyDistributionPairwise(conversationId, keys)
-    if (pairwise > 0) console.debug(`[T2] ${pairwise} envelope(s) sent via pairwise session`)
+    if (pairwise > 0) logger.debug(`[T2] ${pairwise} envelope(s) sent via pairwise session`)
   } catch (e) {
     throw e instanceof Error ? e : new Error('Failed to distribute keys')
   }
@@ -921,9 +924,9 @@ export const fireGhostSync = (conversationId: string, baseDelay: number = 1000) 
         content: JSON.stringify({ type: 'GHOST_SYNC', ts: Date.now() }),
         isSilent: true
       })
-      console.log(`[Ghost Sync] Fired for group ${conversationId}`)
+      logger.info(`[Ghost Sync] Fired for group ${conversationId}`)
     } catch (e) {
-      console.error('[Ghost Sync] Failed to send', e)
+      logger.error('[Ghost Sync] Failed to send', e)
     }
   }, randomDelay)
 }

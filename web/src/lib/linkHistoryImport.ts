@@ -26,6 +26,9 @@ import {
 } from './linkHistoryClient'
 import { HistorySignatureError, verifyHistoryManifest } from './historyArchiveSignature'
 import { clearHistorySignerPin, readHistorySignerPin } from './historySignerPinStore'
+import { createLogger } from './logger'
+
+const logger = createLogger('lib/linkHistoryImport')
 
 export interface HistoryImportReport {
   records: number
@@ -200,13 +203,13 @@ export async function receiveLinkedHistory(opts?: {
     const { useConversationStore } = await import('@store/conversation')
     await useConversationStore.getState().loadConversations()
   } catch (e) {
-    console.warn('[Link] Failed to reload the chat list after history import:', e)
+    logger.warn('[Link] Failed to reload the chat list after history import:', e)
   }
 
   try {
     await consumeHistoryArchive(digest)
   } catch (e) {
-    console.warn('[Link] Failed to delete the history archive after import:', e)
+    logger.warn('[Link] Failed to delete the history archive after import:', e)
   }
   await clearHistorySignerPin()
 

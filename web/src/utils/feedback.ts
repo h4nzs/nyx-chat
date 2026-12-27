@@ -1,6 +1,10 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { createLogger } from '@lib/logger'
+
+const logger = createLogger('feedback')
+
 export const playHaptic = (pattern: number | number[] = 50) => {
   if (typeof window !== 'undefined' && navigator.vibrate) {
     try {
@@ -22,7 +26,7 @@ export const playSound = (type: 'send' | 'receive' | 'delete') => {
       playPromise.catch((_error) => {})
     }
   } catch (e) {
-    console.error('Failed to initialize audio:', e)
+    logger.error('Failed to initialize audio:', e)
   }
 }
 
@@ -36,10 +40,9 @@ export const triggerReceiveFeedback = () => {
   playSound('receive')
 }
 
+const captureLog = createLogger('capture')
+
 export function captureAndLog(error: unknown, context?: string): void {
-  if (context) {
-    console.error(`[${context}]`, error)
-  } else {
-    console.error(error)
-  }
+  if (context) captureLog.error(context, error)
+  else captureLog.error(error)
 }

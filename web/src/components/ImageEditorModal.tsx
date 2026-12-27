@@ -7,6 +7,9 @@ import { FiCornerUpLeft, FiCornerUpRight, FiCheck, FiX } from 'react-icons/fi'
 import toast from 'react-hot-toast'
 import { useTranslation } from 'react-i18next'
 import FullScreenDialog from './ui/FullScreenDialog'
+import { createLogger } from '../lib/logger'
+
+const logger = createLogger('components/ImageEditorModal')
 
 const COLORS = ['#FFFFFF', '#000000', '#FF3B30', '#10B981', '#007AFF', '#F59E0B']
 
@@ -92,7 +95,7 @@ export default function ImageEditorModal({
         0.95
       )
     } catch (error: unknown) {
-      console.error('Editor save error:', error)
+      logger.error('Editor save error:', error)
       if (
         error === 'No stroke found!' ||
         (error instanceof Error ? error.message : null) === 'No stroke found!'

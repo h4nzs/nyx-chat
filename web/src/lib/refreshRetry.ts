@@ -1,6 +1,9 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { createLogger } from './logger'
+
+const logger = createLogger('lib/refreshRetry')
 export interface RefreshResult {
   accessToken: string
   [key: string]: unknown
@@ -34,10 +37,7 @@ export async function refreshWithRetry(
     } catch (error) {
       const kind = classifyRefreshFailure(error)
       onFailure?.(kind, error)
-      console.debug(
-        '[Auth] Refresh attempt failed:',
-        error instanceof Error ? error.message : error
-      )
+      logger.debug('[Auth] Refresh attempt failed:', error instanceof Error ? error.message : error)
       if (kind === 'auth') return null
     }
     if (attempt < attempts - 1) {

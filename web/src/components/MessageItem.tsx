@@ -37,6 +37,9 @@ import { useContextMenuStore } from '../store/contextMenu'
 import DefaultAvatar from '@/components/ui/DefaultAvatar'
 import { useTranslation } from 'react-i18next'
 import { resolvePseudonymToUserId } from '@lib/groupPseudonyms'
+import { createLogger } from '../lib/logger'
+
+const logger = createLogger('components/MessageItem')
 
 const MessageStatusIcon = ({ message }: { message: Message }) => {
   const meId = useAuthStore((s) => s.user?.id)
@@ -189,7 +192,7 @@ const MessageItem = ({
                       isGroup
                     )
                   )
-                  .catch((error: unknown) => console.warn('[Receipt] READ failed to send:', error))
+                  .catch((error: unknown) => logger.warn('[Receipt] READ failed to send:', error))
               }
               if (receiptCfg.isEphemeral)
                 receiptCfg.jitter(message.conversationId, receiptCfg.maxJitter, sendRead)
@@ -283,7 +286,7 @@ const MessageItem = ({
           try {
             r2Key = new URL(targetUrl).pathname.substring(1) || undefined
           } catch (e) {
-            console.error('Failed to parse file URL for deletion:', e)
+            logger.error('Failed to parse file URL for deletion:', e)
           }
         }
 
@@ -370,7 +373,7 @@ const MessageItem = ({
     try {
       await sendReaction(message.conversationId, message.id, emoji)
     } catch (e) {
-      console.error('Failed to send reaction:', e)
+      logger.error('Failed to send reaction:', e)
     }
   }
 

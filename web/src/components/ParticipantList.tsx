@@ -19,6 +19,9 @@ import { useEffect } from 'react'
 import { useProfileStore, hydrateProfileForPlainId } from '@store/profile'
 import { useTranslation } from 'react-i18next'
 import { apiErrorTranslator, formatApiOrLocalError } from '@lib/apiErrorText'
+import { createLogger } from '../lib/logger'
+
+const logger = createLogger('components/ParticipantList')
 
 const prefetchFailed = new Set<string>()
 
@@ -92,13 +95,13 @@ const ParticipantActions = ({
       })
       const { sendGroupMetadataNotice } = await import('@lib/groupMetadataEvents')
       await sendGroupMetadataNotice(conversationId).catch((e) =>
-        console.warn('[T1] Metadata notice after role change failed:', e)
+        logger.warn('[T1] Metadata notice after role change failed:', e)
       )
       useConversationStore.getState().updateParticipantRole(conversationId, participant.id, newRole)
       if (newRole === 'ADMIN') {
         import('@utils/crypto').then(({ distributeAdminToken }) =>
           distributeAdminToken(conversationId, participant.id).catch((e) =>
-            console.warn('[RBAC] Failed to distribute admin token on promote:', e)
+            logger.warn('[RBAC] Failed to distribute admin token on promote:', e)
           )
         )
       }
@@ -152,7 +155,7 @@ const ParticipantActions = ({
             const { rotateGroupKey } = await import('@utils/crypto')
             await rotateGroupKey(conversationId, 'membership_change', true, newAuthSecret)
           } catch (rotErr) {
-            console.warn('[T1] Active rotation after kick failed (will retry lazily):', rotErr)
+            logger.warn('[T1] Active rotation after kick failed (will retry lazily):', rotErr)
           }
           toast.success(t('modals:participants.toasts.removed', { name: profile.name }))
         } catch (error: unknown) {

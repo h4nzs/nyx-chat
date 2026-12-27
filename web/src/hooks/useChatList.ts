@@ -12,6 +12,9 @@ import { hashUsername } from '@lib/crypto-worker-proxy'
 import i18n from '../i18n'
 import { getParticipantUserId } from '@nyx/shared'
 import { useTranslation } from 'react-i18next'
+import { createLogger } from '../lib/logger'
+
+const logger = createLogger('hooks/useChatList')
 
 function debounce<A extends unknown[]>(fn: (...args: A) => void, wait: number) {
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -94,7 +97,7 @@ export function useChatList() {
 
         setSearchResults(optimisticUsers)
       } catch (err) {
-        console.error('Search failed', err)
+        logger.error('Search failed', err)
         setSearchResults([])
       } finally {
         setIsSearching(false)

@@ -8,6 +8,9 @@ import { getCroppedImg } from '../utils/canvasUtils'
 import toast from 'react-hot-toast'
 import { useTranslation } from 'react-i18next'
 import FullScreenDialog from './ui/FullScreenDialog'
+import { createLogger } from '../lib/logger'
+
+const logger = createLogger('components/ImageCropperModal')
 
 type Area = {
   x: number
@@ -53,7 +56,7 @@ export default function ImageCropperModal({
       )
       onSave(croppedFile)
     } catch (e) {
-      console.error(e)
+      logger.error(e)
       toast.error(t('modals:editor.crop_failed', 'Failed to crop image.'))
     } finally {
       setIsProcessing(false)

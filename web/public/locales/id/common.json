@@ -1,6 +1,7 @@
 {
   "actions": {
     "loading": "Memuat...",
+    "skip_to_content": "Langsung ke konten utama",
     "submit": "Kirim",
     "cancel": "Batal",
     "cancel_bracket": "[ BATAL ]",

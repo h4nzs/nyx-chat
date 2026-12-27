@@ -16,6 +16,9 @@ import { asUserId, getParticipantUserId } from '@nyx/shared'
 import type { Story, Participant } from '@nyx/shared'
 import i18n from '../i18n'
 import { apiErrorTranslator, formatApiOrLocalError } from '@lib/apiErrorText'
+import { createLogger } from '../lib/logger'
+
+const logger = createLogger('store/story')
 
 type StoryState = {
   stories: Record<string, Story[]>
@@ -75,7 +78,7 @@ export const useStoryStore = createWithEqualityFn<StoryState>((set, get) => ({
               return { ...story, decryptedData: decryptedData as Record<string, unknown> }
             }
           } catch (err) {
-            console.error(`Failed to decrypt story ${story.id}`, err)
+            logger.error(`Failed to decrypt story ${story.id}`, err)
           }
           return story
         })
@@ -88,7 +91,7 @@ export const useStoryStore = createWithEqualityFn<StoryState>((set, get) => ({
         }
       }))
     } catch (e) {
-      console.error('Failed to fetch stories', e)
+      logger.error('Failed to fetch stories', e)
     } finally {
       set({ isLoading: false })
     }
@@ -222,7 +225,7 @@ export const useStoryStore = createWithEqualityFn<StoryState>((set, get) => ({
               await new Promise((r) => setTimeout(r, 800))
             } else {
               failedTargets.push(targetId)
-              console.error(`[Stories] Failed to send story key to user ${targetId}`, e)
+              logger.error(`[Stories] Failed to send story key to user ${targetId}`, e)
             }
           }
         }
@@ -250,7 +253,7 @@ export const useStoryStore = createWithEqualityFn<StoryState>((set, get) => ({
 
       toast.success(i18n.t('common:posting_success', 'Story posted!'), { id: toastId })
     } catch (e: unknown) {
-      console.error(e)
+      logger.error(e)
       if (e instanceof Error && e.name === 'MediaSanitizationError') {
         toast.error(
           i18n.t(

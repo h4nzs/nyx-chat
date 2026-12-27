@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { isSwMutexAvailable, withSwMutex } from './swMutexClient'
+import { createLogger } from './logger'
+
+const logger = createLogger('lib/refreshLock')
 
 // One refresh at a time: parallel 401s would rotate the family and revoke it.
 const LOCK_NAME = 'nyx:auth-refresh'
@@ -23,7 +26,7 @@ export async function runExclusive<T>(fn: () => Promise<T>): Promise<T> {
       timeoutMs: SW_MUTEX_ACQUIRE_TIMEOUT_MS
     })
     if (result.ok) return result.value
-    console.warn('[refreshLock] SW mutex failed/timeout — falling back to localStorage.')
+    logger.warn('[refreshLock] SW mutex failed/timeout — falling back to localStorage.')
   }
 
   const token = crypto.randomUUID()

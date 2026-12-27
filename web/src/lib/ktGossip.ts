@@ -4,6 +4,9 @@
 import { decryptValueAtRest, encryptValueAtRest } from './keychainDb'
 import { KT_GOSSIP_PREFIX, openKtSqliteKv } from './storage/ktKv'
 import type { KvStore } from './storage/types'
+import { createLogger } from './logger'
+
+const logger = createLogger('lib/ktGossip')
 
 export const KT_GOSSIP_FIELD = 'ktG'
 
@@ -273,7 +276,7 @@ export function ktGossip(): KtGossip {
       storage,
       log: (event, detail) => {
         try {
-          console.warn(`[KT] ${event}`, detail)
+          logger.warn(`[KT] ${event}`, detail)
         } catch {}
       },
       onSplitView: (record) => {

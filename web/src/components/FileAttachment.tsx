@@ -23,6 +23,9 @@ import {
 import { transportClient, emitSessionKeyRequest } from '@lib/transportClient'
 import { readImageDimensions, type ImageDimensions } from '@lib/imageDimensions'
 import { useTranslation } from 'react-i18next'
+import { createLogger } from '../lib/logger'
+
+const logger = createLogger('components/FileAttachment')
 
 pdfjs.GlobalWorkerOptions.workerSrc = `${import.meta.env.BASE_URL}pdf.worker.min.mjs`
 
@@ -185,7 +188,7 @@ export default function FileAttachment({ message, isOwn }: FileAttachmentProps) 
           if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`)
           encryptedBlob = await response.blob()
 
-          saveEncryptedToOPFS(rawFileKey, encryptedBlob).catch(console.warn)
+          saveEncryptedToOPFS(rawFileKey, encryptedBlob).catch(logger.warn)
         }
 
         const originalType = getFileType()
@@ -214,7 +217,7 @@ export default function FileAttachment({ message, isOwn }: FileAttachmentProps) 
           hasDecryptedSuccessfully.current = true
         }
       } catch (e: unknown) {
-        console.error('Decrypt failed:', e)
+        logger.error('Decrypt failed:', e)
         if (isMounted) {
           const errorMessage =
             e instanceof Error ? e.message : t('chat:media.default_error', 'Failed to decrypt file')
@@ -389,7 +392,7 @@ export default function FileAttachment({ message, isOwn }: FileAttachmentProps) 
             onError={(e) => {
               const target = e.target as HTMLVideoElement
               target.onerror = null
-              console.error('Video failed to load:', e)
+              logger.error('Video failed to load:', e)
             }}
           >
             {t('chat:media.browser_unsupported', { type: 'video' })}
@@ -416,7 +419,7 @@ export default function FileAttachment({ message, isOwn }: FileAttachmentProps) 
             onError={(e) => {
               const target = e.target as HTMLAudioElement
               target.onerror = null
-              console.error('Audio failed to load:', e)
+              logger.error('Audio failed to load:', e)
             }}
           >
             {t('chat:media.browser_unsupported', { type: 'audio' })}

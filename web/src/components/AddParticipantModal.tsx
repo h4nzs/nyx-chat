@@ -13,6 +13,9 @@ import type { MinimalProfile } from '@nyx/shared'
 import { LIMITS } from '@nyx/shared'
 import { ContactRow, usePickableContacts } from './ContactPicker'
 import { apiErrorTranslator, formatApiOrLocalError } from '@lib/apiErrorText'
+import { createLogger } from '../lib/logger'
+
+const logger = createLogger('components/AddParticipantModal')
 
 const AddParticipantModal = ({
   conversationId,
@@ -97,13 +100,13 @@ const AddParticipantModal = ({
         // Let the key envelope go through the mailbox so offline invitees can pull it later.
         await rotateGroupKey(conversationId, 'membership_change', true)
       } catch (rotationError) {
-        console.warn('[T1] Active rotation after add failed (will retry lazily):', rotationError)
+        logger.warn('[T1] Active rotation after add failed (will retry lazily):', rotationError)
       }
       try {
         const { sendOwnMailboxHandleToAddedMembers } = await import('@lib/groupMailboxRotation')
         await sendOwnMailboxHandleToAddedMembers(conversationId, selectedUserIds)
       } catch (handleError) {
-        console.warn('[Mailbox] Handle notice to added member failed:', handleError)
+        logger.warn('[Mailbox] Handle notice to added member failed:', handleError)
       }
       toast.success(t('modals:add_participant.success'))
       onClose()

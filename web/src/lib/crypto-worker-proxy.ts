@@ -39,7 +39,7 @@ worker.onmessage = (e) => {
   if (import.meta.env.DEV) {
     const duration = performance.now() - startedAt
     if (duration > 50) {
-      console.debug(`[perf:crypto] ${type} roundtrip ${duration.toFixed(1)}ms`)
+      logger.debug(`[perf:crypto] ${type} roundtrip ${duration.toFixed(1)}ms`)
     }
   }
   if (success) resolve(result)
@@ -714,6 +714,9 @@ export async function groupDecryptSkipped(
 
 import type { BurnerDoubleRatchetState, BurnerDoubleRatchetHeader } from '../workers/crypto.worker'
 
+import { createLogger } from './logger'
+
+const logger = createLogger('lib/crypto-worker-proxy')
 export function worker_burner_dr_init_guest(payload: {
   hostPqPk: CryptoBuffer
 }): Promise<{ state: BurnerDoubleRatchetState }> {

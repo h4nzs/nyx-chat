@@ -24,6 +24,9 @@ import {
 } from './sqliteStores'
 import { broadcastMessagesChanged } from '../dbBroadcast'
 import { STORAGE_PRUNE_BATCH, isStorageFullError, selectOldestMessages } from './storageFull'
+import { createLogger } from '../logger'
+
+const logger = createLogger('lib/storage/sqliteMessages')
 
 const DB_NAME = '/nyx-messages.sqlite3'
 const RESTORE_DB_NAME = '/nyx-messages.restore.sqlite3'
@@ -175,10 +178,10 @@ export async function restoreSqliteBackup(
     committed = true
 
     await deleteSqliteOpfsDatabase(RESTORE_DB_NAME).catch((cleanupError) => {
-      console.warn('[storage] failed to delete the temporary database after restore', cleanupError)
+      logger.warn('[storage] failed to delete the temporary database after restore', cleanupError)
     })
     await deleteSqliteOpfsDatabase(PREVIOUS_DB_NAME).catch((cleanupError) => {
-      console.warn('[storage] failed to delete the database backup after restore', cleanupError)
+      logger.warn('[storage] failed to delete the database backup after restore', cleanupError)
     })
   } catch (error) {
     try {
@@ -191,7 +194,7 @@ export async function restoreSqliteBackup(
         if (oldBackedUp) await copySqliteOpfsDatabase(PREVIOUS_DB_NAME, DB_NAME)
       } catch (rollbackError) {
         rollbackFailed = true
-        console.error(
+        logger.error(
           '[storage] failed to restore the old database after a failed restore',
           rollbackError
         )
@@ -326,7 +329,7 @@ export async function mirrorMessageRows(rows: DecryptedMessageRecord[]): Promise
   }
 
   if (pruned.length > 0) {
-    console.warn(`[storage] storage full: ${pruned.length} old messages deleted`)
+    logger.warn(`[storage] storage full: ${pruned.length} old messages deleted`)
     if (typeof window !== 'undefined' && typeof CustomEvent === 'function') {
       window.dispatchEvent(
         new CustomEvent('nyx:storage-pruned', { detail: { count: pruned.length } })

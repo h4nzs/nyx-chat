@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { Conversation } from '@store/conversation'
+import { createLogger } from './logger'
+
+const logger = createLogger('lib/groupMetadata')
 
 export interface GroupMeta {
   title?: string
@@ -44,7 +47,7 @@ export async function resolveGroupMetadata(
     }
     return undefined
   } catch (e) {
-    console.warn('Failed to decrypt metadata for group', e)
+    logger.warn('Failed to decrypt metadata for group', e)
     return undefined
   }
 }

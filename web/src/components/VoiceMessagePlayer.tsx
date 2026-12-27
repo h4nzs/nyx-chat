@@ -10,6 +10,9 @@ import { toAbsoluteUrl } from '@utils/url'
 import { Spinner } from './Spinner'
 import { useKeychainStore } from '@store/keychain'
 import { useTranslation } from 'react-i18next'
+import { createLogger } from '../lib/logger'
+
+const logger = createLogger('components/VoiceMessagePlayer')
 
 interface VoiceMessagePlayerProps {
   message: Message
@@ -113,7 +116,7 @@ const VoiceMessagePlayer = ({ message }: VoiceMessagePlayerProps) => {
           hasDecryptedSuccessfully.current = true
         }
       } catch (e: unknown) {
-        console.error('Voice message decryption failed:', e)
+        logger.error('Voice message decryption failed:', e)
         if (isMounted)
           setError(
             (e instanceof Error ? e.message : 'Unknown error') || t('media.decrypt_voice_failed')
@@ -205,7 +208,7 @@ const VoiceMessagePlayer = ({ message }: VoiceMessagePlayerProps) => {
           await wavesurferRef.current.play()
         }
       } catch (e) {
-        console.error('Playback failed:', e)
+        logger.error('Playback failed:', e)
       }
     }
   }

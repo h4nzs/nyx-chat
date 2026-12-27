@@ -4,6 +4,9 @@
 import type { RawServerMessage } from '@nyx/shared'
 import { deleteAppRow, listAppRows, putAppRow } from './storage/appStorage'
 import { decryptVaultText, encryptVaultText } from './shadowVaultDb'
+import { createLogger } from './logger'
+
+const logger = createLogger('lib/inboundEnvelopeCache')
 
 // Raw encrypted server envelopes are sealed at rest before any decrypt attempt.
 export async function saveInboundEnvelope(id: string, raw: RawServerMessage): Promise<void> {
@@ -27,7 +30,7 @@ export async function listInboundEnvelopes(): Promise<
       const raw = JSON.parse(plain) as RawServerMessage
       if (raw && typeof raw.id === 'string') envelopes.push({ id: row.id, raw })
     } catch (error) {
-      console.warn('[Inbound] Failed to parse cached envelope:', error)
+      logger.warn('[Inbound] Failed to parse cached envelope:', error)
     }
   }
   return envelopes

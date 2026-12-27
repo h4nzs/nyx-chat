@@ -1,6 +1,7 @@
 {
   "actions": {
     "loading": "Cargando...",
+    "skip_to_content": "Saltar al contenido principal",
     "submit": "Enviar",
     "cancel": "Cancelar",
     "cancel_bracket": "[ CANCELAR ]",

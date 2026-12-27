@@ -65,6 +65,9 @@ import ImageCropperModal from '../components/ImageCropperModal'
 import { estimateDailyCoverBytes } from '@lib/coverTraffic'
 import clsx from 'clsx'
 import { apiErrorTranslator, formatApiError, formatApiOrLocalError } from '@lib/apiErrorText'
+import { createLogger } from '../lib/logger'
+
+const logger = createLogger('pages/SettingsPage')
 
 const RockerSwitch = ({
   checked,
@@ -357,7 +360,7 @@ export default function SettingsPage() {
         try {
           phraseToLock = await getRecoveryPhrase(encryptedKeysStr, autoUnlockKey)
         } catch (e) {
-          console.error(
+          logger.error(
             'getRecoveryPhrase failed',
             e instanceof Error ? { message: e.message, name: e.name } : { error: 'Unknown error' }
           )
@@ -443,7 +446,7 @@ export default function SettingsPage() {
       if ((error as Error).name === 'NotAllowedError') {
         toast.error(t('common:actions.cancel'), { id: 'passkey' })
       } else {
-        console.error('[Settings] biometric setup failed:', error)
+        logger.error('[Settings] biometric setup failed:', error)
         toast.error(formatApiError(error, apiErrorTranslator(t)), { id: 'passkey' })
       }
     }
@@ -476,7 +479,7 @@ export default function SettingsPage() {
         if (user) setUser({ ...user, isVerified: true })
       }
     } catch (error: unknown) {
-      console.error(sanitizeErrorLog(error))
+      logger.error(sanitizeErrorLog(error))
       const errorMsg = formatApiOrLocalError(
         error,
         apiErrorTranslator(t),
@@ -499,16 +502,14 @@ export default function SettingsPage() {
           try {
             await api('/api/sessions', { method: 'DELETE' })
           } catch {
-            console.warn(
-              'Failed to clear secondary sessions, proceeding to current session logout.'
-            )
+            logger.warn('Failed to clear secondary sessions, proceeding to current session logout.')
           }
           await api('/api/auth/logout', { method: 'POST' })
 
           toast.success(t('settings:messages.emergency_success'), { id: toastId })
           await executeLocalWipe()
         } catch (error: unknown) {
-          console.error('Emergency eject API failed:', sanitizeErrorLog(error))
+          logger.error('Emergency eject API failed:', sanitizeErrorLog(error))
           toast.error(t('settings:messages.emergency_failed'), { id: toastId })
         }
       }

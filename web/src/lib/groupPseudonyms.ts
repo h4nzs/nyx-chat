@@ -8,6 +8,9 @@ import { useConversationStore } from '@store/conversation'
 import { useSettingsStore } from '@store/settings'
 import { isBurnerConversation } from '@lib/coverTraffic'
 import { readSealedStringMap, writeSealedStringMap } from './storage/sealedKv'
+import { createLogger } from './logger'
+
+const logger = createLogger('lib/groupPseudonyms')
 
 const PSEUDONYM_BYTES = 16
 const MEMBER_TOKEN_BYTES = 32
@@ -261,7 +264,7 @@ export function storeMyAdminToken(conversationId: string, token: string): void {
       existing[conversationId] = await encryptValueAtRest(token)
       await (await getKvStore()).put({ key: KV_KEY, value: existing })
     } catch (e) {
-      console.warn('[RBAC] Failed to persist admin token:', e)
+      logger.warn('[RBAC] Failed to persist admin token:', e)
     }
   })()
 }
@@ -280,7 +283,7 @@ export async function hydrateMyAdminTokens(): Promise<void> {
       if (plain) convStore.updateConversation(convId, { adminToken: plain } as never)
     }
   } catch (e) {
-    console.warn('[RBAC] Failed to hydrate admin tokens:', e)
+    logger.warn('[RBAC] Failed to hydrate admin tokens:', e)
   }
 }
 

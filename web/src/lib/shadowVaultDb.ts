@@ -37,6 +37,9 @@ import {
   putPqDrSessionRow
 } from './keychainDb'
 import { ensureOrderFields, hasIndexableOrder, openOrderInstant } from './localOrderKey'
+import { createLogger } from './logger'
+
+const logger = createLogger('lib/shadowVaultDb')
 
 async function writeMessageRows(rows: DecryptedMessageRecord[]): Promise<void> {
   if (rows.length === 0) return
@@ -109,7 +112,7 @@ class NyxShadowVaultProxy {
         state: encryptedState as unknown as PqDrSessionRecord['state']
       })
     } catch (e) {
-      console.error('Failed to save PQ-DR session:', e)
+      logger.error('Failed to save PQ-DR session:', e)
     }
   }
 
@@ -134,7 +137,7 @@ class NyxShadowVaultProxy {
         .sort((a, b) => b.at - a.at)[0]
       return newest ? this.decryptPqDrSession(newest.record) : undefined
     } catch (e) {
-      console.error('Failed to get PQ-DR session:', e)
+      logger.error('Failed to get PQ-DR session:', e)
       return undefined
     }
   }
@@ -159,7 +162,7 @@ class NyxShadowVaultProxy {
     try {
       return (await listPqDrSessionRows(conversationId)).length > 0
     } catch (e) {
-      console.error('Failed to check PQ-DR session:', e)
+      logger.error('Failed to check PQ-DR session:', e)
       return false
     }
   }
@@ -172,7 +175,7 @@ class NyxShadowVaultProxy {
         await deletePqDrSessionRows(conversationId)
       }
     } catch (e) {
-      console.error('Failed to delete PQ-DR session:', e)
+      logger.error('Failed to delete PQ-DR session:', e)
     }
   }
 
@@ -181,7 +184,7 @@ class NyxShadowVaultProxy {
       const messages = await readAllSqliteMessages()
       return JSON.stringify({ messages })
     } catch (e) {
-      console.error('Export DB failed:', e)
+      logger.error('Export DB failed:', e)
       return '{}'
     }
   }
@@ -195,10 +198,10 @@ class NyxShadowVaultProxy {
           normalized.push(await ensureOrderFields(row))
         }
         await writeMessageRows(normalized)
-        console.log(`[ShadowVault] Successfully imported ${normalized.length} messages.`)
+        logger.info(`[ShadowVault] Successfully imported ${normalized.length} messages.`)
       }
     } catch (e) {
-      console.error('Import DB failed:', e)
+      logger.error('Import DB failed:', e)
     }
   }
 
@@ -377,7 +380,7 @@ class NyxShadowVaultProxy {
       }
       await writeMessageRows(records)
     } catch (err) {
-      console.error('Iron Vault Encryption Error:', err)
+      logger.error('Iron Vault Encryption Error:', err)
       throw err
     }
   }
@@ -405,7 +408,7 @@ class NyxShadowVaultProxy {
           batches.push({ id: row.id, conversationId: row.conversationId, messages })
         }
       } catch (err) {
-        console.error('Failed to parse pending vault batch:', err)
+        logger.error('Failed to parse pending vault batch:', err)
       }
     }
     return batches
@@ -440,13 +443,13 @@ class NyxShadowVaultProxy {
           }
           if (expired.length > 0) await mirrorDeleteMessages(expired)
         } catch (e) {
-          console.error('Failed to clean expired messages:', e)
+          logger.error('Failed to clean expired messages:', e)
         }
       })
 
       return this.parseRecordsToMessages(rows)
     } catch (e: unknown) {
-      console.error('Vault Query Error:', e)
+      logger.error('Vault Query Error:', e)
       return []
     }
   }
@@ -585,12 +588,12 @@ class NyxShadowVaultProxy {
           if (msg.isViewOnce) continue
           messages.push({ ...msg, receipt: undefined })
         } catch (e) {
-          console.warn('[ShadowVault] Message row skipped during history export:', e)
+          logger.warn('[ShadowVault] Message row skipped during history export:', e)
         }
       }
       return messages
     } catch (e) {
-      console.error('Failed to read messages for history export', e)
+      logger.error('Failed to read messages for history export', e)
       return []
     }
   }
@@ -609,7 +612,7 @@ class NyxShadowVaultProxy {
     try {
       await deleteMessageRow(id)
     } catch (e) {
-      console.error('Failed to delete message from vault', e)
+      logger.error('Failed to delete message from vault', e)
     }
   }
 
@@ -620,7 +623,7 @@ class NyxShadowVaultProxy {
       await deleteGroupStates(id)
       await deleteAppRow('conversations', id)
     } catch (e) {
-      console.error('Failed to delete conversation data from vault', e)
+      logger.error('Failed to delete conversation data from vault', e)
     }
   }
 
@@ -628,7 +631,7 @@ class NyxShadowVaultProxy {
     try {
       await deleteAppRow('conversations', id)
     } catch (e) {
-      console.error('Failed to forget conversation record', e)
+      logger.error('Failed to forget conversation record', e)
     }
   }
 
@@ -637,7 +640,7 @@ class NyxShadowVaultProxy {
       await deleteConversationMessageRows(conversationId)
       await this.deletePendingVaultBatchesForConversation(conversationId)
     } catch (e) {
-      console.error('Failed to delete conversation messages from vault', e)
+      logger.error('Failed to delete conversation messages from vault', e)
     }
   }
 
@@ -656,7 +659,7 @@ class NyxShadowVaultProxy {
         participants: encryptedParticipants
       })
     } catch (e) {
-      console.error('Failed to save conversation to vault', e)
+      logger.error('Failed to save conversation to vault', e)
     }
   }
 
@@ -690,7 +693,7 @@ class NyxShadowVaultProxy {
       )
       return conversations
     } catch (e) {
-      console.error('Failed to get all conversations from vault', e)
+      logger.error('Failed to get all conversations from vault', e)
       return []
     }
   }

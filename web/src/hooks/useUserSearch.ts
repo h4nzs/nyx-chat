@@ -4,6 +4,9 @@
 import { useEffect, useRef, useState } from 'react'
 import type { MinimalProfile } from '@nyx/shared'
 import { searchProfilesByHash } from '@lib/userSearch'
+import { createLogger } from '../lib/logger'
+
+const logger = createLogger('hooks/useUserSearch')
 
 // hashUsername takes about 1.1 s, so the stale-guard below keeps a late result from overwriting a newer one.
 export const SEARCH_DEBOUNCE_MS = 600
@@ -78,7 +81,7 @@ export function useUserSearch(rawSearchTerm: string, options: UseUserSearchOptio
         setResults(users)
       } catch (err) {
         if (seqRef.current !== mySeq) return
-        console.error('[useUserSearch] Search failed:', err)
+        logger.error('[useUserSearch] Search failed:', err)
         setResults([])
         setSearchError(err instanceof Error ? err.message : 'search_failed')
       } finally {

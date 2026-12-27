@@ -14,6 +14,9 @@ import { pickChainState } from './groupEra'
 import { asConversationId, asUserId } from '@nyx/shared'
 import type { ConversationId, UserId } from '@nyx/shared'
 import type { KeyStore } from './storage/types'
+import { createLogger } from './logger'
+
+const logger = createLogger('lib/keychainDb')
 
 const KEY_PREFIX = {
   session: 'sess:',
@@ -165,7 +168,7 @@ export async function decryptValueAtRest(value: string): Promise<string | null> 
     )
     return new TextDecoder().decode(bytes)
   } catch (e) {
-    console.warn('[KeychainDB] At-rest decryption failed:', e)
+    logger.warn('[KeychainDB] At-rest decryption failed:', e)
     return null
   }
 }
@@ -576,7 +579,7 @@ export async function storeOneTimePreKey(
       }
       await keys.put(`${KEY_PREFIX.preKey}${keyId}`, encodeJson(row))
     } catch (err) {
-      console.error(`[KeychainDB] CRITICAL: Failed to save OneTimePreKey ${keyId}`, err)
+      logger.error(`[KeychainDB] CRITICAL: Failed to save OneTimePreKey ${keyId}`, err)
       throw err
     }
   })

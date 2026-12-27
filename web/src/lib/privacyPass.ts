@@ -4,6 +4,9 @@
 import { api } from '@lib/api'
 import { getMyDeliveryToken, getMyGroupToken } from '@lib/groupPseudonyms'
 import { bytesToBase64Url } from './base64url'
+import { createLogger } from './logger'
+
+const logger = createLogger('lib/privacyPass')
 
 export const PP_SUITE = 'nyx-pp-token-v1'
 const TOKEN_BYTES = 32
@@ -262,7 +265,7 @@ async function takeProof(scope: PpScope, conversationId: string): Promise<string
   if (tokens.length > 0) return tokens[0]
 
   void ensureIssued(scope, conversationId).catch((error) =>
-    console.warn('[PP] Background issuance failed:', error)
+    logger.warn('[PP] Background issuance failed:', error)
   )
   return undefined
 }
@@ -278,7 +281,7 @@ async function ensureProof(scope: PpScope, conversationId: string): Promise<stri
   try {
     await ensureIssued(scope, conversationId)
   } catch (error) {
-    console.warn('[PP] Synchronous issuance failed:', error)
+    logger.warn('[PP] Synchronous issuance failed:', error)
     return undefined
   }
   return freshTokens(await readGrant(scope, conversationId))[0]
@@ -439,7 +442,7 @@ export async function ensurePrivacyPassSendProofForTag(
     try {
       await issueOnce(conversationId, 1, 'send', recipientTag)
     } catch (error) {
-      console.warn('[PP] Mailbox send proof issuance failed:', error)
+      logger.warn('[PP] Mailbox send proof issuance failed:', error)
       return undefined
     }
     found = await readHandleGrant(conversationId, recipientTag)

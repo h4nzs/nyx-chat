@@ -24,6 +24,9 @@ import { computeLinkTag } from '@lib/deviceLinkTag'
 import { clearHistoryImportPending, markHistoryImportPending } from '@lib/linkHistoryRetry'
 import { saveHistorySignerPin } from '@lib/historySignerPinStore'
 import { useAuthStore, getDeviceName } from '@store/auth'
+import { createLogger } from '../lib/logger'
+
+const logger = createLogger('pages/LinkDevicePage')
 
 const POLL_INTERVAL_MS = 2000
 const WAIT_TIMEOUT_MS = 5 * 60 * 1000
@@ -94,7 +97,7 @@ export default function LinkDevicePage() {
           toast.success(t('auth:link.import_done', { count: imported.records }))
         }
       } catch (e) {
-        console.error('[Link] History import failed:', e)
+        logger.error('[Link] History import failed:', e)
         await markHistoryImportPending()
         toast.error(t('auth:link.import_failed'))
       }

@@ -37,6 +37,9 @@ import ImageEditorModal from './ImageEditorModal'
 import Portal from './ui/Portal'
 import { FiEdit3 } from 'react-icons/fi'
 import { useTranslation } from 'react-i18next'
+import { createLogger } from '../lib/logger'
+
+const logger = createLogger('components/MessageInput')
 
 // About 250 KB of emoji picker, loaded only when the panel opens.
 const EmojiPickerPanel = lazy(() => import('./EmojiPickerPanel'))
@@ -559,7 +562,7 @@ export default function MessageInput({
         })
       }, 1000)
     } catch (error) {
-      console.error('Mic access denied:', error)
+      logger.error('Mic access denied:', error)
     }
   }
 

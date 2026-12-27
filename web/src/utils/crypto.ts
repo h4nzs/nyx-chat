@@ -99,7 +99,7 @@ export { deleteRatchetSession, deleteSessionKeys }
 
 export async function deleteConversationKeychain(conversationId: string): Promise<void> {
   await deleteSpqrState(conversationId).catch((error) => {
-    console.warn('[SPQR] Failed to delete braid state when deleting the keychain:', error)
+    logger.warn('[SPQR] Failed to delete braid state when deleting the keychain:', error)
   })
   await deleteConversationKeychainAtRest(conversationId)
 }
@@ -112,6 +112,9 @@ import {
 import type { Participant } from '@store/conversation'
 import { openSealedForDevice, sealForDevice } from '@lib/pqBoxSeal'
 
+import { createLogger } from '../lib/logger'
+
+const logger = createLogger('utils/crypto')
 export { openSealedForDevice, sealForDevice }
 
 export async function encryptGroupMetadata(
@@ -264,7 +267,7 @@ export async function decryptGroupMetadata(
         addCandidate(s)
       }
       if (candidates.length === 0) {
-        console.warn(
+        logger.warn(
           'Group metadata v2: era metadataKey is not available yet (waiting for distribution)',
           wrapper.chainId
         )
@@ -316,15 +319,15 @@ export async function decryptGroupMetadata(
         }
       }
 
-      console.warn('Group metadata v2: no matching era state (metadata rejected)', wrapper.chainId)
+      logger.warn('Group metadata v2: no matching era state (metadata rejected)', wrapper.chainId)
       requestMetadataEra()
       return null
     }
 
-    console.warn('Group metadata: format not supported (not v2 group_metadata)')
+    logger.warn('Group metadata: format not supported (not v2 group_metadata)')
     return null
   } catch (e) {
-    console.error('Failed to decrypt group metadata', e)
+    logger.error('Failed to decrypt group metadata', e)
     return null
   }
 }
@@ -483,7 +486,7 @@ export async function retrieveRatchetStateSecurely(
     const stateBytes = await worker_decrypt_session_key(encryptedState, masterSeed)
     return JSON.parse(new TextDecoder().decode(stateBytes))
   } catch (error) {
-    console.error(`Failed to decrypt ratchet state for ${conversationId}:`, error)
+    logger.error(`Failed to decrypt ratchet state for ${conversationId}:`, error)
     return null
   }
 }
@@ -504,7 +507,7 @@ export async function retrieveMessageKeySecurely(messageId: string): Promise<Uin
     const { worker_decrypt_session_key } = await getWorkerProxy()
     return await worker_decrypt_session_key(encryptedMk, masterSeed)
   } catch (error) {
-    console.error(`Failed to decrypt message key for ${messageId}:`, error)
+    logger.error(`Failed to decrypt message key for ${messageId}:`, error)
     return null
   }
 }
@@ -540,7 +543,7 @@ export const fetchPublicKeys = async (
 
     return response || {}
   } catch (error) {
-    console.error(`Failed to bulk fetch public keys:`, error)
+    logger.error(`Failed to bulk fetch public keys:`, error)
     throw error
   }
 }
@@ -554,7 +557,7 @@ export const fetchPreKeyBundle = async (userId: string): Promise<PreKeyBundle> =
     }
     return bundle
   } catch (error) {
-    console.error(`Failed to fetch pre-key bundles for ${userId}:`, error)
+    logger.error(`Failed to fetch pre-key bundles for ${userId}:`, error)
     throw error
   }
 }
@@ -572,7 +575,7 @@ export const fetchPreKeyBundles = async (
 
     return response || {}
   } catch (error) {
-    console.error(`Failed to bulk fetch pre-key bundles:`, error)
+    logger.error(`Failed to bulk fetch pre-key bundles:`, error)
     throw error
   }
 }
@@ -619,7 +622,7 @@ export async function checkAndRefillOneTimePreKeys(opts?: { force?: boolean }): 
     }
     lastPrekeyRefill = Date.now()
   } catch (error) {
-    console.error('[Crypto] Failed to refill One-Time Pre-Keys:', error)
+    logger.error('[Crypto] Failed to refill One-Time Pre-Keys:', error)
   } finally {
     isUploadingPrekeys = false
   }
@@ -651,7 +654,7 @@ export async function resetOneTimePreKeys(): Promise<void> {
     await authFetch('/api/keys/otpk', { method: 'DELETE' })
     await checkAndRefillOneTimePreKeys()
   } catch (error) {
-    console.error('[Crypto] Failed to reset OTPKs:', error)
+    logger.error('[Crypto] Failed to reset OTPKs:', error)
   }
 }
 
@@ -678,7 +681,7 @@ export async function retrieveSessionKeySecurely(
     const { worker_decrypt_session_key } = await getWorkerProxy()
     return await worker_decrypt_session_key(encryptedKey, masterSeed)
   } catch (error) {
-    console.error(`Failed to decrypt session key for ${sessionId}:`, error)
+    logger.error(`Failed to decrypt session key for ${sessionId}:`, error)
     return null
   }
 }
@@ -699,7 +702,7 @@ export async function retrieveGroupKeySecurely(conversationId: string): Promise<
     const { worker_decrypt_session_key } = await getWorkerProxy()
     return await worker_decrypt_session_key(encryptedKey, masterSeed)
   } catch (error) {
-    console.error(`Failed to decrypt group key for ${conversationId}:`, error)
+    logger.error(`Failed to decrypt group key for ${conversationId}:`, error)
     return null
   }
 }
@@ -716,7 +719,7 @@ export async function retrieveLatestSessionKeySecurely(
     const key = await worker_decrypt_session_key(latest.key, masterSeed)
     return { sessionId: latest.sessionId, key }
   } catch (error) {
-    console.error(`Failed to decrypt latest session key for ${conversationId}:`, error)
+    logger.error(`Failed to decrypt latest session key for ${conversationId}:`, error)
     return null
   }
 }
@@ -829,7 +832,7 @@ async function sealSessionKeyForParticipants(
         await upsertContact(update)
       }
     } catch (error) {
-      console.warn('[Crypto] Failed to cache peer PQ keys:', error)
+      logger.warn('[Crypto] Failed to cache peer PQ keys:', error)
     }
   }
 
@@ -890,7 +893,7 @@ export async function ensureAndRatchetSession(conversationId: string): Promise<v
 
     await storeSessionKeySecurely(conversationId, sealed.sessionId, sealed.sessionKey)
   } catch (error) {
-    console.error('Failed to ratchet session for:', conversationId, error)
+    logger.error('Failed to ratchet session for:', conversationId, error)
     const status = (error as { status?: number }).status
     const wrapped = new Error('Could not establish a secure session locally.', { cause: error })
     ;(wrapped as Error & { status?: number }).status = status
@@ -959,13 +962,13 @@ export async function ensureGroupSession(
       try {
         fetchedBundlesMap = await fetchPreKeyBundles(userIdsToFetch)
       } catch (e) {
-        console.error('Failed to fetch prekey bundles in bulk', e)
+        logger.error('Failed to fetch prekey bundles in bulk', e)
       }
 
       for (const uId of userIdsToFetch) {
         const bundles = fetchedBundlesMap[uId] || []
         if (bundles.length === 0) {
-          console.warn(`Missing or empty keys for user ${uId}`)
+          logger.warn(`Missing or empty keys for user ${uId}`)
           missingKeys.push(uId)
           continue
         }
@@ -1008,7 +1011,7 @@ export async function ensureGroupSession(
           )
 
           if (theirPqPublicKey.length !== sodium.crypto_kem_xwing_PUBLICKEYBYTES) {
-            console.error(
+            logger.error(
               `Invalid PQ public key length for device ${bundle.deviceId}: expected ${sodium.crypto_kem_xwing_PUBLICKEYBYTES}, got ${theirPqPublicKey.length}`
             )
             continue
@@ -1018,7 +1021,7 @@ export async function ensureGroupSession(
               const { upsertContact } = await import('@lib/contactStore')
               await upsertContact({ userId: uId, pqPublicKey: bundle.pqIdentityKey })
             } catch (error) {
-              console.warn('[Crypto] Failed to cache group peer PQ key:', error)
+              logger.warn('[Crypto] Failed to cache group peer PQ key:', error)
             }
           }
           targetsForDistribution.push({
@@ -1035,7 +1038,7 @@ export async function ensureGroupSession(
         const testCt = await sealForDevice(testPt, myPqKeys.publicKey)
         await openSealedForDevice(testCt, myPqKeys.privateKey)
       } catch (rtErr) {
-        console.error('Self round-trip FAILED with exception:', rtErr)
+        logger.error('Self round-trip FAILED with exception:', rtErr)
       }
 
       await saveGroupSenderState({
@@ -1190,7 +1193,7 @@ export async function sendGroupSenderKeyDistribution(
         senderSigningKeyV2: mySigningKeyV2B64
       })
     } catch (e) {
-      console.warn(`[Distribution] Seal failed for ${t.userId} device ${t.deviceId}:`, e)
+      logger.warn(`[Distribution] Seal failed for ${t.userId} device ${t.deviceId}:`, e)
     }
   }
   if (distributionKeys.length > 0) {
@@ -1231,7 +1234,7 @@ export async function sendGroupSenderKeyDistribution(
         }
       )
     } catch (e) {
-      console.warn('[Distribution] Mailbox is unavailable, using the old path:', e)
+      logger.warn('[Distribution] Mailbox is unavailable, using the old path:', e)
     }
 
     const remaining = distributionKeys.filter((dk) => {
@@ -1280,7 +1283,7 @@ export async function sendGroupKeyDistributionPairwise(
       })
       result.pairwise++
     } catch (e) {
-      console.warn(`[T2] Key delivery to ${userId} failed:`, e)
+      logger.warn(`[T2] Key delivery to ${userId} failed:`, e)
     }
   }
   return result
@@ -1293,7 +1296,7 @@ async function reportLegacyGroupKeyIgnored(
   size: number,
   versionByte: number
 ): Promise<void> {
-  console.warn(
+  logger.warn(
     `[Crypto] Legacy sender-key distribution envelope (v0/v1) ignored (${size} bytes, version 0x${versionByte.toString(16)})`
   )
   if (legacyGroupKeyReported.has(conversationId)) return
@@ -1318,7 +1321,7 @@ async function reportLegacyGroupKeyIgnored(
       8000
     )
   } catch (error) {
-    console.warn('[Crypto] Failed to report the legacy envelope to the UI:', error)
+    logger.warn('[Crypto] Failed to report the legacy envelope to the UI:', error)
   }
 }
 
@@ -1346,13 +1349,11 @@ async function auditGroupReceiverStates(
       }
     }
     if (purged > 0) {
-      console.warn(
-        `[Crypto] dropped ${purged} group receiver state(s) bound to a foreign pseudonym`
-      )
+      logger.warn(`[Crypto] dropped ${purged} group receiver state(s) bound to a foreign pseudonym`)
       await reportGroupSenderIdentityMismatch(conversationId)
     }
   } catch (error) {
-    console.warn('[Crypto] group receiver state audit failed:', error)
+    logger.warn('[Crypto] group receiver state audit failed:', error)
   }
 }
 
@@ -1378,7 +1379,7 @@ async function reportGroupSenderIdentityMismatch(conversationId: string): Promis
       8000
     )
   } catch (error) {
-    console.warn('[Crypto] failed to report a group sender identity mismatch:', error)
+    logger.warn('[Crypto] failed to report a group sender identity mismatch:', error)
   }
 }
 
@@ -1410,7 +1411,7 @@ async function resolveDeviceSigningKeys(
       result = pick(map[senderUserId])
     }
   } catch (e) {
-    console.warn('[Crypto] Failed to fetch the sender bundle via userId:', e)
+    logger.warn('[Crypto] Failed to fetch the sender bundle via userId:', e)
   }
 
   if (isEmpty(result)) {
@@ -1435,13 +1436,13 @@ async function resolveDeviceSigningKeys(
         }
       }
     } catch (e) {
-      console.warn('[Crypto] Failed to scan the participant bundle for the sender key:', e)
+      logger.warn('[Crypto] Failed to scan the participant bundle for the sender key:', e)
     }
   }
 
   if (!isEmpty(result))
     deviceSigningKeyCache.set(senderDeviceKey, { value: result, at: Date.now() })
-  console.debug(
+  logger.debug(
     `[PQ v4] resolveDeviceSigningKeys device=${senderDeviceKey.slice(0, 8)}… via=${result.signingKeyV2 ? 'bundle' : 'none'}`,
     { signingKeyV2: !!result.signingKeyV2 }
   )
@@ -1468,7 +1469,7 @@ async function resolveAccountDeviceSigningKey(
     accountDeviceKeyCache.set(cacheKey, { signingKeyV2: match.signingKeyV2, at: Date.now() })
     return match.signingKeyV2
   } catch (e) {
-    console.warn('[Crypto] failed to fetch the group envelope sender bundle:', e)
+    logger.warn('[Crypto] failed to fetch the group envelope sender bundle:', e)
     return undefined
   }
 }
@@ -1507,7 +1508,7 @@ export async function handleGroupKeyDistribution(
 
     senderKeyBytes = await openSealedForDevice(encryptedKeyBytes, pqPrivateKey)
   } catch (e) {
-    console.error('[Crypto] FATAL: Failed to unseal Sender Key:', e)
+    logger.error('[Crypto] FATAL: Failed to unseal Sender Key:', e)
     throw new Error('DECRYPTION_FAILED')
   }
 
@@ -1531,7 +1532,7 @@ export async function handleGroupKeyDistribution(
 
   const effectiveSigningKeyV2 = b64u(envelope.signingKeyV2)
   if (senderSigningKeyV2 && senderSigningKeyV2 !== effectiveSigningKeyV2) {
-    console.error('[Crypto] group envelope: event signingKeyV2 differs from the envelope')
+    logger.error('[Crypto] group envelope: event signingKeyV2 differs from the envelope')
     throw new Error('GROUP_KEY_DISTRIBUTION_KEY_MISMATCH')
   }
 
@@ -1542,23 +1543,23 @@ export async function handleGroupKeyDistribution(
       sodium.base64_variants.URLSAFE_NO_PADDING
     )
     if (!constantTimeEqual(deriveGroupSenderKeyId(claimed), envelope.senderKeyId)) {
-      console.error('[Crypto] group envelope: senderKeyId does not match signingKeyV2')
+      logger.error('[Crypto] group envelope: senderKeyId does not match signingKeyV2')
       throw new Error('GROUP_KEY_DISTRIBUTION_KEY_ID_MISMATCH')
     }
   }
 
   if (!senderDeviceKey) {
-    console.error('[Crypto] group envelope: missing senderDeviceKey, cannot anchor the sender')
+    logger.error('[Crypto] group envelope: missing senderDeviceKey, cannot anchor the sender')
     throw new Error('GROUP_ENVELOPE_SENDER_UNVERIFIED')
   }
   if (!verifyGroupEnvelopeSignature(envelope, conversationId)) {
-    console.error('[Crypto] group envelope: sender signature invalid')
+    logger.error('[Crypto] group envelope: sender signature invalid')
     throw new Error('GROUP_ENVELOPE_SIGNATURE_INVALID')
   }
   {
     const boundKey = await resolveAccountDeviceSigningKey(envelope.senderUserId, senderDeviceKey)
     if (!boundKey || boundKey !== effectiveSigningKeyV2) {
-      console.error(
+      logger.error(
         '[Crypto] group envelope: sender device key does not belong to the claimed account'
       )
       throw new Error('GROUP_ENVELOPE_SENDER_UNVERIFIED')
@@ -1567,7 +1568,7 @@ export async function handleGroupKeyDistribution(
   {
     const mappedUserId = resolvePseudonymToUserId(conversationId, senderId)
     if (mappedUserId && mappedUserId !== envelope.senderUserId) {
-      console.error('[Crypto] group envelope: pseudonym does not belong to the signed account')
+      logger.error('[Crypto] group envelope: pseudonym does not belong to the signed account')
       throw new Error('GROUP_ENVELOPE_PSEUDONYM_MISMATCH')
     }
   }
@@ -1587,7 +1588,7 @@ export async function handleGroupKeyDistribution(
       existingReceiverState.senderUserId &&
       existingReceiverState.senderUserId !== envelope.senderUserId
     ) {
-      console.warn('[Crypto] group envelope: rebinding receiver state to the verified account')
+      logger.warn('[Crypto] group envelope: rebinding receiver state to the verified account')
       await saveGroupReceiverState({
         ...existingReceiverState,
         senderUserId: envelope.senderUserId
@@ -1665,7 +1666,7 @@ export async function rotateGroupKey(
       body: JSON.stringify({ reason })
     })
   } catch (error) {
-    console.error(
+    logger.error(
       `[crypto] Failed to notify server about key rotation for ${conversationId}:`,
       error
     )
@@ -1718,11 +1719,11 @@ export async function rotateGroupKey(
         )
         const { sendGroupMetadataNotice } = await import('@lib/groupMetadataEvents')
         await sendGroupMetadataNotice(conversationId).catch((noticeError) =>
-          console.warn('[T1] Metadata notice after rotation failed:', noticeError)
+          logger.warn('[T1] Metadata notice after rotation failed:', noticeError)
         )
       }
     } catch (e) {
-      console.error('[T1] Metadata re-encryption on rotation failed:', e)
+      logger.error('[T1] Metadata re-encryption on rotation failed:', e)
     }
   }
 
@@ -1742,7 +1743,7 @@ export async function rotateGroupKey(
       }
       useConversationStore.getState().markKeyRotationNeeded(conversationId, false)
     } catch (e) {
-      console.error('[crypto] Active key distribution on membership change failed:', e)
+      logger.error('[crypto] Active key distribution on membership change failed:', e)
       useConversationStore.getState().markKeyRotationNeeded(conversationId, true)
     }
   }
@@ -1759,7 +1760,7 @@ export async function rotateGroupKey(
       try {
         await distributeAdminToken(conversationId, admin.userId, adminToken)
       } catch (e) {
-        console.warn(`[RBAC] Failed to re-seal admin token to ${admin.userId}:`, e)
+        logger.warn(`[RBAC] Failed to re-seal admin token to ${admin.userId}:`, e)
       }
     }
   }
@@ -1789,7 +1790,7 @@ export async function redistributeCurrentGroupKey(
   try {
     bundlesMap = await fetchPreKeyBundles(userIds)
   } catch (e) {
-    console.warn('[redistribute] Failed to fetch prekey bundles:', e)
+    logger.warn('[redistribute] Failed to fetch prekey bundles:', e)
     return 0
   }
 
@@ -2049,7 +2050,7 @@ async function doEncryptMessage(
     }
 
     if (needsRotation) {
-      console.debug(`[NYX-Shield] Rotating session keys for ${conversationId}...`)
+      logger.debug(`[NYX-Shield] Rotating session keys for ${conversationId}...`)
       await forceRotateGroupSenderKey(conversationId)
 
       if (conversation) {
@@ -2103,10 +2104,10 @@ async function doEncryptMessage(
                 )
                 const { sendGroupMetadataNotice } = await import('@lib/groupMetadataEvents')
                 await sendGroupMetadataNotice(conversationId).catch((noticeError) =>
-                  console.warn('[T1] Metadata notice after pseudonym rotation failed:', noticeError)
+                  logger.warn('[T1] Metadata notice after pseudonym rotation failed:', noticeError)
                 )
               })
-              .catch((e) => console.warn('[T1] Background pseudonym-map rotation failed:', e))
+              .catch((e) => logger.warn('[T1] Background pseudonym-map rotation failed:', e))
           }
         } else {
           throw new Error(
@@ -2309,7 +2310,7 @@ async function doDecryptMessage(
     if (receiverState.senderUserId) {
       const mappedUserId = resolvePseudonymToUserId(conversationId, senderId)
       if (mappedUserId && mappedUserId !== receiverState.senderUserId) {
-        console.error(
+        logger.error(
           '[Crypto] group message: pseudonym does not belong to the verified sender account'
         )
         return { status: 'error', error: groupSenderIdentityError(conversationId) }
@@ -2494,7 +2495,7 @@ async function doDecryptMessage(
       assertGroupPlaintextSender(plaintext, receiverState.senderUserId, conversationId)
       return { status: 'success', value: plaintext }
     } catch (e: unknown) {
-      console.error(`Group Decryption failed for convo ${conversationId}:`, e)
+      logger.error(`Group Decryption failed for convo ${conversationId}:`, e)
       return {
         status: 'error',
         error: e instanceof Error ? e : new Error('Failed to decrypt group message')
@@ -2596,7 +2597,7 @@ async function doDecryptMessage(
         actualCipher
       })
     } catch (e: unknown) {
-      console.error('DR Decryption failed for convo:', conversationId, e)
+      logger.error('DR Decryption failed for convo:', conversationId, e)
       return {
         status: 'error',
         error: e instanceof Error ? e : new Error('Failed to decrypt message')
@@ -2646,7 +2647,7 @@ export async function distributeAdminToken(
         adminCapabilityToken: token
       })
     } catch (e) {
-      console.warn(`[RBAC] Failed to seal admin token for device ${bundle.deviceId}:`, e)
+      logger.warn(`[RBAC] Failed to seal admin token for device ${bundle.deviceId}:`, e)
     }
   }
 }
@@ -2667,7 +2668,7 @@ async function tryReceiveAdminToken(payload: ReceiveKeyPayload): Promise<string 
     storeMyAdminToken(conversationId, parsed.adminToken)
     return parsed.adminToken
   } catch (e) {
-    console.warn('[RBAC] Failed to unseal admin token envelope:', e)
+    logger.warn('[RBAC] Failed to unseal admin token envelope:', e)
     return null
   }
 }
@@ -2696,7 +2697,7 @@ export async function establishSessionFromPreKeyBundle(
   })
   const identityChanged = observation.status === 'changed'
   if (identityChanged) {
-    console.warn(
+    logger.warn(
       `[Security] Identity key changed for user ${peerUserId}. Pinned: ${observation.trustedKey.substring(0, 10)}... New: ${observation.pendingKey.substring(0, 10)}...`
     )
     throw new Error('IDENTITY_CHANGED: peer identity key changed and the user has not accepted it')
@@ -2794,7 +2795,7 @@ export async function deriveSessionKeyAsRecipient(
         await deleteOneTimePreKey(otpkId)
         return regenerated
       } catch (e) {
-        console.error('[X3DH v2] Failed to regenerate OTPK:', otpkId, e)
+        logger.error('[X3DH v2] Failed to regenerate OTPK:', otpkId, e)
       }
     }
 
@@ -2855,7 +2856,7 @@ export async function fulfillGroupKeyRequest(payload: GroupFulfillRequestPayload
       (d) => d.pqIdentityKey === requesterPqPublicKeyB64 || d.deviceId === payload.requesterDeviceId
     )
   if (!isMatched && targetDevices.length > 0) {
-    console.warn(
+    logger.warn(
       'Group key fulfillment: Provided keys do not perfectly match registered device keys. Bypassing strict validation as requester is a valid participant.'
     )
   }
@@ -2897,7 +2898,7 @@ export async function fulfillKeyRequest(payload: FulfillRequestPayload): Promise
 
   const isMatched = targetDevices.some((d) => d.pqPublicKey === requesterPqPublicKeyB64)
   if (!isMatched) {
-    console.warn(
+    logger.warn(
       'Session key fulfillment: Provided keys do not match any registered device keys for requester. Aborting.'
     )
     return
@@ -2940,13 +2941,13 @@ export async function storeReceivedSessionKey(payload: ReceiveKeyPayload): Promi
   const senderSigningKeyV2 = payload.senderSigningKeyV2
 
   if (encryptedKey === 'dummy' || (sessionId && sessionId.startsWith('dummy'))) {
-    console.warn('🛡️ [Crypto] BLOCKED A DUMMY KEY FROM THE SERVER!', { conversationId, sessionId })
+    logger.warn('🛡️ [Crypto] BLOCKED A DUMMY KEY FROM THE SERVER!', { conversationId, sessionId })
     return
   }
 
   if (type === 'GROUP_KEY') {
     if (!senderId) {
-      console.error('Received GROUP_KEY but missing senderId. Cannot store key.')
+      logger.error('Received GROUP_KEY but missing senderId. Cannot store key.')
       return
     }
 
@@ -2955,13 +2956,13 @@ export async function storeReceivedSessionKey(payload: ReceiveKeyPayload): Promi
     if (senderDeviceKey) {
       const myDeviceKeyB64 = await getMyPqIdentityKeyB64()
       if (senderDeviceKey === myDeviceKeyB64) {
-        console.debug(
+        logger.debug(
           `[storeReceivedSessionKey] Skipping own-device GROUP_KEY distribution for conv=${conversationId}`
         )
         return
       }
     } else if (senderUserId === myId) {
-      console.debug(
+      logger.debug(
         `[storeReceivedSessionKey] Skipping own GROUP_KEY distribution for conv=${conversationId}`
       )
       return
@@ -2970,7 +2971,7 @@ export async function storeReceivedSessionKey(payload: ReceiveKeyPayload): Promi
     const adminReceived = await tryReceiveAdminToken(payload)
     if (adminReceived) return
 
-    console.debug(
+    logger.debug(
       `[storeReceivedSessionKey] conv=${conversationId} senderId=${senderId} senderDeviceKey=${senderDeviceKey} encryptedKeyLen=${encryptedKey?.length}`
     )
 
@@ -3018,7 +3019,7 @@ export async function storeReceivedSessionKey(payload: ReceiveKeyPayload): Promi
                   : false
               }
             } catch (e) {
-              console.warn(`[storeReceivedSK] Failed to fetch conversation ${conversationId}`, e)
+              logger.warn(`[storeReceivedSK] Failed to fetch conversation ${conversationId}`, e)
             }
           } else if (!conv.decryptedMetadata) {
             await useConversationStore.getState().addOrUpdateConversation(conv)
@@ -3047,7 +3048,7 @@ export async function storeReceivedSessionKey(payload: ReceiveKeyPayload): Promi
                   }
                 }
               } catch (e) {
-                console.warn(
+                logger.warn(
                   `[storeReceivedSK] Failed to refresh metadata for conv ${conversationId}`,
                   e
                 )
@@ -3063,7 +3064,7 @@ export async function storeReceivedSessionKey(payload: ReceiveKeyPayload): Promi
         })
       }
     } catch (e) {
-      console.error('[Crypto] Group key distribution failed:', e)
+      logger.error('[Crypto] Group key distribution failed:', e)
       const authStore = useAuthStore.getState()
       const myId = authStore.user?.id
       if (senderId && myId !== senderUserId) {
@@ -3116,11 +3117,11 @@ export async function storeReceivedSessionKey(payload: ReceiveKeyPayload): Promi
           throw new Error('Invalid X3DH payload')
         }
       } catch (e) {
-        console.error('X3DH v2 derivation failed (no legacy fallback):', e)
+        logger.error('X3DH v2 derivation failed (no legacy fallback):', e)
         return
       }
     } else {
-      console.warn('[Crypto] Session key is not an X3DH v2 payload — ignored (PQ-only).')
+      logger.warn('[Crypto] Session key is not an X3DH v2 payload — ignored (PQ-only).')
       return
     }
 
@@ -3197,6 +3198,6 @@ export async function forceRotateGroupSenderKey(conversationId: string) {
     const { deleteGroupSenderState } = await import('../lib/keychainDb')
     await deleteGroupSenderState(conversationId)
   } catch (e) {
-    console.error('Failed to rotate group key:', e)
+    logger.error('Failed to rotate group key:', e)
   }
 }

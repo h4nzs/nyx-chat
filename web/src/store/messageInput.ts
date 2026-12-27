@@ -18,6 +18,9 @@ import type { Message } from './conversation'
 import { prepareMediaForUpload } from '@lib/mediaUpload'
 import { sanitizeDisplayFilename } from '@lib/fileUtils'
 import useDynamicIslandStore, { UploadActivity } from './dynamicIsland'
+import { createLogger } from '../lib/logger'
+
+const logger = createLogger('store/messageInput')
 
 export type StagedFile = {
   id: string
@@ -108,7 +111,7 @@ const ensureGroupSessionIfNeeded = async (conversationId: string): Promise<boole
       )
     }
   } catch (e: unknown) {
-    console.error('Failed to ensure group session.', e)
+    logger.error('Failed to ensure group session.', e)
     toast.error(
       i18n.t('errors:failed_to_establish_secure_session', {
         error: e instanceof Error ? e.message : i18n.t('common:errors.unknown')
@@ -343,7 +346,7 @@ export const useMessageInputStore = createWithEqualityFn<State>((set, get) => ({
       updateActivity(activityId, { progress: 100, fileName: 'Done!' })
       setTimeout(() => removeActivity(activityId), 1000)
     } catch (error: unknown) {
-      console.error('Upload error:', error)
+      logger.error('Upload error:', error)
       reportSandboxLimit(error)
       const sanitizeFailed = error instanceof Error && error.name === 'MediaSanitizationError'
       const errorMsg = formatApiError(

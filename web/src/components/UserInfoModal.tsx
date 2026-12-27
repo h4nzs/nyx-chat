@@ -24,6 +24,9 @@ import { AnimatedTabs } from './ui/AnimatedTabs'
 import { useUserProfile } from '@hooks/useUserProfile'
 import { asConversationId, ProfileUser } from '@nyx/shared'
 import { useTranslation } from 'react-i18next'
+import { createLogger } from '../lib/logger'
+
+const logger = createLogger('components/UserInfoModal')
 
 export default function UserInfoModal() {
   const { t } = useTranslation(['modals', 'common', 'chat'])
@@ -118,7 +121,7 @@ export default function UserInfoModal() {
       setSafetyNumber(sn)
       setShowSafetyModal(true)
     } catch (e: unknown) {
-      console.error('Safety Number generation error:', e)
+      logger.error('Safety Number generation error:', e)
       setError(
         (e instanceof Error ? e.message : t('common:errors.unknown')) ||
           t('modals:user_info.errors.safety_number_failed')

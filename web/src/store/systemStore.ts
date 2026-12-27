@@ -4,6 +4,9 @@
 import { create } from 'zustand'
 import { api } from '../lib/api'
 import { isServerUnreachable } from '../lib/serverReachability'
+import { createLogger } from '../lib/logger'
+
+const logger = createLogger('store/systemStore')
 
 interface Banner {
   active: boolean
@@ -46,7 +49,7 @@ export const useSystemStore = create<SystemState>((set) => {
       data = await fetchStatus()
     } catch (first) {
       if (!isServerUnreachable(first)) {
-        console.error('Failed to check system status', first)
+        logger.error('Failed to check system status', first)
         return
       }
       await sleep(CONFIRM_DELAY_MS)
@@ -54,7 +57,7 @@ export const useSystemStore = create<SystemState>((set) => {
         data = await fetchStatus()
       } catch (second) {
         if (isServerUnreachable(second)) set({ serverUnreachable: true })
-        else console.error('Failed to check system status', second)
+        else logger.error('Failed to check system status', second)
         return
       }
     }

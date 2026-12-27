@@ -25,6 +25,9 @@ import {
   type BackupAttachmentSodium,
   type BackupAttachmentStorage
 } from './backupAttachments'
+import { createLogger } from './logger'
+
+const logger = createLogger('lib/backupRestore')
 
 export type BackupProgress = (done: number, total: number) => void
 
@@ -332,7 +335,7 @@ export async function liveBackupStore(): Promise<BackupStore> {
       if ((recordsByTable.sqliteMessages?.length ?? 0) > 0) {
         const { shadowVault } = await import('./shadowVaultDb')
         const repaired = await shadowVault.normalizeOrderIndex()
-        if (repaired > 0) console.log(`[Backup] order index repaired for ${repaired} messages`)
+        if (repaired > 0) logger.info(`[Backup] order index repaired for ${repaired} messages`)
       }
     }
   }

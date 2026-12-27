@@ -3,6 +3,9 @@
 
 import { create } from 'zustand'
 import { authFetch } from '@lib/api'
+import { createLogger } from '../lib/logger'
+
+const logger = createLogger('store/connection')
 
 type ConnectionStatus = 'connected' | 'disconnected' | 'connecting'
 
@@ -111,7 +114,7 @@ export const useConnectionStore = create<ConnectionState>((set, get) => ({
       set({ myDevices: devices, hasFetchedDevices: true })
       return devices
     } catch (e) {
-      console.error('Failed to fetch devices:', e)
+      logger.error('Failed to fetch devices:', e)
       return myDevices
     } finally {
       isFetchingDevices = false

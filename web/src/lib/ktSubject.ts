@@ -1,6 +1,9 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { createLogger } from './logger'
+
+const logger = createLogger('lib/ktSubject')
 const SUBJECT_CACHE_MAX = 500
 
 export const KT_SUBJECT_MISS_RETRY_MS = 60 * 1000
@@ -104,7 +107,7 @@ async function findUsername(userId: string, deps: KtSubjectDeps): Promise<string
   }
 
   if (warnings.length > 0) {
-    console.warn('[KT] Peer username cannot be derived yet:', { userId, warnings })
+    logger.warn('[KT] Peer username cannot be derived yet:', { userId, warnings })
   }
   return undefined
 }
@@ -117,7 +120,7 @@ async function contactCiphertext(
     const contactProfile = deps.contactProfile ?? defaultContactProfile
     return await contactProfile(userId)
   } catch (error) {
-    console.warn('[KT] Failed to read contacts for the log subject:', (error as Error).message)
+    logger.warn('[KT] Failed to read contacts for the log subject:', (error as Error).message)
     return undefined
   }
 }

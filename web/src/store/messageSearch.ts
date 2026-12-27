@@ -17,6 +17,9 @@ import {
 } from '@lib/storage/sqliteMessages'
 import type { Message } from './conversation'
 import type { MessageId } from '@nyx/shared'
+import { createLogger } from '../lib/logger'
+
+const logger = createLogger('store/messageSearch')
 
 export const SEARCH_CANDIDATE_LIMIT = 200
 
@@ -138,7 +141,7 @@ export const useMessageSearchStore = createWithEqualityFn<State>((set, get) => (
         set({ searchResults: decryptedResults, isSearching: false })
       }
     } catch (error) {
-      console.error('Iron Vault Search failed:', error)
+      logger.error('Iron Vault Search failed:', error)
       if (get().currentSearchToken === token) {
         set({ searchResults: [], isSearching: false })
       }

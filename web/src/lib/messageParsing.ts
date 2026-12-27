@@ -13,6 +13,9 @@ import {
 import { saveStoryKey } from '@lib/shadowVaultDb'
 import { compareMessagesByOrder } from '@utils/messageOrder'
 import { captureAndLog } from '@utils/feedback'
+import { createLogger } from './logger'
+
+const logger = createLogger('lib/messageParsing')
 
 export function parseReaction(
   content: string | null | undefined
@@ -125,7 +128,7 @@ export function processMessagesAndReactions(
       if (silentPayload) {
         if (silentPayload.type === 'STORY_KEY' && silentPayload.key && silentPayload.storyId) {
           saveStoryKey(silentPayload.storyId, silentPayload.key).catch((e) =>
-            console.error('Failed to save story key from history', e)
+            logger.error('Failed to save story key from history', e)
           )
           continue
         }

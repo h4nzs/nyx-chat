@@ -7,6 +7,9 @@
 import { authFetch } from './api'
 import { base64UrlToBytes, bytesToBase64Url } from './base64url'
 import { readSealedStringMap, writeSealedStringMap } from './storage/sealedKv'
+import { createLogger } from './logger'
+
+const logger = createLogger('lib/directMailbox')
 
 const SEEDS_KEY = 'nyx_direct_mailbox_seeds_v1'
 const OVERRIDES_KEY = 'nyx_direct_mailbox_override_v1'
@@ -169,7 +172,7 @@ export async function rotateMyDirectMailboxToken(
     if (notifyUserId) {
       await sendDirectMailboxHandleCover(conversationId, notifyUserId, previous ?? null).catch(
         (rollbackError) =>
-          console.warn('[Mailbox] Direct handle rollback notice failed:', rollbackError)
+          logger.warn('[Mailbox] Direct handle rollback notice failed:', rollbackError)
       )
     }
     throw error

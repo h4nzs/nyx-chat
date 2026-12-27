@@ -29,6 +29,9 @@ import { getSodium } from '../lib/sodiumInitializer'
 import spqrWasmUrl from '../../../packages/spqr-wasm/dist/spqr.wasm?url'
 import { instantiateSpqrRatchet, type SpqrDirection, type SpqrRatchet } from '../lib/spqrRatchet'
 import { initSpqrSession, spqrRecvStep, spqrSendStep } from '../lib/spqrSession'
+import { createLogger } from '../lib/logger'
+
+const logger = createLogger('crypto-worker')
 
 let sodium: Awaited<ReturnType<typeof getSodium>>
 let isReady = false
@@ -377,7 +380,7 @@ async function retrievePrivateKeys(
       }
     }
   } catch (error: unknown) {
-    console.error('Failed to retrieve private keys:', _sanitizeError(error))
+    logger.error('Failed to retrieve private keys:', _sanitizeError(error))
     return { success: false, reason: 'decryption_failed' }
   } finally {
     if (kek) {
@@ -2756,7 +2759,7 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
     self.postMessage({ success: true, id, result }, collectTransferables(result))
   } catch (error: unknown) {
     const sanitizedError = _sanitizeError(error)
-    console.error('Error in crypto worker for type:', type, sanitizedError)
+    logger.error('Error in crypto worker for type:', type, sanitizedError)
     self.postMessage({ success: false, id, error: sanitizedError })
   }
 }

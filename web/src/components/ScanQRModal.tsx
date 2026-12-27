@@ -7,6 +7,9 @@ import ModalBase from './ui/ModalBase'
 import { useTranslation } from 'react-i18next'
 import type { Html5Qrcode } from 'html5-qrcode'
 import { parseProfileShareLink } from '@utils/usernameLink'
+import { createLogger } from '../lib/logger'
+
+const logger = createLogger('components/ScanQRModal')
 
 interface Props {
   onClose: () => void
@@ -44,7 +47,7 @@ export default function ScanQRModal({ onClose, onScanSuccess }: Props) {
         )
         .catch((err) => {
           if (cancelled) return
-          console.error('Camera start failed', err)
+          logger.error('Camera start failed', err)
           setError(t('scan.camera_error'))
         })
     }, 200)

@@ -32,6 +32,9 @@ import {
   storeRatchetStateSecurely,
   retrieveRatchetStateSecurely
 } from '@utils/crypto'
+import { createLogger } from './logger'
+
+const logger = createLogger('lib/messagePipeline')
 
 export function createRepliedToForStoryReply(
   conversationId: string,
@@ -187,7 +190,7 @@ export async function decryptMessageObject(
                     String(finalMessage.senderId || '')
                   )
                   await saveProfileKey(canonicalId, profileKeyToSave).catch((e: unknown) =>
-                    console.warn('[pipeline] save profile key failed', e)
+                    logger.warn('[pipeline] save profile key failed', e)
                   )
                   delete parsed.profileKey
                 }
@@ -209,7 +212,7 @@ export async function decryptMessageObject(
                         finalMessage.senderId || '',
                         String(innerParsed.profileKey)
                       ).catch((e: unknown) =>
-                        console.warn('[pipeline] save profile key (in message) failed', e)
+                        logger.warn('[pipeline] save profile key (in message) failed', e)
                       )
                       delete innerParsed.profileKey
                       if (innerParsed.text !== undefined && Object.keys(innerParsed).length === 1) {
@@ -291,12 +294,12 @@ export async function decryptMessageObject(
                 const localRepliedMsg = await shadowVault.getMessage(rawMsg.repliedToId)
                 if (localRepliedMsg) finalMessage.repliedTo = localRepliedMsg
               } catch (e) {
-                console.error('[Vault] Failed to fetch replied message locally', e)
+                logger.error('[Vault] Failed to fetch replied message locally', e)
               }
             }
             return finalMessage
           } catch (e) {
-            console.error('Self-decrypt failed with stored key:', e)
+            logger.error('Self-decrypt failed with stored key:', e)
           }
         }
       }
@@ -420,7 +423,7 @@ export async function decryptMessageObject(
                 }
               }
             } catch (e) {
-              console.error('[X3DH] Failed to verify peer identity', e)
+              logger.error('[X3DH] Failed to verify peer identity', e)
             }
 
             if (initiatorV2KeyMismatch) {
@@ -467,7 +470,7 @@ export async function decryptMessageObject(
             contentToDecrypt = JSON.stringify(payload)
           }
         } catch (e) {
-          console.error('[X3DH] Failed to parse/derive from header:', e)
+          logger.error('[X3DH] Failed to parse/derive from header:', e)
           if (
             e instanceof Error &&
             (e.message.includes('Account upgrade required') ||
@@ -621,7 +624,7 @@ export async function decryptMessageObject(
       // An own message that will not decrypt shows waiting_for_key; it never throws.
       finalMessage.content = result.reason || 'waiting_for_key'
     } else {
-      console.warn(`[Decrypt] Failed for msg ${rawMsg.id}:`, result?.error)
+      logger.warn(`[Decrypt] Failed for msg ${rawMsg.id}:`, result?.error)
       const errMsg = (result?.error as Error)?.message || ''
       if (errMsg.includes('waiting for key') || errMsg.includes('Missing sender')) {
         finalMessage.content = 'waiting_for_key'
@@ -669,7 +672,7 @@ export async function decryptMessageObject(
 
     return finalMessage
   } catch (e) {
-    console.error('Critical error in decryptMessageObject:', e)
+    logger.error('Critical error in decryptMessageObject:', e)
     return { ...finalMessage, content: '🔒 Decryption Error', type: 'SYSTEM' }
   }
 }
@@ -691,7 +694,7 @@ export const evaluateControlMessage = async (
         await saveStoryKey(payload.storyId, payload.key)
       }
     } catch (e) {
-      console.error('[Stories] Failed to parse incoming story key message', e)
+      logger.error('[Stories] Failed to parse incoming story key message', e)
     }
     return true
   }
@@ -722,7 +725,7 @@ export const evaluateControlMessage = async (
                 requesterId: requestorId
               })
             } catch (err) {
-              console.error('[System Key Request] Error distributing key', err)
+              logger.error('[System Key Request] Error distributing key', err)
             }
           })
         }
@@ -730,7 +733,7 @@ export const evaluateControlMessage = async (
       }
 
       if (data.type === 'PROTOCOL_RESET') {
-        console.warn(
+        logger.warn(
           `[Protocol Reset] Received reset request for conversation ${conversationId}. Forcing key rotation...`
         )
         const { useConversationStore } = await import('@store/conversation')
@@ -794,18 +797,18 @@ export const evaluateControlMessage = async (
                   retries--
                   setTimeout(pollForNewBundle, 1500)
                 } else {
-                  console.warn(
+                  logger.warn(
                     '[Protocol Reset] Polling timed out waiting for the new PreKeyBundle.'
                   )
                 }
               } catch (err) {
-                console.error('[Protocol Reset] Polling error:', err)
+                logger.error('[Protocol Reset] Polling error:', err)
               }
             }
 
             setTimeout(pollForNewBundle, 1000)
           } catch (e) {
-            console.error('Failed to perform real-time security check:', e)
+            logger.error('Failed to perform real-time security check:', e)
           }
         }
         return true
@@ -882,7 +885,7 @@ export const evaluateControlMessage = async (
                 await useConversationStore.getState().addOrUpdateConversation({ ...conv })
               }
             } catch (metaErr) {
-              console.warn('[Group Ratchet] Retry decrypt metadata failed:', metaErr)
+              logger.warn('[Group Ratchet] Retry decrypt metadata failed:', metaErr)
             }
           } else {
             const requestorId = decrypted.senderId || data.senderId
@@ -902,12 +905,12 @@ export const evaluateControlMessage = async (
             }
           }
         } catch (e) {
-          console.error(`[Group Ratchet] Failed to process real-time group key`, e)
+          logger.error(`[Group Ratchet] Failed to process real-time group key`, e)
         }
         return true
       }
     } catch (e) {
-      console.error(
+      logger.error(
         `[Shield] Error processing protocol message for conversation ${conversationId}`,
         { error: e, content: decrypted.content }
       )

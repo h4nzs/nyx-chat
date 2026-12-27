@@ -15,6 +15,9 @@ import { getRecoveryPhrase, generateNewKeys } from '@lib/crypto-worker-proxy'
 import { getEncryptedKeys, saveEncryptedKeys } from '@lib/keyStorage'
 import { useTranslation, Trans } from 'react-i18next'
 import { apiErrorTranslator, formatApiOrLocalError } from '@lib/apiErrorText'
+import { createLogger } from '../lib/logger'
+
+const logger = createLogger('pages/KeyManagementPage')
 
 export default function KeyManagementPage() {
   const { t } = useTranslation(['settings', 'common', 'auth'])
@@ -81,7 +84,7 @@ export default function KeyManagementPage() {
 
               await new Promise((resolve) => setTimeout(resolve, 500))
             } catch (e) {
-              console.error('Failed to broadcast security update', e)
+              logger.error('Failed to broadcast security update', e)
             }
 
             const { encryptedPrivateKeys } = await generateNewKeys(password)
@@ -99,7 +102,7 @@ export default function KeyManagementPage() {
               const { clearIdentitySessions } = await import('@lib/keychainDb')
               await clearIdentitySessions()
             } catch (e) {
-              console.error('Failed to clear old sessions', e)
+              logger.error('Failed to clear old sessions', e)
             }
 
             toast.success(t('settings:messages.keys_rotated'))

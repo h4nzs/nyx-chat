@@ -14,6 +14,9 @@ import {
   listPendingPeerIdentityChanges,
   type IdentityChangeSource
 } from '@lib/peerIdentityTrust'
+import { createLogger } from '../lib/logger'
+
+const logger = createLogger('store/verification')
 
 const KV_KEY = 'nyx_conversation_verification_v1'
 
@@ -52,7 +55,7 @@ export const computeFingerprint = async (peer: PeerSecurityInfo) => {
 
     return await generateSafetyNumber(myPublicKeyCombined, theirPublicKeyCombined)
   } catch (e) {
-    console.error('Failed to compute safety fingerprint', e)
+    logger.error('Failed to compute safety fingerprint', e)
     return null
   }
 }
@@ -70,7 +73,7 @@ async function loadStoredVerifications(): Promise<Record<string, string>> {
       }
     }
   } catch (e) {
-    console.warn('[Verification] Failed to read the encrypted state:', e)
+    logger.warn('[Verification] Failed to read the encrypted state:', e)
   }
 
   return {}
@@ -82,7 +85,7 @@ async function persistStoredVerifications(map: Record<string, string>): Promise<
       await getKvStore()
     ).put({ key: KV_KEY, value: await encryptValueAtRest(JSON.stringify(map)) })
   } catch (e) {
-    console.error('[Verification] Failed to save the verification state:', e)
+    logger.error('[Verification] Failed to save the verification state:', e)
   }
 }
 
@@ -102,7 +105,7 @@ async function collectKtUnavailable(
       if (byPeer.has(String(getParticipantUserId(peer)))) unavailable[convo.id] = true
     }
   } catch (e) {
-    console.warn('[Verification] Failed to load the KT log status:', e)
+    logger.warn('[Verification] Failed to load the KT log status:', e)
   }
   return unavailable
 }
@@ -124,7 +127,7 @@ async function collectIdentityAlerts(
       if (found) alerts[convo.id] = found
     }
   } catch (e) {
-    console.warn('[Verification] Failed to load identity alerts:', e)
+    logger.warn('[Verification] Failed to load identity alerts:', e)
   }
   return alerts
 }
@@ -176,7 +179,7 @@ export const useVerificationStore = create<VerificationState>((set) => ({
       if (peerUserId) {
         const accepted = await acceptPendingPeerIdentity(peerUserId)
         if (accepted) {
-          console.info('[Verification] New identity key accepted after safety number verification.')
+          logger.info('[Verification] New identity key accepted after safety number verification.')
         }
       }
     })()

@@ -15,6 +15,9 @@ import { prepareMediaForUpload } from '@lib/mediaUpload'
 import { scrollBehavior } from '@lib/motion'
 import toast from 'react-hot-toast'
 import clsx from 'clsx'
+import { createLogger } from '../lib/logger'
+
+const logger = createLogger('pages/BurnerChat')
 
 export default function BurnerChat() {
   const { t } = useTranslation(['chat', 'errors'])
@@ -36,7 +39,7 @@ export default function BurnerChat() {
   useEffect(() => {
     const currentUserState = useAuthStore.getState().user
     if (currentUserState?.id.startsWith('guest_')) {
-      console.log('[Burner] Wiping stale guest session for fresh start...')
+      logger.info('[Burner] Wiping stale guest session for fresh start...')
       useAuthStore.setState({ user: null, accessToken: null })
       localStorage.removeItem('user')
       localStorage.removeItem('deviceId')
@@ -193,7 +196,7 @@ export default function BurnerChat() {
 
       await sendMessage(finalContent)
     } catch (err) {
-      console.error(err)
+      logger.error(err)
       toast.error(
         err instanceof Error && err.name === 'MediaSanitizationError'
           ? t(

@@ -4,6 +4,9 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { z } from 'zod'
+import { createLogger } from '../lib/logger'
+
+const logger = createLogger('store/settings')
 
 interface SettingsState {
   privacyCloak: boolean
@@ -55,7 +58,7 @@ export const useSettingsStore = create<SettingsState>()(
         if (parsed.success) {
           return { ...currentState, ...parsed.data }
         } else {
-          console.warn('[Zustand Persist] Corrupted settings data in localStorage, dropping...')
+          logger.warn('[Zustand Persist] Corrupted settings data in localStorage, dropping...')
           return currentState
         }
       }

@@ -4,7 +4,9 @@
 import { Component, ReactNode, ErrorInfo } from 'react'
 import { FiAlertTriangle, FiRefreshCw } from 'react-icons/fi'
 import { withTranslation, WithTranslation } from 'react-i18next'
-import { sanitizeErrorLog } from '../utils/sanitize'
+import { createLogger } from '@lib/logger'
+
+const log = createLogger('ErrorBoundary')
 
 interface ErrorBoundaryProps extends WithTranslation {
   children: ReactNode
@@ -27,10 +29,7 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   }
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
-    const safeError = sanitizeErrorLog(error)
-    const safeComponentStack = sanitizeErrorLog(errorInfo.componentStack)
-
-    console.error('Error caught by boundary:', safeError, '\nStack:', safeComponentStack)
+    log.error('Error caught by boundary:', error, 'Stack:', errorInfo.componentStack)
   }
 
   handleReload = () => {

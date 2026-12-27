@@ -8,6 +8,9 @@ import { getAppRow, putAppRow } from '@lib/storage/appStorage'
 import type { ProfileCacheRecord } from '@lib/storage/types'
 import { sealLocalNumber } from '@lib/localAtRest'
 import type { UserId } from '@nyx/shared'
+import { createLogger } from '../lib/logger'
+
+const logger = createLogger('store/profile')
 
 export type DecryptedProfile = {
   name: string
@@ -36,7 +39,7 @@ async function resolveProfileAvatar(profile: DecryptedProfile): Promise<Decrypte
     const displayUrl = await pending
     return { ...profile, avatarCipherUrl: cipherUrl, avatarUrl: displayUrl }
   } catch (error) {
-    console.warn('[Profile] Failed to decrypt avatar', error)
+    logger.warn('[Profile] Failed to decrypt avatar', error)
     return { ...profile, avatarCipherUrl: cipherUrl, avatarUrl: null }
   }
 }
@@ -128,7 +131,7 @@ export const useProfileStore = createWithEqualityFn<ProfileState>(
 
         return parsed
       } catch (e) {
-        console.error(`Failed to decrypt profile for ${userId}`, e)
+        logger.error(`Failed to decrypt profile for ${userId}`, e)
         return fallback
       }
     }

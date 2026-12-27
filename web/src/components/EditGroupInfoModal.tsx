@@ -9,6 +9,9 @@ import ModalBase from './ui/ModalBase'
 import type { ConversationId } from '@nyx/shared'
 import { useTranslation } from 'react-i18next'
 import { apiErrorTranslator, formatApiOrLocalError } from '@lib/apiErrorText'
+import { createLogger } from '../lib/logger'
+
+const logger = createLogger('components/EditGroupInfoModal')
 
 interface EditGroupInfoModalProps {
   conversationId: ConversationId
@@ -75,7 +78,7 @@ export default function EditGroupInfoModal({
       })
       const { sendGroupMetadataNotice } = await import('@lib/groupMetadataEvents')
       await sendGroupMetadataNotice(conversationId).catch((e) =>
-        console.warn('[T1] Metadata notice after edit failed:', e)
+        logger.warn('[T1] Metadata notice after edit failed:', e)
       )
       toast.success(t('modals:edit_group.success'))
       onClose()

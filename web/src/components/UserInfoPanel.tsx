@@ -24,6 +24,9 @@ import toast from 'react-hot-toast'
 import clsx from 'clsx'
 import { useSettingsStore } from '@store/settings'
 import { estimateDailyCoverBytes } from '@lib/coverTraffic'
+import { createLogger } from '../lib/logger'
+
+const logger = createLogger('components/UserInfoPanel')
 
 function DirectCoverTrafficCard({
   conversationId,
@@ -187,7 +190,7 @@ export default function UserInfoPanel({ userId }: { userId: UserId }) {
       setSafetyNumber(sn)
       setShowSafetyModal(true)
     } catch (e: unknown) {
-      console.error('Safety Number generation error:', e)
+      logger.error('Safety Number generation error:', e)
       setError(
         (e instanceof Error ? e.message : t('common:errors.unknown')) ||
           t('modals:user_info.errors.safety_number_failed')

@@ -12,6 +12,9 @@ import { FiAlertTriangle, FiImage, FiRefreshCw, FiDownload } from 'react-icons/f
 
 import { readImageDimensions, type ImageDimensions } from '@lib/imageDimensions'
 import { useTranslation } from 'react-i18next'
+import { createLogger } from '../lib/logger'
+
+const logger = createLogger('components/LazyImage')
 
 interface LazyImageProps extends Omit<React.ImgHTMLAttributes<HTMLImageElement>, 'src'> {
   message: Message
@@ -144,7 +147,7 @@ export default function LazyImage({ message, alt, className, ...props }: LazyIma
           if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`)
           encryptedBlob = await response.blob()
 
-          saveEncryptedToOPFS(rawFileKey, encryptedBlob).catch(console.warn)
+          saveEncryptedToOPFS(rawFileKey, encryptedBlob).catch(logger.warn)
         }
 
         const originalType = message.fileType?.split(';')[0] || 'image/jpeg'
@@ -174,7 +177,7 @@ export default function LazyImage({ message, alt, className, ...props }: LazyIma
           hasDecryptedSuccessfully.current = true
         }
       } catch (e: unknown) {
-        console.error('Image load/decrypt failed:', e)
+        logger.error('Image load/decrypt failed:', e)
         if (isMounted) {
           setError('Decryption failed')
           setDecryptionStatus('failed')

@@ -39,10 +39,8 @@ describe('ErrorBoundary', () => {
     expect(screen.getByText('System Malfunction')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Reboot System/i })).toBeInTheDocument()
     expect(consoleError).toHaveBeenCalledWith(
-      'Error caught by boundary:',
-      expect.stringContaining('boom from child'),
-      '\nStack:',
-      expect.anything()
+      '[ErrorBoundary]',
+      expect.stringContaining('boom from child')
     )
 
     consoleError.mockRestore()

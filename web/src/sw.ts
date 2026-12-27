@@ -11,6 +11,9 @@ import {
 import { NavigationRoute, registerRoute } from 'workbox-routing'
 import { clientsClaim } from 'workbox-core'
 import { createMutexRegistry, handleMutexRequest, type MutexRequest } from './lib/swMutexCore'
+import { createLogger } from './lib/logger'
+
+const logger = createLogger('sw')
 
 self.skipWaiting()
 clientsClaim()
@@ -27,7 +30,7 @@ try {
     })
   )
 } catch (err) {
-  console.warn('[sw] navigation fallback disabled:', err)
+  logger.warn('[sw] navigation fallback disabled:', err)
 }
 
 const mutexRegistry = createMutexRegistry()
@@ -96,7 +99,7 @@ self.addEventListener('push', (event: PushEvent) => {
 
         await self.registration.showNotification(title, options)
       } catch (err) {
-        console.error('Error handling push event:', err)
+        logger.error('Error handling push event:', err)
       }
     })()
   )

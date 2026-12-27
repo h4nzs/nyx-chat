@@ -24,6 +24,9 @@ import {
   parseSealedSenderOuter,
   parseTransportHello
 } from '@nyx/shared'
+import { createLogger } from './logger'
+
+const logger = createLogger('lib/fuzzParsers')
 
 export class FuzzRng {
   private state: number
@@ -460,7 +463,7 @@ export function runParserFuzz(
       }
 
       if (options.progressEvery && i > 0 && i % options.progressEvery === 0) {
-        console.log(`[fuzz] ${target.name}: ${i} iterations, ${report.crashes.length} findings`)
+        logger.info(`[fuzz] ${target.name}: ${i} iterations, ${report.crashes.length} findings`)
       }
     }
 

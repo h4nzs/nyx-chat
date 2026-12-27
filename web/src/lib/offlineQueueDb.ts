@@ -4,6 +4,9 @@
 import type { Message } from '@store/conversation'
 import { deleteAppRow, getAppRow, listAppRows, putAppRow } from './storage/appStorage'
 import { openLocalText, sealLocalText } from './localAtRest'
+import { createLogger } from './logger'
+
+const logger = createLogger('lib/offlineQueueDb')
 
 export interface QueueItem {
   tempId: number
@@ -78,7 +81,7 @@ async function openQueueRow(row: StoredQueueRow): Promise<QueueItem | null> {
   try {
     await putAppRow('offlineQueue', legacy.tempId, await sealQueueItem(legacy))
   } catch (error) {
-    console.warn('[OfflineQueue] Failed to seal legacy row:', error)
+    logger.warn('[OfflineQueue] Failed to seal legacy row:', error)
   }
   return legacy
 }

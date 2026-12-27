@@ -5,6 +5,10 @@ import { CLIENT_VERSION_HEADER, CLIENT_VERSION_VALUE } from './clientVersion'
 import { reportClientVersionRejection } from '@store/clientVersionGate'
 import { apiErrorTranslator, formatApiError } from './apiErrorText'
 import i18next from 'i18next'
+import { parseRetryAfter } from './retryAfter'
+import { createLogger } from './logger'
+
+const logger = createLogger('lib/api')
 
 function apiErrorToastText(error: unknown): string {
   return formatApiError(
@@ -88,7 +92,8 @@ export class ApiError extends Error {
   constructor(
     public status: number,
     message: string,
-    public details?: unknown
+    public details?: unknown,
+    public retryAfterMs?: number
   ) {
     super(message)
     this.name = 'ApiError'
@@ -121,7 +126,7 @@ export async function getCsrfToken(): Promise<string> {
       csrfTokenCache = data.csrfToken
       return csrfTokenCache!
     } catch (error) {
-      console.error('Error fetching CSRF token:', error)
+      logger.error('Error fetching CSRF token:', error)
       return ''
     } finally {
       cancel()
@@ -213,7 +218,8 @@ export async function api<T = unknown>(path: string, options: ApiRequestOptions 
         })
       }
 
-      throw new ApiError(res.status, errorMessage, details)
+      const retryAfterMs = parseRetryAfter(res.headers?.get('Retry-After') ?? null)
+      throw new ApiError(res.status, errorMessage, details, retryAfterMs)
     }
 
     if (res.status === 204) {
@@ -252,11 +258,11 @@ export async function authFetch<T>(url: string, options: RequestInit = {}): Prom
           if (getLastRefreshFailureKind() !== 'transient') {
             if (onAuthFailure) await onAuthFailure()
           } else {
-            console.warn('[Auth] Transient refresh failure — session kept.')
+            logger.warn('[Auth] Transient refresh failure — session kept.')
           }
         }
       } catch (refreshErr) {
-        console.error('Token refresh failed:', refreshErr)
+        logger.error('Token refresh failed:', refreshErr)
         if (getLastRefreshFailureKind() !== 'transient') {
           if (onAuthFailure) await onAuthFailure()
         }
