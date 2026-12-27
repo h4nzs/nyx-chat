@@ -130,6 +130,38 @@ async function sendConversationMessage(
 
 let offlineQueueBusy = false
 let offlineQueueRerunNeeded = false
+let offlineQueueRetryTimer: ReturnType<typeof setTimeout> | undefined
+const OFFLINE_QUEUE_MAX_AGE_MS = 24 * 60 * 60 * 1000
+const OFFLINE_QUEUE_BASE_DELAY_MS = 2_000
+const OFFLINE_QUEUE_MAX_DELAY_MS = 15 * 60 * 1000
+
+function offlineQueueBackoffDelay(attempt: number): number {
+  const base = Math.min(
+    OFFLINE_QUEUE_MAX_DELAY_MS,
+    OFFLINE_QUEUE_BASE_DELAY_MS * 2 ** Math.max(0, attempt - 1)
+  )
+  return Math.round(base * (0.75 + Math.random() * 0.5))
+}
+
+function scheduleOfflineQueueRetry(at: number): void {
+  if (offlineQueueRetryTimer) {
+    clearTimeout(offlineQueueRetryTimer)
+    offlineQueueRetryTimer = undefined
+  }
+  if (!Number.isFinite(at)) return
+  const delay = Math.max(1_000, at - Date.now())
+  offlineQueueRetryTimer = setTimeout(() => {
+    offlineQueueRetryTimer = undefined
+    useMessageStore.getState().processOfflineQueue().catch(captureAndLog)
+  }, delay)
+}
+
+function clearOfflineQueueRetryTimer(): void {
+  if (offlineQueueRetryTimer) {
+    clearTimeout(offlineQueueRetryTimer)
+    offlineQueueRetryTimer = undefined
+  }
+}
 function enrichMessagesWithSenderProfile(conversationId: string, messages: Message[]): Message[] {
   const conv = useConversationStore.getState().conversations.find((c) => c.id === conversationId)
   if (!conv) return messages
@@ -213,7 +245,16 @@ function reconstructDirectParticipants(conversationId: string, messages: Message
   })
 }
 
+export type VaultPersistFailure = {
+  conversationId: string
+  messageIds: string[]
+  errorMessage: string
+  failedAt: number
+  attempts: number
+}
+
 type State = {
+  vaultPersistFailures: Record<string, VaultPersistFailure>
   messages: Record<string, Message[]>
   pendingDecryptions: Message[]
   isFetchingMore: Record<string, boolean>
@@ -281,6 +322,7 @@ type Actions = {
   sendCoverTraffic: (conversationId: string) => Promise<void>
   toggleMessageSelection: (id: string) => void
   clearMessageSelection: () => void
+  clearVaultPersistFailure: (conversationId: string) => void
   repairSecureSession: (conversationId: string, isGroup: boolean, isAuto?: boolean) => Promise<void>
 }
 
@@ -291,6 +333,7 @@ function persistReactionsToVault(message: Message): void {
 }
 
 const initialState: State = {
+  vaultPersistFailures: {},
   messages: {},
   pendingDecryptions: [],
   isFetchingMore: {},
@@ -351,6 +394,19 @@ function persistReceiptRows(changed: Message[]): void {
 
 const INCOMING_BATCH_FLUSH_MS = 20
 const INCOMING_BATCH_COALESCE_MS = 8
+const INCOMING_BATCH_MAX = 30
+
+function isFailedDecryptMessage(message: Message): boolean {
+  if (message.error) return true
+  const content = message.content
+  if (typeof content !== 'string') return false
+  return (
+    content === 'waiting_for_key' ||
+    content === '[Message too old to decrypt]' ||
+    content.startsWith('[') ||
+    content.includes('Failed to decrypt message')
+  )
+}
 
 interface PendingIncomingBatch {
   messages: Message[]
@@ -360,7 +416,33 @@ interface PendingIncomingBatch {
 
 const pendingIncomingBatches = new Map<string, PendingIncomingBatch>()
 const INCOMING_VAULT_RETRY_DELAYS_MS = [250, 1_000, 5_000]
+const VAULT_RECOVERY_BASE_DELAY_MS = 1_000
+const VAULT_RECOVERY_MAX_DELAY_MS = 60_000
 const pendingVaultRetries = new Map<string, Set<ReturnType<typeof setTimeout>>>()
+let vaultRecoveryTimer: ReturnType<typeof setTimeout> | undefined
+let vaultRecoveryAttempt = 0
+let vaultRecoveryInFlight: Promise<void> | null = null
+
+function clearVaultRecoveryTimer(): void {
+  if (vaultRecoveryTimer) {
+    clearTimeout(vaultRecoveryTimer)
+    vaultRecoveryTimer = undefined
+  }
+  vaultRecoveryAttempt = 0
+}
+
+function scheduleVaultRecoveryRetry(): void {
+  if (vaultRecoveryTimer) return
+  const delay = Math.min(
+    VAULT_RECOVERY_MAX_DELAY_MS,
+    VAULT_RECOVERY_BASE_DELAY_MS * 2 ** vaultRecoveryAttempt
+  )
+  vaultRecoveryAttempt += 1
+  vaultRecoveryTimer = setTimeout(() => {
+    vaultRecoveryTimer = undefined
+    void recoverPendingVaultBatches().catch(captureAndLog)
+  }, delay)
+}
 
 function clearVaultRetries(conversationId: string): void {
   const timers = pendingVaultRetries.get(conversationId)
@@ -369,26 +451,77 @@ function clearVaultRetries(conversationId: string): void {
   pendingVaultRetries.delete(conversationId)
 }
 
-function persistIncomingBatch(conversationId: string, batch: Message[], attempt = 0): void {
-  void shadowVault.upsertMessages(batch).catch((error) => {
-    const delay = INCOMING_VAULT_RETRY_DELAYS_MS[attempt]
-    if (delay === undefined) {
-      console.error(`[Vault] Failed to persist incoming batch for ${conversationId}:`, error)
-      captureAndLog(error)
-      return
-    }
-    const timer = setTimeout(() => {
-      const timers = pendingVaultRetries.get(conversationId)
-      if (timers) {
-        timers.delete(timer)
-        if (timers.size === 0) pendingVaultRetries.delete(conversationId)
+function recordVaultPersistFailure(
+  conversationId: string,
+  batch: Message[],
+  error: unknown,
+  attempts: number
+): void {
+  const messageIds = batch.map((message) => String(message.id))
+  useMessageStore.setState((state) => {
+    const existing = state.vaultPersistFailures[conversationId]
+    const mergedIds = Array.from(new Set([...(existing?.messageIds ?? []), ...messageIds]))
+    return {
+      vaultPersistFailures: {
+        ...state.vaultPersistFailures,
+        [conversationId]: {
+          conversationId,
+          messageIds: mergedIds,
+          errorMessage: error instanceof Error ? error.message : String(error),
+          failedAt: Date.now(),
+          attempts
+        }
       }
-      persistIncomingBatch(conversationId, batch, attempt + 1)
-    }, delay)
-    const timers = pendingVaultRetries.get(conversationId) ?? new Set()
-    timers.add(timer)
-    pendingVaultRetries.set(conversationId, timers)
+    }
   })
+}
+
+function persistIncomingBatch(
+  conversationId: string,
+  batch: Message[],
+  attempt = 0,
+  pendingId?: string
+): void {
+  void shadowVault.upsertMessages(batch).then(
+    () => {
+      if (pendingId) {
+        void shadowVault.deletePendingVaultBatch(pendingId).catch(captureAndLog)
+      }
+    },
+    async (error) => {
+      let id = pendingId
+      if (!id) {
+        id = await shadowVault.savePendingVaultBatch(conversationId, batch).catch((saveError) => {
+          captureAndLog(saveError)
+          return undefined
+        })
+      }
+      const delay = INCOMING_VAULT_RETRY_DELAYS_MS[attempt]
+      if (delay === undefined) {
+        console.error(`[Vault] Failed to persist incoming batch for ${conversationId}:`, error)
+        captureAndLog(error)
+        recordVaultPersistFailure(
+          conversationId,
+          batch,
+          error,
+          INCOMING_VAULT_RETRY_DELAYS_MS.length + 1
+        )
+        if (id) scheduleVaultRecoveryRetry()
+        return
+      }
+      const timer = setTimeout(() => {
+        const timers = pendingVaultRetries.get(conversationId)
+        if (timers) {
+          timers.delete(timer)
+          if (timers.size === 0) pendingVaultRetries.delete(conversationId)
+        }
+        persistIncomingBatch(conversationId, batch, attempt + 1, id)
+      }, delay)
+      const timers = pendingVaultRetries.get(conversationId) ?? new Set()
+      timers.add(timer)
+      pendingVaultRetries.set(conversationId, timers)
+    }
+  )
 }
 
 function flushIncomingBatch(conversationId: string): void {
@@ -397,25 +530,38 @@ function flushIncomingBatch(conversationId: string): void {
   pendingIncomingBatches.delete(conversationId)
   clearTimeout(pending.timer)
 
-  const knownIds = new Set(
-    (useMessageStore.getState().messages[conversationId] ?? []).map((m) => String(m.id))
+  const existingById = new Map(
+    (useMessageStore.getState().messages[conversationId] ?? []).map((m) => [String(m.id), m])
   )
-  const batch = pending.messages.filter((message) => !knownIds.has(String(message.id)))
+  const batchById = new Map<string, Message>()
+  for (const message of pending.messages) {
+    const id = String(message.id)
+    const existing = existingById.get(id)
+    if (existing && !isFailedDecryptMessage(existing)) continue
+    batchById.set(id, message)
+  }
+  const batch = Array.from(batchById.values())
   if (batch.length === 0) return
 
   persistIncomingBatch(conversationId, batch)
   useMessageStore.setState((state) => {
     const currentMessages = state.messages[conversationId] || []
-    const currentIds = new Set(currentMessages.map((m) => String(m.id)))
-    const appended = batch.filter((m) => !currentIds.has(String(m.id)))
-    if (appended.length === 0) return state
-    return { messages: { ...state.messages, [conversationId]: [...currentMessages, ...appended] } }
+    const byId = new Map(currentMessages.map((m) => [String(m.id), m]))
+    let changed = false
+    for (const message of batch) {
+      const id = String(message.id)
+      const existing = byId.get(id)
+      if (existing && !isFailedDecryptMessage(existing)) continue
+      byId.set(id, message)
+      changed = true
+    }
+    if (!changed) return state
+    return { messages: { ...state.messages, [conversationId]: Array.from(byId.values()) } }
   })
 
-  for (const message of batch) {
-    if (!message.isSilent) {
-      useConversationStore.getState().updateConversationLastMessage(conversationId, message)
-    }
+  const previewMessages = batch.filter((message) => !message.isSilent)
+  if (previewMessages.length > 0) {
+    useConversationStore.getState().updateConversationLastMessages(conversationId, previewMessages)
   }
 }
 
@@ -435,6 +581,7 @@ function bufferIncomingMessage(conversationId: string, message: Message): void {
   const pending = pendingIncomingBatches.get(conversationId)
   if (pending) {
     pending.messages.push(message)
+    if (pending.messages.length >= INCOMING_BATCH_MAX) flushIncomingBatch(conversationId)
     return
   }
   const startedAt = Date.now()
@@ -442,7 +589,7 @@ function bufferIncomingMessage(conversationId: string, message: Message): void {
   pendingIncomingBatches.set(conversationId, { messages: [message], timer, startedAt })
 }
 
-function flushAllIncomingBatches(): void {
+export function flushAllIncomingBatches(): void {
   for (const conversationId of Array.from(pendingIncomingBatches.keys())) {
     flushIncomingBatch(conversationId)
   }
@@ -466,6 +613,69 @@ function cancelIncomingBatches(): void {
     for (const timer of timers) clearTimeout(timer)
   }
   pendingVaultRetries.clear()
+  clearVaultRecoveryTimer()
+}
+
+async function runPendingVaultRecovery(): Promise<void> {
+  let batches: Array<{ id: string; conversationId: string; messages: Message[] }>
+  try {
+    batches = await shadowVault.listPendingVaultBatches()
+  } catch (error) {
+    captureAndLog(error)
+    scheduleVaultRecoveryRetry()
+    return
+  }
+  const failedConversations = new Set<string>()
+  const succeededConversations = new Set<string>()
+  for (const batch of batches) {
+    try {
+      await shadowVault.upsertMessages(batch.messages)
+    } catch (error) {
+      failedConversations.add(batch.conversationId)
+      captureAndLog(error)
+      const previous = useMessageStore.getState().vaultPersistFailures[batch.conversationId]
+      recordVaultPersistFailure(
+        batch.conversationId,
+        batch.messages,
+        error,
+        (previous?.attempts ?? 0) + 1
+      )
+      continue
+    }
+    try {
+      await shadowVault.deletePendingVaultBatch(batch.id)
+      succeededConversations.add(batch.conversationId)
+    } catch (error) {
+      failedConversations.add(batch.conversationId)
+      captureAndLog(error)
+    }
+  }
+  for (const conversationId of succeededConversations) {
+    if (!failedConversations.has(conversationId)) {
+      useMessageStore.getState().clearVaultPersistFailure(conversationId)
+    }
+  }
+  if (failedConversations.size > 0) {
+    scheduleVaultRecoveryRetry()
+  } else {
+    clearVaultRecoveryTimer()
+  }
+}
+
+export function recoverPendingVaultBatches(): Promise<void> {
+  if (vaultRecoveryInFlight) return vaultRecoveryInFlight
+  if (vaultRecoveryTimer) {
+    clearTimeout(vaultRecoveryTimer)
+    vaultRecoveryTimer = undefined
+  }
+  vaultRecoveryInFlight = (async () => {
+    try {
+      await runPendingVaultRecovery()
+    } finally {
+      vaultRecoveryInFlight = null
+    }
+  })()
+  return vaultRecoveryInFlight
 }
 
 export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) => ({
@@ -496,7 +706,9 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
   },
 
   reset: () => {
+    flushAllIncomingBatches()
     cancelIncomingBatches()
+    clearOfflineQueueRetryTimer()
     set(initialState)
   },
 
@@ -508,6 +720,14 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
     })),
 
   clearMessageSelection: () => set({ selectedMessageIds: [] }),
+
+  clearVaultPersistFailure: (conversationId) =>
+    set((state) => {
+      if (!state.vaultPersistFailures[conversationId]) return state
+      const next = { ...state.vaultPersistFailures }
+      delete next[conversationId]
+      return { vaultPersistFailures: next }
+    }),
 
   repairSecureSession: async (conversationId, isGroup, isAuto = false) => {
     try {
@@ -1338,13 +1558,42 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
     offlineQueueBusy = true
     try {
       const queue = await getQueueItems()
-      if (queue.length === 0) return
+      if (queue.length === 0) {
+        clearOfflineQueueRetryTimer()
+        return
+      }
 
       const socket = transportClient
       if (!socket?.connected) return
 
-      const sendingBatch: Message[] = []
+      const now = Date.now()
+      const eligible: typeof queue = []
+      let nextRetryAt = Number.POSITIVE_INFINITY
       for (const item of queue) {
+        if (now - item.timestamp > OFFLINE_QUEUE_MAX_AGE_MS) {
+          console.warn(
+            `[Queue] Dropping message ${item.tempId} after ${OFFLINE_QUEUE_MAX_AGE_MS}ms.`
+          )
+          await removeFromQueue(item.tempId)
+          get().updateMessage(item.conversationId, `temp_${item.tempId}`, {
+            error: true,
+            status: 'FAILED'
+          })
+          continue
+        }
+        if (typeof item.nextRetryAt === 'number' && item.nextRetryAt > now) {
+          nextRetryAt = Math.min(nextRetryAt, item.nextRetryAt)
+          continue
+        }
+        eligible.push(item)
+      }
+      if (eligible.length === 0) {
+        scheduleOfflineQueueRetry(nextRetryAt)
+        return
+      }
+
+      const sendingBatch: Message[] = []
+      for (const item of eligible) {
         const existing = get().messages[item.conversationId]?.find(
           (m) => m.id === `temp_${item.tempId}`
         )
@@ -1368,15 +1617,8 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         shadowVault.upsertMessages(sendingBatch).catch(captureAndLog)
       }
 
-      for (const item of queue) {
+      for (const item of eligible) {
         const { tempId, conversationId, data, attempt } = item
-
-        if (attempt > 5) {
-          console.warn(`[Queue] Dropping message ${tempId} after too many retries.`)
-          await removeFromQueue(tempId)
-          get().updateMessage(conversationId, `temp_${tempId}`, { error: true, status: 'FAILED' })
-          continue
-        }
 
         const payloadData = data as Partial<Message> & {
           sessionId?: string
@@ -1395,7 +1637,9 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         await new Promise<void>((resolve) => {
           const timeoutId = setTimeout(() => {
             console.error(`[Queue] Timeout waiting for ACK for message ${tempId}`)
-            updateQueueAttempt(tempId, attempt + 1).then(() => resolve())
+            const retryAt = Date.now() + offlineQueueBackoffDelay(attempt + 1)
+            nextRetryAt = Math.min(nextRetryAt, retryAt)
+            updateQueueAttempt(tempId, attempt + 1, retryAt).then(() => resolve())
           }, 5000)
 
           void sendConversationMessage(
@@ -1609,7 +1853,9 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                 }
               } else {
                 console.error(`[Queue] Failed to send queued message ${tempId}:`, res.error)
-                await updateQueueAttempt(tempId, attempt + 1)
+                const retryAt = Date.now() + offlineQueueBackoffDelay(attempt + 1)
+                nextRetryAt = Math.min(nextRetryAt, retryAt)
+                await updateQueueAttempt(tempId, attempt + 1, retryAt)
               }
               resolve()
             }
@@ -1618,6 +1864,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
 
         await new Promise((r) => setTimeout(r, 100))
       }
+      scheduleOfflineQueueRetry(nextRetryAt)
     } finally {
       offlineQueueBusy = false
       if (offlineQueueRerunNeeded) {
@@ -1895,7 +2142,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
 
   addOptimisticMessage: (conversationId, message) => {
     flushIncomingBatch(conversationId)
-    shadowVault.upsertMessages([message])
+    shadowVault.upsertMessages([message]).catch(captureAndLog)
     set((state) => {
       const currentMessages = state.messages[conversationId] || []
       if (
@@ -1930,7 +2177,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
 
     if (!message.tempId) {
       const existing = get().messages[conversationId]?.find((m) => m.id === message.id)
-      if (existing) return existing
+      if (existing && !isFailedDecryptMessage(existing)) return existing
     }
 
     if (
@@ -2097,7 +2344,10 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
       }
 
       set((state) => ({
-        pendingDecryptions: [...state.pendingDecryptions, decrypted]
+        pendingDecryptions: [
+          ...state.pendingDecryptions.filter((m) => String(m.id) !== String(decrypted.id)),
+          decrypted
+        ]
       }))
 
       const now = Date.now()
@@ -2263,18 +2513,20 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         if (target && target.senderId === decrypted.senderId) {
           get().removeMessage(conversationId, targetId)
         } else if (!target) {
-          import('@lib/shadowVaultDb').then((m) =>
-            m.shadowVault.upsertMessages([
-              {
-                id: targetId,
-                conversationId: asConversationId(conversationId),
-                isDeletedLocal: true,
-                content: null,
-                createdAt: decrypted.createdAt,
-                senderId: asUserId(decrypted.senderId)
-              } as Message
-            ])
-          )
+          import('@lib/shadowVaultDb')
+            .then((m) =>
+              m.shadowVault.upsertMessages([
+                {
+                  id: targetId,
+                  conversationId: asConversationId(conversationId),
+                  isDeletedLocal: true,
+                  content: null,
+                  createdAt: decrypted.createdAt,
+                  senderId: asUserId(decrypted.senderId)
+                } as Message
+              ])
+            )
+            .catch(captureAndLog)
         }
         return null
       }
@@ -2337,7 +2589,9 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                 ...existingReactions.filter((r) => r.userId !== reaction.userId),
                 reaction
               ]
-              shadowVault.upsertMessages([{ ...targetMsg, reactions: updatedReactions }])
+              shadowVault
+                .upsertMessages([{ ...targetMsg, reactions: updatedReactions }])
+                .catch(captureAndLog)
             }
           })
           .catch(captureAndLog)
@@ -2354,7 +2608,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         )
         const editedMsg = updatedMessages.find((m) => m.id === editPayload.targetMessageId)
         if (editedMsg) {
-          shadowVault.upsertMessages([editedMsg])
+          shadowVault.upsertMessages([editedMsg]).catch(captureAndLog)
 
           import('@store/conversation')
             .then((m) => {
@@ -2383,8 +2637,9 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         const currentMessagesBeforeSave = get().messages[conversationId] || []
         const pendingMessages = pendingIncomingBatches.get(conversationId)?.messages ?? []
         const alreadyKnown =
-          currentMessagesBeforeSave.some((m) => m.id === message.id) ||
-          pendingMessages.some((m) => m.id === message.id)
+          currentMessagesBeforeSave.some(
+            (m) => m.id === message.id && !isFailedDecryptMessage(m)
+          ) || pendingMessages.some((m) => m.id === message.id && !isFailedDecryptMessage(m))
         const socket = transportClient
         const isLiveReadSafe =
           !finalDecrypted.error &&
@@ -2565,7 +2820,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         optimistic: false
       }
 
-      shadowVault.upsertMessages([finalMessage])
+      shadowVault.upsertMessages([finalMessage]).catch(captureAndLog)
 
       const newMessages = [...filteredMessages, finalMessage]
         .sort(compareMessagesByOrder)
@@ -2837,7 +3092,9 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
     set((state) => {
       const newMessages = { ...state.messages }
       delete newMessages[conversationId]
-      return { messages: newMessages }
+      const newFailures = { ...state.vaultPersistFailures }
+      delete newFailures[conversationId]
+      return { messages: newMessages, vaultPersistFailures: newFailures }
     })
   },
 

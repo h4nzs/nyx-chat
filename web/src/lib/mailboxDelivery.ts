@@ -1060,6 +1060,12 @@ const INITIAL_POLL_DELAY_MS = 1_500
 const ADAPTIVE_ACTIVE_INTERVAL_MS = 2_000
 const ADAPTIVE_IDLE_INTERVAL_MS = 15_000
 const ADAPTIVE_ACTIVE_WINDOW_MS = 60_000
+const POLL_JITTER_RATIO = 0.15
+
+function withPollJitter(delayMs: number): number {
+  const factor = 1 - POLL_JITTER_RATIO / 2 + Math.random() * POLL_JITTER_RATIO
+  return Math.round(delayMs * factor)
+}
 
 export function startMailboxDeliveryLoop(options: MailboxDeliveryLoopOptions = {}): () => void {
   const fixedIntervalMs =
@@ -1084,9 +1090,11 @@ export function startMailboxDeliveryLoop(options: MailboxDeliveryLoopOptions = {
 
   const nextDelay = (): number => {
     if (fixedIntervalMs !== undefined) return fixedIntervalMs
-    return Date.now() - lastActivityAt < ADAPTIVE_ACTIVE_WINDOW_MS
-      ? ADAPTIVE_ACTIVE_INTERVAL_MS
-      : ADAPTIVE_IDLE_INTERVAL_MS
+    return withPollJitter(
+      Date.now() - lastActivityAt < ADAPTIVE_ACTIVE_WINDOW_MS
+        ? ADAPTIVE_ACTIVE_INTERVAL_MS
+        : ADAPTIVE_IDLE_INTERVAL_MS
+    )
   }
 
   const schedule = (delay: number) => {

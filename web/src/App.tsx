@@ -583,6 +583,45 @@ const AppContent = () => {
 
   useEffect(() => {
     if (!user || !hasRestoredKeys) return
+    void import('./store/message')
+      .then(({ recoverPendingVaultBatches }) => recoverPendingVaultBatches())
+      .catch((error) => console.warn('[Vault] Pending batch recovery failed:', error))
+    let cancelled = false
+    let timer: ReturnType<typeof setInterval> | undefined
+    void import('@lib/socketListeners')
+      .then(({ replayCachedInboundEnvelopes, INBOUND_REPLAY_INTERVAL_MS }) => {
+        if (cancelled) return
+        void replayCachedInboundEnvelopes()
+        timer = setInterval(() => {
+          void replayCachedInboundEnvelopes()
+        }, INBOUND_REPLAY_INTERVAL_MS)
+      })
+      .catch((error) => console.warn('[Inbound] Cached envelope replay setup failed:', error))
+    return () => {
+      cancelled = true
+      if (timer) clearInterval(timer)
+    }
+  }, [user, hasRestoredKeys])
+
+  useEffect(() => {
+    const flushIncoming = () => {
+      void import('./store/message')
+        .then(({ flushAllIncomingBatches }) => flushAllIncomingBatches())
+        .catch((error) => console.warn('[Incoming] Flush on page hide failed:', error))
+    }
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') flushIncoming()
+    }
+    window.addEventListener('pagehide', flushIncoming)
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    return () => {
+      window.removeEventListener('pagehide', flushIncoming)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!user || !hasRestoredKeys) return
 
     let cancelled = false
     let stop: (() => void) | undefined

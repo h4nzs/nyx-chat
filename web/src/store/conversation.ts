@@ -123,6 +123,61 @@ function takePendingPreview(conversationId: string): Message | undefined {
   return pending
 }
 
+function applyLastMessagesToState(
+  state: State,
+  conversationId: string,
+  messages: Message[]
+): Partial<State> | State {
+  const previewable = messages.filter(isPreviewableMessage)
+  if (previewable.length === 0) return state
+  const conversation = state.conversations.find((c) => c.id === conversationId)
+  if (!conversation) {
+    for (const message of previewable) rememberPendingPreview(conversationId, message)
+    return state
+  }
+
+  const meId = useAuthStore.getState().user?.id
+  const isViewingChat =
+    typeof window !== 'undefined' &&
+    window.location.pathname.includes(`/chat/${conversationId}`) &&
+    document.visibilityState === 'visible'
+
+  let lastMessage = conversation.lastMessage
+  let unreadCount = conversation.unreadCount
+  let changed = false
+  for (const message of previewable) {
+    const isMine = message.senderId === meId
+    const isNewerOrSame = !lastMessage || compareMessagesByOrder(message, lastMessage) >= 0
+    const incrementsUnread = !isMine && !isViewingChat
+    if (incrementsUnread && unreadCountedMessageIds.has(message.id)) {
+      if (isNewerOrSame) {
+        lastMessage = withPreview(message)
+        changed = true
+      }
+      continue
+    }
+    if (!isNewerOrSame) {
+      if (incrementsUnread) {
+        markUnreadCounted(message.id)
+        unreadCount = (unreadCount || 0) + 1
+        changed = true
+      }
+      continue
+    }
+    if (incrementsUnread) markUnreadCounted(message.id)
+    lastMessage = withPreview(message)
+    if (incrementsUnread) unreadCount = (unreadCount || 0) + 1
+    changed = true
+  }
+  if (!changed) return state
+
+  const updatedConversation = { ...conversation, lastMessage, unreadCount }
+  const otherConversations = state.conversations.filter((c) => c.id !== conversationId)
+  return {
+    conversations: sortConversations([updatedConversation, ...otherConversations], meId)
+  }
+}
+
 type State = {
   conversations: Conversation[]
   activeId: string | null
@@ -165,6 +220,7 @@ type Actions = {
   updateParticipantRole: (conversationId: string, userId: string, role: 'ADMIN' | 'MEMBER') => void
   syncParticipantsFromMetadata: (conversationId: string, members: GroupMemberEntry[]) => void
   updateConversationLastMessage: (conversationId: string, message: Message) => void
+  updateConversationLastMessages: (conversationId: string, messages: Message[]) => void
   forceConversationLastMessage: (conversationId: string, message: Message | null) => void
   performHandshake: (conversationId: string) => Promise<void>
   markKeyRotationNeeded: (conversationId: string, needed: boolean) => void
@@ -173,6 +229,9 @@ type Actions = {
   clearError: () => void
   reset: () => void
 }
+
+let resyncRunning: Promise<void> | null = null
+let resyncQueued = false
 
 const initialState: State = {
   conversations: [],
@@ -223,7 +282,21 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
   resyncState: async () => {
     if (!get().initialLoadCompleted) {
       await get().loadConversations()
+      return
     }
+    if (resyncRunning) {
+      resyncQueued = true
+      return resyncRunning
+    }
+    resyncRunning = (async () => {
+      do {
+        resyncQueued = false
+        await get().loadConversations()
+      } while (resyncQueued)
+    })().finally(() => {
+      resyncRunning = null
+    })
+    await resyncRunning
   },
 
   loadConversations: async () => {
@@ -1291,64 +1364,11 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
   },
 
   updateConversationLastMessage: (conversationId, message) => {
-    if (!isPreviewableMessage(message)) return
+    set((state) => applyLastMessagesToState(state, conversationId, [message]))
+  },
 
-    set((state) => {
-      const conversation = state.conversations.find((c) => c.id === conversationId)
-      if (!conversation) {
-        rememberPendingPreview(conversationId, message)
-        return state
-      }
-
-      const meId = useAuthStore.getState().user?.id
-      const isMine = message.senderId === meId
-
-      const isNewerOrSame =
-        !conversation.lastMessage || compareMessagesByOrder(message, conversation.lastMessage) >= 0
-
-      const isViewingChat =
-        typeof window !== 'undefined' &&
-        window.location.pathname.includes(`/chat/${conversationId}`) &&
-        document.visibilityState === 'visible'
-
-      const incrementsUnread = !isMine && !isViewingChat
-      if (incrementsUnread && unreadCountedMessageIds.has(message.id)) {
-        if (isNewerOrSame) {
-          const updatedConversation = { ...conversation, lastMessage: withPreview(message) }
-          const otherConversations = state.conversations.filter((c) => c.id !== conversationId)
-          return {
-            conversations: sortConversations([updatedConversation, ...otherConversations], meId)
-          }
-        }
-        return state
-      }
-
-      if (!isNewerOrSame) {
-        if (incrementsUnread) {
-          markUnreadCounted(message.id)
-          const updatedConvos = state.conversations.map((c) =>
-            c.id === conversationId ? { ...c, unreadCount: (c.unreadCount || 0) + 1 } : c
-          )
-          return { conversations: sortConversations(updatedConvos, meId) }
-        }
-        return state
-      }
-
-      if (incrementsUnread) markUnreadCounted(message.id)
-
-      const updatedConversation = {
-        ...conversation,
-        lastMessage: withPreview(message),
-        unreadCount: incrementsUnread
-          ? (conversation.unreadCount || 0) + 1
-          : conversation.unreadCount
-      }
-
-      const otherConversations = state.conversations.filter((c) => c.id !== conversationId)
-      return {
-        conversations: sortConversations([updatedConversation, ...otherConversations], meId)
-      }
-    })
+  updateConversationLastMessages: (conversationId, messages) => {
+    set((state) => applyLastMessagesToState(state, conversationId, messages))
   },
 
   forceConversationLastMessage: (conversationId, message) => {

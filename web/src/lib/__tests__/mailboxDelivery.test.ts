@@ -1494,6 +1494,7 @@ describe('sealed mailbox receive path', () => {
 
   it('adaptive loop polls every 15s while idle', async () => {
     vi.useFakeTimers()
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0.5)
     try {
       const poll = vi.fn(async () => 0)
       const stop = startMailboxDeliveryLoop({ poll })
@@ -1507,12 +1508,14 @@ describe('sealed mailbox receive path', () => {
       expect(poll).toHaveBeenCalledTimes(3)
       stop()
     } finally {
+      random.mockRestore()
       vi.useRealTimers()
     }
   })
 
   it('adaptive loop polls every 2s for 60s after activity, then returns to 15s', async () => {
     vi.useFakeTimers()
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0.5)
     try {
       const poll = vi.fn().mockResolvedValueOnce(1).mockResolvedValue(0)
       const stop = startMailboxDeliveryLoop({ poll })
@@ -1530,6 +1533,7 @@ describe('sealed mailbox receive path', () => {
       expect(poll).toHaveBeenCalledTimes(32)
       stop()
     } finally {
+      random.mockRestore()
       vi.useRealTimers()
     }
   })

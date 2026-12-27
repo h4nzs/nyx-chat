@@ -22,6 +22,7 @@ const deletedBatchHandlers: Array<
   (data: { conversationId: string; messageIds: string[] }) => void
 > = []
 const viewedHandlers: Array<(data: { conversationId: string; messageId: string }) => void> = []
+const messageNewHandlers: Array<(payload: unknown) => void> = []
 const sessionKeyRequestHandlers: Array<
   (data: {
     conversationId: string
@@ -52,6 +53,7 @@ const transportClientOn = vi.fn((event: string, cb: (arg?: unknown) => void) => 
     )
   else if (event === 'message:viewed')
     viewedHandlers.push(cb as (data: { conversationId: string; messageId: string }) => void)
+  else if (event === 'message:new') messageNewHandlers.push(cb as (payload: unknown) => void)
   else if (event === 'session:request_key')
     sessionKeyRequestHandlers.push(
       cb as (data: { conversationId: string; sessionId: string; requesterId: string }) => void
@@ -71,6 +73,7 @@ vi.mock('../../store/burner', () => ({
   }
 }))
 const updateMessage = vi.fn()
+const addIncomingMessage = vi.fn()
 type LoadedMessage = { id: string; autoDelete?: boolean; content?: string | null }
 let messageState: Record<string, LoadedMessage[]> = {}
 vi.mock('@store/message', () => ({
@@ -79,16 +82,34 @@ vi.mock('@store/message', () => ({
       loadMessagesForConversation,
       processOfflineQueue,
       updateMessage,
+      addIncomingMessage,
       messages: messageState
     })
   }
 }))
 const removeConversation = vi.fn()
+const updateConversationLastMessage = vi.fn()
 vi.mock('@store/conversation', () => ({
   useConversationStore: {
-    getState: () => ({ conversations, removeConversation }),
+    getState: () => ({ conversations, removeConversation, updateConversationLastMessage }),
     subscribe: () => () => {}
   }
+}))
+
+const inboundEnvelopeStore = new Map<string, unknown>()
+const saveInboundEnvelope = vi.fn(async (id: string, raw: unknown) => {
+  inboundEnvelopeStore.set(id, raw)
+})
+const deleteInboundEnvelope = vi.fn(async (id: string) => {
+  inboundEnvelopeStore.delete(id)
+})
+const listInboundEnvelopes = vi.fn(async () =>
+  [...inboundEnvelopeStore.entries()].map(([id, raw]) => ({ id, raw }))
+)
+vi.mock('../inboundEnvelopeCache', () => ({
+  saveInboundEnvelope,
+  deleteInboundEnvelope,
+  listInboundEnvelopes
 }))
 vi.mock('@store/auth', () => ({
   useAuthStore: { getState: () => ({ logout: vi.fn() }) }
@@ -113,8 +134,15 @@ beforeEach(() => {
   deletedRemotelyHandlers.length = 0
   deletedBatchHandlers.length = 0
   viewedHandlers.length = 0
+  messageNewHandlers.length = 0
   sessionKeyRequestHandlers.length = 0
   updateMessage.mockReset()
+  addIncomingMessage.mockReset()
+  updateConversationLastMessage.mockReset()
+  inboundEnvelopeStore.clear()
+  saveInboundEnvelope.mockClear()
+  deleteInboundEnvelope.mockClear()
+  listInboundEnvelopes.mockClear()
   messageState = {}
   fulfillKeyRequest.mockReset()
   fulfillKeyRequest.mockImplementation(async () => {})
@@ -430,6 +458,69 @@ describe('server events that previously had no listener (GAP 2026-10-18)', () =>
     })
     for (let i = 0; i < 10; i++) await Promise.resolve()
     expect(fulfillKeyRequest).not.toHaveBeenCalled()
+  })
+})
+
+describe('inbound envelope cache', () => {
+  const rawEnvelope = {
+    id: 'm1',
+    type: 'USER' as const,
+    conversationId: 'c1',
+    senderId: 'u2',
+    content: 'ciphertext-A',
+    createdAt: '2026-01-01T00:00:00.000Z'
+  }
+
+  it('seals the raw envelope before decrypting and removes it after success', async () => {
+    vi.useRealTimers()
+    const socketListeners = await loadModule()
+    socketListeners.initSocketListeners()
+    addIncomingMessage.mockResolvedValueOnce({
+      id: 'm1',
+      conversationId: 'c1',
+      content: 'hello',
+      reactions: []
+    })
+
+    messageNewHandlers[0]!(rawEnvelope)
+    await vi.waitFor(() => expect(deleteInboundEnvelope).toHaveBeenCalledWith('m1'), {
+      timeout: 2000
+    })
+
+    expect(saveInboundEnvelope).toHaveBeenCalledWith('m1', expect.objectContaining({ id: 'm1' }))
+    expect(saveInboundEnvelope.mock.invocationCallOrder[0]).toBeLessThan(
+      addIncomingMessage.mock.invocationCallOrder[0]!
+    )
+    expect(updateConversationLastMessage).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps an undecrypted envelope cached and replays it later', async () => {
+    vi.useRealTimers()
+    const socketListeners = await loadModule()
+    socketListeners.initSocketListeners()
+    addIncomingMessage.mockResolvedValueOnce({
+      id: 'm1',
+      conversationId: 'c1',
+      content: 'waiting_for_key',
+      reactions: []
+    })
+
+    messageNewHandlers[0]!(rawEnvelope)
+    await vi.waitFor(() => expect(addIncomingMessage).toHaveBeenCalledTimes(1), { timeout: 2000 })
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(deleteInboundEnvelope).not.toHaveBeenCalled()
+    expect(inboundEnvelopeStore.has('m1')).toBe(true)
+
+    addIncomingMessage.mockResolvedValueOnce({
+      id: 'm1',
+      conversationId: 'c1',
+      content: 'hello',
+      reactions: []
+    })
+    await socketListeners.replayCachedInboundEnvelopes()
+    expect(addIncomingMessage).toHaveBeenCalledTimes(2)
+    expect(deleteInboundEnvelope).toHaveBeenCalledWith('m1')
+    expect(inboundEnvelopeStore.has('m1')).toBe(false)
   })
 })
 

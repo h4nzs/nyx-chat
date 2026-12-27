@@ -51,6 +51,8 @@ async function deleteConversationMessageRows(conversationId: string): Promise<vo
   await mirrorDeleteConversation(conversationId)
 }
 
+let messageUpsertChain: Promise<unknown> = Promise.resolve()
+
 let vaultKeyCache: { key: Uint8Array; privateKeyRef: Uint8Array } | null = null
 
 const getVaultKey = async () => {
@@ -219,6 +221,15 @@ class NyxShadowVaultProxy {
   }
 
   async upsertMessages(messages: Message[]) {
+    const run = messageUpsertChain.then(() => this.persistMessageRows(messages))
+    messageUpsertChain = run.then(
+      () => undefined,
+      () => undefined
+    )
+    return run
+  }
+
+  private async persistMessageRows(messages: Message[]) {
     const validMessages = messages.filter((m) => {
       if (
         (m as Record<string, unknown>).type === 'GROUP_KEY' ||
@@ -367,6 +378,47 @@ class NyxShadowVaultProxy {
       await writeMessageRows(records)
     } catch (err) {
       console.error('Iron Vault Encryption Error:', err)
+      throw err
+    }
+  }
+
+  async savePendingVaultBatch(conversationId: string, messages: Message[]): Promise<string> {
+    const id = `${conversationId}:${Date.now()}:${Math.random().toString(36).slice(2, 10)}`
+    const payload = await encryptVaultText(JSON.stringify(messages))
+    await putAppRow('vaultRetryBatches', id, { id, conversationId, payload })
+    return id
+  }
+
+  async listPendingVaultBatches(): Promise<
+    Array<{ id: string; conversationId: string; messages: Message[] }>
+  > {
+    const rows = await listAppRows<{ id: string; conversationId: string; payload: string }>(
+      'vaultRetryBatches'
+    )
+    const batches: Array<{ id: string; conversationId: string; messages: Message[] }> = []
+    for (const row of rows) {
+      const plain = await decryptVaultText(row.payload)
+      if (!plain) continue
+      try {
+        const messages = JSON.parse(plain) as Message[]
+        if (Array.isArray(messages)) {
+          batches.push({ id: row.id, conversationId: row.conversationId, messages })
+        }
+      } catch (err) {
+        console.error('Failed to parse pending vault batch:', err)
+      }
+    }
+    return batches
+  }
+
+  async deletePendingVaultBatch(id: string): Promise<void> {
+    await deleteAppRow('vaultRetryBatches', id)
+  }
+
+  async deletePendingVaultBatchesForConversation(conversationId: string): Promise<void> {
+    const rows = await listAppRows<{ id: string; conversationId: string }>('vaultRetryBatches')
+    for (const row of rows) {
+      if (row.conversationId === conversationId) await deleteAppRow('vaultRetryBatches', row.id)
     }
   }
 
@@ -583,6 +635,7 @@ class NyxShadowVaultProxy {
   async deleteConversationMessages(conversationId: string) {
     try {
       await deleteConversationMessageRows(conversationId)
+      await this.deletePendingVaultBatchesForConversation(conversationId)
     } catch (e) {
       console.error('Failed to delete conversation messages from vault', e)
     }

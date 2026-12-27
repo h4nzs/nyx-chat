@@ -123,6 +123,7 @@ type QueueItem = {
   data: Record<string, unknown>
   timestamp: number
   attempt: number
+  nextRetryAt?: number
 }
 let queue: QueueItem[] = []
 const getQueueItems = vi.fn(async () => [...queue])
@@ -162,7 +163,7 @@ const mkItem = (tempId: number): QueueItem => ({
   tempId,
   conversationId: convId,
   data: { content: `halo-${tempId}` },
-  timestamp: tempId,
+  timestamp: Date.now() + tempId,
   attempt: 0
 })
 
@@ -198,6 +199,7 @@ describe('processOfflineQueue re-entrancy guard (ROBUSTNESS)', () => {
   })
 
   afterEach(() => {
+    useMessageStore.setState({ messages: {} } as never)
     vi.useRealTimers()
   })
 
@@ -244,5 +246,50 @@ describe('processOfflineQueue re-entrancy guard (ROBUSTNESS)', () => {
     expect(sendCalls.length).toBe(1)
     expect(removeFromQueue).toHaveBeenCalledTimes(1)
     expect(removeFromQueue).toHaveBeenCalledWith(1)
+  })
+
+  it('skips a fresh retry until its deadline, then sends once', async () => {
+    queue = [
+      {
+        ...mkItem(1),
+        attempt: 1,
+        nextRetryAt: Date.now() + 5_000
+      }
+    ]
+
+    await useMessageStore.getState().processOfflineQueue()
+    expect(sendCalls.length).toBe(0)
+    expect(removeFromQueue).not.toHaveBeenCalled()
+
+    await vi.advanceTimersByTimeAsync(4_999)
+    expect(sendCalls.length).toBe(0)
+
+    await vi.advanceTimersByTimeAsync(1)
+    await waitForSends(1)
+    expect(sendCalls.length).toBe(1)
+    expect(sendCalls[0]!.message.content).toBe('halo-1')
+
+    sendCalls[0]!.resolve()
+    await vi.advanceTimersByTimeAsync(150)
+    expect(removeFromQueue).toHaveBeenCalledWith(1)
+  })
+
+  it('expires and drops a row older than 24h without sending it', async () => {
+    queue = [
+      {
+        ...mkItem(1),
+        timestamp: Date.now() - 24 * 60 * 60 * 1000 - 1
+      }
+    ]
+
+    await useMessageStore.getState().processOfflineQueue()
+
+    expect(sendCalls.length).toBe(0)
+    expect(removeFromQueue).toHaveBeenCalledWith(1)
+    expect(useMessageStore.getState().messages[convId]?.[0]).toMatchObject({
+      id: 'temp_1',
+      error: true,
+      status: 'FAILED'
+    })
   })
 })

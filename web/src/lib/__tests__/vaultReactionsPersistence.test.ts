@@ -70,9 +70,10 @@ vi.mock('@lib/storage/sqliteMessages', async () => {
 
 vi.mock('@lib/keychainDb', () => ({
   AT_REST_PREFIX: 'ENC1:',
-  encryptValueAtRest: vi.fn(
-    async (value: string) => 'ENC1:' + Buffer.from(value, 'utf8').toString('base64')
-  ),
+  encryptValueAtRest: vi.fn(async (value: string) => {
+    if (value.includes('SLOW')) await new Promise((resolve) => setTimeout(resolve, 20))
+    return 'ENC1:' + Buffer.from(value, 'utf8').toString('base64')
+  }),
   decryptValueAtRest: vi.fn(async (stored: string) =>
     stored.startsWith('ENC1:') ? Buffer.from(stored.slice(5), 'base64').toString('utf8') : null
   )
@@ -144,6 +145,18 @@ describe('ShadowVault — reaction persistence (BUGFIX 2026-10-18)', () => {
 
     const restored = await shadowVault.getMessagesByConversation('c1', 50)
     expect(restored[0]!.reactions).toEqual([])
+  })
+
+  it('serializes concurrent upserts for the same message (read-modify-write)', async () => {
+    const slowReaction = { id: 'r-slow', emoji: '👍', userId: 'SLOW', isMessage: true }
+    const fastReaction = { id: 'r-fast', emoji: '🔥', userId: 'FAST', isMessage: true }
+    await Promise.all([
+      shadowVault.upsertMessages([baseTombstone('m1', { reactions: [slowReaction] }) as never]),
+      shadowVault.upsertMessages([baseTombstone('m1', { reactions: [fastReaction] }) as never])
+    ])
+
+    const restored = await shadowVault.getMessagesByConversation('c1', 50)
+    expect(restored[0]!.reactions).toEqual([fastReaction])
   })
 
   it('a corrupt envelope only drops reactions — the row stays readable', async () => {

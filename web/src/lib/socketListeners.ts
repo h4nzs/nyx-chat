@@ -9,6 +9,11 @@ import { useConnectionStore } from '../store/connection'
 import { isForceLogoutForThisDevice } from './forceLogout'
 import { enqueueConversationJob } from './conversationQueue'
 import {
+  deleteInboundEnvelope,
+  listInboundEnvelopes,
+  saveInboundEnvelope
+} from './inboundEnvelopeCache'
+import {
   RawServerMessageSchema,
   type RawServerMessage,
   type Message,
@@ -42,6 +47,20 @@ function clearSyncRetryTimer() {
 }
 
 let connectionLoginGeneration = 0
+let inboundReplayInFlight: Promise<void> | null = null
+export const INBOUND_REPLAY_INTERVAL_MS = 2 * 60_000
+
+function isUndecryptedIncoming(message: Message): boolean {
+  if (message.error) return true
+  const content = message.content
+  if (typeof content !== 'string') return false
+  return (
+    content === 'waiting_for_key' ||
+    content === '[Message too old to decrypt]' ||
+    content.startsWith('[') ||
+    content.includes('Failed to decrypt message')
+  )
+}
 
 let syncPollGeneration = 0
 let syncFailureAttempts = 0
@@ -52,6 +71,80 @@ export function resetSocketSyncForTests() {
   syncInProgress = false
   syncFailureAttempts = 0
   syncPollGeneration = 0
+  inboundReplayInFlight = null
+}
+
+async function decodeInboundPayload(
+  payload: BinaryPayload | RawServerMessage
+): Promise<RawServerMessage | null> {
+  try {
+    if (payload instanceof Uint8Array) {
+      const parsed = JSON.parse(new TextDecoder().decode(payload))
+      return RawServerMessageSchema.parse(parsed)
+    }
+    return RawServerMessageSchema.parse(payload)
+  } catch (error) {
+    console.error('[Socket] Failed to decode message:new payload', error)
+    return null
+  }
+}
+
+async function deliverInboundEnvelope(rawMsg: RawServerMessage): Promise<boolean> {
+  const msgForStore = {
+    ...rawMsg,
+    id: asMessageId(rawMsg.id),
+    conversationId: asConversationId(rawMsg.conversationId),
+    senderId: asUserId(rawMsg.senderId),
+    createdAt: rawMsg.createdAt,
+    reactions: [] as Message['reactions'],
+    sender: rawMsg.sender ? { ...rawMsg.sender, id: asUserId(rawMsg.sender.id) } : undefined,
+    repliedToId: rawMsg.repliedToId ? asMessageId(rawMsg.repliedToId) : undefined
+  } as Message
+
+  const msg = await useMessageStore
+    .getState()
+    .addIncomingMessage(rawMsg.conversationId, msgForStore)
+  if (!msg) return true
+  if (isUndecryptedIncoming(msg)) return false
+  useConversationStore.getState().updateConversationLastMessage(rawMsg.conversationId, msg)
+  return true
+}
+
+async function processCachedInboundEnvelope(id: string, rawMsg: RawServerMessage): Promise<void> {
+  try {
+    const handled = await deliverInboundEnvelope(rawMsg)
+    if (handled) await deleteInboundEnvelope(id).catch(captureAndLog)
+  } catch (error) {
+    console.error('[Socket] Error handling message:new:', error)
+  }
+}
+
+async function handleLiveInboundEnvelope(payload: BinaryPayload | RawServerMessage): Promise<void> {
+  const rawMsg = await decodeInboundPayload(payload)
+  if (!rawMsg) return
+  try {
+    await saveInboundEnvelope(String(rawMsg.id), rawMsg)
+  } catch (error) {
+    console.warn('[Inbound] Failed to cache envelope before delivery:', error)
+  }
+  await processCachedInboundEnvelope(String(rawMsg.id), rawMsg)
+}
+
+export async function replayCachedInboundEnvelopes(): Promise<void> {
+  if (inboundReplayInFlight) return inboundReplayInFlight
+  inboundReplayInFlight = (async () => {
+    const envelopes = await listInboundEnvelopes()
+    for (const envelope of envelopes) {
+      await processCachedInboundEnvelope(envelope.id, envelope.raw)
+    }
+  })()
+    .catch((error) => {
+      console.warn('[Inbound] Cached envelope replay failed:', error)
+    })
+    .finally(() => {
+      inboundReplayInFlight = null
+    })
+  return inboundReplayInFlight
 }
 
 export async function doSyncMessages() {
@@ -148,6 +241,7 @@ export function initSocketListeners() {
       await doSyncMessages()
     }
     setTimeout(pollSyncMessages, 300)
+    void replayCachedInboundEnvelopes()
   })
 
   transportClient.on('connect_error', (message) => {
@@ -169,41 +263,8 @@ export function initSocketListeners() {
     }
   })
 
-  transportClient.on('message:new', async (payload: BinaryPayload | RawServerMessage) => {
-    let rawMsg: RawServerMessage
-    if (payload instanceof Uint8Array) {
-      try {
-        const parsed = JSON.parse(new TextDecoder().decode(payload))
-        rawMsg = RawServerMessageSchema.parse(parsed)
-      } catch (e) {
-        console.error('[Socket] Failed to decode message:new payload', e)
-        return
-      }
-    } else {
-      rawMsg = RawServerMessageSchema.parse(payload)
-    }
-
-    try {
-      const msgForStore = {
-        ...rawMsg,
-        id: asMessageId(rawMsg.id),
-        conversationId: asConversationId(rawMsg.conversationId),
-        senderId: asUserId(rawMsg.senderId),
-        createdAt: rawMsg.createdAt,
-        reactions: [] as Message['reactions'],
-        sender: rawMsg.sender ? { ...rawMsg.sender, id: asUserId(rawMsg.sender.id) } : undefined,
-        repliedToId: rawMsg.repliedToId ? asMessageId(rawMsg.repliedToId) : undefined
-      } as Message
-
-      const msg = await useMessageStore
-        .getState()
-        .addIncomingMessage(rawMsg.conversationId, msgForStore)
-      if (msg) {
-        useConversationStore.getState().updateConversationLastMessage(rawMsg.conversationId, msg)
-      }
-    } catch (e) {
-      console.error('[Socket] Error handling message:new:', e)
-    }
+  transportClient.on('message:new', (payload: BinaryPayload | RawServerMessage) => {
+    void handleLiveInboundEnvelope(payload)
   })
 
   transportClient.on('message:deleted', (data: { conversationId: string; id: string }) => {

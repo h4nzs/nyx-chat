@@ -57,11 +57,31 @@ vi.mock('@lib/offlineQueueDb', () => ({
 }))
 
 const upsertMessages = vi.hoisted(() => vi.fn(async (_messages: Message[]) => {}))
+const pendingVaultStore = vi.hoisted(() => {
+  const rows = new Map<string, { id: string; conversationId: string; messages: Message[] }>()
+  let nextId = 1
+  return {
+    rows,
+    save: vi.fn(async (conversationId: string, messages: Message[]) => {
+      const id = `pending-${nextId}`
+      nextId += 1
+      rows.set(id, { id, conversationId, messages })
+      return id
+    }),
+    list: vi.fn(async () => [...rows.values()]),
+    remove: vi.fn(async (id: string) => {
+      rows.delete(id)
+    })
+  }
+})
 vi.mock('@lib/shadowVaultDb', () => ({
   shadowVault: {
     upsertMessages,
     getMessage: vi.fn().mockResolvedValue(null),
-    deleteMessage: vi.fn().mockResolvedValue(undefined)
+    deleteMessage: vi.fn().mockResolvedValue(undefined),
+    savePendingVaultBatch: pendingVaultStore.save,
+    listPendingVaultBatches: pendingVaultStore.list,
+    deletePendingVaultBatch: pendingVaultStore.remove
   },
   saveStoryKey: vi.fn()
 }))
@@ -76,6 +96,7 @@ vi.mock('@store/auth', () => ({
   }
 }))
 const updateConversationLastMessage = vi.hoisted(() => vi.fn())
+const updateConversationLastMessages = vi.hoisted(() => vi.fn())
 vi.mock('@store/conversation', () => ({
   useConversationStore: {
     getState: () => ({
@@ -90,6 +111,7 @@ vi.mock('@store/conversation', () => ({
         }
       ],
       updateConversationLastMessage,
+      updateConversationLastMessages,
       markKeyRotationNeeded: vi.fn()
     })
   }
@@ -143,7 +165,7 @@ vi.mock('@lib/messagePipeline', () => ({
 }))
 
 import { captureAndLog } from '@utils/feedback'
-import { useMessageStore } from '../message'
+import { recoverPendingVaultBatches, useMessageStore } from '../message'
 
 function decryptedMessage(index: number, content = `halo-${index}`): Message {
   return {
@@ -178,7 +200,12 @@ describe('incoming message batching', () => {
     state.decryptEvents = []
     state.decryptDelays = {}
     upsertMessages.mockClear()
+    pendingVaultStore.rows.clear()
+    pendingVaultStore.save.mockClear()
+    pendingVaultStore.list.mockClear()
+    pendingVaultStore.remove.mockClear()
     updateConversationLastMessage.mockClear()
+    updateConversationLastMessages.mockClear()
     useMessageStore.getState().reset()
   })
 
@@ -206,9 +233,13 @@ describe('incoming message batching', () => {
       expect(storeUpdates).toBe(1)
       expect(upsertMessages).toHaveBeenCalledTimes(1)
       expect(upsertMessages.mock.calls[0]![0]).toHaveLength(10)
-      expect(updateConversationLastMessage).toHaveBeenCalledTimes(10)
-      expect(updateConversationLastMessage).toHaveBeenNthCalledWith(1, 'c1', messages[0])
-      expect(updateConversationLastMessage).toHaveBeenNthCalledWith(10, 'c1', messages[9])
+      expect(updateConversationLastMessage).not.toHaveBeenCalled()
+      expect(updateConversationLastMessages).toHaveBeenCalledTimes(1)
+      const [batchConversationId, batchMessages] = updateConversationLastMessages.mock.calls[0]!
+      expect(batchConversationId).toBe('c1')
+      expect((batchMessages as Message[]).map((m) => m.id)).toEqual(
+        Array.from({ length: 10 }, (_, i) => `m-${i}`)
+      )
     } finally {
       unsubscribe()
     }
@@ -284,10 +315,144 @@ describe('incoming message batching', () => {
       await vi.advanceTimersByTimeAsync(250 + 1_000 + 5_000)
       expect(upsertMessages).toHaveBeenCalledTimes(6)
       expect(captureAndLog).toHaveBeenCalledTimes(1)
+      const failure = useMessageStore.getState().vaultPersistFailures.c1
+      expect(failure).toMatchObject({
+        conversationId: 'c1',
+        messageIds: ['m-1'],
+        errorMessage: 'vault down',
+        attempts: 4
+      })
+      expect(typeof failure?.failedAt).toBe('number')
+
+      useMessageStore.getState().clearVaultPersistFailure('c1')
+      expect(useMessageStore.getState().vaultPersistFailures.c1).toBeUndefined()
     } finally {
       upsertMessages.mockResolvedValue(undefined)
       vi.useRealTimers()
     }
+  })
+
+  it('keeps failed batches durable across reset and recovers them on reopen', async () => {
+    vi.useFakeTimers()
+    try {
+      upsertMessages.mockRejectedValue(new Error('vault down'))
+      state.decrypted = decryptedMessage(0, 'queued')
+      await useMessageStore.getState().addIncomingMessage('c1', rawMessage(0) as never)
+      await vi.advanceTimersByTimeAsync(8)
+      expect(pendingVaultStore.rows.size).toBe(1)
+
+      await vi.advanceTimersByTimeAsync(250 + 1_000 + 5_000)
+      expect(useMessageStore.getState().vaultPersistFailures.c1?.messageIds).toEqual(['m-0'])
+
+      useMessageStore.getState().reset()
+      expect(useMessageStore.getState().vaultPersistFailures).toEqual({})
+      expect(pendingVaultStore.rows.size).toBe(1)
+
+      await recoverPendingVaultBatches()
+      expect(useMessageStore.getState().vaultPersistFailures.c1?.messageIds).toEqual(['m-0'])
+      expect(pendingVaultStore.rows.size).toBe(1)
+
+      upsertMessages.mockResolvedValue(undefined)
+      await recoverPendingVaultBatches()
+      expect(upsertMessages).toHaveBeenLastCalledWith([
+        expect.objectContaining({ id: 'm-0', content: 'queued' })
+      ])
+      expect(pendingVaultStore.rows.size).toBe(0)
+      expect(pendingVaultStore.remove).toHaveBeenCalledTimes(1)
+      expect(useMessageStore.getState().vaultPersistFailures).toEqual({})
+    } finally {
+      upsertMessages.mockResolvedValue(undefined)
+      vi.useRealTimers()
+    }
+  })
+
+  it('retries a durable pending batch after a failed recovery and keeps the failure state', async () => {
+    vi.useFakeTimers()
+    try {
+      pendingVaultStore.rows.set('p-1', {
+        id: 'p-1',
+        conversationId: 'c1',
+        messages: [decryptedMessage(0, 'queued')]
+      })
+      upsertMessages.mockRejectedValue(new Error('vault down'))
+
+      await recoverPendingVaultBatches()
+      expect(pendingVaultStore.rows.has('p-1')).toBe(true)
+      expect(pendingVaultStore.remove).not.toHaveBeenCalled()
+      expect(useMessageStore.getState().vaultPersistFailures.c1?.attempts).toBe(1)
+
+      await vi.advanceTimersByTimeAsync(1_000)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(upsertMessages).toHaveBeenCalledTimes(2)
+      expect(pendingVaultStore.rows.has('p-1')).toBe(true)
+      expect(useMessageStore.getState().vaultPersistFailures.c1?.attempts).toBe(2)
+
+      upsertMessages.mockResolvedValue(undefined)
+      await vi.advanceTimersByTimeAsync(2_000)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(upsertMessages).toHaveBeenCalledTimes(3)
+      expect(pendingVaultStore.rows.size).toBe(0)
+      expect(pendingVaultStore.remove).toHaveBeenCalledTimes(1)
+      expect(useMessageStore.getState().vaultPersistFailures).toEqual({})
+    } finally {
+      upsertMessages.mockResolvedValue(undefined)
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps the failure state when another pending batch for the same conversation fails', async () => {
+    pendingVaultStore.rows.set('p-ok', {
+      id: 'p-ok',
+      conversationId: 'c1',
+      messages: [decryptedMessage(0, 'ok')]
+    })
+    pendingVaultStore.rows.set('p-bad', {
+      id: 'p-bad',
+      conversationId: 'c1',
+      messages: [decryptedMessage(1, 'bad')]
+    })
+    upsertMessages.mockImplementation(async (messages: Message[]) => {
+      if (String(messages[0]?.id) === 'm-1') throw new Error('still broken')
+    })
+
+    try {
+      await recoverPendingVaultBatches()
+      expect(pendingVaultStore.rows.has('p-ok')).toBe(false)
+      expect(pendingVaultStore.rows.has('p-bad')).toBe(true)
+      expect(pendingVaultStore.remove).toHaveBeenCalledTimes(1)
+      expect(useMessageStore.getState().vaultPersistFailures.c1).toMatchObject({
+        messageIds: ['m-1'],
+        errorMessage: 'still broken'
+      })
+    } finally {
+      upsertMessages.mockReset()
+      upsertMessages.mockResolvedValue(undefined)
+    }
+  })
+
+  it('flushes at the max batch size during a burst', async () => {
+    for (let i = 0; i < 35; i += 1) {
+      state.decryptedByContent[`b${i}`] = decryptedMessage(i, `halo-${i}`)
+      await useMessageStore.getState().addIncomingMessage('c1', rawMessage(i, `b${i}`) as never)
+    }
+    expect(upsertMessages).toHaveBeenCalledTimes(1)
+    expect(upsertMessages.mock.calls[0]![0]).toHaveLength(30)
+
+    await new Promise((resolve) => setTimeout(resolve, 40))
+    expect(upsertMessages).toHaveBeenCalledTimes(2)
+    expect(upsertMessages.mock.calls[1]![0]).toHaveLength(5)
+    expect(updateConversationLastMessages).toHaveBeenCalledTimes(2)
+  })
+
+  it('flushes pending buffered messages on reset', async () => {
+    state.decrypted = decryptedMessage(0, 'reset-flush')
+    await useMessageStore.getState().addIncomingMessage('c1', rawMessage(0) as never)
+    expect(upsertMessages).not.toHaveBeenCalled()
+
+    useMessageStore.getState().reset()
+
+    expect(upsertMessages).toHaveBeenCalledTimes(1)
+    expect(upsertMessages.mock.calls[0]![0]).toHaveLength(1)
   })
 
   it('flushes buffered messages before applying a reaction to one of them', async () => {

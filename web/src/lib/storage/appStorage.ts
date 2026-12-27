@@ -4,13 +4,21 @@
 import { openSqliteKvStore } from './sqliteMessages'
 import type { KvStore } from './types'
 
-export type AppTable = 'conversations' | 'profileCache' | 'storyKeys' | 'offlineQueue'
+export type AppTable =
+  | 'conversations'
+  | 'profileCache'
+  | 'storyKeys'
+  | 'offlineQueue'
+  | 'vaultRetryBatches'
+  | 'inboundEnvelopes'
 
 const PREFIX: Record<AppTable, string> = {
   conversations: 'conversation:',
   profileCache: 'profile:',
   storyKeys: 'story:',
-  offlineQueue: 'offline:'
+  offlineQueue: 'offline:',
+  vaultRetryBatches: 'vaultRetry:',
+  inboundEnvelopes: 'inbound:'
 }
 
 async function openKv(): Promise<KvStore> {

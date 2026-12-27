@@ -12,6 +12,7 @@ import {
 } from '@utils/typeGuards'
 import { saveStoryKey } from '@lib/shadowVaultDb'
 import { compareMessagesByOrder } from '@utils/messageOrder'
+import { captureAndLog } from '@utils/feedback'
 
 export function parseReaction(
   content: string | null | undefined
@@ -249,25 +250,27 @@ export function processMessagesAndReactions(
       target.isDeletedLocal = true
       target.reactions = []
     } else if (!target) {
-      import('@lib/shadowVaultDb').then((m) =>
-        m.shadowVault.upsertMessages([
-          {
-            id: targetId,
-            conversationId: asConversationId(un.conversationId),
-            isDeletedLocal: true,
-            content: null,
-            fileUrl: undefined,
-            fileKey: undefined,
-            fileName: undefined,
-            fileType: undefined,
-            fileSize: undefined,
-            duration: undefined,
-            isBlindAttachment: false,
-            createdAt: un.createdAt,
-            senderId: asUserId(un.senderId)
-          } as Message
-        ])
-      )
+      import('@lib/shadowVaultDb')
+        .then((m) =>
+          m.shadowVault.upsertMessages([
+            {
+              id: targetId,
+              conversationId: asConversationId(un.conversationId),
+              isDeletedLocal: true,
+              content: null,
+              fileUrl: undefined,
+              fileKey: undefined,
+              fileName: undefined,
+              fileType: undefined,
+              fileSize: undefined,
+              duration: undefined,
+              isBlindAttachment: false,
+              createdAt: un.createdAt,
+              senderId: asUserId(un.senderId)
+            } as Message
+          ])
+        )
+        .catch(captureAndLog)
     }
   }
 

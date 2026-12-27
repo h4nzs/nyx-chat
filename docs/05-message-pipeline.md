@@ -37,7 +37,7 @@ sequenceDiagram
 - **Self-decrypt key:** the message key (`mk`) is stored sealed under `temp_<id>` and moved to the server message id after the 201, so the sender can decrypt its own copy later.
 - **Push payloads:** for each recipient device with a PQ public key, `sealForDevice` seals a small notification payload in parallel (`Promise.all`); the server only forwards the map to the push service.
 - **Send transport is REST, not WebTransport.** The client posts to `/api/messages` through `conversationFetch` (conversation token proof + CSRF) with `idempotencyKey = <conversationId>:<tempId>`. The server replies 201 with the stored message (`held` flags a message request) and then relays it to each deliverable recipient via `sendJsonToUser(..., CHAT_MESSAGE, ...)` on Redis `nyx:downstream`.
-- **Offline:** when the realtime transport is not connected and the payload is not a reaction, the encrypted message waits in the local SQLite queue (`offlineQueueDb`, via `appStorage`). On `connect`, `processOfflineQueue` re-sends it through `POST /api/messages` (5 s wait per item, max 5 attempts, then `FAILED`). Reactions are never queued.
+- **Offline:** when the realtime transport is not connected and the payload is not a reaction, the encrypted message waits sealed in the local SQLite queue (`offlineQueueDb`, via `appStorage`). On `connect`, `processOfflineQueue` re-sends it through the sealed mailbox (5 s wait per item, exponential backoff with jitter, dropped and marked `FAILED` only after 24 h). Reactions are never queued.
 - **Group key first:** before a group send the store calls `ensureGroupSession` (and rotates when `requiresKeyRotation` is set), then `emitGroupKeyDistribution`.
 - **Chaff:** real frames go out immediately through the transport FIFO chain; chaff is a separate idle timer (~3 s ± 500 ms, 1000 B datagrams, tunable via `CHAFF_CONFIG`).
 
@@ -69,7 +69,8 @@ sequenceDiagram
 
 ### Notes
 
-- **Ordering lock:** `addIncomingMessage` chains on a per-conversation promise (`incomingMessageLocks`) so ratchet steps never interleave.
+- **Ordering lock:** `addIncomingMessage` chains on a per-conversation promise (`conversationQueue`, 2 min job timeout) so ratchet steps never interleave.
+- **Inbound cache:** raw encrypted socket envelopes are sealed in `inboundEnvelopes` before decrypt and replayed at startup, reconnect and every 2 minutes until handled.
 - **Dedup:** by message id, against both the store and Shadow Vault.
 - **1:1 first message:** if the payload carries `x3dh` and no local ratchet state exists, the pipeline derives the session key as recipient (`deriveSessionKeyAsRecipient`), runs `dr_init_bob`, rotates the SPQR state (`rotateSpqrStateForNewSession`), and stores `spqrAuthKey`/`spqrDirection: 'B2A'`.
 - **Retries:** `decryptMessage` is attempted up to 3 times (800 ms apart) on `pending`.

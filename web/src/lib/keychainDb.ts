@@ -857,7 +857,9 @@ export async function clearAllKeys(): Promise<void> {
       clearAppTable('storyKeys'),
       clearAppTable('offlineQueue'),
       clearAppTable('conversations'),
-      clearAppTable('profileCache')
+      clearAppTable('profileCache'),
+      clearAppTable('vaultRetryBatches'),
+      clearAppTable('inboundEnvelopes')
     ])
   })
 }

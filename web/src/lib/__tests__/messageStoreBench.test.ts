@@ -79,6 +79,7 @@ vi.mock('@store/conversation', () => ({
         }
       ],
       updateConversationLastMessage: vi.fn(),
+      updateConversationLastMessages: vi.fn(),
       markKeyRotationNeeded: vi.fn()
     })
   }

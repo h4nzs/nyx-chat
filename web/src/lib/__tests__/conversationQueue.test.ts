@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { enqueueConversationJob, resetConversationQueueForTests } from '../conversationQueue'
 
 describe('conversationQueue', () => {
@@ -54,5 +54,19 @@ describe('conversationQueue', () => {
     expect(other).toBe('fast')
     release()
     await blocked
+  })
+
+  it('times out a stuck job and releases the queue', async () => {
+    vi.useFakeTimers()
+    try {
+      const stuck = enqueueConversationJob('c1', 'stuck', () => new Promise<never>(() => {}), 50)
+      const next = enqueueConversationJob('c1', 'next', () => 'ok', 50)
+      const assertion = expect(stuck).rejects.toThrow('CONVERSATION_JOB_TIMEOUT:stuck')
+      await vi.advanceTimersByTimeAsync(50)
+      await assertion
+      expect(await next).toBe('ok')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
