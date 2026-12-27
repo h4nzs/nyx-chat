@@ -279,6 +279,7 @@ vi.mock('@lib/deliveryReceipts', () => ({
 const {
   buildSealedItemForUser,
   mailboxTagForUser,
+  markMailboxActive,
   pollOwnMailboxOnce,
   postOpaqueMailbox,
   resetMailboxDeliveryForTests,
@@ -1505,6 +1506,28 @@ describe('sealed mailbox receive path', () => {
       await vi.advanceTimersByTimeAsync(1)
       expect(poll).toHaveBeenCalledTimes(2)
       await vi.advanceTimersByTimeAsync(15_000)
+      expect(poll).toHaveBeenCalledTimes(3)
+      stop()
+    } finally {
+      random.mockRestore()
+      vi.useRealTimers()
+    }
+  })
+
+  it('adaptive loop wakes an idle delay when a new conversation or foreground event arrives', async () => {
+    vi.useFakeTimers()
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0.5)
+    try {
+      const poll = vi.fn(async () => 0)
+      const stop = startMailboxDeliveryLoop({ poll })
+      await vi.advanceTimersByTimeAsync(1_500)
+      expect(poll).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect(poll).toHaveBeenCalledTimes(1)
+      markMailboxActive()
+      await vi.advanceTimersByTimeAsync(2_000)
+      expect(poll).toHaveBeenCalledTimes(2)
+      await vi.advanceTimersByTimeAsync(2_000)
       expect(poll).toHaveBeenCalledTimes(3)
       stop()
     } finally {

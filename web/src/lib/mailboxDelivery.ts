@@ -1065,6 +1065,13 @@ const ADAPTIVE_IDLE_INTERVAL_MS = 15_000
 const ADAPTIVE_ACTIVE_WINDOW_MS = 60_000
 const POLL_JITTER_RATIO = 0.15
 
+let wakeActiveLoop: (() => void) | undefined
+
+// New conversations and foreground transitions must shorten the idle poll delay.
+export function markMailboxActive(): void {
+  wakeActiveLoop?.()
+}
+
 function withPollJitter(delayMs: number): number {
   const factor = 1 - POLL_JITTER_RATIO / 2 + Math.random() * POLL_JITTER_RATIO
   return Math.round(delayMs * factor)
@@ -1106,6 +1113,14 @@ export function startMailboxDeliveryLoop(options: MailboxDeliveryLoopOptions = {
     timer = setTimeout(tick, delay)
   }
 
+  const wake = () => {
+    if (fixedIntervalMs !== undefined || pollWhenHidden) return
+    lastActivityAt = Date.now()
+    if (stopped || running || isHidden()) return
+    schedule(withPollJitter(ADAPTIVE_ACTIVE_INTERVAL_MS))
+  }
+  wakeActiveLoop = wake
+
   const tick = async () => {
     if (stopped || running) return
     if (isHidden()) {
@@ -1131,6 +1146,7 @@ export function startMailboxDeliveryLoop(options: MailboxDeliveryLoopOptions = {
       clearTimer()
       return
     }
+    lastActivityAt = Date.now()
     if (!running) {
       clearTimer()
       void tick()
@@ -1145,6 +1161,7 @@ export function startMailboxDeliveryLoop(options: MailboxDeliveryLoopOptions = {
   return () => {
     stopped = true
     clearTimer()
+    if (wakeActiveLoop === wake) wakeActiveLoop = undefined
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', onVisibilityChange)
     }

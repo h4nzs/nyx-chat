@@ -335,7 +335,10 @@ export function initSocketListeners() {
   )
 
   transportClient.on('conversation:new', (conversation: Conversation) => {
-    useConversationStore.getState().addOrUpdateConversation(conversation)
+    void Promise.resolve(useConversationStore.getState().addOrUpdateConversation(conversation))
+      .then(() => import('@lib/mailboxDelivery'))
+      .then(({ markMailboxActive }) => markMailboxActive())
+      .catch(captureAndLog)
     if (conversation.isGroup) {
       void import('@lib/groupInvites')
         .then(({ claimGroupInvites }) => claimGroupInvites())
