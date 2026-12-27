@@ -1651,7 +1651,7 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
           }
         } finally {
           try {
-            sodium.memzero(masterKey)
+            sodium.memzero(masterKey instanceof Uint8Array ? masterKey : new Uint8Array(masterKey))
           } catch {}
           sodium.memzero(stretchedSeed)
           sodium.memzero(pqEncryptionSeed)
@@ -1981,7 +1981,11 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
         let plaintext: Uint8Array | null = null
 
         try {
-          if (!state.KEMr || sodium.compare(headerKemPk, state.KEMr) !== 0) {
+          if (
+            !state.KEMr ||
+            headerKemPk.length !== state.KEMr.length ||
+            sodium.compare(headerKemPk, state.KEMr) !== 0
+          ) {
             if (!headerCt) {
               throw new Error('Missing ratchet key material (ct absent for new chain)')
             }

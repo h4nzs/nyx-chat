@@ -350,8 +350,9 @@ export async function replaceContactBundleWithLocal(): Promise<void> {
 async function computeBundleVersion(bundleJson: string): Promise<number> {
   const sodium = await (await import('@lib/sodiumInitializer')).getSodium()
   if (!sodium) return hashFallback(bundleJson)
-  const bytes = sodium.crypto_generichash(8, sodium.from_string(bundleJson))
-  const view = new DataView(bytes.buffer)
+  // libsodium rejects BLAKE2b output shorter than 16 bytes; read 64 bits of the 128-bit digest.
+  const bytes = sodium.crypto_generichash(16, sodium.from_string(bundleJson), null)
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   return Number(view.getBigUint64(0) & 0x7fffffffn)
 }
 

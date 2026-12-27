@@ -115,17 +115,22 @@ function encryptAttachment(
       tag: number
     ): Uint8Array
     crypto_secretstream_xchacha20poly1305_TAG_FINAL: number
+    free(state: unknown): void
   }
   const rawKey = secret.randombytes_buf(32)
   const id = secret.to_base64(rawKey, secret.base64_variants.URLSAFE_NO_PADDING)
   const { state, header } = secret.crypto_secretstream_xchacha20poly1305_init_push(rawKey)
-  const cipher = secret.crypto_secretstream_xchacha20poly1305_push(
-    state,
-    plaintext,
-    null,
-    secret.crypto_secretstream_xchacha20poly1305_TAG_FINAL
-  )
-  return { id, data: concatBytes([header, cipher]) }
+  try {
+    const cipher = secret.crypto_secretstream_xchacha20poly1305_push(
+      state,
+      plaintext,
+      null,
+      secret.crypto_secretstream_xchacha20poly1305_TAG_FINAL
+    )
+    return { id, data: concatBytes([header, cipher]) }
+  } finally {
+    secret.free(state)
+  }
 }
 
 function canon(value: unknown): unknown {

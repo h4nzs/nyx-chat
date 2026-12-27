@@ -165,8 +165,7 @@ export default defineConfig(({ mode }) => {
         '@pages': path.resolve(import.meta.dirname, './src/pages'),
         '@hooks': path.resolve(import.meta.dirname, './src/hooks'),
         '@services': path.resolve(import.meta.dirname, './src/services'),
-        '@tests': path.resolve(import.meta.dirname, './src/tests'),
-        'libsodium-wrappers': require.resolve('libsodium-wrappers')
+        '@tests': path.resolve(import.meta.dirname, './src/tests')
       }
     },
 

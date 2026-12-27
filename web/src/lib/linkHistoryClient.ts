@@ -48,7 +48,7 @@ async function fromBase64Url(value: string): Promise<Uint8Array> {
 
 export async function digestArchive(bytes: Uint8Array): Promise<string> {
   const sodium = await getSodium()
-  return sodium.to_hex(sodium.crypto_generichash(32, bytes))
+  return sodium.to_hex(sodium.crypto_generichash(32, bytes, null))
 }
 
 export async function getHistoryStatus(): Promise<HistoryStatus> {

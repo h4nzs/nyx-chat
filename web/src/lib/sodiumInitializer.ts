@@ -1,12 +1,10 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import * as sodiumExports from 'libsodium-wrappers'
+import sodium from 'libsodium-wrappers'
 import { createLogger } from './logger'
 
 const logger = createLogger('lib/sodiumInitializer')
-
-const sodium = sodiumExports.default || sodiumExports
 
 let isSodiumInitialized = false
 let sodiumInitPromise: Promise<void> | null = null

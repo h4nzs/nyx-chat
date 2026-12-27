@@ -422,7 +422,7 @@ export const useBurnerStore = createWithEqualityFn<BurnerState & BurnerActions>(
           const result = await worker_burner_dr_decrypt({
             state: currentState,
             header: header as BurnerDoubleRatchetHeader,
-            ciphertext: ciphertext.buffer
+            ciphertext
           })
           return { state: result.state, plaintext: result.plaintext }
         }

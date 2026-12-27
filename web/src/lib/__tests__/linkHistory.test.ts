@@ -69,7 +69,8 @@ vi.mock('../linkHistoryClient', async () => {
   const sodium = (mod as unknown as { default?: typeof mod }).default ?? mod
   await sodium.ready
   return {
-    digestArchive: async (bytes: Uint8Array) => sodium.to_hex(sodium.crypto_generichash(32, bytes)),
+    digestArchive: async (bytes: Uint8Array) =>
+      sodium.to_hex(sodium.crypto_generichash(32, bytes, null)),
     generateArchiveKey: async () => sodium.randombytes_buf(32),
     getHistoryLimits: vi.fn(async () => ({
       maxBytes: 500 * 1024 * 1024,

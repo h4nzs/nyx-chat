@@ -68,7 +68,7 @@ export async function historySignerKeyPin(publicKeyB64: string): Promise<string>
     throw new HistorySignatureError('Invalid signer key for history pin.')
   }
   return sodium.to_base64(
-    sodium.crypto_generichash(32, publicKey),
+    sodium.crypto_generichash(32, publicKey, null),
     sodium.base64_variants.URLSAFE_NO_PADDING
   )
 }
@@ -87,7 +87,7 @@ export async function verifyHistoryManifest(
     if (publicKey.length !== ML_DSA_65_PUBLIC_KEY_BYTES) return false
     if (expectedSignerPin !== undefined) {
       const pin = sodium.to_base64(
-        sodium.crypto_generichash(32, publicKey),
+        sodium.crypto_generichash(32, publicKey, null),
         sodium.base64_variants.URLSAFE_NO_PADDING
       )
       if (pin !== expectedSignerPin) return false
