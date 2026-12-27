@@ -1220,60 +1220,64 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
         const state = res.state
         const header = res.header
 
-        const chunkSize = 1024 * 1024 * 1
-        const ABYTES = sodium.crypto_secretstream_xchacha20poly1305_ABYTES
+        try {
+          const chunkSize = 1024 * 1024 * 1
+          const ABYTES = sodium.crypto_secretstream_xchacha20poly1305_ABYTES
 
-        const sourceLength = isBlob
-          ? (fileBuffer as Blob).size
-          : new Uint8Array(fileBuffer as ArrayBuffer).length
+          const sourceLength = isBlob
+            ? (fileBuffer as Blob).size
+            : new Uint8Array(fileBuffer as ArrayBuffer).length
 
-        const numChunks = sourceLength === 0 ? 1 : Math.ceil(sourceLength / chunkSize)
-        const totalLength = header.length + sourceLength + numChunks * ABYTES
-        const combinedData = new Uint8Array(totalLength)
-        combinedData.set(header, 0)
-        let offset = header.length
+          const numChunks = sourceLength === 0 ? 1 : Math.ceil(sourceLength / chunkSize)
+          const totalLength = header.length + sourceLength + numChunks * ABYTES
+          const combinedData = new Uint8Array(totalLength)
+          combinedData.set(header, 0)
+          let offset = header.length
 
-        const pushChunk = (chunkBytes: Uint8Array, isFinal: boolean) => {
-          const tag = isFinal
-            ? sodium.crypto_secretstream_xchacha20poly1305_TAG_FINAL
-            : sodium.crypto_secretstream_xchacha20poly1305_TAG_MESSAGE
-          const encryptedChunk = sodium.crypto_secretstream_xchacha20poly1305_push(
-            state,
-            chunkBytes,
-            null,
-            tag
-          )
-          combinedData.set(encryptedChunk, offset)
-          offset += encryptedChunk.length
-        }
+          const pushChunk = (chunkBytes: Uint8Array, isFinal: boolean) => {
+            const tag = isFinal
+              ? sodium.crypto_secretstream_xchacha20poly1305_TAG_FINAL
+              : sodium.crypto_secretstream_xchacha20poly1305_TAG_MESSAGE
+            const encryptedChunk = sodium.crypto_secretstream_xchacha20poly1305_push(
+              state,
+              chunkBytes,
+              null,
+              tag
+            )
+            combinedData.set(encryptedChunk, offset)
+            offset += encryptedChunk.length
+          }
 
-        if (isBlob) {
-          const blob = fileBuffer as Blob
-          if (blob.size === 0) {
-            pushChunk(new Uint8Array(0), true)
+          if (isBlob) {
+            const blob = fileBuffer as Blob
+            if (blob.size === 0) {
+              pushChunk(new Uint8Array(0), true)
+            } else {
+              for (let i = 0; i < blob.size; i += chunkSize) {
+                const slice = blob.slice(i, i + chunkSize)
+                const chunkBuf = await slice.arrayBuffer()
+                const chunkBytes = new Uint8Array(chunkBuf)
+                const isFinal = i + chunkSize >= blob.size
+                pushChunk(chunkBytes, isFinal)
+              }
+            }
           } else {
-            for (let i = 0; i < blob.size; i += chunkSize) {
-              const slice = blob.slice(i, i + chunkSize)
-              const chunkBuf = await slice.arrayBuffer()
-              const chunkBytes = new Uint8Array(chunkBuf)
-              const isFinal = i + chunkSize >= blob.size
-              pushChunk(chunkBytes, isFinal)
+            const fileBytes = new Uint8Array(fileBuffer as ArrayBuffer)
+            if (fileBytes.length === 0) {
+              pushChunk(new Uint8Array(0), true)
+            } else {
+              for (let i = 0; i < fileBytes.length; i += chunkSize) {
+                const chunk = fileBytes.slice(i, i + chunkSize)
+                const isFinal = i + chunkSize >= fileBytes.length
+                pushChunk(chunk, isFinal)
+              }
             }
           }
-        } else {
-          const fileBytes = new Uint8Array(fileBuffer as ArrayBuffer)
-          if (fileBytes.length === 0) {
-            pushChunk(new Uint8Array(0), true)
-          } else {
-            for (let i = 0; i < fileBytes.length; i += chunkSize) {
-              const chunk = fileBytes.slice(i, i + chunkSize)
-              const isFinal = i + chunkSize >= fileBytes.length
-              pushChunk(chunk, isFinal)
-            }
-          }
-        }
 
-        result = { combinedData: combinedData.buffer, key }
+          result = { combinedData: combinedData.buffer, key }
+        } finally {
+          sodium.free(state)
+        }
         break
       }
       case 'file_decrypt': {
@@ -1298,36 +1302,40 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
 
         const state = sodium.crypto_secretstream_xchacha20poly1305_init_pull(header, key)
 
-        const chunkSize = 1024 * 1024 * 1 + sodium.crypto_secretstream_xchacha20poly1305_ABYTES
-        const decryptedChunks: Uint8Array[] = []
-        let offset = headerSize
+        try {
+          const chunkSize = 1024 * 1024 * 1 + sodium.crypto_secretstream_xchacha20poly1305_ABYTES
+          const decryptedChunks: Uint8Array[] = []
+          let offset = headerSize
 
-        let lastTag: number | null = null
+          let lastTag: number | null = null
 
-        while (offset < dataBytes.length) {
-          const chunk = dataBytes.slice(offset, Math.min(offset + chunkSize, dataBytes.length))
-          const pullRes = sodium.crypto_secretstream_xchacha20poly1305_pull(state, chunk, null)
-          if (!pullRes) {
-            throw new Error('File decryption failed or corrupted data')
+          while (offset < dataBytes.length) {
+            const chunk = dataBytes.slice(offset, Math.min(offset + chunkSize, dataBytes.length))
+            const pullRes = sodium.crypto_secretstream_xchacha20poly1305_pull(state, chunk, null)
+            if (!pullRes) {
+              throw new Error('File decryption failed or corrupted data')
+            }
+            decryptedChunks.push(pullRes.message)
+            lastTag = pullRes.tag
+            offset += chunk.length
           }
-          decryptedChunks.push(pullRes.message)
-          lastTag = pullRes.tag
-          offset += chunk.length
-        }
 
-        if (lastTag !== sodium.crypto_secretstream_xchacha20poly1305_TAG_FINAL) {
-          throw new Error('File truncation detected: Missing TAG_FINAL')
-        }
+          if (lastTag !== sodium.crypto_secretstream_xchacha20poly1305_TAG_FINAL) {
+            throw new Error('File truncation detected: Missing TAG_FINAL')
+          }
 
-        const totalLength = decryptedChunks.reduce((acc, c) => acc + c.length, 0)
-        const decryptedData = new Uint8Array(totalLength)
-        let currentOffset = 0
-        for (const c of decryptedChunks) {
-          decryptedData.set(c, currentOffset)
-          currentOffset += c.length
-        }
+          const totalLength = decryptedChunks.reduce((acc, c) => acc + c.length, 0)
+          const decryptedData = new Uint8Array(totalLength)
+          let currentOffset = 0
+          for (const c of decryptedChunks) {
+            decryptedData.set(c, currentOffset)
+            currentOffset += c.length
+          }
 
-        result = decryptedData.buffer
+          result = decryptedData.buffer
+        } finally {
+          sodium.free(state)
+        }
         break
       }
       case 'getRecoveryPhrase': {

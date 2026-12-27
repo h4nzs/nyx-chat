@@ -59,6 +59,7 @@ export interface BackupAttachmentSodium {
   crypto_secretstream_xchacha20poly1305_ABYTES: number
   crypto_secretstream_xchacha20poly1305_TAG_FINAL: number
   crypto_secretstream_xchacha20poly1305_init_pull(header: Uint8Array, key: Uint8Array): unknown
+  free(state: unknown): void
   crypto_secretstream_xchacha20poly1305_pull(
     state: unknown,
     chunk: Uint8Array,
@@ -391,18 +392,22 @@ export function verifyAttachmentBlob(
   }
   const header = ciphertext.slice(0, headerSize)
   const state = sodium.crypto_secretstream_xchacha20poly1305_init_pull(header, key)
-  const chunkSize = 1024 * 1024 + abytes
-  let offset = headerSize
-  let lastTag: number | null = null
-  while (offset < ciphertext.length) {
-    const chunk = ciphertext.slice(offset, Math.min(ciphertext.length, offset + chunkSize))
-    const pulled = sodium.crypto_secretstream_xchacha20poly1305_pull(state, chunk, null)
-    if (!pulled) throw new BackupFormatError('Attachment blob failed authentication')
-    lastTag = pulled.tag
-    offset += chunk.length
-  }
-  if (lastTag !== sodium.crypto_secretstream_xchacha20poly1305_TAG_FINAL) {
-    throw new BackupFormatError('Attachment blob is truncated')
+  try {
+    const chunkSize = 1024 * 1024 + abytes
+    let offset = headerSize
+    let lastTag: number | null = null
+    while (offset < ciphertext.length) {
+      const chunk = ciphertext.slice(offset, Math.min(ciphertext.length, offset + chunkSize))
+      const pulled = sodium.crypto_secretstream_xchacha20poly1305_pull(state, chunk, null)
+      if (!pulled) throw new BackupFormatError('Attachment blob failed authentication')
+      lastTag = pulled.tag
+      offset += chunk.length
+    }
+    if (lastTag !== sodium.crypto_secretstream_xchacha20poly1305_TAG_FINAL) {
+      throw new BackupFormatError('Attachment blob is truncated')
+    }
+  } finally {
+    sodium.free(state)
   }
 }
 

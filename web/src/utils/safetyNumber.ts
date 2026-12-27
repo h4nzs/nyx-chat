@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { ML_DSA_65_PUBLIC_KEY_BYTES } from '@nyx/shared'
 import { getSodium } from '@lib/sodiumInitializer'
 
 export interface PeerSecurityInfo {
@@ -42,13 +43,13 @@ export async function computeSafetyNumberParts(
   if (myPqIdentityKey.length !== sodium.crypto_kem_xwing_PUBLICKEYBYTES) {
     throw new Error(`Invalid myPqIdentityKey length: ${myPqIdentityKey.length}`)
   }
-  if (mySigningV2Key.length !== sodium.crypto_sign_ml_dsa_65_PUBLICKEYBYTES) {
+  if (mySigningV2Key.length !== ML_DSA_65_PUBLIC_KEY_BYTES) {
     throw new Error(`Invalid mySigningV2Key length: ${mySigningV2Key.length}`)
   }
   if (theirPqIdentityKey.length !== sodium.crypto_kem_xwing_PUBLICKEYBYTES) {
     throw new Error(`Invalid peer pqPublicKey length: ${theirPqIdentityKey.length}`)
   }
-  if (theirSigningV2Key.length !== sodium.crypto_sign_ml_dsa_65_PUBLICKEYBYTES) {
+  if (theirSigningV2Key.length !== ML_DSA_65_PUBLIC_KEY_BYTES) {
     throw new Error(`Invalid peer signingKeyV2 length: ${theirSigningV2Key.length}`)
   }
 

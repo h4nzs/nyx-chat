@@ -10,7 +10,6 @@ const SIG_LEN = 1952
 vi.mock('@lib/sodiumInitializer', () => ({
   getSodium: async () => ({
     crypto_kem_xwing_PUBLICKEYBYTES: 1216,
-    crypto_sign_ml_dsa_65_PUBLICKEYBYTES: 1952,
     base64_variants: { URLSAFE_NO_PADDING: 1 },
     from_base64: (value: string) =>
       new Uint8Array(Buffer.from(value.replace(/-/g, '+').replace(/_/g, '/'), 'base64'))

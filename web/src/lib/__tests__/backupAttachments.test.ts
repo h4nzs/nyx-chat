@@ -75,22 +75,27 @@ function encryptAttachment(plaintext: Uint8Array): { id: string; data: Uint8Arra
       tag: number
     ): Uint8Array
     crypto_secretstream_xchacha20poly1305_TAG_FINAL: number
+    free(state: unknown): void
   }
   const key = s.randombytes_buf(32)
   const id = s.to_base64(key, s.base64_variants.URLSAFE_NO_PADDING)
   const { state, header } = s.crypto_secretstream_xchacha20poly1305_init_push(key)
   const chunkSize = 1024 * 1024
   const pieces: Uint8Array[] = [header]
-  for (let offset = 0; offset < plaintext.length; offset += chunkSize) {
-    const last = offset + chunkSize >= plaintext.length
-    pieces.push(
-      s.crypto_secretstream_xchacha20poly1305_push(
-        state,
-        plaintext.slice(offset, offset + chunkSize),
-        null,
-        last ? s.crypto_secretstream_xchacha20poly1305_TAG_FINAL : 0
+  try {
+    for (let offset = 0; offset < plaintext.length; offset += chunkSize) {
+      const last = offset + chunkSize >= plaintext.length
+      pieces.push(
+        s.crypto_secretstream_xchacha20poly1305_push(
+          state,
+          plaintext.slice(offset, offset + chunkSize),
+          null,
+          last ? s.crypto_secretstream_xchacha20poly1305_TAG_FINAL : 0
+        )
       )
-    )
+    }
+  } finally {
+    s.free(state)
   }
   return { id, data: concat(pieces) }
 }
