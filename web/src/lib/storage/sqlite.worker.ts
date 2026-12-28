@@ -107,7 +107,7 @@ async function openDatabase(key: Uint8Array, dbName?: string): Promise<void> {
     connection.exec(`PRAGMA key = "x'${hex}'";`)
     connection.exec('PRAGMA busy_timeout = 5000;')
     connection.exec('PRAGMA foreign_keys = ON;')
-    connection.exec('PRAGMA synchronous = FULL;')
+    connection.exec('PRAGMA synchronous = NORMAL;')
     connection.exec(STORAGE_SCHEMA_SQL)
   } catch (error) {
     try {

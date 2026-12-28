@@ -14,12 +14,12 @@ import {
 import { resolveRecoveryIdentifierInput } from '@utils/usernameLink'
 import {
   saveEncryptedKeys,
-  saveDeviceAutoUnlockKey,
+  saveDeviceAutoUnlockKeys,
   setAutoUnlockIdentity,
   setDeviceAutoUnlockReady,
   saveKtIdentifier
 } from '@lib/keyStorage'
-import { setupAndUploadPreKeyBundle, useAuthStore } from '@store/auth'
+import { seedPreparedUnlockKeys, setupAndUploadPreKeyBundle, useAuthStore } from '@store/auth'
 import { api } from '@lib/api'
 import { useTranslation } from 'react-i18next'
 import { createLogger } from '../lib/logger'
@@ -52,13 +52,17 @@ export default function RestorePage() {
       const trimmedPhrase = phrase.trim().toLowerCase()
 
       if (isVerifyMode) {
-        const { encryptedPrivateKeys } = await restoreFromPhrase(trimmedPhrase, password)
+        const { encryptedPrivateKeys, keys: restoredKeys } = await restoreFromPhrase(
+          trimmedPhrase,
+          password
+        )
 
         if (!encryptedPrivateKeys) {
           throw new Error(t('auth:restore.error_payload'))
         }
 
         await saveEncryptedKeys(encryptedPrivateKeys)
+        if (restoredKeys) seedPreparedUnlockKeys(password, encryptedPrivateKeys, restoredKeys)
 
         const currentUsernameHash = user?.usernameHash || identifier
         if (!currentUsernameHash) throw new Error('Username hash missing.')
@@ -88,7 +92,8 @@ export default function RestorePage() {
           pqEncryptionPublicKeyB64,
           signingPublicKeyV2B64,
           encryptedPrivateKeys,
-          signatureV2B64
+          signatureV2B64,
+          keys: recoveredKeys
         } = await recoverAccountWithSignature(
           trimmedPhrase,
           password,
@@ -130,12 +135,16 @@ export default function RestorePage() {
         await saveEncryptedKeys(encryptedPrivateKeys)
         if (res.accessToken) setAccessToken(res.accessToken)
 
-        const { retrievePrivateKeys } = await import('@lib/crypto-worker-proxy')
-        const restoredKeys = await retrievePrivateKeys(encryptedPrivateKeys, password)
-        if (!restoredKeys.success) {
-          throw new Error(`Failed to decrypt restored keys: ${restoredKeys.reason ?? 'unknown'}`)
+        let decryptedKeys = recoveredKeys
+        if (!decryptedKeys) {
+          const { retrievePrivateKeys } = await import('@lib/crypto-worker-proxy')
+          const restoredKeys = await retrievePrivateKeys(encryptedPrivateKeys, password)
+          if (!restoredKeys.success) {
+            throw new Error(`Failed to decrypt restored keys: ${restoredKeys.reason ?? 'unknown'}`)
+          }
+          decryptedKeys = restoredKeys.keys
         }
-        useAuthStore.getState().setDecryptedKeys(restoredKeys.keys, { uploadPrekeyBundle: false })
+        useAuthStore.getState().setDecryptedKeys(decryptedKeys, { uploadPrekeyBundle: false })
 
         if (res.accessToken) {
           try {
@@ -147,7 +156,7 @@ export default function RestorePage() {
           const restoredUserId = useAuthStore.getState().user?.id
           if (!restoredUserId) throw new Error('Restored user profile missing.')
           setAutoUnlockIdentity(restoredUserId)
-          await saveDeviceAutoUnlockKey(password)
+          await saveDeviceAutoUnlockKeys(decryptedKeys, restoredUserId)
           await setDeviceAutoUnlockReady(true)
           await saveKtIdentifier(effectiveIdentifier, restoredUserId)
           await setupAndUploadPreKeyBundle().catch((error) =>

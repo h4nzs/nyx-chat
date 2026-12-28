@@ -122,8 +122,38 @@ export async function registerAndGenerateKeys(password: string): Promise<{
   signingPublicKeyV2B64: string
   encryptedPrivateKeys: string
   phrase: string
+  keys?: RetrievedKeys
 }> {
-  return sendToWorker('registerAndGenerateKeys', { password })
+  const result = await sendToWorker<{
+    pqEncryptionPublicKeyB64: string
+    pqSignedPreKeyPublicKeyB64: string
+    signingPublicKeyV2B64: string
+    encryptedPrivateKeys: string
+    phrase: string
+    keys?: {
+      pqEncryption: CryptoBuffer
+      pqSignedPreKey: CryptoBuffer
+      signingV2: CryptoBuffer
+      masterSeed?: CryptoBuffer
+    }
+  }>('registerAndGenerateKeys', { password })
+  return {
+    pqEncryptionPublicKeyB64: result.pqEncryptionPublicKeyB64,
+    pqSignedPreKeyPublicKeyB64: result.pqSignedPreKeyPublicKeyB64,
+    signingPublicKeyV2B64: result.signingPublicKeyV2B64,
+    encryptedPrivateKeys: result.encryptedPrivateKeys,
+    phrase: result.phrase,
+    ...(result.keys
+      ? {
+          keys: {
+            pqEncryption: asU8(result.keys.pqEncryption),
+            pqSignedPreKey: asU8(result.keys.pqSignedPreKey),
+            signingV2: asU8(result.keys.signingV2),
+            ...(result.keys.masterSeed ? { masterSeed: asU8(result.keys.masterSeed) } : {})
+          }
+        }
+      : {})
+  }
 }
 
 export async function generateNewKeys(password: string): Promise<{
@@ -152,6 +182,23 @@ export async function generateNewKeys(password: string): Promise<{
   }
 }
 
+type WorkerKeysResult = {
+  pqEncryption: CryptoBuffer
+  pqSignedPreKey: CryptoBuffer
+  signingV2: CryptoBuffer
+  masterSeed?: CryptoBuffer
+}
+
+function convertWorkerKeys(keys: WorkerKeysResult | undefined): RetrievedKeys | undefined {
+  if (!keys) return undefined
+  return {
+    pqEncryption: asU8(keys.pqEncryption),
+    pqSignedPreKey: asU8(keys.pqSignedPreKey),
+    signingV2: asU8(keys.signingV2),
+    ...(keys.masterSeed ? { masterSeed: asU8(keys.masterSeed) } : {})
+  }
+}
+
 export async function restoreFromPhrase(
   phrase: string,
   password: string
@@ -160,8 +207,16 @@ export async function restoreFromPhrase(
   pqSignedPreKeyPublicKeyB64: string
   signingPublicKeyV2B64: string
   encryptedPrivateKeys: string
+  keys?: RetrievedKeys
 }> {
-  return sendToWorker('restoreFromPhrase', { phrase, password })
+  const result = await sendToWorker<{
+    pqEncryptionPublicKeyB64: string
+    pqSignedPreKeyPublicKeyB64: string
+    signingPublicKeyV2B64: string
+    encryptedPrivateKeys: string
+    keys?: WorkerKeysResult
+  }>('restoreFromPhrase', { phrase, password })
+  return { ...result, keys: convertWorkerKeys(result.keys) }
 }
 
 export async function recoverAccountWithSignature(
@@ -176,14 +231,23 @@ export async function recoverAccountWithSignature(
   signingPublicKeyV2B64: string
   encryptedPrivateKeys: string
   signatureV2B64: string
+  keys?: RetrievedKeys
 }> {
-  return sendToWorker('recoverAccountWithSignature', {
+  const result = await sendToWorker<{
+    pqEncryptionPublicKeyB64: string
+    pqSignedPreKeyPublicKeyB64: string
+    signingPublicKeyV2B64: string
+    encryptedPrivateKeys: string
+    signatureV2B64: string
+    keys?: WorkerKeysResult
+  }>('recoverAccountWithSignature', {
     phrase,
     newPassword,
     identifier,
     timestamp,
     nonce
   })
+  return { ...result, keys: convertWorkerKeys(result.keys) }
 }
 
 export async function encryptProfile(
@@ -211,8 +275,39 @@ export async function minePoW(
   return sendToWorker('minePoW', { salt, difficulty }, undefined, 300000)
 }
 
+const usernameHashCache = new Map<string, string>()
+const usernameHashInflight = new Map<string, Promise<string>>()
+const USERNAME_HASH_CACHE_MAX = 32
+
 export async function hashUsername(username: string): Promise<string> {
-  return sendToWorker('hashUsername', { username })
+  const key = username.toLowerCase()
+  const cached = usernameHashCache.get(key)
+  if (cached) {
+    usernameHashCache.delete(key)
+    usernameHashCache.set(key, cached)
+    return cached
+  }
+  const active = usernameHashInflight.get(key)
+  if (active) return active
+  const task = sendToWorker<string>('hashUsername', { username }).then(
+    (hash) => {
+      usernameHashCache.set(key, hash)
+      if (usernameHashCache.size > USERNAME_HASH_CACHE_MAX) {
+        const oldest = usernameHashCache.keys().next().value
+        if (oldest !== undefined) usernameHashCache.delete(oldest)
+      }
+      return hash
+    },
+    (error) => {
+      throw error
+    }
+  )
+  const cleanup = () => {
+    if (usernameHashInflight.get(key) === task) usernameHashInflight.delete(key)
+  }
+  task.then(cleanup, cleanup)
+  usernameHashInflight.set(key, task)
+  return task
 }
 
 export async function reEncryptBundleFromMasterKey(
@@ -467,6 +562,37 @@ export function workerXChaChaSeal(keyB64: string, plaintext: string): Promise<st
 
 export function workerXChaChaOpen(keyB64: string, sealedB64: string): Promise<string> {
   return sendToWorker<string>('xchacha_open', { keyB64, sealedB64 })
+}
+
+export function workerXChaChaSealMany(keyB64: string, plaintexts: string[]): Promise<string[]> {
+  return sendToWorker<string[]>('xchacha_seal_many', { keyB64, plaintexts })
+}
+
+export function workerXChaChaOpenMany(
+  keyB64: string,
+  sealedB64s: string[]
+): Promise<(string | null)[]> {
+  return sendToWorker<(string | null)[]>('xchacha_open_many', { keyB64, sealedB64s })
+}
+
+export function worker_seal_at_rest_many(
+  masterSeed: CryptoBuffer,
+  values: string[]
+): Promise<string[]> {
+  return sendToWorker<string[]>('seal_at_rest_many', {
+    masterSeed: asBuffer(masterSeed),
+    values
+  })
+}
+
+export function worker_open_at_rest_many(
+  masterSeed: CryptoBuffer,
+  values: string[]
+): Promise<(string | null)[]> {
+  return sendToWorker<(string | null)[]>('open_at_rest_many', {
+    masterSeed: asBuffer(masterSeed),
+    values
+  })
 }
 
 export function workerPanicHash(

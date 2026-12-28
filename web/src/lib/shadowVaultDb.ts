@@ -8,25 +8,28 @@ import { getSodium } from '@lib/sodiumInitializer'
 import { asMessageId, asConversationId, asUserId } from '@nyx/shared'
 import type { StoryId } from '@nyx/shared'
 import {
-  isExpiredMessageRow,
+  isExpiredMessageRows,
   openLocalFlag,
+  openLocalFlags,
   openLocalNumber,
-  openLocalText,
-  readLocalExpiresAt,
+  openLocalNumbers,
+  openLocalTexts,
   sealLocalFlag,
+  sealLocalFlags,
   sealLocalNumber,
-  sealLocalText
+  sealLocalNumbers,
+  sealLocalTexts
 } from './localAtRest'
 import {
   mirrorDeleteConversation,
   mirrorDeleteMessage,
-  mirrorDeleteMessages,
   mirrorMessageRows,
   readAllSqliteMessages,
   readSqliteMessage,
   readSqliteMessages,
   readSqliteMessagesByIds
 } from './storage/sqliteMessages'
+import * as sqliteMessagesModule from './storage/sqliteMessages'
 import {
   deleteGroupStates,
   deletePqDrSessionRow,
@@ -36,7 +39,7 @@ import {
   listPqDrSessionRows,
   putPqDrSessionRow
 } from './keychainDb'
-import { ensureOrderFields, hasIndexableOrder, openOrderInstant } from './localOrderKey'
+import { ensureOrderFields, hasIndexableOrder, orderBucketOf } from './localOrderKey'
 import { createLogger } from './logger'
 
 const logger = createLogger('lib/shadowVaultDb')
@@ -95,6 +98,77 @@ export const decryptVaultText = async (encryptedBase64: string): Promise<string 
   } catch (_e) {
     return null
   }
+}
+
+async function encryptVaultTexts(texts: string[]): Promise<string[]> {
+  if (texts.length === 0) return []
+  const key = await getVaultKey()
+  const sodium = await getSodium()
+  const keyB64 = sodium.to_base64(key, sodium.base64_variants.URLSAFE_NO_PADDING)
+  const proxy = await import('@lib/crypto-worker-proxy')
+  let sealMany: ((key: string, plaintexts: string[]) => Promise<string[]>) | undefined
+  try {
+    const candidate = proxy.workerXChaChaSealMany
+    if (typeof candidate === 'function') sealMany = candidate.bind(proxy)
+  } catch {}
+  if (sealMany) return await sealMany(keyB64, texts)
+  return await Promise.all(texts.map((text) => proxy.workerXChaChaSeal(keyB64, text)))
+}
+
+export async function decryptVaultTexts(
+  encrypted: (string | null | undefined)[]
+): Promise<(string | null)[]> {
+  const out: (string | null)[] = encrypted.map(() => null)
+  const indexes: number[] = []
+  const payloads: string[] = []
+  encrypted.forEach((value, index) => {
+    if (typeof value === 'string' && value.length > 0) {
+      indexes.push(index)
+      payloads.push(value)
+    }
+  })
+  if (payloads.length === 0) return out
+  try {
+    const key = await getVaultKey()
+    const sodium = await getSodium()
+    const keyB64 = sodium.to_base64(key, sodium.base64_variants.URLSAFE_NO_PADDING)
+    const proxy = await import('@lib/crypto-worker-proxy')
+    let openMany: ((key: string, sealed: string[]) => Promise<(string | null)[]>) | undefined
+    try {
+      const candidate = proxy.workerXChaChaOpenMany
+      if (typeof candidate === 'function') openMany = candidate.bind(proxy)
+    } catch {}
+    const plains: (string | null)[] = openMany
+      ? await openMany(keyB64, payloads)
+      : await Promise.all(
+          payloads.map((payload) => proxy.workerXChaChaOpen(keyB64, payload).catch(() => null))
+        )
+    plains.forEach((plain, i) => {
+      out[indexes[i]!] = plain
+    })
+    return out
+  } catch {
+    return out
+  }
+}
+
+let expirySweepStarted = false
+
+function scheduleExpirySweep(): void {
+  if (expirySweepStarted) return
+  expirySweepStarted = true
+  queueMicrotask(async () => {
+    try {
+      let sweep: (() => Promise<number>) | undefined
+      try {
+        const candidate = sqliteMessagesModule.cleanupExpiredSqliteMessages
+        if (typeof candidate === 'function') sweep = candidate.bind(sqliteMessagesModule)
+      } catch {}
+      if (sweep) await sweep()
+    } catch (e) {
+      logger.error('Failed to clean expired messages:', e)
+    }
+  })
 }
 
 class NyxShadowVaultProxy {
@@ -265,41 +339,84 @@ class NyxShadowVaultProxy {
       const ids = validMessages.map((m) => String(m.id))
       const existingRows = await readSqliteMessagesByIds(ids)
       const existingById = new Map(existingRows.map((row) => [String(row.id), row]))
-      const records: DecryptedMessageRecord[] = []
-      for (const m of validMessages) {
-        const existing = existingById.get(String(m.id))
 
-        let encryptedContent: string | null = null
-        let encryptedRepliedTo: string | undefined = undefined
-        let encryptedReactions: string | undefined = existing?.reactions ?? undefined
-        let encryptedSenderName: string | undefined = undefined
-        let encryptedSenderUsername: string | undefined = undefined
-        let encryptedSenderAvatarUrl: string | undefined = undefined
-        let encryptedFileMeta: string | undefined = undefined
+      type VaultField =
+        | 'content'
+        | 'repliedTo'
+        | 'senderName'
+        | 'senderUsername'
+        | 'senderAvatarUrl'
+        | 'fileMeta'
+      type TextField = 'repliedToId' | 'receipt' | 'reactions' | 'senderId'
+      type FlagField = 'autoDelete' | 'isViewOnce' | 'isDeletedLocal'
+      type NumberField = 'expiresAt' | 'sentAt' | 'seq' | 'orderInstant'
+      interface WritePlan {
+        m: Message
+        existing?: DecryptedMessageRecord
+        createdAtRaw: string | Date | null | undefined
+        orderInstant: number | null
+        vaultIndex: Partial<Record<VaultField, number>>
+        textIndex: Partial<Record<TextField, number>>
+        flagIndex: Partial<Record<FlagField, number>>
+        numberIndex: Partial<Record<NumberField, number>>
+      }
 
-        if (m.content && !m.isDeletedLocal) {
-          encryptedContent = await encryptVaultText(m.content)
+      const plans: WritePlan[] = validMessages.map((m) => ({
+        m,
+        existing: existingById.get(String(m.id)),
+        createdAtRaw: m.sentAt ? new Date(m.sentAt).toISOString() : m.createdAt,
+        orderInstant: null,
+        vaultIndex: {},
+        textIndex: {},
+        flagIndex: {},
+        numberIndex: {}
+      }))
+
+      const expiryPlans: WritePlan[] = []
+      const expiryRaws: (string | number | null)[] = []
+      for (const plan of plans) {
+        if (plan.m.autoDelete === true && plan.existing?.expiresAt != null) {
+          expiryPlans.push(plan)
+          expiryRaws.push(plan.existing.expiresAt)
         }
+      }
+      const currentExpiries = await openLocalNumbers(expiryRaws)
+      const currentExpiryByPlan = new Map<WritePlan, number | null>()
+      expiryPlans.forEach((plan, index) => {
+        currentExpiryByPlan.set(plan, currentExpiries[index] ?? null)
+      })
 
-        if (m.repliedTo) {
-          const repliedToStr = JSON.stringify(m.repliedTo)
-          encryptedRepliedTo = await encryptVaultText(repliedToStr)
-        } else if (existing?.repliedTo) {
-          encryptedRepliedTo = existing.repliedTo
-        }
+      const vaultPlain: string[] = []
+      const textPlain: string[] = []
+      const flagPlain: boolean[] = []
+      const numberPlain: number[] = []
+      const addVault = (plan: WritePlan, field: VaultField, value: string) => {
+        plan.vaultIndex[field] = vaultPlain.length
+        vaultPlain.push(value)
+      }
+      const addText = (plan: WritePlan, field: TextField, value: string) => {
+        plan.textIndex[field] = textPlain.length
+        textPlain.push(value)
+      }
+      const addFlag = (plan: WritePlan, field: FlagField, value: boolean) => {
+        plan.flagIndex[field] = flagPlain.length
+        flagPlain.push(value)
+      }
+      const addNumber = (plan: WritePlan, field: NumberField, value: number) => {
+        plan.numberIndex[field] = numberPlain.length
+        numberPlain.push(value)
+      }
 
-        let encryptedReceipt: string | undefined = existing?.receipt ?? undefined
+      for (const plan of plans) {
+        const { m, existing } = plan
+        if (m.content && !m.isDeletedLocal) addVault(plan, 'content', m.content)
+        if (m.repliedTo) addVault(plan, 'repliedTo', JSON.stringify(m.repliedTo))
         if (m.receipt === 'DELIVERED' || m.receipt === 'READ') {
-          encryptedReceipt = (await sealLocalText(JSON.stringify(m.receipt))) ?? undefined
+          addText(plan, 'receipt', JSON.stringify(m.receipt))
         }
-
-        let autoDeleteRaw: boolean | string | undefined = existing?.autoDelete
-        if (typeof m.autoDelete === 'boolean') {
-          autoDeleteRaw = (await sealLocalFlag(m.autoDelete)) ?? m.autoDelete
-        }
-
+        if (typeof m.autoDelete === 'boolean') addFlag(plan, 'autoDelete', m.autoDelete)
         if (Array.isArray(m.reactions)) {
-          encryptedReactions = (await sealLocalText(JSON.stringify(m.reactions))) ?? undefined
+          addText(plan, 'reactions', JSON.stringify(m.reactions))
         }
 
         const mSender = m.sender as
@@ -307,25 +424,18 @@ class NyxShadowVaultProxy {
           | undefined
         const hasValidName =
           mSender?.name && mSender.name !== 'Unknown' && mSender.name !== 'Encrypted User'
-
         if (hasValidName) {
-          encryptedSenderName = (await encryptVaultText(String(mSender.name))) || undefined
-          if (mSender.username) {
-            encryptedSenderUsername = await encryptVaultText(mSender.username)
-          }
-          if (mSender.avatarUrl) {
-            encryptedSenderAvatarUrl = await encryptVaultText(mSender.avatarUrl)
-          }
-        } else if (existing?.senderName) {
-          encryptedSenderName = existing.senderName
-          encryptedSenderUsername = existing.senderUsername
-          encryptedSenderAvatarUrl = existing.senderAvatarUrl
-        } else if (mSender?.avatarUrl) {
-          encryptedSenderAvatarUrl = await encryptVaultText(mSender.avatarUrl)
+          addVault(plan, 'senderName', String(mSender.name))
+          if (mSender.username) addVault(plan, 'senderUsername', mSender.username)
+          if (mSender.avatarUrl) addVault(plan, 'senderAvatarUrl', mSender.avatarUrl)
+        } else if (!existing?.senderName && mSender?.avatarUrl) {
+          addVault(plan, 'senderAvatarUrl', mSender.avatarUrl)
         }
 
         if (m.fileUrl || m.isBlindAttachment) {
-          encryptedFileMeta = await encryptVaultText(
+          addVault(
+            plan,
+            'fileMeta',
             JSON.stringify({
               fileUrl: m.fileUrl,
               fileKey: m.fileKey,
@@ -338,46 +448,139 @@ class NyxShadowVaultProxy {
           )
         }
 
-        let expiresAtRaw: string | number | null = existing?.expiresAt ?? null
         if (m.autoDelete === true) {
           const ms = m.expiresAt ? Date.parse(m.expiresAt) : Number.NaN
           if (Number.isFinite(ms)) {
-            const current = await readLocalExpiresAt(existing?.expiresAt ?? null)
-            if (current !== ms) expiresAtRaw = (await sealLocalNumber(ms)) ?? ms
+            const current = currentExpiryByPlan.get(plan) ?? null
+            if (current !== ms) addNumber(plan, 'expiresAt', ms)
           }
-        } else if (!existing) {
+        }
+
+        const legacy = plan.createdAtRaw
+        let instant: number | null = null
+        if (legacy !== null && legacy !== undefined && legacy !== '') {
+          const ms = legacy instanceof Date ? legacy.getTime() : Date.parse(legacy)
+          if (Number.isFinite(ms)) instant = ms
+        }
+        plan.orderInstant = instant
+        if (instant !== null) addNumber(plan, 'orderInstant', instant)
+
+        if (m.repliedToId) addText(plan, 'repliedToId', m.repliedToId)
+        if (typeof m.senderId === 'string' && m.senderId.length > 0) {
+          addText(plan, 'senderId', m.senderId)
+        }
+        if (typeof m.isViewOnce === 'boolean') addFlag(plan, 'isViewOnce', m.isViewOnce)
+        if (typeof m.isDeletedLocal === 'boolean') addFlag(plan, 'isDeletedLocal', m.isDeletedLocal)
+        if (m.sentAt) addNumber(plan, 'sentAt', m.sentAt)
+        if (typeof m.seq === 'number' && m.seq > 0) addNumber(plan, 'seq', m.seq)
+      }
+
+      const [vaultSealed, textSealed, flagSealed, numberSealed] = await Promise.all([
+        encryptVaultTexts(vaultPlain),
+        sealLocalTexts(textPlain),
+        sealLocalFlags(flagPlain),
+        sealLocalNumbers(numberPlain)
+      ])
+
+      const records: DecryptedMessageRecord[] = plans.map((plan) => {
+        const { m, existing } = plan
+        const vault = (field: VaultField): string | undefined => {
+          const index = plan.vaultIndex[field]
+          return index === undefined ? undefined : vaultSealed[index]
+        }
+        const text = (field: TextField): string | null | undefined => {
+          const index = plan.textIndex[field]
+          return index === undefined ? undefined : textSealed[index]
+        }
+        const flag = (field: FlagField): string | null | undefined => {
+          const index = plan.flagIndex[field]
+          return index === undefined ? undefined : flagSealed[index]
+        }
+        const number = (field: NumberField): string | null | undefined => {
+          const index = plan.numberIndex[field]
+          return index === undefined ? undefined : numberSealed[index]
+        }
+
+        const encryptedContent =
+          plan.vaultIndex.content !== undefined ? (vault('content') ?? null) : null
+        const encryptedRepliedTo = m.repliedTo
+          ? vault('repliedTo')
+          : existing?.repliedTo || undefined
+        const encryptedReceipt =
+          plan.textIndex.receipt !== undefined
+            ? (text('receipt') ?? undefined)
+            : (existing?.receipt ?? undefined)
+        const autoDeleteRaw: boolean | string | undefined =
+          plan.flagIndex.autoDelete !== undefined
+            ? (flag('autoDelete') ?? m.autoDelete)
+            : existing?.autoDelete
+        const encryptedReactions =
+          plan.textIndex.reactions !== undefined
+            ? (text('reactions') ?? undefined)
+            : (existing?.reactions ?? undefined)
+
+        const mSender = m.sender as
+          | { name?: string; username?: string; avatarUrl?: string }
+          | undefined
+        const hasValidName =
+          mSender?.name && mSender.name !== 'Unknown' && mSender.name !== 'Encrypted User'
+        let encryptedSenderName: string | undefined = undefined
+        let encryptedSenderUsername: string | undefined = undefined
+        let encryptedSenderAvatarUrl: string | undefined = undefined
+        if (hasValidName) {
+          encryptedSenderName = vault('senderName') || undefined
+          encryptedSenderUsername = vault('senderUsername')
+          encryptedSenderAvatarUrl = vault('senderAvatarUrl')
+        } else if (existing?.senderName) {
+          encryptedSenderName = existing.senderName
+          encryptedSenderUsername = existing.senderUsername
+          encryptedSenderAvatarUrl = existing.senderAvatarUrl
+        } else if (mSender?.avatarUrl) {
+          encryptedSenderAvatarUrl = vault('senderAvatarUrl')
+        }
+        const encryptedFileMeta = vault('fileMeta')
+
+        const expiresAtMsSealed = number('expiresAt')
+        let expiresAtRaw: string | number | null = existing?.expiresAt ?? null
+        if (m.autoDelete === true && plan.numberIndex.expiresAt !== undefined) {
+          const ms = numberPlain[plan.numberIndex.expiresAt]!
+          expiresAtRaw = expiresAtMsSealed ?? ms
+        } else if (m.autoDelete !== true && !existing) {
           expiresAtRaw = null
         }
 
-        records.push(
-          await ensureOrderFields({
-            id: m.id,
-            conversationId: m.conversationId,
-            content: encryptedContent,
-            repliedToId: m.repliedToId
-              ? ((await sealLocalText(m.repliedToId)) ?? m.repliedToId)
-              : existing?.repliedToId,
-            repliedTo: encryptedRepliedTo,
-            reactions: encryptedReactions,
-            receipt: encryptedReceipt,
-            autoDelete: autoDeleteRaw,
-            createdAt: m.sentAt ? new Date(m.sentAt).toISOString() : m.createdAt,
-            senderId: (await sealLocalText(m.senderId)) ?? m.senderId,
-            senderName: encryptedSenderName,
-            senderUsername: encryptedSenderUsername,
-            senderAvatarUrl: encryptedSenderAvatarUrl,
-            isViewOnce: (await sealLocalFlag(m.isViewOnce)) ?? m.isViewOnce,
-            isDeletedLocal: (await sealLocalFlag(m.isDeletedLocal)) ?? m.isDeletedLocal,
-            fileMeta: encryptedFileMeta || existing?.fileMeta,
-            expiresAt: expiresAtRaw,
-            sentAt: m.sentAt ? ((await sealLocalNumber(m.sentAt)) ?? m.sentAt) : existing?.sentAt,
-            seq:
-              typeof m.seq === 'number' && m.seq > 0
-                ? ((await sealLocalNumber(m.seq)) ?? undefined)
-                : existing?.seq
-          })
-        )
-      }
+        const createdAtSealed = number('orderInstant')
+        const record: DecryptedMessageRecord = {
+          id: m.id,
+          conversationId: m.conversationId,
+          content: encryptedContent,
+          repliedToId: m.repliedToId
+            ? (text('repliedToId') ?? m.repliedToId)
+            : existing?.repliedToId,
+          repliedTo: encryptedRepliedTo,
+          reactions: encryptedReactions,
+          receipt: encryptedReceipt,
+          autoDelete: autoDeleteRaw,
+          createdAt: plan.createdAtRaw ?? existing?.createdAt ?? null,
+          senderId: text('senderId') ?? m.senderId,
+          senderName: encryptedSenderName,
+          senderUsername: encryptedSenderUsername,
+          senderAvatarUrl: encryptedSenderAvatarUrl,
+          isViewOnce: flag('isViewOnce') ?? m.isViewOnce,
+          isDeletedLocal: flag('isDeletedLocal') ?? m.isDeletedLocal,
+          fileMeta: encryptedFileMeta || existing?.fileMeta,
+          expiresAt: expiresAtRaw,
+          sentAt: m.sentAt ? (number('sentAt') ?? m.sentAt) : existing?.sentAt,
+          seq:
+            typeof m.seq === 'number' && m.seq > 0 ? (number('seq') ?? undefined) : existing?.seq,
+          orderBucketMs: plan.orderInstant !== null ? orderBucketOf(plan.orderInstant) : null
+        }
+        if (createdAtSealed) {
+          record.createdAtSealed = createdAtSealed
+          record.createdAt = null
+        }
+        return record
+      })
       await writeMessageRows(records)
     } catch (err) {
       logger.error('Iron Vault Encryption Error:', err)
@@ -431,22 +634,8 @@ class NyxShadowVaultProxy {
     beforeDate?: string
   ): Promise<Message[]> {
     try {
+      scheduleExpirySweep()
       const rows = await readSqliteMessages(conversationId, limit, beforeDate)
-
-      const now = Date.now()
-      queueMicrotask(async () => {
-        try {
-          const expired: string[] = []
-          for (const row of await readAllSqliteMessages()) {
-            if (row.conversationId !== conversationId) continue
-            if (await isExpiredMessageRow(row, now)) expired.push(row.id)
-          }
-          if (expired.length > 0) await mirrorDeleteMessages(expired)
-        } catch (e) {
-          logger.error('Failed to clean expired messages:', e)
-        }
-      })
-
       return this.parseRecordsToMessages(rows)
     } catch (e: unknown) {
       logger.error('Vault Query Error:', e)
@@ -454,56 +643,118 @@ class NyxShadowVaultProxy {
     }
   }
 
-  private async parseRecordsToMessages(records: DecryptedMessageRecord[]): Promise<Message[]> {
-    const messages: Message[] = []
-    for (const r of records) {
-      messages.push(await this.decodeMessageRecord(r))
+  async getLatestPreviewMessage(
+    conversationId: string,
+    scanLimit: number = 30
+  ): Promise<Message | null> {
+    try {
+      scheduleExpirySweep()
+      const rows = await readSqliteMessages(conversationId, scanLimit)
+      const { isPreviewableMessage } = await import('@utils/messagePreview')
+      for (let index = rows.length - 1; index >= 0; index -= 1) {
+        const [message] = await this.decodeMessageRecords([rows[index]!])
+        if (message && isPreviewableMessage(message)) return message
+      }
+      return null
+    } catch (e) {
+      logger.error('Vault Preview Error:', e)
+      return null
     }
-    return messages
+  }
+
+  private async parseRecordsToMessages(records: DecryptedMessageRecord[]): Promise<Message[]> {
+    return await this.decodeMessageRecords(records)
   }
 
   async decodeMessageRecord(r: DecryptedMessageRecord): Promise<Message> {
-    let plainText: string | null = null
-    let decryptedRepliedTo: Message | undefined = undefined
-    let decryptedSenderName: string | undefined = undefined
-    let decryptedSenderUsername: string | undefined = undefined
-    let decryptedSenderAvatarUrl: string | undefined = undefined
-    let decryptedFileMeta: Partial<Message> | undefined = undefined
+    const [message] = await this.decodeMessageRecords([r])
+    return message!
+  }
 
-    const isDeletedLocal = (await openLocalFlag(r.isDeletedLocal)) === true
-    const isViewOnce = (await openLocalFlag(r.isViewOnce)) === true
-    const autoDelete = (await openLocalFlag(r.autoDelete)) === true
-    const senderIdText = (await openLocalText(r.senderId)) ?? ''
-    const repliedToIdText = r.repliedToId ? await openLocalText(r.repliedToId) : null
-    const expiresAtMs = await readLocalExpiresAt(r.expiresAt)
+  private async decodeMessageRecords(records: DecryptedMessageRecord[]): Promise<Message[]> {
+    if (records.length === 0) return []
+    const flagRaws: unknown[] = []
+    const textRaws: unknown[] = []
+    const numberRaws: (string | number | null | undefined)[] = []
+    for (const r of records) {
+      flagRaws.push(r.isDeletedLocal, r.isViewOnce, r.autoDelete)
+      textRaws.push(r.senderId, r.repliedToId ?? null, r.reactions ?? null, r.receipt ?? null)
+      numberRaws.push(
+        r.expiresAt ?? null,
+        r.sentAt ?? null,
+        r.seq ?? null,
+        r.createdAtSealed ?? null
+      )
+    }
+    const [flags, texts, numbers] = await Promise.all([
+      openLocalFlags(flagRaws),
+      openLocalTexts(textRaws),
+      openLocalNumbers(numberRaws)
+    ])
 
-    if (r.content && !isDeletedLocal) plainText = await decryptVaultText(r.content)
-    if (r.repliedTo) {
-      const rawRepliedTo = await decryptVaultText(r.repliedTo)
+    const vaultRaws: (string | null | undefined)[] = []
+    for (let i = 0; i < records.length; i += 1) {
+      const r = records[i]!
+      const isDeleted = flags[i * 3] === true
+      vaultRaws.push(
+        isDeleted ? null : r.content,
+        r.repliedTo ?? null,
+        r.senderName ?? null,
+        r.senderUsername ?? null,
+        r.senderAvatarUrl ?? null,
+        r.fileMeta ?? null
+      )
+    }
+    const vault = await decryptVaultTexts(vaultRaws)
+
+    const messages: Message[] = []
+    for (let i = 0; i < records.length; i += 1) {
+      const r = records[i]!
+      const isDeletedLocal = flags[i * 3] === true
+      const isViewOnce = flags[i * 3 + 1] === true
+      const autoDelete = flags[i * 3 + 2] === true
+      const senderIdText = texts[i * 4] ?? ''
+      const repliedToIdText = texts[i * 4 + 1] ?? null
+      const rawReactions = texts[i * 4 + 2]
+      const rawReceipt = texts[i * 4 + 3]
+      const expiresAtMs = numbers[i * 4] ?? null
+      const sentAt = numbers[i * 4 + 1] ?? undefined
+      const seq = numbers[i * 4 + 2] ?? undefined
+      const sealedInstant = numbers[i * 4 + 3] ?? null
+
+      let instant: number | null = sealedInstant
+      if (instant === null) {
+        const legacy = r.createdAt
+        if (legacy !== null && legacy !== undefined && legacy !== '') {
+          const ms = legacy instanceof Date ? legacy.getTime() : Date.parse(legacy)
+          if (Number.isFinite(ms)) instant = ms
+        }
+      }
+      if (instant === null) {
+        const bucket = r.orderBucketMs
+        if (typeof bucket === 'number' && Number.isFinite(bucket)) instant = bucket
+      }
+
+      const plainText = vault[i * 6] ?? null
+      let decryptedRepliedTo: Message | undefined = undefined
+      const rawRepliedTo = vault[i * 6 + 1]
       if (rawRepliedTo) {
         try {
           decryptedRepliedTo = JSON.parse(rawRepliedTo)
         } catch {}
       }
-    }
-    if (r.senderName) decryptedSenderName = (await decryptVaultText(r.senderName)) || undefined
-    if (r.senderUsername)
-      decryptedSenderUsername = (await decryptVaultText(r.senderUsername)) || undefined
-    if (r.senderAvatarUrl)
-      decryptedSenderAvatarUrl = (await decryptVaultText(r.senderAvatarUrl)) || undefined
-
-    if (r.fileMeta) {
-      const rawMeta = await decryptVaultText(r.fileMeta)
+      const decryptedSenderName = vault[i * 6 + 2] || undefined
+      const decryptedSenderUsername = vault[i * 6 + 3] || undefined
+      const decryptedSenderAvatarUrl = vault[i * 6 + 4] || undefined
+      const rawMeta = vault[i * 6 + 5]
+      let decryptedFileMeta: Partial<Message> | undefined = undefined
       if (rawMeta) {
         try {
           decryptedFileMeta = JSON.parse(rawMeta)
         } catch {}
       }
-    }
 
-    let decryptedReactions: Message['reactions']
-    if (r.reactions) {
-      const rawReactions = await openLocalText(r.reactions)
+      let decryptedReactions: Message['reactions']
       if (rawReactions) {
         try {
           const parsed = JSON.parse(rawReactions)
@@ -520,67 +771,63 @@ class NyxShadowVaultProxy {
           }
         } catch {}
       }
-    }
 
-    let decryptedReceipt: Message['receipt']
-    if (r.receipt) {
-      const rawReceipt = await openLocalText(r.receipt)
+      let decryptedReceipt: Message['receipt']
       if (rawReceipt) {
         try {
           const parsed: unknown = JSON.parse(rawReceipt)
           if (parsed === 'DELIVERED' || parsed === 'READ') decryptedReceipt = parsed
         } catch {}
       }
-    }
 
-    const msg: Message = {
-      id: asMessageId(r.id),
-      conversationId: asConversationId(r.conversationId),
-      content: plainText,
-      repliedToId: repliedToIdText ? asMessageId(repliedToIdText) : undefined,
-      repliedTo: decryptedRepliedTo,
-      reactions: decryptedReactions,
-      receipt: decryptedReceipt,
-      autoDelete,
-      createdAt: new Date((await openOrderInstant(r)) ?? 0).toISOString(),
-      senderId: asUserId(senderIdText),
-      sender: {
-        id: asUserId(senderIdText),
-        name: decryptedSenderName || 'Unknown',
-        username: decryptedSenderUsername,
-        avatarUrl: decryptedSenderAvatarUrl
-      },
-      status: (() => {
-        const raw = r.status?.toUpperCase()
-        if (raw === 'SENDING' || raw === 'SENT' || raw === 'FAILED') {
-          return raw as 'SENDING' | 'SENT' | 'FAILED'
-        }
-        return 'SENT'
-      })(),
-      isViewOnce,
-      isDeletedLocal,
-      expiresAt: expiresAtMs !== null ? new Date(expiresAtMs).toISOString() : undefined,
-      sentAt: (await openLocalNumber(r.sentAt)) ?? undefined,
-      seq: (await openLocalNumber(r.seq)) ?? undefined,
-      fileUrl: decryptedFileMeta?.fileUrl,
-      fileKey: decryptedFileMeta?.fileKey,
-      fileName: decryptedFileMeta?.fileName,
-      fileType: decryptedFileMeta?.fileType,
-      fileSize: decryptedFileMeta?.fileSize,
-      duration: decryptedFileMeta?.duration,
-      isBlindAttachment: decryptedFileMeta?.isBlindAttachment
+      messages.push({
+        id: asMessageId(r.id),
+        conversationId: asConversationId(r.conversationId),
+        content: plainText,
+        repliedToId: repliedToIdText ? asMessageId(repliedToIdText) : undefined,
+        repliedTo: decryptedRepliedTo,
+        reactions: decryptedReactions,
+        receipt: decryptedReceipt,
+        autoDelete,
+        createdAt: new Date(instant ?? 0).toISOString(),
+        senderId: asUserId(senderIdText),
+        sender: {
+          id: asUserId(senderIdText),
+          name: decryptedSenderName || 'Unknown',
+          username: decryptedSenderUsername,
+          avatarUrl: decryptedSenderAvatarUrl
+        },
+        status: (() => {
+          const raw = r.status?.toUpperCase()
+          if (raw === 'SENDING' || raw === 'SENT' || raw === 'FAILED') {
+            return raw as 'SENDING' | 'SENT' | 'FAILED'
+          }
+          return 'SENT'
+        })(),
+        isViewOnce,
+        isDeletedLocal,
+        expiresAt: expiresAtMs !== null ? new Date(expiresAtMs).toISOString() : undefined,
+        sentAt,
+        seq,
+        fileUrl: decryptedFileMeta?.fileUrl,
+        fileKey: decryptedFileMeta?.fileKey,
+        fileName: decryptedFileMeta?.fileName,
+        fileType: decryptedFileMeta?.fileType,
+        fileSize: decryptedFileMeta?.fileSize,
+        duration: decryptedFileMeta?.duration,
+        isBlindAttachment: decryptedFileMeta?.isBlindAttachment
+      })
     }
-
-    return msg
+    return messages
   }
 
   async getMessagesForExport(): Promise<Message[]> {
     try {
       const rows = await readAllSqliteMessages()
-      const now = Date.now()
+      const expired = await isExpiredMessageRows(rows, Date.now())
       const messages: Message[] = []
-      for (const row of rows) {
-        if (await isExpiredMessageRow(row, now)) continue
+      for (const [rowIndex, row] of rows.entries()) {
+        if (expired[rowIndex]) continue
         try {
           const msg = await this.decodeMessageRecord(row)
           if (msg.error) continue

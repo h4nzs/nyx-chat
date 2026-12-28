@@ -177,6 +177,40 @@ function xchachaOpenBytes(keyBytes: Uint8Array, combined: Uint8Array): Uint8Arra
   return sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(null, ciphertext, null, nonce, keyBytes)
 }
 
+// One hash per batch instead of one RPC per field; same key derivation as the single-value ops.
+function sessionStorageKey(masterSeedBytes: Uint8Array): Uint8Array {
+  return sodium.crypto_generichash(
+    32,
+    masterSeedBytes,
+    new Uint8Array(new TextEncoder().encode('session-storage'))
+  )
+}
+
+function sealAtRestWithKey(storageKey: Uint8Array, value: string): string {
+  const message = new TextEncoder().encode(value)
+  const nonce = sodium.randombytes_buf(XCHACHA_NPUBBYTES)
+  const ciphertext = sodium.crypto_aead_xchacha20poly1305_ietf_encrypt(
+    message,
+    null,
+    null,
+    nonce,
+    storageKey
+  )
+  const combined = new Uint8Array(nonce.length + ciphertext.length)
+  combined.set(nonce)
+  combined.set(ciphertext, nonce.length)
+  return sodium.to_base64(combined, sodium.base64_variants.URLSAFE_NO_PADDING)
+}
+
+function openAtRestWithKey(storageKey: Uint8Array, sealedB64: string): string | null {
+  try {
+    const combined = sodium.from_base64(sealedB64, sodium.base64_variants.URLSAFE_NO_PADDING)
+    return new TextDecoder().decode(xchachaOpenBytes(storageKey, combined))
+  } catch {
+    return null
+  }
+}
+
 async function _encryptData(keyBytes: Uint8Array, data: unknown): Promise<string> {
   try {
     const iv = sodium.randombytes_buf(24)
@@ -738,6 +772,18 @@ export type WorkerMessage =
     }
   | { type: 'xchacha_seal'; payload: { keyB64: string; plaintext: string }; id: string }
   | { type: 'xchacha_open'; payload: { keyB64: string; sealedB64: string }; id: string }
+  | { type: 'xchacha_seal_many'; payload: { keyB64: string; plaintexts: string[] }; id: string }
+  | { type: 'xchacha_open_many'; payload: { keyB64: string; sealedB64s: string[] }; id: string }
+  | {
+      type: 'seal_at_rest_many'
+      payload: { masterSeed: CryptoBuffer; values: string[] }
+      id: string
+    }
+  | {
+      type: 'open_at_rest_many'
+      payload: { masterSeed: CryptoBuffer; values: string[] }
+      id: string
+    }
   | {
       type: 'panic_hash'
       payload: {
@@ -832,7 +878,13 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
             pqSignedPreKeyPublicKeyB64: exportPublicKey(pqSignedPreKeyPair.publicKey),
             signingPublicKeyV2B64: exportPublicKey(signingV2KeyPair.publicKey),
             encryptedPrivateKeys,
-            phrase
+            phrase,
+            keys: {
+              pqEncryption: pqEncryptionKeyPair.privateKey.slice(),
+              pqSignedPreKey: pqSignedPreKeyPair.privateKey.slice(),
+              signingV2: signingV2KeyPair.secretKey.slice(),
+              masterSeed: masterSeed.slice()
+            }
           }
         } finally {
           sodium.memzero(masterSeed)
@@ -957,6 +1009,67 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
           result = new TextDecoder().decode(xchachaOpenBytes(keyBytes, combined))
         } finally {
           sodium.memzero(keyBytes)
+        }
+        break
+      }
+      case 'xchacha_seal_many': {
+        const { keyB64, plaintexts } = payload as { keyB64: string; plaintexts: string[] }
+        const keyBytes = sodium.from_base64(keyB64, sodium.base64_variants.URLSAFE_NO_PADDING)
+        try {
+          result = plaintexts.map((plaintext) =>
+            sodium.to_base64(
+              xchachaSealBytes(keyBytes, plaintext),
+              sodium.base64_variants.URLSAFE_NO_PADDING
+            )
+          )
+        } finally {
+          sodium.memzero(keyBytes)
+        }
+        break
+      }
+      case 'xchacha_open_many': {
+        const { keyB64, sealedB64s } = payload as { keyB64: string; sealedB64s: string[] }
+        const keyBytes = sodium.from_base64(keyB64, sodium.base64_variants.URLSAFE_NO_PADDING)
+        try {
+          const decoder = new TextDecoder()
+          result = sealedB64s.map((sealedB64) => {
+            if (typeof sealedB64 !== 'string' || sealedB64.length === 0) return null
+            try {
+              const combined = sodium.from_base64(
+                sealedB64,
+                sodium.base64_variants.URLSAFE_NO_PADDING
+              )
+              return decoder.decode(xchachaOpenBytes(keyBytes, combined))
+            } catch {
+              return null
+            }
+          })
+        } finally {
+          sodium.memzero(keyBytes)
+        }
+        break
+      }
+      case 'seal_at_rest_many': {
+        const { masterSeed, values } = payload as { masterSeed: CryptoBuffer; values: string[] }
+        const masterSeedBytes = new Uint8Array(masterSeed)
+        const storageKey = sessionStorageKey(masterSeedBytes)
+        try {
+          result = values.map((value) => sealAtRestWithKey(storageKey, value))
+        } finally {
+          sodium.memzero(storageKey)
+          sodium.memzero(masterSeedBytes)
+        }
+        break
+      }
+      case 'open_at_rest_many': {
+        const { masterSeed, values } = payload as { masterSeed: CryptoBuffer; values: string[] }
+        const masterSeedBytes = new Uint8Array(masterSeed)
+        const storageKey = sessionStorageKey(masterSeedBytes)
+        try {
+          result = values.map((value) => openAtRestWithKey(storageKey, value))
+        } finally {
+          sodium.memzero(storageKey)
+          sodium.memzero(masterSeedBytes)
         }
         break
       }
@@ -1392,7 +1505,13 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
             pqEncryptionPublicKeyB64: exportPublicKey(pqEncryptionKeyPair.publicKey),
             pqSignedPreKeyPublicKeyB64: exportPublicKey(pqSignedPreKeyPair.publicKey),
             signingPublicKeyV2B64: exportPublicKey(signingV2KeyPair.publicKey),
-            encryptedPrivateKeys
+            encryptedPrivateKeys,
+            keys: {
+              pqEncryption: pqEncryptionKeyPair.privateKey.slice(),
+              pqSignedPreKey: pqSignedPreKeyPair.privateKey.slice(),
+              signingV2: signingV2KeyPair.secretKey.slice(),
+              masterSeed: masterSeed.slice()
+            }
           }
         } finally {
           sodium.memzero(masterSeed)
@@ -1459,7 +1578,16 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
             pqSignedPreKeyPublicKeyB64: exportPublicKey(pqSignedPreKeyPair.publicKey),
             signingPublicKeyV2B64: signingKeyV2B64,
             encryptedPrivateKeys,
-            signatureV2B64: sodium.to_base64(signatureV2, sodium.base64_variants.URLSAFE_NO_PADDING)
+            signatureV2B64: sodium.to_base64(
+              signatureV2,
+              sodium.base64_variants.URLSAFE_NO_PADDING
+            ),
+            keys: {
+              pqEncryption: pqEncryptionKeyPair.privateKey.slice(),
+              pqSignedPreKey: pqSignedPreKeyPair.privateKey.slice(),
+              signingV2: signingV2KeyPair.secretKey.slice(),
+              masterSeed: masterSeed.slice()
+            }
           }
         } finally {
           sodium.memzero(masterSeed)

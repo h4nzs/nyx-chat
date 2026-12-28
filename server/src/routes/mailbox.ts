@@ -95,10 +95,10 @@ async function tagRateAllows(
   limit: number,
   windowSeconds: number
 ): Promise<boolean> {
-  for (const tag of tags) {
-    if (!(await checkRateLimit(hashGroupToken(tag), event, limit, windowSeconds))) return false
-  }
-  return true
+  const allowed = await Promise.all(
+    tags.map((tag) => checkRateLimit(hashGroupToken(tag), event, limit, windowSeconds))
+  )
+  return allowed.every(Boolean)
 }
 
 router.post('/post', zodValidate({ body: mailboxPostBodySchema }), async (req, res, next) => {

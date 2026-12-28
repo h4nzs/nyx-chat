@@ -9,6 +9,8 @@ import {
   createHandlerBoundToURL
 } from 'workbox-precaching'
 import { NavigationRoute, registerRoute } from 'workbox-routing'
+import { CacheFirst } from 'workbox-strategies'
+import { ExpirationPlugin } from 'workbox-expiration'
 import { clientsClaim } from 'workbox-core'
 import { createMutexRegistry, handleMutexRequest, type MutexRequest } from './lib/swMutexCore'
 import { createLogger } from './lib/logger'
@@ -21,6 +23,17 @@ clientsClaim()
 cleanupOutdatedCaches()
 
 precacheAndRoute(self.__WB_MANIFEST)
+
+registerRoute(
+  ({ url }) => {
+    if (url.origin !== self.location.origin) return false
+    return url.pathname.endsWith('.wasm') || /^\/locales\/[^/]+\/[^/]+\.json$/.test(url.pathname)
+  },
+  new CacheFirst({
+    cacheName: 'nyx-runtime-assets-v1',
+    plugins: [new ExpirationPlugin({ maxEntries: 80, maxAgeSeconds: 30 * 24 * 60 * 60 })]
+  })
+)
 
 try {
   registerRoute(
@@ -73,6 +86,12 @@ self.addEventListener('push', (event: PushEvent) => {
 
         if (data.type === 'PUSH_VERIFY') {
           await forwardVerificationChallenge(data.data?.challenge)
+          return
+        }
+
+        const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+        if (windows.some((client) => (client as WindowClient).visibilityState === 'visible')) {
+          for (const client of windows) client.postMessage({ type: 'NYX_MAILBOX_PUSH' })
           return
         }
 

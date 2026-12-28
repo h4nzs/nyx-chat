@@ -17,6 +17,7 @@ import {
   ensurePrivacyPassSendProofForTag,
   takePrivacyPassSendProofForTag
 } from './privacyPass'
+import * as privacyPassModule from './privacyPass'
 import {
   chunkMailboxItemsForPost,
   deriveMailboxTagSeed,
@@ -77,6 +78,7 @@ export function resetMailboxDeliveryForTests(): void {
   tagCursors.clear()
   processedSeq.clear()
   deferredItems.clear()
+  tagSeedCache.clear()
   deferredRetryAt = 0
   deferredBackoffMs = 0
   stateLoaded = false
@@ -292,12 +294,19 @@ export async function postOpaqueMailbox(
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const grant = await takeOwnProof(conversationId, ownTag)
     try {
-      return await postMailboxItems(items, {
+      const result = await postMailboxItems(items, {
         ppProof: grant.proof,
         ppTag: ownTag,
         ppEpoch: grant.epoch,
         ...(idempotencyKey ? { idempotencyKey } : {})
       })
+      let prefetch: ((id: string, recipientTag: string) => void) | undefined
+      try {
+        const candidate = privacyPassModule.prefetchPrivacyPassSendProofForTag
+        if (typeof candidate === 'function') prefetch = candidate
+      } catch {}
+      prefetch?.(conversationId, ownTag)
+      return result
     } catch (error) {
       const code = (error as { code?: string }).code
       if (
@@ -421,6 +430,20 @@ async function lookupUserPqPublicKey(userId: string): Promise<string | undefined
   }
 }
 
+export function prefetchOwnMailboxProof(conversationId: string): void {
+  void ownMailboxTag(conversationId)
+    .then((tag) => {
+      if (!tag) return
+      let prefetch: ((id: string, recipientTag: string) => void) | undefined
+      try {
+        const candidate = privacyPassModule.prefetchPrivacyPassSendProofForTag
+        if (typeof candidate === 'function') prefetch = candidate
+      } catch {}
+      prefetch?.(conversationId, tag)
+    })
+    .catch(() => {})
+}
+
 export async function sendSealedMessage(
   conversationId: string,
   payload: {
@@ -486,9 +509,64 @@ export async function sendSealedMessage(
     }
   }
 
-  for (const targetUserId of uniqueRecipients) {
-    if (!(await sealForRecipient(targetUserId))) missing.push(targetUserId)
+  // Resolve sender material and recipient targets once, then seal payloads in parallel.
+  let senderKeys: Awaited<ReturnType<typeof senderKeyMaterial>> | null = null
+  try {
+    senderKeys = await senderKeyMaterial()
+  } catch (error) {
+    logger.warn('[Mailbox] Sealed sender material unavailable:', error)
   }
+  const candidates: Array<{ targetUserId: string; tag: string; targetKey: string }> = []
+  for (const targetUserId of uniqueRecipients) {
+    try {
+      const tag = await mailboxTagForUser(conversationId, targetUserId)
+      const targetKey =
+        participantPqPublicKey(conv, targetUserId) ?? (await lookupUserPqPublicKey(targetUserId))
+      if (!tag || !targetKey || !senderKeys) {
+        missing.push(targetUserId)
+        continue
+      }
+      candidates.push({ targetUserId, tag, targetKey })
+    } catch (error) {
+      logger.warn('[Mailbox] Sealed message seal failed for one recipient:', error)
+      missing.push(targetUserId)
+    }
+  }
+  const sealed = await Promise.all(
+    candidates.map(async ({ targetUserId, tag, targetKey }) => {
+      try {
+        const sealedPayload = await createSealedSenderPayload({
+          kind: 'MESSAGE',
+          senderUserId: senderKeys!.senderUserId,
+          senderDeviceKey: senderKeys!.senderDeviceKey,
+          senderSigningKeyV2: senderKeys!.senderSigningKeyV2,
+          ...(senderKeys!.senderUsernameHash
+            ? { senderUsernameHash: senderKeys!.senderUsernameHash }
+            : {}),
+          signingSecretKey: senderKeys!.signingSecretKey,
+          conversationId,
+          content: innerContent,
+          recipientHandle: tag,
+          recipientPqPublicKey: base64UrlToBytes(targetKey)
+        })
+        return {
+          targetUserId,
+          item: { recipientTag: tag, kind: 'MESSAGE' as const, payload: sealedPayload.payload }
+        }
+      } catch (error) {
+        logger.warn('[Mailbox] Sealed message seal failed for one recipient:', error)
+        return null
+      }
+    })
+  )
+  sealed.forEach((result, index) => {
+    if (!result) {
+      missing.push(candidates[index]!.targetUserId)
+      return
+    }
+    items.push(result.item)
+    sealedRecipients.add(result.targetUserId)
+  })
   // A cold group roster can lack a participant's PQ key; look it up once and retry.
   for (const targetUserId of missing.slice()) {
     const freshKey = await lookupUserPqPublicKey(targetUserId)
@@ -507,6 +585,7 @@ export async function sendSealedMessage(
     written += result.duplicate ? chunk.length : Number(result.written ?? 0)
   }
   if (written < items.length) throw new Error('MAILBOX_PARTIAL_WRITE')
+  markMailboxActive()
   return {
     id: payload.id,
     createdAt,
@@ -554,19 +633,40 @@ interface OwnTagInfo {
   grantToken: string
 }
 
+interface TagSeedCacheEntry {
+  token: string
+  seed: string
+  tags: Map<number, string>
+}
+
+const tagSeedCache = new Map<string, TagSeedCacheEntry>()
+
 async function collectOwnTags(): Promise<Map<string, OwnTagInfo>> {
   const { useAuthStore } = await import('@store/auth')
   const me = useAuthStore.getState().user?.id
   const tags = new Map<string, OwnTagInfo>()
   if (!me) return tags
   const epochs = mailboxHandleEpochs()
-  for (const conv of await conversationStoreConversations()) {
+  const conversations = await conversationStoreConversations()
+  const activeIds = new Set(conversations.map((conv) => conv.id))
+  for (const id of tagSeedCache.keys()) {
+    if (!activeIds.has(id)) tagSeedCache.delete(id)
+  }
+  for (const conv of conversations) {
     const token = await getMailboxMemberTokenForConversation(conv.id)
     if (!token) continue
-    const tagSeed = await deriveMailboxTagSeed(token)
+    let entry = tagSeedCache.get(conv.id)
+    if (!entry || entry.token !== token) {
+      entry = { token, seed: await deriveMailboxTagSeed(token), tags: new Map() }
+      tagSeedCache.set(conv.id, entry)
+    }
     const grantToken = await getOrCreateMailboxGrantToken(conv.id)
     for (const epoch of epochs) {
-      const tag = await deriveMailboxTagFromSeed(tagSeed, epoch)
+      let tag = entry.tags.get(epoch)
+      if (!tag) {
+        tag = await deriveMailboxTagFromSeed(entry.seed, epoch)
+        entry.tags.set(epoch, tag)
+      }
       tags.set(tag, { conversationId: conv.id, grantToken })
     }
   }
@@ -1066,10 +1166,17 @@ const ADAPTIVE_ACTIVE_WINDOW_MS = 60_000
 const POLL_JITTER_RATIO = 0.15
 
 let wakeActiveLoop: (() => void) | undefined
+let pollNowActiveLoop: (() => void) | undefined
 
 // New conversations and foreground transitions must shorten the idle poll delay.
 export function markMailboxActive(): void {
   wakeActiveLoop?.()
+}
+
+// Push wakeups poll at once instead of waiting for the active-interval timer.
+export function pollMailboxNow(): void {
+  if (pollNowActiveLoop) pollNowActiveLoop()
+  else wakeActiveLoop?.()
 }
 
 function withPollJitter(delayMs: number): number {
@@ -1119,7 +1226,15 @@ export function startMailboxDeliveryLoop(options: MailboxDeliveryLoopOptions = {
     if (stopped || running || isHidden()) return
     schedule(withPollJitter(ADAPTIVE_ACTIVE_INTERVAL_MS))
   }
+  const pollNow = () => {
+    if (fixedIntervalMs !== undefined || pollWhenHidden) return
+    lastActivityAt = Date.now()
+    if (stopped || running || isHidden()) return
+    clearTimer()
+    void tick()
+  }
   wakeActiveLoop = wake
+  pollNowActiveLoop = pollNow
 
   const tick = async () => {
     if (stopped || running) return
@@ -1162,6 +1277,7 @@ export function startMailboxDeliveryLoop(options: MailboxDeliveryLoopOptions = {
     stopped = true
     clearTimer()
     if (wakeActiveLoop === wake) wakeActiveLoop = undefined
+    if (pollNowActiveLoop === pollNow) pollNowActiveLoop = undefined
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', onVisibilityChange)
     }

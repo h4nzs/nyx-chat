@@ -173,6 +173,81 @@ export async function decryptValueAtRest(value: string): Promise<string | null> 
   }
 }
 
+// One worker RPC per batch; falls back to the single-value ops when a mock/test lacks the batch op.
+export async function encryptValuesAtRest(values: string[]): Promise<string[]> {
+  if (values.length === 0) return []
+  const masterSeed = await getMasterSeedOrUndefined()
+  if (!masterSeed) {
+    throw new AtRestSealUnavailableError(
+      'masterSeed is not available yet — the value is not sealed and must not be written in plaintext'
+    )
+  }
+  const pending = values.filter((value) => !value.startsWith(AT_REST_PREFIX))
+  if (pending.length === 0) return values.slice()
+  const proxy = await import('@lib/crypto-worker-proxy')
+  const sodium = await import('@lib/sodiumInitializer').then((m) => m.getSodium())
+  let sealed: string[]
+  if (typeof proxy.worker_seal_at_rest_many === 'function') {
+    sealed = await proxy.worker_seal_at_rest_many(masterSeed, pending)
+  } else {
+    sealed = []
+    for (const value of pending) {
+      const bytes = await proxy.worker_encrypt_session_key(
+        new TextEncoder().encode(value),
+        masterSeed
+      )
+      sealed.push(sodium.to_base64(bytes, sodium.base64_variants.URLSAFE_NO_PADDING))
+    }
+  }
+  let cursor = 0
+  return values.map((value) =>
+    value.startsWith(AT_REST_PREFIX) ? value : AT_REST_PREFIX + sealed[cursor++]
+  )
+}
+
+export async function decryptValuesAtRest(values: string[]): Promise<(string | null)[]> {
+  const out: (string | null)[] = values.map(() => null)
+  const indexes: number[] = []
+  const payloads: string[] = []
+  values.forEach((value, index) => {
+    if (typeof value === 'string' && value.startsWith(AT_REST_PREFIX)) {
+      indexes.push(index)
+      payloads.push(value.slice(AT_REST_PREFIX.length))
+    }
+  })
+  if (indexes.length === 0) return out
+  try {
+    const masterSeed = await getMasterSeedOrUndefined()
+    if (!masterSeed) return out
+    const proxy = await import('@lib/crypto-worker-proxy')
+    const sodium = await import('@lib/sodiumInitializer').then((m) => m.getSodium())
+    let plains: (string | null)[]
+    if (typeof proxy.worker_open_at_rest_many === 'function') {
+      plains = await proxy.worker_open_at_rest_many(masterSeed, payloads)
+    } else {
+      plains = []
+      for (const payload of payloads) {
+        try {
+          const bytes = await proxy.worker_decrypt_session_key(
+            sodium.from_base64(payload, sodium.base64_variants.URLSAFE_NO_PADDING),
+            masterSeed
+          )
+          plains.push(new TextDecoder().decode(bytes))
+        } catch {
+          plains.push(null)
+        }
+      }
+    }
+    plains.forEach((plain, i) => {
+      out[indexes[i]!] = plain
+    })
+    return out
+  } catch (e) {
+    logger.warn('[KeychainDB] At-rest batch decryption failed:', e)
+    return out
+  }
+}
+
 async function encryptSkippedKeysAtRest(
   skippedKeys: Record<string, string> | undefined
 ): Promise<Record<string, string>> {

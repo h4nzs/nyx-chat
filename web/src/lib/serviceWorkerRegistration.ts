@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { Workbox } from 'workbox-window'
-import { useConversationStore } from '@store/conversation'
 
 export const SW_RELOAD_MARKER = 'nyx:sw-reloaded'
 
@@ -49,7 +48,11 @@ export function registerServiceWorker() {
       handleServiceWorkerUpdate({
         isUpdate: event.isUpdate === true,
         alreadyReloaded: readReloadMarker(),
-        resync: () => useConversationStore.getState().resyncState(),
+        resync: () => {
+          void import('@store/conversation').then(({ useConversationStore }) =>
+            useConversationStore.getState().resyncState()
+          )
+        },
         reload: () => window.location.reload(),
         markReloaded: writeReloadMarker
       })

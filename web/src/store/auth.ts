@@ -26,7 +26,8 @@ import {
   clearKeys,
   hasStoredKeys,
   getDeviceAutoUnlockKey,
-  saveDeviceAutoUnlockKey,
+  getDeviceAutoUnlockKeys,
+  saveDeviceAutoUnlockKeys,
   setDeviceAutoUnlockReady,
   setAutoUnlockIdentity,
   saveKtIdentifier,
@@ -36,7 +37,6 @@ import {
 import type { RetrievedKeys } from '@lib/crypto-worker-proxy'
 import { workerMlDsaSign } from '@lib/crypto-worker-proxy'
 import { getBrowserFingerprint } from '@utils/fingerprint'
-import { checkAndRefillOneTimePreKeys, resetOneTimePreKeys } from '@utils/crypto'
 import type { User } from '@nyx/shared'
 import { executeLocalWipe } from '@lib/nukeProtocol'
 import i18n from '../i18n'
@@ -139,7 +139,7 @@ export async function setupAndUploadPreKeyBundle() {
     })
 
     lastPrekeySetup = Date.now()
-    await checkAndRefillOneTimePreKeys()
+    await (await import('@utils/crypto')).checkAndRefillOneTimePreKeys()
   } catch (e) {
     logger.error('Failed to set up and upload pre-key bundle:', e)
     throw e
@@ -242,6 +242,47 @@ type PqKeyPair = { publicKey: Uint8Array; privateKey: Uint8Array }
 let pqEncryptionKeyPairCache: { seed: Uint8Array; keyPair: PqKeyPair } | null = null
 let pqSignedPreKeyPairCache: { seed: Uint8Array; keyPair: PqKeyPair } | null = null
 
+let preparedUnlock: { password: string; encryptedKeys: string; keys: RetrievedKeys } | null = null
+
+// Runs in parallel with the username hash so only one Argon2 derivation blocks login.
+export async function prepareDeviceUnlockKeys(password: string): Promise<void> {
+  if (!password) return
+  try {
+    const encryptedKeys = await getEncryptedKeys()
+    if (!encryptedKeys) return
+    if (
+      preparedUnlock &&
+      preparedUnlock.password === password &&
+      preparedUnlock.encryptedKeys === encryptedKeys
+    ) {
+      return
+    }
+    const { retrievePrivateKeys } = await import('@lib/crypto-worker-proxy')
+    const result = await retrievePrivateKeys(encryptedKeys, password)
+    if (result.success && result.keys) {
+      preparedUnlock = { password, encryptedKeys, keys: result.keys }
+    }
+  } catch {}
+}
+
+export function seedPreparedUnlockKeys(
+  password: string,
+  encryptedKeys: string,
+  keys: RetrievedKeys
+): void {
+  preparedUnlock = { password, encryptedKeys, keys }
+}
+
+function takePreparedUnlockKeys(password: string, encryptedKeys: string): RetrievedKeys | null {
+  if (!preparedUnlock) return null
+  if (preparedUnlock.password !== password || preparedUnlock.encryptedKeys !== encryptedKeys) {
+    return null
+  }
+  const keys = preparedUnlock.keys
+  preparedUnlock = null
+  return keys
+}
+
 function clearPrivateKeyMaterial(): void {
   privateKeysCache = null
   pqEncryptionKeyPairCache = null
@@ -290,6 +331,12 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
     keysRetrievalPromise = (async () => {
       try {
         const { retrievePrivateKeys } = await import('@lib/crypto-worker-proxy')
+
+        const unlockedKeys = await getDeviceAutoUnlockKeys().catch(() => null)
+        if (unlockedKeys) {
+          privateKeysCache = unlockedKeys
+          return unlockedKeys
+        }
 
         let autoUnlockKey: string | undefined | null = null
         let encryptedKeys: string | undefined | null = null
@@ -414,37 +461,44 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
     },
 
     tryAutoUnlock: async () => {
+      let unlockedKeys: RetrievedKeys | null = null
       let autoUnlockKey: string | undefined | null = null
       let encryptedKeys: string | undefined | null = null
       try {
-        autoUnlockKey = await getDeviceAutoUnlockKey()
-        encryptedKeys = await getEncryptedKeys()
+        unlockedKeys = await getDeviceAutoUnlockKeys().catch(() => null)
+        if (!unlockedKeys) {
+          autoUnlockKey = await getDeviceAutoUnlockKey()
+          encryptedKeys = await getEncryptedKeys()
+        }
       } catch (e) {
         logger.warn('[tryAutoUnlock] Failed to read stored unlock material:', e)
         return false
       }
 
-      if (!autoUnlockKey || !encryptedKeys) {
+      if (!unlockedKeys && (!autoUnlockKey || !encryptedKeys)) {
         return false
+      }
+
+      const finishUnlock = async (keys: RetrievedKeys): Promise<boolean> => {
+        privateKeysCache = keys
+        set({ hasRestoredKeys: true })
+        await setDeviceAutoUnlockReady(true)
+
+        import('./auth').then(({ setupAndUploadPreKeyBundle }) => {
+          setupAndUploadPreKeyBundle().catch((e) =>
+            logger.warn('[Auto-Heal] Failed to upload keys:', e)
+          )
+        })
+
+        return true
       }
 
       set({ isInitializingCrypto: true })
       try {
+        if (unlockedKeys) return await finishUnlock(unlockedKeys)
         const { retrievePrivateKeys } = await import('@lib/crypto-worker-proxy')
-        const result = await retrievePrivateKeys(encryptedKeys, autoUnlockKey)
-        if (result.success) {
-          privateKeysCache = result.keys
-          set({ hasRestoredKeys: true })
-          await setDeviceAutoUnlockReady(true)
-
-          import('./auth').then(({ setupAndUploadPreKeyBundle }) => {
-            setupAndUploadPreKeyBundle().catch((e) =>
-              logger.warn('[Auto-Heal] Failed to upload keys:', e)
-            )
-          })
-
-          return true
-        }
+        const result = await retrievePrivateKeys(encryptedKeys!, autoUnlockKey!)
+        if (result.success) return await finishUnlock(result.keys)
         const reason = result.reason ?? 'unknown'
         logger.warn(`[tryAutoUnlock] Auto-unlock failed (decrypt): ${reason}`)
         toast.error(i18n.t('errors:auto_unlock_failed'), { id: 'auto-unlock-failed' })
@@ -460,6 +514,7 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
 
     lockApp: async () => {
       clearPrivateKeyMaterial()
+      preparedUnlock = null
       set({ hasRestoredKeys: false })
 
       const { clearKeys, setDeviceAutoUnlockReady } = await import('@lib/keyStorage')
@@ -490,23 +545,30 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
 
       set({ isBootstrapping: true })
       try {
+        // Local unlock does not need the network; start it beside the session refresh.
+        const hasStoredUser = !!localStorage.getItem('user')
+        const preUnlock = hasStoredUser ? get().tryAutoUnlock() : null
         const ok = await get().silentRefresh()
         if (ok) {
           const me = await authFetch<User>('/api/users/me')
-          set({ user: me, hasRestoredKeys: await hasStoredKeys() })
+          set({ user: me })
           localStorage.setItem('user', JSON.stringify(me))
-
-          await get().tryAutoUnlock()
+          if (preUnlock) await preUnlock
+          else await get().tryAutoUnlock()
+          set({ hasRestoredKeys: await hasStoredKeys() })
           get().loadBlockedUsers()
 
           prefetchAppChunks()
         } else if (getLastRefreshFailureKind() === 'auth') {
+          await preUnlock?.catch(() => false)
           throw new ApiError(401, 'No session')
         } else {
           const me = await api<User>('/api/users/me')
-          set({ user: me, hasRestoredKeys: await hasStoredKeys() })
+          set({ user: me })
           localStorage.setItem('user', JSON.stringify(me))
-          await get().tryAutoUnlock()
+          if (preUnlock) await preUnlock
+          else await get().tryAutoUnlock()
+          set({ hasRestoredKeys: await hasStoredKeys() })
           get().loadBlockedUsers()
           prefetchAppChunks()
         }
@@ -548,14 +610,20 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
 
         const alreadyHasKeys = await hasStoredKeys()
         const existingDeviceId = localStorage.getItem('deviceId') || undefined
+        let preloadedKeys: RetrievedKeys | null = null
+        let preloadedEncryptedKeys: string | null = null
 
         if (alreadyHasKeys && !restoredNotSynced) {
-          const { retrievePrivateKeys } = await import('@lib/crypto-worker-proxy')
           const localEncryptedKeys = await getEncryptedKeys()
           if (!localEncryptedKeys) throw new Error('Local keys missing unexpectedly.')
 
-          const result = await retrievePrivateKeys(localEncryptedKeys, password)
-          if (result.success && result.keys) {
+          const prepared = takePreparedUnlockKeys(password, localEncryptedKeys)
+          const result = prepared
+            ? { success: true as const, keys: prepared }
+            : await (
+                await import('@lib/crypto-worker-proxy')
+              ).retrievePrivateKeys(localEncryptedKeys, password)
+          if (result.success) {
             const { getSodiumLib } = await import('@utils/crypto')
             const sodium = await getSodiumLib()
 
@@ -572,16 +640,22 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
               sodium.base64_variants.URLSAFE_NO_PADDING
             )
             newEncryptedPrivateKey = localEncryptedKeys
+            preloadedKeys = result.keys
+            preloadedEncryptedKeys = localEncryptedKeys
           } else {
             throw new Error('Invalid password for local keys. Please recover your account.')
           }
         } else if (restoredNotSynced) {
-          const { retrievePrivateKeys } = await import('@lib/crypto-worker-proxy')
           const localEncryptedKeys = await getEncryptedKeys()
           if (!localEncryptedKeys) throw new Error('Local keys missing unexpectedly after restore.')
 
-          const result = await retrievePrivateKeys(localEncryptedKeys, password)
-          if (result.success && result.keys) {
+          const prepared = takePreparedUnlockKeys(password, localEncryptedKeys)
+          const result = prepared
+            ? { success: true as const, keys: prepared }
+            : await (
+                await import('@lib/crypto-worker-proxy')
+              ).retrievePrivateKeys(localEncryptedKeys, password)
+          if (result.success) {
             const { getSodiumLib } = await import('@utils/crypto')
             const sodium = await getSodiumLib()
 
@@ -598,6 +672,8 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
               sodium.base64_variants.URLSAFE_NO_PADDING
             )
             newEncryptedPrivateKey = localEncryptedKeys
+            preloadedKeys = result.keys
+            preloadedEncryptedKeys = localEncryptedKeys
           } else {
             throw new Error('Failed to read restored keys. Please restore your account again.')
           }
@@ -644,18 +720,30 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
 
           if (hasKeysNow) {
             try {
-              const { retrievePrivateKeys } = await import('@lib/crypto-worker-proxy')
               const storedEncryptedKeys = await getEncryptedKeys()
               if (storedEncryptedKeys) {
-                const result = await retrievePrivateKeys(storedEncryptedKeys, password)
-
-                if (result.success) {
-                  privateKeysCache = result.keys
-                  await saveDeviceAutoUnlockKey(password)
-                  await setDeviceAutoUnlockReady(true)
+                let unlockedKeys: RetrievedKeys | null = null
+                if (preloadedKeys && storedEncryptedKeys === preloadedEncryptedKeys) {
+                  unlockedKeys = preloadedKeys
                 } else {
-                  throw new Error(`Login successful, but failed to decrypt keys: ${result.reason}`)
+                  const prepared = takePreparedUnlockKeys(password, storedEncryptedKeys)
+                  if (prepared) {
+                    unlockedKeys = prepared
+                  } else {
+                    const { retrievePrivateKeys } = await import('@lib/crypto-worker-proxy')
+                    const result = await retrievePrivateKeys(storedEncryptedKeys, password)
+                    if (!result.success) {
+                      throw new Error(
+                        `Login successful, but failed to decrypt keys: ${result.reason}`
+                      )
+                    }
+                    unlockedKeys = result.keys
+                  }
                 }
+
+                privateKeysCache = unlockedKeys
+                await saveDeviceAutoUnlockKeys(unlockedKeys, res.user.id)
+                await setDeviceAutoUnlockReady(true)
               }
             } catch (e) {
               logger.error('Failed to decrypt keys on login:', e)
@@ -702,7 +790,7 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
         }
 
         try {
-          await resetOneTimePreKeys()
+          await (await import('@utils/crypto')).resetOneTimePreKeys()
         } catch (e) {
           logger.error('Reset OTPK failed:', e)
         }
@@ -726,8 +814,13 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
       try {
         const { registerAndGenerateKeys, retrievePrivateKeys } =
           await import('@lib/crypto-worker-proxy')
-        const { pqEncryptionPublicKeyB64, signingPublicKeyV2B64, encryptedPrivateKeys, phrase } =
-          await registerAndGenerateKeys(password)
+        const {
+          pqEncryptionPublicKeyB64,
+          signingPublicKeyV2B64,
+          encryptedPrivateKeys,
+          phrase,
+          keys: generatedKeys
+        } = await registerAndGenerateKeys(password)
 
         const { getFullDeviceIdentity } = await import('@utils/fingerprint')
         const { fingerprint, installationId } = await getFullDeviceIdentity()
@@ -795,12 +888,17 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
         setAutoUnlockIdentity(res.user.id)
         await saveEncryptedKeys(encryptedPrivateKeys)
 
-        try {
-          const result = await retrievePrivateKeys(encryptedPrivateKeys, password)
-          if (result.success) privateKeysCache = result.keys
-        } catch (_e) {}
-
-        await saveDeviceAutoUnlockKey(password)
+        let unlockedKeys: RetrievedKeys | null = generatedKeys ?? null
+        if (!unlockedKeys) {
+          try {
+            const result = await retrievePrivateKeys(encryptedPrivateKeys, password)
+            if (result.success) unlockedKeys = result.keys
+          } catch (_e) {}
+        }
+        if (unlockedKeys) {
+          privateKeysCache = unlockedKeys
+          await saveDeviceAutoUnlockKeys(unlockedKeys, res.user.id)
+        }
         await setDeviceAutoUnlockReady(true)
         set({ hasRestoredKeys: true })
 
@@ -870,6 +968,7 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
           logger.error('Logout error', e)
         } finally {
           clearPrivateKeyMaterial()
+          preparedUnlock = null
 
           localStorage.removeItem('user')
           set({ user: null, accessToken: null, hasRestoredKeys: false })
@@ -931,6 +1030,7 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
         logger.error('Emergency logout error', e)
       } finally {
         clearPrivateKeyMaterial()
+        preparedUnlock = null
 
         await executeLocalWipe('/login')
 
@@ -991,6 +1091,11 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
     async getMasterSeedIfUnlocked() {
       if (privateKeysCache) return privateKeysCache.masterSeed
       try {
+        const unlockedKeys = await getDeviceAutoUnlockKeys().catch(() => null)
+        if (unlockedKeys) {
+          privateKeysCache = unlockedKeys
+          return unlockedKeys.masterSeed
+        }
         const { retrievePrivateKeys } = await import('@lib/crypto-worker-proxy')
         const autoUnlockKey = await getDeviceAutoUnlockKey()
         if (!autoUnlockKey) return undefined

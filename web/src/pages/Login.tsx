@@ -4,7 +4,7 @@
 import { useState, useEffect, useRef, Suspense, lazy } from 'react'
 import { Link, useNavigate, useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { useAuthStore, type User } from '../store/auth'
+import { prepareDeviceUnlockKeys, useAuthStore, type User } from '../store/auth'
 import { useShallow } from 'zustand/react/shallow'
 import { useModalStore } from '../store/modal'
 import AuthForm from '../components/AuthForm'
@@ -97,7 +97,10 @@ export default function Login() {
         return
       }
 
-      const usernameHash = await hashUsername(data.a)
+      const [usernameHash] = await Promise.all([
+        hashUsername(data.a),
+        prepareDeviceUnlockKeys(data.b).catch(() => {})
+      ])
 
       await login(usernameHash, data.b, restoredNotSynced)
     } catch (err: unknown) {

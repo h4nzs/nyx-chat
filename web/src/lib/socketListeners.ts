@@ -161,15 +161,20 @@ export async function doSyncMessages() {
 
     const messageStore = useMessageStore.getState()
     const failed: string[] = []
-    for (const conv of conversations) {
-      if (conv.id.startsWith('burner_')) continue
-      try {
-        await messageStore.loadMessagesForConversation(conv.id)
-      } catch (convErr) {
-        logger.error(`[Offline Sync] Failed to sync conversation ${conv.id}:`, convErr)
-        failed.push(conv.id)
+    const pending = conversations.filter((conv) => !conv.id.startsWith('burner_'))
+    const workerCount = Math.min(4, pending.length)
+    const workers = Array.from({ length: workerCount }, async () => {
+      while (pending.length > 0) {
+        const conv = pending.shift()!
+        try {
+          await messageStore.loadMessagesForConversation(conv.id, { refreshRequest: false })
+        } catch (convErr) {
+          logger.error(`[Offline Sync] Failed to sync conversation ${conv.id}:`, convErr)
+          failed.push(conv.id)
+        }
       }
-    }
+    })
+    await Promise.all(workers)
     Promise.resolve(messageStore.processOfflineQueue()).catch((e) => {
       logger.error('[Offline Queue] Failed to process after sync:', e)
     })

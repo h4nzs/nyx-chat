@@ -13,6 +13,7 @@ import clsx from 'clsx'
 import { useUserProfile } from '@hooks/useUserProfile'
 import { useSettingsStore } from '@store/settings'
 import { useMessageStore } from '@store/message'
+import { subscribeExpiryClock } from '@lib/expiryClock'
 import { useTranslation } from 'react-i18next'
 
 const FileAttachment = lazy(() => import('./FileAttachment'))
@@ -97,8 +98,7 @@ function MessageBubble({ message, isOwn, onImageClick, isLastInSequence = true }
 
     checkExpiration()
 
-    const interval = setInterval(checkExpiration, 30000)
-    return () => clearInterval(interval)
+    return subscribeExpiryClock(checkExpiration)
   }, [message.autoDelete, message.expiresAt, message.deletedAt, message.id, message.conversationId])
 
   const isImage = message.fileType?.startsWith('image/')

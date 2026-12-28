@@ -6,6 +6,7 @@ import { getKvStore } from './storage/appKv'
 import { keyVault } from './storage/idbKv'
 import { getSodium } from './sodiumInitializer'
 import { createLogger } from './logger'
+import type { RetrievedKeys } from './crypto-worker-proxy'
 
 const logger = createLogger('lib/keyStorage')
 
@@ -20,6 +21,8 @@ const STORAGE_KEYS = {
   ENCRYPTED_KEYS: 'nyx_encrypted_keys',
   DEVICE_AUTO_UNLOCK_KEY: 'nyx_device_auto_unlock_key',
   DEVICE_AUTO_UNLOCK_READY: 'nyx_device_auto_unlock_ready',
+  DEVICE_AUTO_UNLOCK_BUNDLE: 'nyx_device_auto_unlock_bundle',
+  DEVICE_AUTO_UNLOCK_SESSION: 'nyx_device_auto_unlock_session',
   PANIC_HASH: 'nyx_panic_hash',
   KT_IDENTIFIER: 'nyx_kt_identifier'
 }
@@ -274,6 +277,92 @@ export const getDeviceAutoUnlockKey = async (): Promise<string | undefined> => {
   }
 }
 
+interface StoredAutoUnlockBundle {
+  key: CryptoKey
+  iv: number[]
+  data: number[]
+}
+
+// Reload unlock uses a non-extractable AES-GCM key instead of re-deriving Argon2 in a worker.
+export const saveDeviceAutoUnlockKeys = async (
+  keys: RetrievedKeys,
+  userId?: string
+): Promise<void> => {
+  const uid = userId ?? getActiveUserId() ?? pendingIdentity
+  if (!uid) return
+  try {
+    if (typeof crypto === 'undefined' || !crypto.subtle) return
+    const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, [
+      'encrypt',
+      'decrypt'
+    ])
+    const payload = JSON.stringify({
+      pqEncryption: Array.from(keys.pqEncryption ?? new Uint8Array()),
+      pqSignedPreKey: Array.from(keys.pqSignedPreKey ?? new Uint8Array()),
+      signingV2: Array.from(keys.signingV2 ?? new Uint8Array()),
+      masterSeed: keys.masterSeed ? Array.from(keys.masterSeed) : undefined
+    })
+    const iv = crypto.getRandomValues(new Uint8Array(12))
+    const ciphertext = await crypto.subtle.encrypt(
+      { name: 'AES-GCM', iv },
+      key,
+      new TextEncoder().encode(payload)
+    )
+    const bundle: StoredAutoUnlockBundle = {
+      key,
+      iv: Array.from(iv),
+      data: Array.from(new Uint8Array(ciphertext))
+    }
+    await keyVault.put({ key: `${STORAGE_KEYS.DEVICE_AUTO_UNLOCK_BUNDLE}:${uid}`, value: bundle })
+    sessionStorage.setItem(`${STORAGE_KEYS.DEVICE_AUTO_UNLOCK_SESSION}:${uid}`, '1')
+  } catch (e) {
+    logger.warn('[KeyStorage] Device auto-unlock bundle not saved:', e)
+  }
+}
+
+export const getDeviceAutoUnlockKeys = async (userId?: string): Promise<RetrievedKeys | null> => {
+  const uid = userId ?? getActiveUserId()
+  if (!uid) return null
+  try {
+    if (typeof crypto === 'undefined' || !crypto.subtle) return null
+    const active = sessionStorage.getItem(`${STORAGE_KEYS.DEVICE_AUTO_UNLOCK_SESSION}:${uid}`)
+    if (!active) return null
+    const bundle = await keyVault.get<StoredAutoUnlockBundle>(
+      `${STORAGE_KEYS.DEVICE_AUTO_UNLOCK_BUNDLE}:${uid}`
+    )
+    if (!bundle?.key) return null
+    const plain = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: new Uint8Array(bundle.iv) },
+      bundle.key,
+      new Uint8Array(bundle.data)
+    )
+    const parsed = JSON.parse(new TextDecoder().decode(plain)) as {
+      pqEncryption?: number[]
+      pqSignedPreKey?: number[]
+      signingV2?: number[]
+      masterSeed?: number[]
+    }
+    return {
+      pqEncryption: new Uint8Array(parsed.pqEncryption ?? []),
+      pqSignedPreKey: new Uint8Array(parsed.pqSignedPreKey ?? []),
+      signingV2: new Uint8Array(parsed.signingV2 ?? []),
+      ...(parsed.masterSeed ? { masterSeed: new Uint8Array(parsed.masterSeed) } : {})
+    }
+  } catch (e) {
+    logger.warn('[KeyStorage] Device auto-unlock bundle cannot be opened:', e)
+    return null
+  }
+}
+
+export const clearDeviceAutoUnlockKeys = async (userId?: string): Promise<void> => {
+  const uid = userId ?? getActiveUserId() ?? pendingIdentity
+  if (!uid) return
+  try {
+    sessionStorage.removeItem(`${STORAGE_KEYS.DEVICE_AUTO_UNLOCK_SESSION}:${uid}`)
+    await keyVault.delete(`${STORAGE_KEYS.DEVICE_AUTO_UNLOCK_BUNDLE}:${uid}`)
+  } catch {}
+}
+
 export const setDeviceAutoUnlockReady = async (isReady: boolean) => {
   try {
     sessionStorage.setItem(
@@ -300,11 +389,16 @@ export const getDeviceAutoUnlockReady = async (): Promise<boolean> => {
 
 export const clearKeys = async () => {
   try {
+    const uid = getActiveUserId() ?? pendingIdentity
     sessionStorage.removeItem(consumeScopedKey(STORAGE_KEYS.DEVICE_AUTO_UNLOCK_KEY))
     sessionStorage.removeItem(consumeScopedKey(STORAGE_KEYS.DEVICE_AUTO_UNLOCK_READY))
     await keyVault.delete(STORAGE_KEYS.ENCRYPTED_KEYS)
     sessionStorage.removeItem(STORAGE_KEYS.DEVICE_AUTO_UNLOCK_KEY)
     sessionStorage.removeItem(STORAGE_KEYS.DEVICE_AUTO_UNLOCK_READY)
+    if (uid) {
+      sessionStorage.removeItem(`${STORAGE_KEYS.DEVICE_AUTO_UNLOCK_SESSION}:${uid}`)
+      await keyVault.delete(`${STORAGE_KEYS.DEVICE_AUTO_UNLOCK_BUNDLE}:${uid}`)
+    }
   } catch (error) {
     logger.error('Failed to clear session keys:', error)
   }

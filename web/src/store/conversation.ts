@@ -320,14 +320,15 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
         hydrateBootstrapDeliveryTokens,
         hydrateGroupMailboxOverrides
       } = await import('@lib/groupPseudonyms')
-      await hydrateBootstrapDeliveryTokens()
-      await hydrateGroupMailboxOverrides()
       const { claimGroupInvites } = await import('@lib/groupInvites')
-      await claimGroupInvites().catch((error) => {
-        logger.warn('[Invite] Claiming offline group invites failed:', error)
-      })
-
-      const localConversations = await shadowVault.getAllConversations()
+      const [, , , localConversations] = await Promise.all([
+        hydrateBootstrapDeliveryTokens(),
+        hydrateGroupMailboxOverrides(),
+        claimGroupInvites().catch((error) => {
+          logger.warn('[Invite] Claiming offline group invites failed:', error)
+        }),
+        shadowVault.getAllConversations()
+      ])
       const localIds = localConversations.map((c) => c.id)
 
       let rawConversations: Conversation[] = []
@@ -381,8 +382,8 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
 
           let localLastMessage: Message | null = null
           try {
-            const localMsgs = await shadowVault.getMessagesByConversation(c.id, PREVIEW_SCAN_LIMIT)
-            localLastMessage = pickPreviewLastMessage(localMsgs)
+            const localMsg = await shadowVault.getLatestPreviewMessage(c.id, PREVIEW_SCAN_LIMIT)
+            localLastMessage = localMsg ? pickPreviewLastMessage([localMsg]) : null
           } catch (_e) {}
 
           let lastMessage = c.lastMessage || null

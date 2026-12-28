@@ -56,6 +56,9 @@ type ProfileState = {
   ) => Promise<DecryptedProfile | null>
 }
 
+const inflightCacheOnly = new Map<string, Promise<DecryptedProfile | null>>()
+const inflightDecrypt = new Map<string, Promise<DecryptedProfile>>()
+
 export const useProfileStore = createWithEqualityFn<ProfileState>(
   (set, get) => ({
     profiles: {},
@@ -67,21 +70,31 @@ export const useProfileStore = createWithEqualityFn<ProfileState>(
       const cached = get().profiles[cacheKey]
       if (cached) return cached
 
-      const cachedProfile = await getAppRow<ProfileCacheRecord>('profileCache', userId)
-      if (cachedProfile && cachedProfile.encryptedHash === encryptedProfile) {
-        const parsed = await resolveProfileAvatar({
-          name: cachedProfile.name,
-          avatarUrl: cachedProfile.avatarUrl,
-          avatarKey: cachedProfile.avatarKey,
-          avatarType: cachedProfile.avatarType,
-          description: cachedProfile.description
-        })
-        set((state) => ({
-          profiles: { ...state.profiles, [cacheKey]: parsed, [String(userId)]: parsed }
-        }))
-        return parsed
+      const active = inflightCacheOnly.get(cacheKey)
+      if (active) return active
+      const task = (async () => {
+        const cachedProfile = await getAppRow<ProfileCacheRecord>('profileCache', userId)
+        if (cachedProfile && cachedProfile.encryptedHash === encryptedProfile) {
+          const parsed = await resolveProfileAvatar({
+            name: cachedProfile.name,
+            avatarUrl: cachedProfile.avatarUrl,
+            avatarKey: cachedProfile.avatarKey,
+            avatarType: cachedProfile.avatarType,
+            description: cachedProfile.description
+          })
+          set((state) => ({
+            profiles: { ...state.profiles, [cacheKey]: parsed, [String(userId)]: parsed }
+          }))
+          return parsed
+        }
+        return null
+      })()
+      inflightCacheOnly.set(cacheKey, task)
+      try {
+        return await task
+      } finally {
+        if (inflightCacheOnly.get(cacheKey) === task) inflightCacheOnly.delete(cacheKey)
       }
-      return null
     },
 
     decryptAndCache: async (userId, encryptedProfile) => {
@@ -95,44 +108,54 @@ export const useProfileStore = createWithEqualityFn<ProfileState>(
       const fallback: DecryptedProfile = { name: 'Encrypted User' }
       if (!encryptedProfile) return fallback
 
-      const cachedProfile = await getAppRow<ProfileCacheRecord>('profileCache', userId)
-      if (cachedProfile && cachedProfile.encryptedHash === encryptedProfile) {
-        const parsed = await resolveProfileAvatar({
-          name: cachedProfile.name,
-          avatarUrl: cachedProfile.avatarUrl,
-          avatarKey: cachedProfile.avatarKey,
-          avatarType: cachedProfile.avatarType,
-          description: cachedProfile.description
-        })
-        set((state) => ({ profiles: { ...state.profiles, [cacheKey]: parsed, [idKey]: parsed } }))
-        return parsed
-      }
+      const active = inflightDecrypt.get(cacheKey)
+      if (active) return active
+      const task = (async () => {
+        const cachedProfile = await getAppRow<ProfileCacheRecord>('profileCache', userId)
+        if (cachedProfile && cachedProfile.encryptedHash === encryptedProfile) {
+          const parsed = await resolveProfileAvatar({
+            name: cachedProfile.name,
+            avatarUrl: cachedProfile.avatarUrl,
+            avatarKey: cachedProfile.avatarKey,
+            avatarType: cachedProfile.avatarType,
+            description: cachedProfile.description
+          })
+          set((state) => ({ profiles: { ...state.profiles, [cacheKey]: parsed, [idKey]: parsed } }))
+          return parsed
+        }
 
+        try {
+          const profileKey = await getProfileKey(userId)
+          if (!profileKey) return fallback
+
+          const jsonString = await decryptProfile(encryptedProfile, profileKey)
+          const raw = JSON.parse(jsonString) as DecryptedProfile
+          const parsed = await resolveProfileAvatar(raw)
+
+          set((state) => ({ profiles: { ...state.profiles, [cacheKey]: parsed, [idKey]: parsed } }))
+
+          await putAppRow('profileCache', userId, {
+            id: userId as UserId,
+            name: parsed.name,
+            avatarUrl: parsed.avatarCipherUrl || parsed.avatarUrl || null,
+            avatarKey: parsed.avatarKey || null,
+            avatarType: parsed.avatarType || null,
+            description: parsed.description || null,
+            encryptedHash: encryptedProfile,
+            updatedAt: (await sealLocalNumber(Date.now())) ?? Date.now()
+          })
+
+          return parsed
+        } catch (e) {
+          logger.error(`Failed to decrypt profile for ${userId}`, e)
+          return fallback
+        }
+      })()
+      inflightDecrypt.set(cacheKey, task)
       try {
-        const profileKey = await getProfileKey(userId)
-        if (!profileKey) return fallback
-
-        const jsonString = await decryptProfile(encryptedProfile, profileKey)
-        const raw = JSON.parse(jsonString) as DecryptedProfile
-        const parsed = await resolveProfileAvatar(raw)
-
-        set((state) => ({ profiles: { ...state.profiles, [cacheKey]: parsed, [idKey]: parsed } }))
-
-        await putAppRow('profileCache', userId, {
-          id: userId as UserId,
-          name: parsed.name,
-          avatarUrl: parsed.avatarCipherUrl || parsed.avatarUrl || null,
-          avatarKey: parsed.avatarKey || null,
-          avatarType: parsed.avatarType || null,
-          description: parsed.description || null,
-          encryptedHash: encryptedProfile,
-          updatedAt: (await sealLocalNumber(Date.now())) ?? Date.now()
-        })
-
-        return parsed
-      } catch (e) {
-        logger.error(`Failed to decrypt profile for ${userId}`, e)
-        return fallback
+        return await task
+      } finally {
+        if (inflightDecrypt.get(cacheKey) === task) inflightDecrypt.delete(cacheKey)
       }
     }
   }),

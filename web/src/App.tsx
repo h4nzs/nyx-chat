@@ -49,17 +49,6 @@ const ContextMenu = lazy(() => import('@components/ContextMenu'))
 const CallOverlay = lazy(() => import('@components/CallOverlay'))
 const SystemInitModal = lazy(() => import('@components/SystemInitModal'))
 
-const MODAL_PRELOADERS = [
-  () => import('@components/UserInfoModal'),
-  () => import('@components/PasswordPromptModal'),
-  () => import('@components/ChatInfoModal'),
-  () => import('@components/DynamicIsland'),
-  () => import('@components/CommandPalette'),
-  () => import('@components/ContextMenu'),
-  () => import('@components/CallOverlay'),
-  () => import('@components/SystemInitModal')
-]
-
 const ModalSuspense = ({ children }: { children: React.ReactNode }) => (
   <Suspense fallback={null}>{children}</Suspense>
 )
@@ -69,7 +58,6 @@ import { useThemeStore } from './store/theme'
 import { useCommandPaletteStore } from './store/commandPalette'
 import { useModalStore } from './store/modal'
 import { useContextMenuStore } from './store/contextMenu'
-import { preloadOnIdle } from '@utils/modalPreload'
 import i18n from './i18n'
 import { useCallStore } from './store/callStore'
 import { useConversationStore } from './store/conversation'
@@ -80,12 +68,9 @@ import { useGlobalShortcut } from './hooks/useGlobalShortcut'
 import { useShallow } from 'zustand/react/shallow'
 
 import { transportClient, connectSocket, disconnectSocket } from './lib/transportClient'
-import { initSocketListeners } from './lib/socketListeners'
 import { createLogger } from './lib/logger'
 
 const logger = createLogger('App')
-
-initSocketListeners()
 
 onKtVerdictChange(() => {
   const conversations = useConversationStore.getState().conversations
@@ -306,6 +291,15 @@ const AppContent = () => {
         endpoint?: unknown
         challenge?: unknown
       } | null
+      if (data?.type === 'NYX_MAILBOX_PUSH') {
+        void import('@lib/mailboxDelivery')
+          .then(({ markMailboxActive, pollMailboxNow }) => {
+            markMailboxActive()
+            pollMailboxNow()
+          })
+          .catch(() => {})
+        return
+      }
       if (data?.type === 'NYX_PUSH_RESUBSCRIBE') {
         void import('@lib/pushSubscription')
           .then(({ renewPushSubscription }) => renewPushSubscription())
@@ -424,18 +418,6 @@ const AppContent = () => {
   }, [bootstrap])
 
   useEffect(() => {
-    if (!user) return
-    // Preload modal chunks only after login and after load; the login page must not fetch them.
-    const run = () => preloadOnIdle(MODAL_PRELOADERS)
-    if (document.readyState === 'complete') {
-      run()
-      return
-    }
-    window.addEventListener('load', run, { once: true })
-    return () => window.removeEventListener('load', run)
-  }, [user])
-
-  useEffect(() => {
     if (!user || !hasRestoredKeys) return
     void import('@lib/backupReminder').then(({ showBackupReminderIfDue }) =>
       showBackupReminderIfDue(Date.now(), {
@@ -453,14 +435,21 @@ const AppContent = () => {
       return
     }
     if (user && useAuthStore.getState().hasRestoredKeys) {
-      connectSocket()
-      import('./lib/webrtc').then(({ initWebRTCListeners }) => {
-        initWebRTCListeners()
+      let cancelled = false
+      void import('./lib/socketListeners').then(({ initSocketListeners }) => {
+        if (cancelled) return
+        initSocketListeners()
+        connectSocket()
       })
-    } else {
-      if (!isDropRoute(location.pathname) && !isDeviceFlow(location.pathname)) {
-        disconnectSocket()
+      import('./lib/webrtc').then(({ initWebRTCListeners }) => {
+        if (!cancelled) initWebRTCListeners()
+      })
+      return () => {
+        cancelled = true
       }
+    }
+    if (!isDropRoute(location.pathname) && !isDeviceFlow(location.pathname)) {
+      disconnectSocket()
     }
   }, [user, location.pathname, isDeviceFlow])
 
@@ -670,6 +659,33 @@ const AppContent = () => {
   }, [theme, accent])
 
   useEffect(() => {
+    let resyncTimer: ReturnType<typeof setTimeout> | undefined
+    let resyncInFlight = false
+    let lastResyncAt = 0
+    const RESYNC_MIN_INTERVAL_MS = 30_000
+
+    const scheduleResync = () => {
+      if (resyncTimer || resyncInFlight) return
+      const wait = Math.max(0, RESYNC_MIN_INTERVAL_MS - (Date.now() - lastResyncAt))
+      resyncTimer = setTimeout(() => {
+        resyncTimer = undefined
+        if (resyncInFlight || document.visibilityState !== 'visible') return
+        const { user } = useAuthStore.getState()
+        if (!user) return
+        resyncInFlight = true
+        lastResyncAt = Date.now()
+        useConversationStore
+          .getState()
+          .resyncState()
+          .catch((err) => {
+            logger.error('❌ Error during resync:', err)
+          })
+          .finally(() => {
+            resyncInFlight = false
+          })
+      }, wait)
+    }
+
     const handleVisibilityChange = async () => {
       if (isDeviceFlow(location.pathname)) {
         return
@@ -691,12 +707,10 @@ const AppContent = () => {
         }
 
         if (user) {
-          useConversationStore
-            .getState()
-            .resyncState()
-            .catch((err) => {
-              logger.error('❌ Error during resync:', err)
-            })
+          scheduleResync()
+          void import('@lib/mailboxDelivery')
+            .then(({ markMailboxActive }) => markMailboxActive())
+            .catch(() => {})
         }
       } else if (document.visibilityState === 'hidden') {
         const { privacyCloak } = await import('./store/settings').then((m) =>
@@ -709,12 +723,17 @@ const AppContent = () => {
       }
     }
 
+    const handleFocus = () => {
+      if (document.visibilityState === 'visible') void handleVisibilityChange()
+    }
+
     document.addEventListener('visibilitychange', handleVisibilityChange)
-    window.addEventListener('focus', handleVisibilityChange)
+    window.addEventListener('focus', handleFocus)
 
     return () => {
+      if (resyncTimer) clearTimeout(resyncTimer)
       document.removeEventListener('visibilitychange', handleVisibilityChange)
-      window.removeEventListener('focus', handleVisibilityChange)
+      window.removeEventListener('focus', handleFocus)
     }
   }, [user, location.pathname, isDeviceFlow])
 

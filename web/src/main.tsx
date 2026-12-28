@@ -14,7 +14,6 @@ import { registerServiceWorker } from '@lib/serviceWorkerRegistration'
 import { setAuthFailureHandler } from '@lib/api'
 import { clientVersionHeaders } from '@lib/clientVersion'
 import { useAuthStore } from '@store/auth'
-import { installOtpkMidSessionRefill } from '@utils/crypto'
 import { installFormA11y } from '@lib/formA11y'
 import { createLogger } from '@lib/logger'
 
@@ -171,18 +170,8 @@ if (navigator.storage && navigator.storage.persist) {
 }
 
 import { HelmetProvider } from 'react-helmet-async'
-import i18n from './i18n'
 
-async function bootstrap() {
-  try {
-    if (!i18n.isInitialized) {
-      await new Promise<void>((resolve) => {
-        i18n.on('initialized', () => resolve())
-        i18n.on('failedLoading', () => resolve())
-      })
-    }
-  } catch (_e) {}
-  installOtpkMidSessionRefill()
+function bootstrap() {
   installFormA11y()
   createRoot(document.getElementById('root')!).render(
     <React.StrictMode>
@@ -191,6 +180,9 @@ async function bootstrap() {
       </HelmetProvider>
     </React.StrictMode>
   )
+  void import('@utils/crypto')
+    .then(({ installOtpkMidSessionRefill }) => installOtpkMidSessionRefill())
+    .catch(() => {})
 }
 
 bootstrap()

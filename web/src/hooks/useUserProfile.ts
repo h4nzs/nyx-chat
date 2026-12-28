@@ -40,6 +40,7 @@ export function useUserProfile(
 
   useEffect(() => {
     if (!user || !user.id) return
+    if (cachedProfile) return
 
     if (!user.encryptedProfile) {
       let mounted = true
@@ -71,7 +72,7 @@ export function useUserProfile(
     return () => {
       isMounted = false
     }
-  }, [user?.id, user?.encryptedProfile, getCacheOnly, decryptAndCache])
+  }, [user?.id, user?.encryptedProfile, cachedProfile, getCacheOnly, decryptAndCache])
 
   if (!user)
     return {

@@ -146,6 +146,75 @@ vi.mock('../localAtRest', () => ({
     if (typeof raw !== 'string' || !raw.startsWith('ENC1:')) return false
     const parsed = Number(Buffer.from(raw.slice(5), 'base64').toString('utf8'))
     return Number.isFinite(parsed) && parsed <= now
+  },
+  openLocalFlags: vi.fn(async (raws: unknown[]) =>
+    raws.map((raw) => {
+      if (typeof raw !== 'string' || !raw.startsWith('ENC1:')) return null
+      const payload = Buffer.from(raw.slice(5), 'base64').toString('utf8')
+      if (payload === 'true') return true
+      if (payload === 'false') return false
+      return null
+    })
+  ),
+  openLocalTexts: vi.fn(async (raws: unknown[]) =>
+    raws.map((raw) => {
+      if (typeof raw !== 'string' || !raw.startsWith('ENC1:')) return null
+      const payload = Buffer.from(raw.slice(5), 'base64').toString('utf8')
+      return payload.length > 0 ? payload : null
+    })
+  ),
+  openLocalNumbers: vi.fn(async (raws: unknown[]) =>
+    raws.map((raw) => {
+      if (typeof raw !== 'string' || !raw.startsWith('ENC1:')) return null
+      const parsed = Number(Buffer.from(raw.slice(5), 'base64').toString('utf8'))
+      return Number.isFinite(parsed) ? parsed : null
+    })
+  ),
+  sealLocalTexts: vi.fn(async (values: unknown[]) =>
+    values.map((value) =>
+      typeof value === 'string' && value.length > 0
+        ? 'ENC1:' + Buffer.from(value, 'utf8').toString('base64')
+        : null
+    )
+  ),
+  sealLocalFlags: vi.fn(async (values: unknown[]) =>
+    values.map((value) =>
+      typeof value === 'boolean'
+        ? 'ENC1:' + Buffer.from(value ? 'true' : 'false', 'utf8').toString('base64')
+        : null
+    )
+  ),
+  sealLocalNumbers: vi.fn(async (values: unknown[]) =>
+    values.map((value) =>
+      typeof value === 'number' && Number.isFinite(value)
+        ? 'ENC1:' + Buffer.from(String(value), 'utf8').toString('base64')
+        : null
+    )
+  ),
+  isExpiredMessageRows: async (
+    rows: Array<{
+      expiresAt?: string | number | null
+      autoDelete?: boolean | string | null
+    }>,
+    now: number
+  ) => {
+    const flags = await Promise.all(
+      rows.map((row) => {
+        const flag = row.autoDelete
+        return (
+          typeof flag === 'string' &&
+          flag.startsWith('ENC1:') &&
+          Buffer.from(flag.slice(5), 'base64').toString('utf8') === 'true'
+        )
+      })
+    )
+    return rows.map((row, index) => {
+      if (!flags[index]) return false
+      const raw = row.expiresAt
+      if (typeof raw !== 'string' || !raw.startsWith('ENC1:')) return false
+      const parsed = Number(Buffer.from(raw.slice(5), 'base64').toString('utf8'))
+      return Number.isFinite(parsed) && parsed <= now
+    })
   }
 }))
 

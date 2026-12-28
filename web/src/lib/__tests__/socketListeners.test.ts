@@ -169,7 +169,7 @@ describe('socketListeners offline sync retry (FIX 2)', () => {
 
     conversations = [{ id: 'c1', isGroup: false }]
     await vi.advanceTimersByTimeAsync(15000)
-    expect(loadMessagesForConversation).toHaveBeenCalledWith('c1')
+    expect(loadMessagesForConversation).toHaveBeenCalledWith('c1', { refreshRequest: false })
   })
 
   it('does not loop infinitely after the bounded backoff retries also fail', async () => {
@@ -195,7 +195,7 @@ describe('socketListeners offline sync retry (FIX 2)', () => {
 
     conversations = [{ id: 'c2', isGroup: false }]
     await socketListeners.doSyncMessages()
-    expect(loadMessagesForConversation).toHaveBeenCalledWith('c2')
+    expect(loadMessagesForConversation).toHaveBeenCalledWith('c2', { refreshRequest: false })
 
     await vi.advanceTimersByTimeAsync(15000)
     expect(loadMessagesForConversation).toHaveBeenCalledTimes(1)
@@ -244,8 +244,8 @@ describe('doSyncMessages failure retry (FIX 3)', () => {
 
     loadMessagesForConversation.mockResolvedValue(undefined)
     await vi.advanceTimersByTimeAsync(5000)
-    expect(loadMessagesForConversation).toHaveBeenCalledWith('c1')
-    expect(loadMessagesForConversation).toHaveBeenCalledWith('c2')
+    expect(loadMessagesForConversation).toHaveBeenCalledWith('c1', { refreshRequest: false })
+    expect(loadMessagesForConversation).toHaveBeenCalledWith('c2', { refreshRequest: false })
 
     expect(socketListeners.syncCompleted).toBe(true)
     const callsAfterFirstRetry = loadMessagesForConversation.mock.calls.length
@@ -302,7 +302,7 @@ describe('socketListeners robustness (ROBUSTNESS 2026-10-06)', () => {
 
     connectHandlers.forEach((h) => h())
     await vi.advanceTimersByTimeAsync(300)
-    expect(loadMessagesForConversation).toHaveBeenCalledWith('c1')
+    expect(loadMessagesForConversation).toHaveBeenCalledWith('c1', { refreshRequest: false })
   })
 
   it('limits the 5s retry failure to at most 3× per connection cycle (no infinite loop)', async () => {

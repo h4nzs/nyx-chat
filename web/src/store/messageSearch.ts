@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { createWithEqualityFn } from 'zustand/traditional'
-import { decryptVaultText } from '@lib/shadowVaultDb'
-import { openOrderInstant, resolveOrderInstants } from '@lib/localOrderKey'
-import { openLocalFlag } from '@lib/localAtRest'
+import { decryptVaultText, decryptVaultTexts } from '@lib/shadowVaultDb'
+import { resolveOrderInstants } from '@lib/localOrderKey'
+import { openLocalFlags } from '@lib/localAtRest'
 import { searchRowFingerprint } from '@lib/searchIndex'
 import type { DecryptedMessageRecord } from '@lib/storage/types'
 import {
@@ -38,33 +38,43 @@ async function syncConversationIndex(conversationId: string): Promise<DecryptedM
     ])
   )
   const seen = new Set<string>()
+  for (const row of rows) seen.add(String(row.id))
 
-  for (const row of rows) {
-    const id = String(row.id)
-    seen.add(id)
-    const fingerprint = searchRowFingerprint(row)
-    if (existing.get(id) === fingerprint) continue
+  const changed = rows.filter((row) => existing.get(String(row.id)) !== searchRowFingerprint(row))
+  if (changed.length > 0) {
+    const viewFlags = await openLocalFlags(changed.map((row) => row.isViewOnce))
+    const deleteFlags = await openLocalFlags(changed.map((row) => row.isDeletedLocal))
+    const textIndexes: number[] = []
+    const encryptedTexts: (string | null | undefined)[] = []
+    changed.forEach((row, index) => {
+      if (viewFlags[index] === true || deleteFlags[index] === true || !row.content) return
+      textIndexes.push(index)
+      encryptedTexts.push(row.content)
+    })
+    const decrypted = await decryptVaultTexts(encryptedTexts)
+    const plainById = new Map<string, string>()
+    textIndexes.forEach((rowIndex, i) => {
+      const plain = decrypted[i]
+      if (plain) plainById.set(String(changed[rowIndex]!.id), plain)
+    })
 
-    const isViewOnce = (await openLocalFlag(row.isViewOnce)) === true
-    const isDeletedLocal = (await openLocalFlag(row.isDeletedLocal)) === true
-    if (isViewOnce || isDeletedLocal || !row.content) {
-      if (existing.has(id)) await deleteSqliteSearchEntry(id)
-      plaintextCache.delete(id)
-      continue
-    }
-
-    const plainText = await decryptVaultText(row.content)
-    if (plainText) {
-      await putSqliteSearchEntry({
-        messageId: id,
-        conversationId,
-        fingerprint,
-        content: plainText.toLowerCase()
-      })
-      plaintextCache.set(id, plainText)
-    } else {
-      if (existing.has(id)) await deleteSqliteSearchEntry(id)
-      plaintextCache.delete(id)
+    for (let rowIndex = 0; rowIndex < changed.length; rowIndex += 1) {
+      const row = changed[rowIndex]!
+      const id = String(row.id)
+      const isHidden = viewFlags[rowIndex] === true || deleteFlags[rowIndex] === true
+      const plainText = isHidden ? null : plainById.get(id)
+      if (plainText) {
+        await putSqliteSearchEntry({
+          messageId: id,
+          conversationId,
+          fingerprint: searchRowFingerprint(row),
+          content: plainText.toLowerCase()
+        })
+        plaintextCache.set(id, plainText)
+      } else {
+        if (existing.has(id)) await deleteSqliteSearchEntry(id)
+        plaintextCache.delete(id)
+      }
     }
   }
 
@@ -123,13 +133,12 @@ export const useMessageSearchStore = createWithEqualityFn<State>((set, get) => (
         .sort((a, b) => (a.instant ?? 0) - (b.instant ?? 0))
 
       const decryptedResults: Message[] = []
-      for (const { row: msg } of ordered) {
+      for (const { row: msg, instant } of ordered) {
         const id = String(msg.id)
         const plainText =
           plaintextCache.get(id) ?? (msg.content ? await decryptVaultText(msg.content) : null)
         if (!plainText || !plainText.toLowerCase().includes(normalizedQuery)) continue
 
-        const instant = await openOrderInstant(msg)
         decryptedResults.push({
           ...msg,
           content: plainText,

@@ -32,7 +32,14 @@ vi.mock('@lib/shadowVaultDb', () => ({
   decryptVaultText: vi.fn(async (encrypted: string) => {
     decryptCalls.push(encrypted)
     return encrypted.startsWith('PLAIN:') ? encrypted.slice(6) : null
-  })
+  }),
+  decryptVaultTexts: vi.fn(async (encrypted: (string | null | undefined)[]) =>
+    encrypted.map((value) => {
+      if (typeof value !== 'string') return null
+      decryptCalls.push(value)
+      return value.startsWith('PLAIN:') ? value.slice(6) : null
+    })
+  )
 }))
 
 vi.mock('@lib/storage/sqliteMessages', async () => {

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { DecryptedMessageRecord } from './types'
-import { isExpiredMessageRow } from '../localAtRest'
+import { isExpiredMessageRows } from '../localAtRest'
 import { orderBucketOf } from '../localOrderBucket'
 import { pickOlderPage, resolveOrderInstants } from '../localOrderKey'
 import type {
@@ -379,13 +379,14 @@ export async function readSqliteMessages(
           })
 
     const now = Date.now()
+    const expired = await isExpiredMessageRows(rows, now)
     const alive: MessageRow[] = []
-    for (const row of rows) {
-      const expiry = row as {
-        expiresAt?: string | number | null
-        autoDelete?: boolean | string | null
+    for (const [index, row] of rows.entries()) {
+      if (expired[index]) {
+        await next.delete(row.id).catch(() => {})
+        continue
       }
-      if (!(await isExpiredMessageRow(expiry, now))) alive.push(row)
+      alive.push(row)
     }
 
     const records = alive.map(asRecord)
@@ -406,16 +407,20 @@ export async function readAllSqliteMessages(): Promise<DecryptedMessageRecord[]>
 }
 
 async function aliveRecords(rows: MessageRow[]): Promise<DecryptedMessageRecord[]> {
-  const now = Date.now()
-  const alive: MessageRow[] = []
-  for (const row of rows) {
-    const expiry = row as {
-      expiresAt?: string | number | null
-      autoDelete?: boolean | string | null
-    }
-    if (!(await isExpiredMessageRow(expiry, now))) alive.push(row)
-  }
-  return alive.map(asRecord)
+  const expired = await isExpiredMessageRows(rows, Date.now())
+  return rows.filter((_row, index) => !expired[index]).map(asRecord)
+}
+
+// One full-table sweep per app start; the read path filters and drops expired rows it touches.
+export async function cleanupExpiredSqliteMessages(): Promise<number> {
+  const next = await openStore()
+  const rows = await next.listAll()
+  if (rows.length === 0) return 0
+  const expired = await isExpiredMessageRows(rows, Date.now())
+  const expiredIds = rows.filter((_row, index) => expired[index]).map((row) => row.id)
+  for (const id of expiredIds) await next.delete(id).catch(() => {})
+  if (expiredIds.length > 0) broadcastMessagesChanged(null)
+  return expiredIds.length
 }
 
 export async function readSqliteConversationRows(

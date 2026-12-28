@@ -433,6 +433,25 @@ export async function takePrivacyPassSendProofForTag(
   })
 }
 
+export function prefetchPrivacyPassSendProofForTag(
+  conversationId: string,
+  recipientTag: string
+): void {
+  if (!recipientTag) return
+  const key = `send:${conversationId}:${recipientTag}`
+  if (inflight.has(key)) return
+  const task = (async () => {
+    const found = await readHandleGrant(conversationId, recipientTag)
+    if (freshTokens(found?.grant).length > 0) return
+    await issueOnce(conversationId, DEFAULT_BATCH, 'send', recipientTag)
+  })().catch((error) => logger.warn('[PP] Mailbox send proof prefetch failed:', error))
+  const cleanup = () => {
+    if (inflight.get(key) === task) inflight.delete(key)
+  }
+  task.then(cleanup, cleanup)
+  inflight.set(key, task)
+}
+
 export async function ensurePrivacyPassSendProofForTag(
   conversationId: string,
   recipientTag: string
@@ -440,7 +459,14 @@ export async function ensurePrivacyPassSendProofForTag(
   let found = await readHandleGrant(conversationId, recipientTag)
   if (freshTokens(found?.grant).length === 0) {
     try {
-      await issueOnce(conversationId, 1, 'send', recipientTag)
+      const key = `send:${conversationId}:${recipientTag}`
+      const active = inflight.get(key)
+      if (active) await active.catch(() => {})
+      found = await readHandleGrant(conversationId, recipientTag)
+      if (freshTokens(found?.grant).length === 0) {
+        await issueOnce(conversationId, 1, 'send', recipientTag)
+      }
+      found = await readHandleGrant(conversationId, recipientTag)
     } catch (error) {
       logger.warn('[PP] Mailbox send proof issuance failed:', error)
       return undefined

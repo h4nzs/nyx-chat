@@ -96,7 +96,10 @@ export function memoryMessageModule(rows: Map<string, Row>) {
       const now = Date.now()
       const scoped: Row[] = []
       for (const row of byConversation(conversationId)) {
-        if (await isExpiredMessageRow(row, now)) continue
+        if (await isExpiredMessageRow(row, now)) {
+          rows.delete(String(row.id))
+          continue
+        }
         scoped.push(row)
       }
       const instants = await resolveOrderInstants(scoped)
@@ -111,6 +114,18 @@ export function memoryMessageModule(rows: Map<string, Row>) {
         .slice(0, limit)
         .sort((a, b) => a.instant - b.instant)
       return ordered.map((entry) => entry.row)
+    },
+    cleanupExpiredSqliteMessages: async (): Promise<number> => {
+      const { isExpiredMessageRow } = await import('../../localAtRest')
+      const now = Date.now()
+      let removed = 0
+      for (const row of all()) {
+        if (await isExpiredMessageRow(row, now)) {
+          rows.delete(String(row.id))
+          removed += 1
+        }
+      }
+      return removed
     },
     readSqliteBackup: async () => ({
       key: new Uint8Array(32),

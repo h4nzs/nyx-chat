@@ -271,7 +271,7 @@ type State = {
 type Actions = {
   sendReaction: (conversationId: string, messageId: string, emoji: string) => Promise<void>
   uploadFile: (conversationId: string, file: File) => Promise<void>
-  loadMessagesForConversation: (id: string) => Promise<void>
+  loadMessagesForConversation: (id: string, options?: { refreshRequest?: boolean }) => Promise<void>
   loadPreviousMessages: (conversationId: string) => Promise<void>
   loadMessageContext: (messageId: string) => Promise<void>
   addOptimisticMessage: (conversationId: string, message: Message) => void
@@ -2033,18 +2033,34 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
     }
   },
 
-  loadMessagesForConversation: async (id) => {
+  loadMessagesForConversation: async (id, options) => {
     if (id.startsWith('burner_')) return
     if (get().isFetchingMore[id]) return
     set((state) => ({ isFetchingMore: { ...state.isFetchingMore, [id]: true } }))
 
+    void import('@lib/mailboxDelivery')
+      .then((module) => {
+        module.markMailboxActive?.()
+        module.prefetchOwnMailboxProof?.(id)
+      })
+      .catch(() => {})
+
     try {
       const conv = useConversationStore.getState().conversations.find((c) => c.id === id)
-      if (conv && !conv.isGroup) {
-        await get()
-          .refreshMessageRequest(id)
-          .catch(() => undefined)
+      if (conv) {
+        for (const participant of conv.participants) {
+          const encryptedProfile = (participant as { encryptedProfile?: string | null })
+            .encryptedProfile
+          const userId = getParticipantUserId(participant)
+          if (!encryptedProfile || !userId) continue
+          void useProfileStore
+            .getState()
+            .decryptAndCache(userId, encryptedProfile)
+            .catch(() => undefined)
+        }
       }
+
+      // Render local history first; message-request status is a banner, not a render gate.
       const localMessagesRaw = await shadowVault.getMessagesByConversation(id, 50)
       if (localMessagesRaw.length > 0) {
         const localProcessed = processMessagesAndReactions(localMessagesRaw, [])
@@ -2059,6 +2075,12 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
           hasLoadedHistory: { ...state.hasLoadedHistory, [id]: true },
           serverHasMore: { ...state.serverHasMore, [id]: false }
         }))
+      }
+
+      if (options?.refreshRequest !== false && conv && !conv.isGroup) {
+        await get()
+          .refreshMessageRequest(id)
+          .catch(() => undefined)
       }
     } catch (e) {
       logger.error('[Local Vault] Failed to load messages from IndexedDB:', e)

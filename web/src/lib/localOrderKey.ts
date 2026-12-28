@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { openLocalNumber, sealLocalNumber } from './localAtRest'
+import { openLocalNumber, openLocalNumbers, sealLocalNumber } from './localAtRest'
 import { LOCAL_TIME_BUCKET_MS, orderBucketOf } from './localOrderBucket'
 
 export { LOCAL_TIME_BUCKET_MS, orderBucketOf }
@@ -33,9 +33,19 @@ export async function openOrderInstant(row: SealedOrderRow): Promise<number | nu
 export async function resolveOrderInstants(
   rows: readonly SealedOrderRow[]
 ): Promise<(number | null)[]> {
-  const out: (number | null)[] = []
-  for (const row of rows) out.push(await openOrderInstant(row))
-  return out
+  if (rows.length === 0) return []
+  const sealed = await openLocalNumbers(rows.map((row) => row.createdAtSealed ?? null))
+  return rows.map((row, index) => {
+    const sealedInstant = sealed[index] ?? null
+    if (sealedInstant !== null) return sealedInstant
+    const legacy = row.createdAt
+    if (legacy !== null && legacy !== undefined && legacy !== '') {
+      const ms = legacy instanceof Date ? legacy.getTime() : Date.parse(legacy)
+      if (Number.isFinite(ms)) return ms
+    }
+    const bucket = row.orderBucketMs
+    return typeof bucket === 'number' && Number.isFinite(bucket) ? bucket : null
+  })
 }
 
 export interface OrderFields {
