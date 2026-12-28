@@ -19,7 +19,11 @@ import {
 } from '@lib/backupRestore'
 import { startBackupFileDownload, uploadBackupToCloud } from '@lib/backupTransport'
 import { ApiError } from '@lib/api'
-import { getDeviceAutoUnlockKey, getEncryptedKeys } from '@lib/keyStorage'
+import {
+  getAutoUnlockRecoveryPhrase,
+  getDeviceAutoUnlockKey,
+  getEncryptedKeys
+} from '@lib/keyStorage'
 import { getRecoveryPhrase } from '@lib/crypto-worker-proxy'
 import { useModalStore } from '@store/modal'
 import { recordBackupExport } from '@lib/backupReminder'
@@ -46,6 +50,9 @@ interface ExportResult {
 async function acquireRecoveryPhrase(): Promise<string | null> {
   const encryptedKeysStr = await getEncryptedKeys()
   if (!encryptedKeysStr) throw new Error('keys_not_found')
+
+  const unlockPhrase = await getAutoUnlockRecoveryPhrase().catch(() => undefined)
+  if (unlockPhrase) return unlockPhrase
 
   const autoUnlockKey = await getDeviceAutoUnlockKey()
   if (autoUnlockKey) {

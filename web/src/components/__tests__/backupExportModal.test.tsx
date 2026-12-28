@@ -68,9 +68,11 @@ vi.mock('@lib/backupTransport', () => ({
 
 const getEncryptedKeys = vi.fn()
 const getDeviceAutoUnlockKey = vi.fn()
+const getAutoUnlockRecoveryPhrase = vi.fn()
 vi.mock('@lib/keyStorage', () => ({
   getEncryptedKeys: (...a: unknown[]) => getEncryptedKeys(...a),
-  getDeviceAutoUnlockKey: (...a: unknown[]) => getDeviceAutoUnlockKey(...a)
+  getDeviceAutoUnlockKey: (...a: unknown[]) => getDeviceAutoUnlockKey(...a),
+  getAutoUnlockRecoveryPhrase: (...a: unknown[]) => getAutoUnlockRecoveryPhrase(...a)
 }))
 
 const getRecoveryPhrase = vi.fn()
@@ -104,6 +106,7 @@ function createButton(): HTMLButtonElement {
 beforeEach(() => {
   vi.clearAllMocks()
   getEncryptedKeys.mockResolvedValue('encrypted-bundle')
+  getAutoUnlockRecoveryPhrase.mockResolvedValue(undefined)
   getDeviceAutoUnlockKey.mockResolvedValue('auto-unlock-key')
   getRecoveryPhrase.mockResolvedValue('  Legal Winner THANK  ')
   deriveBackupKeyMock.mockResolvedValue(KEY)

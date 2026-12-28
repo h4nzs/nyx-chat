@@ -60,7 +60,12 @@ import {
   browserSupportsWebAuthn,
   hasAnyBioVault
 } from '@lib/biometricUnlock'
-import { getDeviceAutoUnlockKey, getEncryptedKeys, setPanicPassword } from '@lib/keyStorage'
+import {
+  getAutoUnlockRecoveryPhrase,
+  getDeviceAutoUnlockKey,
+  getEncryptedKeys,
+  setPanicPassword
+} from '@lib/keyStorage'
 import ImageCropperModal from '../components/ImageCropperModal'
 import { estimateDailyCoverBytes } from '@lib/coverTraffic'
 import clsx from 'clsx'
@@ -351,12 +356,12 @@ export default function SettingsPage() {
 
   const handleRegisterPasskey = async () => {
     try {
-      let phraseToLock = ''
+      let phraseToLock = (await getAutoUnlockRecoveryPhrase().catch(() => undefined)) ?? ''
 
       const autoUnlockKey = await getDeviceAutoUnlockKey()
       const encryptedKeysStr = await getEncryptedKeys()
 
-      if (autoUnlockKey && encryptedKeysStr) {
+      if (!phraseToLock && autoUnlockKey && encryptedKeysStr) {
         try {
           phraseToLock = await getRecoveryPhrase(encryptedKeysStr, autoUnlockKey)
         } catch (e) {

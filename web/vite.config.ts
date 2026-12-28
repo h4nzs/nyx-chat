@@ -162,7 +162,15 @@ export default defineConfig(({ mode }) => {
     },
 
     optimizeDeps: {
-      include: ['libsodium-wrappers', 'workbox-core', 'workbox-precaching', 'workbox-routing'],
+      include: [
+        'libsodium-wrappers',
+        'workbox-core',
+        'workbox-precaching',
+        'workbox-routing',
+        // Lazy KDF worker imports these on first registration; prebundle them or Vite reloads the page mid-test.
+        '@scure/bip39',
+        '@scure/bip39/wordlists/english.js'
+      ],
       exclude: ['@aztec-labs/sqlite3mc-wasm']
     },
     define: {

@@ -260,14 +260,20 @@ mod tests {
         subs.replace_session("u1:d1:1", vec![tag_a.clone()]);
         subs.replace_session("u2:d2:2", vec![tag_a.clone(), tag_b.clone()]);
 
-        let mut matched = subs.matching_sessions(&[tag_a.clone()]);
+        let mut matched = subs.matching_sessions(std::slice::from_ref(&tag_a));
         matched.sort();
         assert_eq!(matched, vec!["u1:d1:1".to_string(), "u2:d2:2".to_string()]);
-        assert_eq!(subs.matching_sessions(&[tag_b.clone()]).len(), 1);
+        assert_eq!(
+            subs.matching_sessions(std::slice::from_ref(&tag_b)).len(),
+            1
+        );
 
         subs.replace_session("u1:d1:1", vec![tag_b.clone()]);
         assert_eq!(subs.matching_sessions(&[tag_a]).len(), 1);
-        assert_eq!(subs.matching_sessions(&[tag_b.clone()]).len(), 2);
+        assert_eq!(
+            subs.matching_sessions(std::slice::from_ref(&tag_b)).len(),
+            2
+        );
 
         subs.remove_session("u1:d1:1");
         assert_eq!(subs.matching_sessions(&[tag_b]).len(), 1);

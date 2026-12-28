@@ -568,13 +568,15 @@ async fn main() -> Result<()> {
                             metrics.connection(ConnectionOutcome::Accepted);
                             if let Err(e) = handle_connection(
                                 conn,
-                                sessions,
-                                tag_subs,
-                                pub_conn,
-                                jwt_secret,
-                                at_rest_pepper,
-                                ticket,
-                                metrics.clone(),
+                                ConnectionParams {
+                                    sessions,
+                                    tag_subs,
+                                    pub_conn,
+                                    jwt_secret,
+                                    at_rest_pepper,
+                                    ticket,
+                                    metrics: metrics.clone(),
+                                },
                             )
                             .await
                             {
@@ -596,16 +598,26 @@ async fn main() -> Result<()> {
     }
 }
 
-async fn handle_connection(
-    conn: Connection,
+struct ConnectionParams {
     sessions: SessionMap,
     tag_subs: TagSubscriptionsMap,
-    mut pub_conn: redis::aio::MultiplexedConnection,
+    pub_conn: redis::aio::MultiplexedConnection,
     jwt_secret: String,
     at_rest_pepper: String,
     ticket: TicketAuth,
     metrics: Arc<TransportMetrics>,
-) -> Result<()> {
+}
+
+async fn handle_connection(conn: Connection, params: ConnectionParams) -> Result<()> {
+    let ConnectionParams {
+        sessions,
+        tag_subs,
+        mut pub_conn,
+        jwt_secret,
+        at_rest_pepper,
+        ticket,
+        metrics,
+    } = params;
     let TicketAuth {
         user_id: ticket_user_id,
         device_id: ticket_device_id,

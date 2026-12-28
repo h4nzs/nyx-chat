@@ -354,6 +354,15 @@ export const getDeviceAutoUnlockKeys = async (userId?: string): Promise<Retrieve
   }
 }
 
+// Derive the phrase from the unlock bundle so backup/passkey do not need a stored password.
+export const getAutoUnlockRecoveryPhrase = async (): Promise<string | undefined> => {
+  const keys = await getDeviceAutoUnlockKeys().catch(() => null)
+  if (!keys?.masterSeed) return undefined
+  const { entropyToMnemonic } = await import('@scure/bip39')
+  const { wordlist } = await import('@scure/bip39/wordlists/english.js')
+  return entropyToMnemonic(keys.masterSeed, wordlist)
+}
+
 export const clearDeviceAutoUnlockKeys = async (userId?: string): Promise<void> => {
   const uid = userId ?? getActiveUserId() ?? pendingIdentity
   if (!uid) return
