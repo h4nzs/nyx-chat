@@ -13,7 +13,6 @@ import App from './App'
 import { registerServiceWorker } from '@lib/serviceWorkerRegistration'
 import { setAuthFailureHandler } from '@lib/api'
 import { clientVersionHeaders } from '@lib/clientVersion'
-import { useAuthStore } from '@store/auth'
 import { installFormA11y } from '@lib/formA11y'
 import { createLogger } from '@lib/logger'
 
@@ -138,6 +137,7 @@ window.addEventListener('unhandledrejection', function (event) {
 })
 
 setAuthFailureHandler(async () => {
+  const { useAuthStore } = await import('@store/auth')
   const { isBootstrapping, logout } = useAuthStore.getState()
   if (!isBootstrapping) {
     await logout()

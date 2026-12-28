@@ -280,12 +280,14 @@ const {
   buildSealedItemForUser,
   mailboxTagForUser,
   markMailboxActive,
+  pollMailboxNow,
   pollOwnMailboxOnce,
   postOpaqueMailbox,
   resetMailboxDeliveryForTests,
   sendSealedMessage,
   sendSealedReceipt,
   sendSealedViewOnceOpened,
+  setActiveConversation,
   startMailboxDeliveryLoop
 } = await import('@lib/mailboxDelivery')
 const { deriveMailboxTag } = await import('@lib/mailbox')
@@ -1476,6 +1478,48 @@ describe('sealed mailbox receive path', () => {
     expect(pullMailboxItems).not.toHaveBeenCalled()
   })
 
+  it('polls only the active conversation tag and preserves the other conversation cursor', async () => {
+    conversations.value = [
+      makeConversation(),
+      {
+        id: 'conv-2',
+        isGroup: false,
+        participants: [
+          { id: 'me', userId: 'me' },
+          { id: 'peer', userId: 'peer', pqPublicKey: DEVICE_KEY }
+        ]
+      }
+    ]
+    const tag1 = (await directOwnTag())!
+    const tag2 = (await deriveMailboxTag('direct-token:conv-2:me'))!
+    pullMailboxItems.mockResolvedValueOnce({
+      items: [{ seq: '1', recipientTag: tag1, kind: 'MESSAGE', payload: 'x', createdAtBucket: 1 }],
+      nextCursor: '1',
+      truncated: false
+    })
+    openSealedSenderPayload.mockResolvedValue(openedMessage({ id: 'm-1', content: 'c' }))
+    expect(await pollOwnMailboxOnce()).toBe(1)
+
+    pullMailboxItems.mockClear()
+    expect(await pollOwnMailboxOnce({ conversationIds: ['conv-2'] })).toBe(0)
+    expect(pullMailboxItems).toHaveBeenCalledTimes(1)
+    const activeTags = pullMailboxItems.mock.calls[0]![0] as string[]
+    expect(activeTags).toContain(tag2)
+    expect(activeTags).not.toContain(tag1)
+    expect(
+      (pullMailboxItems.mock.calls[0]![1] as { after?: string } | undefined)?.after
+    ).toBeUndefined()
+
+    pullMailboxItems.mockClear()
+    pullMailboxItems.mockResolvedValue({ items: [], nextCursor: null, truncated: false })
+    await pollOwnMailboxOnce()
+    const cursorCalls = pullMailboxItems.mock.calls.filter((call) =>
+      (call[0] as string[]).includes(tag1)
+    )
+    expect(cursorCalls).toHaveLength(1)
+    expect((cursorCalls[0]![1] as { after?: string } | undefined)?.after).toBe('1')
+  })
+
   it('loop runs and stops cleanly', async () => {
     vi.useFakeTimers()
     try {
@@ -1606,6 +1650,41 @@ describe('sealed mailbox receive path', () => {
       stop()
     } finally {
       if (original) Object.defineProperty(document, 'visibilityState', original)
+      vi.useRealTimers()
+    }
+  })
+
+  it('active conversation polls every 2s while all tags refresh every 15s', async () => {
+    vi.useFakeTimers()
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0.5)
+    try {
+      const pollAll = vi.fn(async () => 0)
+      const pollActive = vi.fn(async (_conversationId: string) => 0)
+      const stop = startMailboxDeliveryLoop({ poll: pollAll, pollActive })
+      await vi.advanceTimersByTimeAsync(1_500)
+      expect(pollAll).toHaveBeenCalledTimes(1)
+
+      setActiveConversation('conv-1')
+      await vi.advanceTimersByTimeAsync(0)
+      expect(pollActive).toHaveBeenCalledTimes(1)
+      expect(pollActive).toHaveBeenLastCalledWith('conv-1')
+
+      await vi.advanceTimersByTimeAsync(2_000)
+      expect(pollActive).toHaveBeenCalledTimes(2)
+      expect(pollAll).toHaveBeenCalledTimes(1)
+
+      await vi.advanceTimersByTimeAsync(14_000)
+      expect(pollActive.mock.calls.length).toBeGreaterThanOrEqual(7)
+      expect(pollAll).toHaveBeenCalledTimes(2)
+
+      pollMailboxNow()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(pollAll).toHaveBeenCalledTimes(3)
+
+      stop()
+    } finally {
+      setActiveConversation(null)
+      random.mockRestore()
       vi.useRealTimers()
     }
   })

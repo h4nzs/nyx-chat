@@ -252,10 +252,11 @@ async function storeBioVault(
   writeVaultMap(map)
 }
 
-export async function setupBiometricUnlock(
+async function createPrfRegistration(
   rawOptions: Record<string, unknown> | PublicKeyCredentialCreationOptionsJSON,
-  recoveryPhrase: string
-): Promise<RegistrationResponseJSON> {
+  recoveryPhrase: string,
+  requirePrf: boolean
+): Promise<{ attResp: RegistrationResponseJSON; bioVaultStored: boolean }> {
   const sodium = await getSodium()
   const salt = await randomPrfSalt()
   const saltB64 = sodium.to_base64(salt, sodium.base64_variants.ORIGINAL)
@@ -274,21 +275,51 @@ export async function setupBiometricUnlock(
     authOptions as unknown as Parameters<typeof startRegistration>[0]
   )
   if (!prfEnabled(attResp)) {
-    throw new Error('Device does not support WebAuthn PRF.')
+    if (requirePrf) throw new Error('Device does not support WebAuthn PRF.')
+    return { attResp: attResp as RegistrationResponseJSON, bioVaultStored: false }
   }
 
   let prf = prfFirst(attResp)
   if (!prf) {
-    prf = await evaluatePrfAssertion({
-      rpId: (rawOptions as { rp?: { id?: string } }).rp?.id,
-      credentialId: attResp.id,
-      transports: attResp.response.transports,
-      salt
-    })
+    try {
+      prf = await evaluatePrfAssertion({
+        rpId: (rawOptions as { rp?: { id?: string } }).rp?.id,
+        credentialId: attResp.id,
+        transports: attResp.response.transports,
+        salt
+      })
+    } catch (error) {
+      if (requirePrf) throw error
+      return { attResp: attResp as RegistrationResponseJSON, bioVaultStored: false }
+    }
+  }
+  if (!prf) {
+    if (requirePrf) throw new Error('PRF_UNAVAILABLE')
+    return { attResp: attResp as RegistrationResponseJSON, bioVaultStored: false }
   }
 
-  await storeBioVault(attResp.id, recoveryPhrase, prf, saltB64)
-  return attResp as RegistrationResponseJSON
+  try {
+    await storeBioVault(attResp.id, recoveryPhrase, prf, saltB64)
+  } catch (error) {
+    if (requirePrf) throw error
+    return { attResp: attResp as RegistrationResponseJSON, bioVaultStored: false }
+  }
+  return { attResp: attResp as RegistrationResponseJSON, bioVaultStored: true }
+}
+
+export async function setupBiometricUnlock(
+  rawOptions: Record<string, unknown> | PublicKeyCredentialCreationOptionsJSON,
+  recoveryPhrase: string
+): Promise<RegistrationResponseJSON> {
+  const { attResp } = await createPrfRegistration(rawOptions, recoveryPhrase, true)
+  return attResp
+}
+
+export async function setupBiometricUnlockForRegistration(
+  rawOptions: Record<string, unknown> | PublicKeyCredentialCreationOptionsJSON,
+  recoveryPhrase: string
+): Promise<{ attResp: RegistrationResponseJSON; bioVaultStored: boolean }> {
+  return createPrfRegistration(rawOptions, recoveryPhrase, false)
 }
 
 export async function setupBiometricUnlockWithExistingCredentials(

@@ -5,6 +5,8 @@
 
 import { createHash } from 'node:crypto'
 import { pepperedIdentifier } from './atRestSecrets.js'
+import { hashGroupToken } from './groupTokens.js'
+import { rateLimitKey, type EvalLikeClient } from './redisResilience.js'
 
 export const PP_SUITE = 'nyx-pp-token-v1'
 export const PP_TOKEN_TTL_SEC = 24 * 60 * 60
@@ -193,41 +195,91 @@ export async function ppIssueHandleSendCommitments(
   return accepted
 }
 
-// Check validity before per-tag counters run without spending the proof.
-export async function ppCheckHandleSendToken(
-  redis: PpRedeemRedis,
-  recipientTag: string,
-  epoch: number,
-  token: string
-): Promise<PpRedeemResult> {
-  if (!MAILBOX_HANDLE_RE.test(recipientTag)) return 'invalid'
-  if (!Number.isSafeInteger(epoch) || epoch < 0) return 'invalid'
-  const commitment = ppCommitmentForToken(token)
+export type PpConsumeResult = 'ok' | 'spent' | 'invalid' | 'rate_limited'
+
+export type PpConsumeRedis = EvalLikeClient
+
+// One atomic check + per-tag rate limits + redeem, so two concurrent sends cannot
+// both observe an unspent proof or race past the quota.
+export const PP_CONSUME_HANDLE_SEND_LUA = `
+if redis.call('EXISTS', KEYS[1]) == 0 then
+  return 'invalid'
+end
+if redis.call('EXISTS', KEYS[2]) == 1 then
+  return 'spent'
+end
+local n = tonumber(ARGV[1])
+local limited = false
+for i = 3, 2 + n do
+  local current = redis.call('INCR', KEYS[i])
+  if current == 1 then
+    redis.call('EXPIRE', KEYS[i], ARGV[2])
+  end
+  if current > tonumber(ARGV[3]) then
+    limited = true
+  end
+end
+if limited then
+  return 'rate_limited'
+end
+for i = 3 + n, 2 + 2 * n do
+  local current = redis.call('INCR', KEYS[i])
+  if current == 1 then
+    redis.call('EXPIRE', KEYS[i], ARGV[4])
+  end
+  if current > tonumber(ARGV[5]) then
+    limited = true
+  end
+end
+if limited then
+  return 'rate_limited'
+end
+local stored = redis.call('SET', KEYS[2], '1', 'NX', 'EX', tonumber(ARGV[6]))
+if not stored then
+  return 'spent'
+end
+return 'ok'
+`
+
+export async function ppConsumeHandleSendToken(
+  redis: PpConsumeRedis,
+  input: {
+    recipientTag: string
+    epoch: number
+    token: string
+    tags: readonly string[]
+    postLimit: { limit: number; windowSeconds: number }
+    dailyLimit: { limit: number; windowSeconds: number }
+  }
+): Promise<PpConsumeResult> {
+  if (!MAILBOX_HANDLE_RE.test(input.recipientTag)) return 'invalid'
+  if (!Number.isSafeInteger(input.epoch) || input.epoch < 0) return 'invalid'
+  const commitment = ppCommitmentForToken(input.token)
   if (!commitment) return 'invalid'
 
-  const tag = ppMailboxSendTag(recipientTag, commitment, epoch)
-  if (!(await redis.get(`pp:mailbox-send-issued:${tag}`))) return 'invalid'
-  if (await redis.get(`pp:mailbox-send-spent:${tag}`)) return 'spent'
-  return 'ok'
-}
+  const uniqueTags = [...new Set(input.tags)]
+  if (uniqueTags.length === 0 || uniqueTags.some((tag) => !MAILBOX_HANDLE_RE.test(tag))) {
+    return 'invalid'
+  }
 
-export async function ppRedeemHandleSendToken(
-  redis: PpRedeemRedis,
-  recipientTag: string,
-  epoch: number,
-  token: string
-): Promise<PpRedeemResult> {
-  if (!MAILBOX_HANDLE_RE.test(recipientTag)) return 'invalid'
-  if (!Number.isSafeInteger(epoch) || epoch < 0) return 'invalid'
-  const commitment = ppCommitmentForToken(token)
-  if (!commitment) return 'invalid'
-
-  const tag = ppMailboxSendTag(recipientTag, commitment, epoch)
-  if (!(await redis.get(`pp:mailbox-send-issued:${tag}`))) return 'invalid'
-
-  const stored = await redis.set(`pp:mailbox-send-spent:${tag}`, '1', {
-    EX: PP_TOKEN_TTL_SEC,
-    NX: true
+  const tag = ppMailboxSendTag(input.recipientTag, commitment, input.epoch)
+  const keys = [
+    `pp:mailbox-send-issued:${tag}`,
+    `pp:mailbox-send-spent:${tag}`,
+    ...uniqueTags.map((value) => rateLimitKey(hashGroupToken(value), 'mailbox_post')),
+    ...uniqueTags.map((value) => rateLimitKey(hashGroupToken(value), 'mailbox_post_daily'))
+  ]
+  const result = await redis.eval(PP_CONSUME_HANDLE_SEND_LUA, {
+    keys,
+    arguments: [
+      String(uniqueTags.length),
+      String(input.postLimit.windowSeconds),
+      String(input.postLimit.limit),
+      String(input.dailyLimit.windowSeconds),
+      String(input.dailyLimit.limit),
+      String(PP_TOKEN_TTL_SEC)
+    ]
   })
-  return stored === 'OK' ? 'ok' : 'spent'
+  if (result === 'ok' || result === 'spent' || result === 'rate_limited') return result
+  return 'invalid'
 }

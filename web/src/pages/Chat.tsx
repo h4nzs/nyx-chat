@@ -15,6 +15,7 @@ import ConnectionStatusBanner from '@components/ConnectionStatusBanner'
 import { FiMessageSquare } from 'react-icons/fi'
 import { asConversationId } from '@nyx/shared'
 import { useTranslation } from 'react-i18next'
+import { setActiveConversation } from '@lib/mailboxDelivery'
 
 const GroupInfoPanel = lazy(() => import('@components/GroupInfoPanel'))
 const UserInfoPanel = lazy(() => import('@components/UserInfoPanel'))
@@ -70,6 +71,12 @@ export default function Chat() {
       openConversation(conversationId)
     }
   }, [conversationId, activeId, openConversation])
+
+  useEffect(() => {
+    setActiveConversation(activeId ?? null)
+  }, [activeId])
+
+  useEffect(() => () => setActiveConversation(null), [])
 
   const isBootstrapping = useAuthStore((state) => state.isBootstrapping)
   useEffect(() => {

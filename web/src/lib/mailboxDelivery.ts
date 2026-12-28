@@ -60,6 +60,9 @@ const PROCESSED_KEY = 'nyx_mailbox_processed_v1'
 let stateLoaded = false
 let stateDirty = false
 let loadPromise: Promise<void> | null = null
+let activeConversationId: string | null = null
+let wakeSender: ((tags: string[]) => void) | undefined
+let lastWakeSignature: string | null = null
 interface DeferredItemEntry {
   tag: string
   conversationId: string
@@ -84,6 +87,9 @@ export function resetMailboxDeliveryForTests(): void {
   stateLoaded = false
   stateDirty = false
   loadPromise = null
+  activeConversationId = null
+  wakeSender = undefined
+  lastWakeSignature = null
 }
 
 async function ensureDeliveryStateLoaded(): Promise<void> {
@@ -153,14 +159,19 @@ function rememberDeferredItem(
   return true
 }
 
-async function retryDeferredItems(tags: Map<string, unknown>): Promise<number> {
+async function retryDeferredItems(
+  tags: Map<string, unknown>,
+  pruneMissing = true
+): Promise<number> {
   if (deferredItems.size === 0 || Date.now() < deferredRetryAt) return 0
   let handled = 0
   let stillDeferred = false
   for (const [seq, entry] of Array.from(deferredItems.entries())) {
     if (!tags.has(entry.tag)) {
-      deferredItems.delete(seq)
-      stateDirty = true
+      if (pruneMissing) {
+        deferredItems.delete(seq)
+        stateDirty = true
+      }
       continue
     }
     try {
@@ -641,7 +652,9 @@ interface TagSeedCacheEntry {
 
 const tagSeedCache = new Map<string, TagSeedCacheEntry>()
 
-async function collectOwnTags(): Promise<Map<string, OwnTagInfo>> {
+async function collectOwnTags(
+  onlyConversationIds?: ReadonlySet<string>
+): Promise<Map<string, OwnTagInfo>> {
   const { useAuthStore } = await import('@store/auth')
   const me = useAuthStore.getState().user?.id
   const tags = new Map<string, OwnTagInfo>()
@@ -653,6 +666,7 @@ async function collectOwnTags(): Promise<Map<string, OwnTagInfo>> {
     if (!activeIds.has(id)) tagSeedCache.delete(id)
   }
   for (const conv of conversations) {
+    if (onlyConversationIds && !onlyConversationIds.has(conv.id)) continue
     const token = await getMailboxMemberTokenForConversation(conv.id)
     if (!token) continue
     let entry = tagSeedCache.get(conv.id)
@@ -1027,16 +1041,25 @@ export async function sendSealedCover(conversationId: string): Promise<void> {
   }
 }
 
-export async function pollOwnMailboxOnce(): Promise<number> {
+export async function pollOwnMailboxOnce(
+  options: { conversationIds?: readonly string[] | null } = {}
+): Promise<number> {
   const { flushPendingGroupMetadataSync } = await import('./groupMetadataEvents')
   await flushPendingGroupMetadataSync()
   await ensureDeliveryStateLoaded()
-  const tags = await collectOwnTags()
-  for (const tag of tagCursors.keys()) {
-    if (!tags.has(tag)) {
-      tagCursors.delete(tag)
-      stateDirty = true
+  const onlyIds =
+    Array.isArray(options.conversationIds) && options.conversationIds.length > 0
+      ? new Set(options.conversationIds)
+      : null
+  const tags = await collectOwnTags(onlyIds ?? undefined)
+  if (!onlyIds) {
+    for (const tag of tagCursors.keys()) {
+      if (!tags.has(tag)) {
+        tagCursors.delete(tag)
+        stateDirty = true
+      }
     }
+    pushWakeSubscription(tags)
   }
   if (tags.size === 0) {
     await persistDeliveryState()
@@ -1053,7 +1076,7 @@ export async function pollOwnMailboxOnce(): Promise<number> {
     await persistDeliveryState()
     return 0
   }
-  let handled = await retryDeferredItems(tags)
+  let handled = await retryDeferredItems(tags, !onlyIds)
   let stop = false
   for (let pageIndex = 0; pageIndex < MAX_PAGES_PER_POLL && !stop; pageIndex += 1) {
     const tagList = Array.from(credentials.keys())
@@ -1119,6 +1142,11 @@ export async function pollOwnMailboxOnce(): Promise<number> {
     }
     if (items.length === 0) break
     items.sort((a, b) => {
+      if (activeConversationId) {
+        const aActive = tags.get(a.recipientTag)?.conversationId === activeConversationId ? 0 : 1
+        const bActive = tags.get(b.recipientTag)?.conversationId === activeConversationId ? 0 : 1
+        if (aActive !== bActive) return aActive - bActive
+      }
       const left = BigInt(a.seq)
       const right = BigInt(b.seq)
       return left < right ? -1 : left > right ? 1 : 0
@@ -1153,9 +1181,46 @@ export async function pollOwnMailboxOnce(): Promise<number> {
   return handled
 }
 
+function pushWakeSubscription(tags: Map<string, OwnTagInfo>): void {
+  if (!wakeSender) return
+  const sorted = [...tags.keys()].sort()
+  const signature = sorted.join(',')
+  if (signature === lastWakeSignature) return
+  try {
+    wakeSender(sorted)
+    lastWakeSignature = signature
+  } catch (error) {
+    lastWakeSignature = null
+    logger.warn('[Mailbox] Realtime wake subscribe failed:', error)
+  }
+}
+
+export function setMailboxWakeSender(sender: ((tags: string[]) => void) | undefined): void {
+  wakeSender = sender
+  lastWakeSignature = null
+}
+
+export async function refreshMailboxWakeSubscription(force = false): Promise<void> {
+  if (!wakeSender) return
+  if (force) lastWakeSignature = null
+  const tags = await collectOwnTags()
+  pushWakeSubscription(tags)
+}
+
+// Only the open conversation gets the fast poll; all tags still refresh on the full tick.
+export function setActiveConversation(conversationId: string | null): void {
+  if (activeConversationId === conversationId) return
+  activeConversationId = conversationId
+  if (conversationId) {
+    if (requestImmediatePoll) requestImmediatePoll('active')
+    else wakeActiveLoop?.()
+  }
+}
+
 export interface MailboxDeliveryLoopOptions {
   intervalMs?: number
   poll?: () => Promise<number>
+  pollActive?: (conversationId: string) => Promise<number>
   pollWhenHidden?: boolean
 }
 
@@ -1167,15 +1232,17 @@ const POLL_JITTER_RATIO = 0.15
 
 let wakeActiveLoop: (() => void) | undefined
 let pollNowActiveLoop: (() => void) | undefined
+let requestImmediatePoll: ((kind: 'full' | 'active') => void) | undefined
 
 // New conversations and foreground transitions must shorten the idle poll delay.
 export function markMailboxActive(): void {
   wakeActiveLoop?.()
 }
 
-// Push wakeups poll at once instead of waiting for the active-interval timer.
+// Push/transport wakeups poll all tags at once instead of waiting for the timer.
 export function pollMailboxNow(): void {
-  if (pollNowActiveLoop) pollNowActiveLoop()
+  if (requestImmediatePoll) requestImmediatePoll('full')
+  else if (pollNowActiveLoop) pollNowActiveLoop()
   else wakeActiveLoop?.()
 }
 
@@ -1187,12 +1254,19 @@ function withPollJitter(delayMs: number): number {
 export function startMailboxDeliveryLoop(options: MailboxDeliveryLoopOptions = {}): () => void {
   const fixedIntervalMs =
     options.intervalMs === undefined ? undefined : Math.max(2_000, options.intervalMs)
-  const poll = options.poll ?? pollOwnMailboxOnce
+  const pollAll = options.poll ?? (() => pollOwnMailboxOnce())
+  const pollActive =
+    options.pollActive ??
+    (options.poll
+      ? () => options.poll!()
+      : (conversationId: string) => pollOwnMailboxOnce({ conversationIds: [conversationId] }))
   const pollWhenHidden = options.pollWhenHidden === true
   let stopped = false
   let timer: ReturnType<typeof setTimeout> | undefined
   let running = false
   let lastActivityAt = 0
+  let lastFullPollAt = 0
+  let immediateKind: 'full' | 'active' | null = null
 
   const isHidden = (): boolean =>
     fixedIntervalMs === undefined &&
@@ -1207,6 +1281,7 @@ export function startMailboxDeliveryLoop(options: MailboxDeliveryLoopOptions = {
 
   const nextDelay = (): number => {
     if (fixedIntervalMs !== undefined) return fixedIntervalMs
+    if (activeConversationId) return withPollJitter(ADAPTIVE_ACTIVE_INTERVAL_MS)
     return withPollJitter(
       Date.now() - lastActivityAt < ADAPTIVE_ACTIVE_WINDOW_MS
         ? ADAPTIVE_ACTIVE_INTERVAL_MS
@@ -1233,8 +1308,18 @@ export function startMailboxDeliveryLoop(options: MailboxDeliveryLoopOptions = {
     clearTimer()
     void tick()
   }
+  const runNow = (kind: 'full' | 'active') => {
+    if (fixedIntervalMs !== undefined || pollWhenHidden) return
+    lastActivityAt = Date.now()
+    if (stopped || isHidden()) return
+    immediateKind = kind
+    if (running) return
+    clearTimer()
+    void tick()
+  }
   wakeActiveLoop = wake
   pollNowActiveLoop = pollNow
+  requestImmediatePoll = runNow
 
   const tick = async () => {
     if (stopped || running) return
@@ -1242,15 +1327,34 @@ export function startMailboxDeliveryLoop(options: MailboxDeliveryLoopOptions = {
       clearTimer()
       return
     }
+    const requested = immediateKind
+    immediateKind = null
     running = true
     try {
-      const handled = await poll()
+      let handled = 0
+      if (fixedIntervalMs !== undefined) {
+        handled = await pollAll()
+      } else {
+        const activeId = activeConversationId
+        const now = Date.now()
+        const fullDue =
+          !activeId ||
+          requested === 'full' ||
+          lastFullPollAt === 0 ||
+          now - lastFullPollAt >= ADAPTIVE_IDLE_INTERVAL_MS
+        if (fullDue) {
+          handled = await pollAll()
+          lastFullPollAt = now
+        } else {
+          handled = await pollActive(activeId)
+        }
+      }
       if (typeof handled === 'number' && handled > 0) lastActivityAt = Date.now()
     } catch (error) {
       logger.warn('[Mailbox] Poll failed:', error)
     } finally {
       running = false
-      schedule(nextDelay())
+      schedule(immediateKind ? 0 : nextDelay())
     }
   }
 
@@ -1278,6 +1382,7 @@ export function startMailboxDeliveryLoop(options: MailboxDeliveryLoopOptions = {
     clearTimer()
     if (wakeActiveLoop === wake) wakeActiveLoop = undefined
     if (pollNowActiveLoop === pollNow) pollNowActiveLoop = undefined
+    if (requestImmediatePoll === runNow) requestImmediatePoll = undefined
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', onVisibilityChange)
     }

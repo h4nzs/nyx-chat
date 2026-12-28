@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import CryptoWorker from '../workers/crypto.worker.ts?worker'
+import KdfWorker from '../workers/kdf.worker.ts?worker'
 import type { DoubleRatchetState } from '@nyx/shared'
 import type {
   CryptoBuffer,
@@ -11,7 +12,21 @@ import type {
 } from '../types/crypto-common'
 const uuidv4 = () => crypto.randomUUID()
 
-const worker = new CryptoWorker()
+let cryptoWorker: Worker | null = null
+let kdfWorker: Worker | null = null
+
+const KDF_OPS = new Set([
+  'DERIVE_KEY',
+  'registerAndGenerateKeys',
+  'retrievePrivateKeys',
+  'getRecoveryPhrase',
+  'restoreFromPhrase',
+  'recoverAccountWithSignature',
+  'hashUsername',
+  'panic_hash',
+  'minePoW',
+  'reEncryptBundleFromMasterKey'
+])
 
 function asBuffer(buffer: CryptoBuffer): Uint8Array {
   return buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer)
@@ -30,7 +45,7 @@ interface PendingRequest {
 }
 const pendingRequests = new Map<string, PendingRequest>()
 
-worker.onmessage = (e) => {
+function handleWorkerMessage(e: MessageEvent) {
   const { id, success, result, error } = e.data
   const pending = pendingRequests.get(id)
   if (!pending) return
@@ -45,6 +60,22 @@ worker.onmessage = (e) => {
   if (success) resolve(result)
   else reject(new Error(error))
   pendingRequests.delete(id)
+}
+
+function getCryptoWorker(): Worker {
+  if (!cryptoWorker) {
+    cryptoWorker = new CryptoWorker()
+    cryptoWorker.onmessage = handleWorkerMessage
+  }
+  return cryptoWorker
+}
+
+function getKdfWorker(): Worker {
+  if (!kdfWorker) {
+    kdfWorker = new KdfWorker()
+    kdfWorker.onmessage = handleWorkerMessage
+  }
+  return kdfWorker
 }
 
 const DEFAULT_TIMEOUT_MS = 120000
@@ -68,7 +99,8 @@ function sendToWorker<T>(
       type,
       timeoutId
     })
-    worker.postMessage({ id, type, payload }, transfer || [])
+    const target = KDF_OPS.has(type) ? getKdfWorker() : getCryptoWorker()
+    target.postMessage({ id, type, payload }, transfer || [])
   })
 }
 

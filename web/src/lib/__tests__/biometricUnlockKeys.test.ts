@@ -35,6 +35,18 @@ describe('unlockFromRecoveryPhrase (biometric → RAM only)', () => {
     expect(depsKeys).not.toContain('saveDeviceAutoUnlockKey')
   })
 
+  it('reuses the keys returned by restoreFromPhrase without a second derivation', async () => {
+    const deps = makeDeps({
+      restoreFromPhrase: vi
+        .fn()
+        .mockResolvedValue({ encryptedPrivateKeys: 'enc-bundle', keys: fakeKeys })
+    })
+    const ok = await unlockFromRecoveryPhrase('phrase-words', deps)
+    expect(ok).toBe(true)
+    expect(deps.retrievePrivateKeys).not.toHaveBeenCalled()
+    expect(deps.setDecryptedKeys).toHaveBeenCalledWith(fakeKeys)
+  })
+
   it('decryption fails → false, no keys set', async () => {
     const deps = makeDeps({ retrievePrivateKeys: vi.fn().mockResolvedValue({ success: false }) })
     const ok = await unlockFromRecoveryPhrase('phrase-words', deps)

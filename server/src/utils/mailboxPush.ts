@@ -30,6 +30,21 @@ export const MAILBOX_WAKEUP_PAYLOAD = {
   data: { mailbox: true }
 } as const
 
+export const MAILBOX_REALTIME_WAKE_CHANNEL = 'nyx:mailbox-wake'
+
+export interface MailboxWakePublisher {
+  publish(channel: string, message: string): Promise<unknown>
+}
+
+export async function publishMailboxWake(
+  publisher: MailboxWakePublisher,
+  tags: readonly string[]
+): Promise<void> {
+  const uniqueTags = [...new Set(tags)]
+  if (uniqueTags.length === 0) return
+  await publisher.publish(MAILBOX_REALTIME_WAKE_CHANNEL, JSON.stringify({ tags: uniqueTags }))
+}
+
 function parseSubscription(raw: string): MailboxPushSubscription | null {
   try {
     const parsed = JSON.parse(raw) as Record<string, unknown>

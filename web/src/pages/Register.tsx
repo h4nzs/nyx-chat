@@ -194,12 +194,17 @@ export default function Register() {
 
   const handleBiometricRegister = async () => {
     setIsVerifyingBio(true)
+    let bioVaultCredentialId: string | null = null
     try {
-      const { startRegistration } = await import('@simplewebauthn/browser')
-
+      if (!recoveryPhrase) throw new Error(t('common:errors.unknown', 'Unknown error'))
       const options = await api<unknown>('/api/auth/webauthn/register/options')
-
-      const attResp = await startRegistration(options as Parameters<typeof startRegistration>[0])
+      const { setupBiometricUnlockForRegistration, removeBioVaultEntry } =
+        await import('@lib/biometricUnlock')
+      const { attResp, bioVaultStored } = await setupBiometricUnlockForRegistration(
+        options as Record<string, unknown>,
+        recoveryPhrase
+      )
+      if (bioVaultStored) bioVaultCredentialId = attResp.id
 
       const verificationResp = await api<{ verified: boolean }>(
         '/api/auth/webauthn/register/verify',
@@ -213,6 +218,7 @@ export default function Register() {
         toast.success(t('auth:status.biometric_verified'))
         setStep('recovery')
       } else {
+        if (bioVaultCredentialId) removeBioVaultEntry(bioVaultCredentialId)
         throw new Error(t('auth:errors.verification_failed', 'Verification failed'))
       }
     } catch (error: unknown) {

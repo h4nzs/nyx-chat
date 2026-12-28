@@ -15,10 +15,7 @@ import {
   isDeviceUnattestableError,
   type RegistrationAttestation
 } from '@lib/registerAttestation'
-import { disconnectSocket, connectSocket } from '@lib/transportClient'
 import { useModalStore } from './modal'
-import { useConversationStore } from './conversation'
-import { useMessageStore } from './message'
 import toast from 'react-hot-toast'
 import {
   getEncryptedKeys,
@@ -35,10 +32,8 @@ import {
   clearKtIdentifier
 } from '@lib/keyStorage'
 import type { RetrievedKeys } from '@lib/crypto-worker-proxy'
-import { workerMlDsaSign } from '@lib/crypto-worker-proxy'
 import { getBrowserFingerprint } from '@utils/fingerprint'
 import type { User } from '@nyx/shared'
-import { executeLocalWipe } from '@lib/nukeProtocol'
 import i18n from '../i18n'
 import { apiErrorTranslator, formatApiOrLocalError } from '@lib/apiErrorText'
 
@@ -113,6 +108,7 @@ export async function setupAndUploadPreKeyBundle() {
       pqSignedPreKey,
       signingKeyV2: signingV2Keys.publicKey
     })
+    const { workerMlDsaSign } = await import('@lib/crypto-worker-proxy')
     const signatureV2 = await workerMlDsaSign(
       message,
       signingV2Keys.secretKey,
@@ -794,6 +790,7 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
         } catch (e) {
           logger.error('Reset OTPK failed:', e)
         }
+        const { connectSocket } = await import('@lib/transportClient')
         connectSocket()
       } catch (error: unknown) {
         logger.error('Login error:', error)
@@ -973,10 +970,15 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
           localStorage.removeItem('user')
           set({ user: null, accessToken: null, hasRestoredKeys: false })
           try {
+            const { disconnectSocket } = await import('@lib/transportClient')
             disconnectSocket()
           } catch (e) {
             logger.warn('disconnectSocket on logout failed:', e)
           }
+          const [{ useConversationStore }, { useMessageStore }] = await Promise.all([
+            import('./conversation'),
+            import('./message')
+          ])
           useConversationStore.getState().reset()
           useMessageStore.getState().reset()
           logoutMark('sync state reset done')
@@ -1032,13 +1034,19 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
         clearPrivateKeyMaterial()
         preparedUnlock = null
 
+        const { executeLocalWipe } = await import('@lib/nukeProtocol')
         await executeLocalWipe('/login')
 
         set({ user: null, accessToken: null })
+        const { disconnectSocket } = await import('@lib/transportClient')
         disconnectSocket()
         const { clearBlobCache } = await import('../utils/blobCache')
         clearBlobCache()
 
+        const [{ useConversationStore }, { useMessageStore }] = await Promise.all([
+          import('./conversation'),
+          import('./message')
+        ])
         useConversationStore.getState().reset()
         useMessageStore.getState().reset()
       }

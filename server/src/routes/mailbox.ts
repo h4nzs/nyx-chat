@@ -14,7 +14,11 @@ import { createCheckRateLimit } from '../utils/redisResilience.js'
 import { env } from '../config.js'
 import { hashGroupToken } from '../utils/groupTokens.js'
 import { incCounter, GROUP_SYNC, PRIVACY_PASS } from '../utils/metrics.js'
-import { deliverMailboxWakeups, type MailboxPushDb } from '../utils/mailboxPush.js'
+import {
+  deliverMailboxWakeups,
+  publishMailboxWake,
+  type MailboxPushDb
+} from '../utils/mailboxPush.js'
 import {
   MAILBOX_MAX_ITEMS_PER_POST,
   MAILBOX_MAX_TAGS_PER_PULL,
@@ -31,11 +35,7 @@ import {
   validateMailboxPullTags,
   type MailboxDb
 } from '../utils/mailbox.js'
-import {
-  ppCheckHandleSendToken,
-  ppRedeemHandleSendToken,
-  resolveMailboxSendEpoch
-} from '../utils/privacyPass.js'
+import { ppConsumeHandleSendToken, resolveMailboxSendEpoch } from '../utils/privacyPass.js'
 import { validateMailboxCredentials, type MailboxValidationDb } from '../utils/mailboxCredential.js'
 
 const router: Router = Router()
@@ -139,52 +139,18 @@ router.post('/post', zodValidate({ body: mailboxPostBodySchema }), async (req, r
       incCounter(PRIVACY_PASS, { route: 'mailbox', result: 'denied' })
       return res.status(400).json({ error: resolvedEpoch.error })
     }
-    const outcome = await ppCheckHandleSendToken(
-      redisClient,
-      scopeTag,
-      resolvedEpoch.epoch,
-      ppProof
-    )
-    if (outcome !== 'ok') {
-      incCounter(PRIVACY_PASS, {
-        route: 'mailbox',
-        result: outcome === 'spent' ? 'spent' : 'denied'
-      })
-      return res
-        .status(403)
-        .json({ error: outcome === 'spent' ? 'PP_PROOF_SPENT' : 'PP_PROOF_REJECTED' })
-    }
-
-    if (
-      !(await tagRateAllows(
-        uniqueTags,
-        'mailbox_post',
-        MAILBOX_POST_RATE.limit,
-        MAILBOX_POST_RATE.windowSeconds
-      ))
-    ) {
+    const redeemed = await ppConsumeHandleSendToken(redisClient, {
+      recipientTag: scopeTag,
+      epoch: resolvedEpoch.epoch,
+      token: ppProof,
+      tags: uniqueTags,
+      postLimit: MAILBOX_POST_RATE,
+      dailyLimit: MAILBOX_POST_DAILY_QUOTA
+    })
+    if (redeemed === 'rate_limited') {
       incCounter(GROUP_SYNC, { result: 'rate_limited' })
       return res.status(429).json({ error: 'RATE_LIMITED' })
     }
-
-    if (
-      !(await tagRateAllows(
-        uniqueTags,
-        'mailbox_post_daily',
-        MAILBOX_POST_DAILY_QUOTA.limit,
-        MAILBOX_POST_DAILY_QUOTA.windowSeconds
-      ))
-    ) {
-      incCounter(GROUP_SYNC, { result: 'rate_limited' })
-      return res.status(429).json({ error: 'RATE_LIMITED' })
-    }
-
-    const redeemed = await ppRedeemHandleSendToken(
-      redisClient,
-      scopeTag,
-      resolvedEpoch.epoch,
-      ppProof
-    )
     incCounter(PRIVACY_PASS, {
       route: 'mailbox',
       result: redeemed === 'ok' ? 'ok' : redeemed === 'spent' ? 'spent' : 'denied'
@@ -223,6 +189,7 @@ router.post('/post', zodValidate({ body: mailboxPostBodySchema }), async (req, r
       throw error
     }
     if (env.mailboxPushWakeupEnabled) {
+      void publishMailboxWake(redisClient, uniqueTags).catch(() => {})
       void deliverMailboxWakeups(prisma as unknown as MailboxPushDb, uniqueTags).catch(() => {})
     }
     incCounter(GROUP_SYNC, { result: 'mailbox_post' })

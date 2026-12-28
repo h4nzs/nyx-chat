@@ -9,7 +9,7 @@ export const STORAGE_SCHEMA_SQL = `
 PRAGMA journal_mode = WAL;
 PRAGMA busy_timeout = 5000;
 PRAGMA foreign_keys = ON;
-PRAGMA synchronous = NORMAL;
+PRAGMA synchronous = FULL;
 
 CREATE TABLE IF NOT EXISTS kvStore (
   key   TEXT PRIMARY KEY NOT NULL,

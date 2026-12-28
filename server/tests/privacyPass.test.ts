@@ -6,12 +6,11 @@ import assert from 'node:assert/strict'
 import { createHash, randomBytes } from 'node:crypto'
 import {
   PP_TOKEN_TTL_SEC,
-  ppCheckHandleSendToken,
   ppCommitmentForToken,
+  ppConsumeHandleSendToken,
   ppIssueCommitments,
   ppIssueHandleSendCommitments,
   ppIssueSendCommitments,
-  ppRedeemHandleSendToken,
   ppRedeemSendToken,
   ppRedeemToken,
   ppMailboxEpoch,
@@ -144,23 +143,124 @@ test('privacy pass mailbox send epoch: server epoch rejects a client mismatch', 
   })
 })
 
-test('privacy pass mailbox send quota: rotated handle + epoch bound, single use', async () => {
+test('privacy pass consume: proof check, rate limits, and spend share one atomic script', async () => {
   const token = newToken()
-  const { redis } = fakeRedis()
+  const secondToken = newToken()
   const handleA = 'A'.repeat(43)
   const handleB = 'B'.repeat(43)
+  const base = fakeRedis()
+  const counters = new Map<string, number>()
+  const spentKeys: string[] = []
+  let evalCalls = 0
+  const redis = {
+    ...base.redis,
+    async eval(_script: string, options: { keys: string[]; arguments: string[] }): Promise<string> {
+      evalCalls += 1
+      const { keys, arguments: args } = options
+      const n = Number(args[0])
+      const postLimit = Number(args[2])
+      const dailyLimit = Number(args[4])
+      if (!base.store.has(keys[0]!)) return 'invalid'
+      if (base.store.has(keys[1]!)) return 'spent'
+      let limited = false
+      for (let i = 2; i < 2 + n; i++) {
+        const current = (counters.get(keys[i]!) ?? 0) + 1
+        counters.set(keys[i]!, current)
+        if (current > postLimit) limited = true
+      }
+      if (limited) return 'rate_limited'
+      for (let i = 2 + n; i < 2 + 2 * n; i++) {
+        const current = (counters.get(keys[i]!) ?? 0) + 1
+        counters.set(keys[i]!, current)
+        if (current > dailyLimit) limited = true
+      }
+      if (limited) return 'rate_limited'
+      if (base.store.has(keys[1]!)) return 'spent'
+      base.store.set(keys[1]!, '1')
+      spentKeys.push(keys[1]!)
+      return 'ok'
+    }
+  }
   assert.equal(await ppIssueHandleSendCommitments(redis, handleA, 20473, [commitmentOf(token)]), 1)
-  assert.equal(await ppRedeemHandleSendToken(redis, handleB, 20473, token), 'invalid')
-  assert.equal(await ppRedeemHandleSendToken(redis, handleA, 20472, token), 'invalid')
-  assert.equal(await ppCheckHandleSendToken(redis, handleA, 20473, token), 'ok')
-  assert.equal(await ppCheckHandleSendToken(redis, handleA, 20473, token), 'ok')
-  assert.equal(await ppRedeemHandleSendToken(redis, handleA, 20473, token), 'ok')
-  assert.equal(await ppCheckHandleSendToken(redis, handleA, 20473, token), 'spent')
-  assert.equal(await ppRedeemHandleSendToken(redis, handleA, 20473, token), 'spent')
+  assert.equal(
+    await ppIssueHandleSendCommitments(redis, handleA, 20473, [commitmentOf(secondToken)]),
+    1
+  )
+  const limits = {
+    postLimit: { limit: 1, windowSeconds: 60 },
+    dailyLimit: { limit: 10, windowSeconds: 86_400 }
+  }
+  assert.equal(
+    await ppConsumeHandleSendToken(redis, {
+      recipientTag: handleB,
+      epoch: 20473,
+      token,
+      tags: [handleA],
+      ...limits
+    }),
+    'invalid',
+    'a proof is bound to its rotated handle'
+  )
+  assert.equal(
+    await ppConsumeHandleSendToken(redis, {
+      recipientTag: handleA,
+      epoch: 20472,
+      token,
+      tags: [handleA],
+      ...limits
+    }),
+    'invalid',
+    'a proof is bound to its daily epoch'
+  )
   await assert.rejects(
-    () => ppIssueHandleSendCommitments(redis, 'short', 20473, [commitmentOf(token)]),
+    () => ppIssueHandleSendCommitments(base.redis, 'short', 20473, [commitmentOf(token)]),
     /PP_INVALID_HANDLE/
   )
+
+  assert.equal(
+    await ppConsumeHandleSendToken(redis, {
+      recipientTag: handleA,
+      epoch: 20473,
+      token,
+      tags: [handleA, handleB],
+      ...limits
+    }),
+    'ok'
+  )
+  assert.equal(
+    await ppConsumeHandleSendToken(redis, {
+      recipientTag: handleA,
+      epoch: 20473,
+      token,
+      tags: [handleA, handleB],
+      ...limits
+    }),
+    'spent'
+  )
+  assert.equal(
+    await ppConsumeHandleSendToken(redis, {
+      recipientTag: handleA,
+      epoch: 20473,
+      token: secondToken,
+      tags: [handleA, handleB],
+      ...limits
+    }),
+    'rate_limited'
+  )
+  assert.equal(spentKeys.length, 1, 'rate-limited proofs must not be spent')
+  assert.ok(spentKeys[0]!.startsWith('pp:mailbox-send-spent:'))
+  const callsBeforeInvalid = evalCalls
+  assert.equal(
+    await ppConsumeHandleSendToken(redis, {
+      recipientTag: handleA,
+      epoch: 20473,
+      token: 'bad',
+      tags: [handleA],
+      ...limits
+    }),
+    'invalid'
+  )
+  assert.equal(evalCalls, callsBeforeInvalid, 'invalid input never reaches Redis')
 })
 
 test('privacy pass send quota: epoch-bound, single use, replay rejected', async () => {

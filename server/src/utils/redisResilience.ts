@@ -26,9 +26,13 @@ export type CheckRateLimit = (
   windowSeconds: number
 ) => Promise<boolean>
 
+export function rateLimitKey(userId: string, event: string): string {
+  return `${identityKey('rate_limit:socket', userId)}:${event}`
+}
+
 export function createCheckRateLimit(client: EvalLikeClient): CheckRateLimit {
   return async function checkRateLimit(userId, event, limit, windowSeconds) {
-    const key = `${identityKey('rate_limit:socket', userId)}:${event}`
+    const key = rateLimitKey(userId, event)
     try {
       const result = await client.eval(RATE_LIMIT_LUA, {
         keys: [key],

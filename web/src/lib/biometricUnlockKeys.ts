@@ -4,7 +4,10 @@
 import type { RetrievedKeys } from './crypto-worker-proxy'
 
 export interface UnlockFromRecoveryPhraseDeps {
-  restoreFromPhrase: (phrase: string, password: string) => Promise<{ encryptedPrivateKeys: string }>
+  restoreFromPhrase: (
+    phrase: string,
+    password: string
+  ) => Promise<{ encryptedPrivateKeys: string; keys?: RetrievedKeys }>
   retrievePrivateKeys: (
     encrypted: string,
     password: string
@@ -24,9 +27,16 @@ export async function unlockFromRecoveryPhrase(
         return sodium.to_hex(sodium.randombytes_buf(16))
       })()
 
-  const { encryptedPrivateKeys } = await deps.restoreFromPhrase(recoveryPhrase, sessionPassword)
-  const dec = await deps.retrievePrivateKeys(encryptedPrivateKeys, sessionPassword)
+  const { encryptedPrivateKeys, keys: restoredKeys } = await deps.restoreFromPhrase(
+    recoveryPhrase,
+    sessionPassword
+  )
+  if (restoredKeys) {
+    await deps.setDecryptedKeys(restoredKeys)
+    return true
+  }
 
+  const dec = await deps.retrievePrivateKeys(encryptedPrivateKeys, sessionPassword)
   if (!dec.success || !dec.keys) return false
 
   await deps.setDecryptedKeys(dec.keys)

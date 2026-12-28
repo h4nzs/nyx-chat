@@ -9,6 +9,8 @@ import path from 'node:path'
 import {
   createHandlerFailureReporter,
   makeGuardedOn,
+  parseMailboxSubscribeTags,
+  parseMailboxWakeTags,
   WSS_FIXED_EVENTS,
   WSS_KEYS_SYNC_EVENTS,
   wssDownstreamRoute,
@@ -282,6 +284,18 @@ test('the gateway forwards msgId to the handler (ACK parity with the WT path)', 
     /msgId: typeof msgId === 'string' \? msgId : ''/,
     'the gateway must forward msgId (2nd arg) to handleKeySync'
   )
+})
+
+test('mailbox wake subscriptions accept only valid 43-char tags and cap the list', () => {
+  const tagA = 'A'.repeat(43)
+  const tagB = 'B'.repeat(43)
+  assert.deepEqual(parseMailboxSubscribeTags({ tags: [tagA, tagA, tagB] }), [tagA, tagB])
+  assert.equal(parseMailboxSubscribeTags({ tags: ['short'] }), null)
+  assert.equal(parseMailboxSubscribeTags({ tags: 'not-array' }), null)
+  assert.equal(parseMailboxSubscribeTags(null), null)
+  assert.equal(parseMailboxSubscribeTags({ tags: Array.from({ length: 257 }, () => tagA) }), null)
+  assert.deepEqual(parseMailboxWakeTags(JSON.stringify({ tags: [tagA, 'bad', tagA] })), [tagA])
+  assert.deepEqual(parseMailboxWakeTags('not-json'), [])
 })
 
 test('gateway checks active device on connect, inbound handlers, and downstream delivery', () => {

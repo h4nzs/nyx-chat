@@ -18,6 +18,7 @@ import {
   recordWssCapabilities
 } from '../utils/transportCapability.js'
 import { measureWssIngress } from '../utils/transportLatency.js'
+import { MAILBOX_REALTIME_WAKE_CHANNEL } from '../utils/mailboxPush.js'
 import {
   sendToUser,
   sendToDevice,
@@ -140,6 +141,34 @@ export function removeSocketFromRegistry(
 let ioRef: Server | null = null
 let downstreamSubRef: typeof redisClient | null = null
 
+const MAILBOX_TAG_RE = /^[A-Za-z0-9_-]{43}$/
+const MAX_MAILBOX_WAKE_TAGS = 256
+
+export function parseMailboxSubscribeTags(data: unknown): string[] | null {
+  if (!data || typeof data !== 'object') return null
+  const raw = (data as { tags?: unknown }).tags
+  if (!Array.isArray(raw) || raw.length > MAX_MAILBOX_WAKE_TAGS) return null
+  const tags: string[] = []
+  for (const tag of raw) {
+    if (typeof tag !== 'string' || !MAILBOX_TAG_RE.test(tag)) return null
+    tags.push(tag)
+  }
+  return [...new Set(tags)]
+}
+
+export function parseMailboxWakeTags(message: string): string[] {
+  try {
+    const parsed = JSON.parse(message) as { tags?: unknown }
+    if (!parsed || !Array.isArray(parsed.tags)) return []
+    const tags = parsed.tags.filter(
+      (tag): tag is string => typeof tag === 'string' && MAILBOX_TAG_RE.test(tag)
+    )
+    return [...new Set(tags)]
+  } catch {
+    return []
+  }
+}
+
 async function wssSessionAllowed(userId: string, deviceId: string): Promise<boolean> {
   return isActiveDeviceAllowed(userId, deviceId)
 }
@@ -255,6 +284,7 @@ export function attachWssGateway(httpServer: HttpServer): void {
   })
 
   const sockets: SocketRegistry = new Map()
+  const tagSubscribers = new Map<string, Set<Socket>>()
   ioRef = io
 
   io.use((socket, next) => {
@@ -299,6 +329,16 @@ export function attachWssGateway(httpServer: HttpServer): void {
     const deviceId = user.deviceId || socket.id
     const key = `${userId}:${deviceId}`
     registerSocketInRegistry(sockets, key, socket)
+    const socketMailboxTags = new Set<string>()
+    const clearMailboxTags = () => {
+      for (const tag of socketMailboxTags) {
+        const set = tagSubscribers.get(tag)
+        if (!set) continue
+        set.delete(socket)
+        if (set.size === 0) tagSubscribers.delete(tag)
+      }
+      socketMailboxTags.clear()
+    }
 
     // Must match the WT sidecar: SERVER_CAPABILITIES in @nyx/shared is the single source.
     const announced = socket.data.announcedCapabilities ?? []
@@ -309,10 +349,32 @@ export function attachWssGateway(httpServer: HttpServer): void {
     }
 
     socket.on('disconnect', () => {
+      clearMailboxTags()
       removeSocketFromRegistry(sockets, key, socket)
     })
 
     const guardedOn = makeGuardedOn(socket, createHandlerFailureReporter(socket, userId))
+    guardedOn('mailbox:subscribe', async (data: unknown) => {
+      if (!(await wssSessionAllowed(userId, deviceId))) {
+        socket.disconnect(true)
+        return
+      }
+      const tags = parseMailboxSubscribeTags(data)
+      if (tags === null) {
+        socket.disconnect(true)
+        return
+      }
+      clearMailboxTags()
+      for (const tag of tags) {
+        socketMailboxTags.add(tag)
+        let set = tagSubscribers.get(tag)
+        if (!set) {
+          set = new Set<Socket>()
+          tagSubscribers.set(tag, set)
+        }
+        set.add(socket)
+      }
+    })
     const webRtcHandler = async (payload: unknown) => {
       if (!(await wssSessionAllowed(userId, deviceId))) {
         socket.disconnect(true)
@@ -355,10 +417,33 @@ export function attachWssGateway(httpServer: HttpServer): void {
   downstreamSub.on('error', (err) => {
     console.error('❌ WSS downstream Redis error:', err instanceof Error ? err.message : err)
   })
+  const dispatchMailboxWake = (message: string) => {
+    const tags = parseMailboxWakeTags(message)
+    if (tags.length === 0) return
+    const matched = new Set<Socket>()
+    for (const tag of tags) {
+      const set = tagSubscribers.get(tag)
+      if (set) for (const sock of set) matched.add(sock)
+    }
+    for (const sock of matched) {
+      const sockUser = sock.data.user as AuthPayload | undefined
+      if (!sockUser) continue
+      void wssSessionAllowed(sockUser.id, sockUser.deviceId || sock.id)
+        .then((allowed) => {
+          if (!allowed) {
+            sock.disconnect(true)
+            return
+          }
+          sock.emit('mailbox:wake', {})
+        })
+        .catch(() => {})
+    }
+  }
+
   downstreamSub
     .connect()
-    .then(() =>
-      downstreamSub.subscribe('nyx:downstream', (message: string) => {
+    .then(async () => {
+      await downstreamSub.subscribe('nyx:downstream', (message: string) => {
         void (async () => {
           try {
             const env = JSON.parse(message) as {
@@ -393,7 +478,10 @@ export function attachWssGateway(httpServer: HttpServer): void {
           }
         })()
       })
-    )
+      await downstreamSub.subscribe(MAILBOX_REALTIME_WAKE_CHANNEL, (message: string) => {
+        dispatchMailboxWake(message)
+      })
+    })
     .catch((err) => console.error('[WS-Gateway] Failed to subscribe to nyx:downstream:', err))
 
   console.log('🔌 WebSocket fallback gateway attached at /socket.io')
@@ -403,6 +491,7 @@ export async function closeWssGateway(): Promise<void> {
   if (downstreamSubRef) {
     try {
       await downstreamSubRef.unsubscribe('nyx:downstream')
+      await downstreamSubRef.unsubscribe(MAILBOX_REALTIME_WAKE_CHANNEL)
       await downstreamSubRef.quit()
     } catch {}
     downstreamSubRef = null

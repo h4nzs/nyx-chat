@@ -58,7 +58,7 @@ describe('KAT Argon2id (RFC 9106 §5.3 params) — hash-wasm vs the reference im
 })
 
 describe('production configuration must not change by accident', () => {
-  const worker = readFileSync(resolve(process.cwd(), 'src/workers/crypto.worker.ts'), 'utf8')
+  const worker = readFileSync(resolve(process.cwd(), 'src/workers/kdf.worker.ts'), 'utf8')
   const configOf = (name: string) => {
     const m = worker.match(new RegExp(`const ${name} = \\{([^}]*)\\}`))
     expect(m, `${name} not found`).not.toBeNull()
