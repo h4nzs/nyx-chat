@@ -46,6 +46,7 @@ const apiErrorText = (error: unknown): string =>
 import { prefetchAppChunks } from '@lib/prefetch'
 import { isPushSupported } from '@lib/pushSupport'
 import { createLogger } from '../lib/logger'
+import { markPerf, measurePerf } from '@lib/perfMarks'
 
 const logger = createLogger('store/auth')
 
@@ -254,7 +255,10 @@ export async function prepareDeviceUnlockKeys(password: string): Promise<void> {
       return
     }
     const { retrievePrivateKeys } = await import('@lib/crypto-worker-proxy')
+    markPerf('login:kdf:start')
     const result = await retrievePrivateKeys(encryptedKeys, password)
+    markPerf('login:kdf:end')
+    measurePerf('login:kdf', 'login:kdf:start', 'login:kdf:end')
     if (result.success && result.keys) {
       preparedUnlock = { password, encryptedKeys, keys: result.keys }
     }
@@ -539,6 +543,7 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
         return
       }
 
+      markPerf('bootstrap:start')
       set({ isBootstrapping: true })
       try {
         // Local unlock does not need the network; start it beside the session refresh.
@@ -591,11 +596,14 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
         set({ user: null, accessToken: null, blockedUserIds: [] })
         localStorage.removeItem('user')
       } finally {
+        markPerf('bootstrap:end')
+        measurePerf('auth:bootstrap', 'bootstrap:start', 'bootstrap:end')
         set({ isBootstrapping: false })
       }
     },
 
     login: async (usernameHash, password, restoredNotSynced = false) => {
+      markPerf('login:start')
       clearPrivateKeyMaterial()
       set({ isInitializingCrypto: true })
 
@@ -614,11 +622,17 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
           if (!localEncryptedKeys) throw new Error('Local keys missing unexpectedly.')
 
           const prepared = takePreparedUnlockKeys(password, localEncryptedKeys)
-          const result = prepared
-            ? { success: true as const, keys: prepared }
-            : await (
-                await import('@lib/crypto-worker-proxy')
-              ).retrievePrivateKeys(localEncryptedKeys, password)
+          let result: { success: true; keys: RetrievedKeys } | { success: false; reason?: string }
+          if (prepared) {
+            result = { success: true as const, keys: prepared }
+          } else {
+            markPerf('login:kdf:start')
+            result = await (
+              await import('@lib/crypto-worker-proxy')
+            ).retrievePrivateKeys(localEncryptedKeys, password)
+            markPerf('login:kdf:end')
+            measurePerf('login:kdf', 'login:kdf:start', 'login:kdf:end')
+          }
           if (result.success) {
             const { getSodiumLib } = await import('@utils/crypto')
             const sodium = await getSodiumLib()
@@ -678,6 +692,7 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
         const fingerprint = await getBrowserFingerprint()
         const { getPersistentInstallationId } = await import('@utils/fingerprint')
         const installationId = await getPersistentInstallationId()
+        markPerf('login:network:start')
         const res = await api<{
           user: User
           accessToken: string
@@ -696,6 +711,8 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
             encryptedPrivateKey: newEncryptedPrivateKey
           })
         })
+        markPerf('login:network:end')
+        measurePerf('login:network', 'login:network:start', 'login:network:end')
 
         set({ isUnlocking: true, loginGeneration: get().loginGeneration + 1 })
 
@@ -792,6 +809,8 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
         }
         const { connectSocket } = await import('@lib/transportClient')
         connectSocket()
+        markPerf('login:end')
+        measurePerf('login:total', 'login:start', 'login:end')
       } catch (error: unknown) {
         logger.error('Login error:', error)
         set({ user: null, accessToken: null })
@@ -811,6 +830,7 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
       try {
         const { registerAndGenerateKeys, retrievePrivateKeys } =
           await import('@lib/crypto-worker-proxy')
+        markPerf('register:kdf:start')
         const {
           pqEncryptionPublicKeyB64,
           signingPublicKeyV2B64,
@@ -818,6 +838,8 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
           phrase,
           keys: generatedKeys
         } = await registerAndGenerateKeys(password)
+        markPerf('register:kdf:end')
+        measurePerf('register:kdf', 'register:kdf:start', 'register:kdf:end')
 
         const { getFullDeviceIdentity } = await import('@utils/fingerprint')
         const { fingerprint, installationId } = await getFullDeviceIdentity()
@@ -848,6 +870,7 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
           })
 
         let res: Awaited<ReturnType<typeof registerOnce>>
+        markPerf('register:network:start')
         try {
           res = await registerOnce()
         } catch (error) {
@@ -878,6 +901,8 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
           }
         }
 
+        markPerf('register:network:end')
+        measurePerf('register:network', 'register:network:start', 'register:network:end')
         if (res.deviceId) {
           localStorage.setItem('deviceId', res.deviceId)
         }

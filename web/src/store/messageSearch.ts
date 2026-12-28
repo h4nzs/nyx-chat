@@ -18,6 +18,7 @@ import {
 import type { Message } from './conversation'
 import type { MessageId } from '@nyx/shared'
 import { createLogger } from '../lib/logger'
+import { markPerf, measurePerf } from '@lib/perfMarks'
 
 const logger = createLogger('store/messageSearch')
 
@@ -113,6 +114,7 @@ export const useMessageSearchStore = createWithEqualityFn<State>((set, get) => (
 
     const normalizedQuery = query.toLowerCase()
     let token: string | null = null
+    markPerf('search:local:start')
 
     try {
       const sodium = await import('@lib/sodiumInitializer').then((m) => m.getSodium())
@@ -154,6 +156,9 @@ export const useMessageSearchStore = createWithEqualityFn<State>((set, get) => (
       if (get().currentSearchToken === token) {
         set({ searchResults: [], isSearching: false })
       }
+    } finally {
+      markPerf('search:local:end')
+      measurePerf('search:local', 'search:local:start', 'search:local:end')
     }
   },
 

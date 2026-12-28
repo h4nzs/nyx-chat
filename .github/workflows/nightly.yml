@@ -7,6 +7,7 @@
 #   - k6 relay load, 100 VU against an ephemeral stack (CI Postgres + Redis service)
 #   - Firefox + WebKit smoke (register/login, settings) — moves to PRs only after
 #     7 green days
+#   - real-user-flow perf on the full stack with the production web bundle (report-only)
 #
 # Recovery drills stay in `drills.yml` (Monday 04:00 UTC); do not duplicate them
 # here. k6 WRITES messages: its stack is ephemeral (service container), so never
@@ -318,6 +319,53 @@ jobs:
           path: |
             web/test-results/
             web/playwright-report/
+          retention-days: 7
+
+  perf-flows:
+    name: Perf flow nyata (stack penuh, build produksi)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: 'pnpm'
+      - name: Install dependencies (lockfile enforced)
+        run: pnpm install --frozen-lockfile --reporter=append-only
+      - name: Install Google Chrome (channel 'chrome')
+        working-directory: web
+        run: |
+          wget -q -O - https://dl.google.com/linux/linux_signing_key.pub | sudo gpg --batch --yes --dearmor -o /usr/share/keyrings/google-chrome.gpg
+          echo "deb [arch=amd64 signed-by=/usr/share/keyrings/google-chrome.gpg] http://dl.google.com/linux/chrome/deb/ stable main" | sudo tee /etc/apt/sources.list.d/google-chrome.list
+          sudo apt-get update
+          sudo apt-get install -y google-chrome-stable
+      # Full simulation stack with SIM_WEB_MODE=prod (vite build + static nginx).
+      # Report-only: writes web/perf-report/results.json with samples and p50/p95.
+      - name: Benchmark flow nyata (production build)
+        env:
+          NYX_PERF_REPORT: web/perf-report/results.json
+        run: bash scripts/sim/perf.sh
+      - name: Tampilkan p50/p95
+        if: always()
+        run: node web/scripts/perf-summary.mjs web/perf-report/results.json
+      - name: Upload perf report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: nightly-perf-flow-report
+          path: web/perf-report/results.json
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Upload failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: nightly-perf-flow-results
+          path: |
+            web/test-results/
+            web/perf-report/
           retention-days: 7
 
   pwa:

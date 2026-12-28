@@ -124,6 +124,7 @@ deploy/selfhost/**/*.pem
 # The Playwright HTML reporter is always on (failure evidence); the report is written
 # on every run and must not enter the repo.
 playwright-report/
+perf-report/
 # Shard report blobs (`playwright.core.config.ts`) — CI artifacts, merged by
 # `playwright merge-reports`; do not commit them.
 blob-report/

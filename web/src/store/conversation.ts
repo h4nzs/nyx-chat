@@ -37,6 +37,7 @@ import i18n from '../i18n'
 import { apiErrorTranslator, formatApiError, hasApiErrorDetail } from '@lib/apiErrorText'
 import { reportSandboxLimit } from '@lib/sandboxLimitNotice'
 import { createLogger } from '../lib/logger'
+import { markPerf, measurePerf } from '@lib/perfMarks'
 
 const logger = createLogger('store/conversation')
 export type { MessageReceipt, RawServerMessage, Message, Participant, Conversation }
@@ -303,6 +304,7 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
   },
 
   loadConversations: async () => {
+    markPerf('conversations:load:start')
     let shouldProceed = false
     set((state) => {
       if (state.loading) return state
@@ -560,6 +562,8 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
       logger.error('Failed to load conversations', error)
       set({ error: 'Failed to load conversations.' })
     } finally {
+      markPerf('conversations:load:end')
+      measurePerf('conversations:load', 'conversations:load:start', 'conversations:load:end')
       set({ loading: false, initialLoadCompleted: true })
     }
   },

@@ -15,6 +15,9 @@
  * still runs, so the entry module comes from the HTTP cache when injected here.
  */
 (function () {
+  if (window.performance && typeof performance.mark === 'function') {
+    performance.mark('nyx:boot:start');
+  }
   var el = document.currentScript;
   var src = el && el.getAttribute('data-nyx-entry');
   if (!src) return;

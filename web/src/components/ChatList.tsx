@@ -15,6 +15,7 @@ import { useCommandPaletteStore } from '@store/commandPalette'
 import { useAuthStore } from '@store/auth'
 import { getParticipantUserId } from '@nyx/shared'
 import { useShallow } from 'zustand/react/shallow'
+import { markPerf } from '@lib/perfMarks'
 
 import type { User } from '@store/auth'
 import type { Conversation } from '@store/conversation'
@@ -560,6 +561,9 @@ const ConversationItem = memo(
 
 export default function ChatList() {
   const { t } = useTranslation(['chat', 'common'])
+  useEffect(() => {
+    markPerf('chat:list-ready')
+  }, [])
   const navigate = useNavigate()
   const {
     conversations,

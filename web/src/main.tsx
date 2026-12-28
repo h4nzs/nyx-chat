@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import './zodSetup'
+import { markPerf } from '@lib/perfMarks'
 import { Buffer } from 'buffer'
+
+markPerf('boot:start')
 window.Buffer = Buffer
 
 import './i18n'

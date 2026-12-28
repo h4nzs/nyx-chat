@@ -426,3 +426,26 @@ In `about:blank` (Playwright's home page) `window.isSecureContext` can
    instead of copying the locator blocks.
 
 4. Keep selectors role/text-based (repo convention) and avoid `waitForTimeout` except where unavoidable.
+
+## 11.6 Real-flow performance benchmark (production bundle)
+
+`bash scripts/sim/perf.sh` starts the full simulation stack with
+`SIM_WEB_MODE=prod` (vite build + static nginx, PIR/OPRF/OHTTP on) and runs
+`web/e2e/perf.spec.ts` through `playwright.perf.config.ts`. It is **report-only**:
+no latency threshold fails the run. It runs in Nightly as the separate
+`perf-flows` job, not in the PR gate or the ~72-minute `e2e-stack` job.
+
+The spec covers cold public shell, registration with PoW, login with Argon2 KDF
+split from the `/api/auth/login` network leg, old-session unlock → list → first
+message, opening a conversation (local vault decrypt batch), send optimistic /
+relay accepted / peer render, realtime mailbox wake, local message search, and
+PIR+OPRF+OHTTP user search. Timings come from `performance.mark()` /
+`performance.measure()` in `web/src/lib/perfMarks.ts` (`nyx:` prefix), read by
+Playwright with `performance.getEntriesByType()`. They stay in the browser and
+nothing is sent to the server or analytics. Each run writes
+`web/perf-report/results.json` with raw samples and p50/p95; the Nightly job
+prints the table and uploads the JSON as an artifact. `NYX_PERF_REPORT`
+overrides the output path and `NYX_PERF_DECRYPT_BATCH_MESSAGES` overrides the
+decrypt batch size (default 5). Backup/restore is intentionally not part of the
+first pass; use the existing backup benchmark and E2E spec until the core flow
+numbers are stable.

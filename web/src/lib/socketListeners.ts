@@ -9,6 +9,7 @@ import { useConnectionStore } from '../store/connection'
 import { isForceLogoutForThisDevice } from './forceLogout'
 import { enqueueConversationJob } from './conversationQueue'
 import { createLogger } from './logger'
+import { markPerf } from './perfMarks'
 
 const logger = createLogger('Socket')
 import {
@@ -288,6 +289,7 @@ export function initSocketListeners() {
   })
 
   transportClient.on('mailbox:wake', () => {
+    markPerf('mailbox:wake')
     void import('@lib/mailboxDelivery')
       .then(({ pollMailboxNow }) => pollMailboxNow())
       .catch(() => {})

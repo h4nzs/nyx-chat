@@ -44,6 +44,7 @@ import {
 import { base64UrlToBytes, bytesToBase64Url } from './base64url'
 import { enqueueConversationJob } from './conversationQueue'
 import { createLogger } from './logger'
+import { markPerf, measurePerf } from './perfMarks'
 
 const logger = createLogger('lib/mailboxDelivery')
 
@@ -869,7 +870,10 @@ async function processPulledItem(
       messages?: Record<string, Array<{ id: unknown }>>
       addIncomingMessage: (conversationId: string, message: Message) => Promise<Message | null>
     }
+    markPerf('incoming:decrypt:start')
     const msg = await addState.addIncomingMessage(conversationId, msgForStore)
+    markPerf('incoming:decrypt:end')
+    measurePerf('incoming:decrypt', 'incoming:decrypt:start', 'incoming:decrypt:end')
     if (!msg) return 0
     if (requestStatus !== 'PENDING') {
       useConversationStore.getState().updateConversationLastMessage(conversationId, msg)
@@ -1044,6 +1048,7 @@ export async function sendSealedCover(conversationId: string): Promise<void> {
 export async function pollOwnMailboxOnce(
   options: { conversationIds?: readonly string[] | null } = {}
 ): Promise<number> {
+  markPerf('mailbox:poll:start')
   const { flushPendingGroupMetadataSync } = await import('./groupMetadataEvents')
   await flushPendingGroupMetadataSync()
   await ensureDeliveryStateLoaded()
@@ -1178,6 +1183,8 @@ export async function pollOwnMailboxOnce(
     if (stop || !anyTruncated) break
   }
   await persistDeliveryState()
+  markPerf('mailbox:poll:end')
+  measurePerf('mailbox:poll', 'mailbox:poll:start', 'mailbox:poll:end')
   return handled
 }
 

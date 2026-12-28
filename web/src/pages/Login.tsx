@@ -22,6 +22,7 @@ import SEO from '../components/SEO'
 import LanguageSwitcher from '../components/LanguageSwitcher'
 import ModalBase from '../components/ui/ModalBase'
 import { createLogger } from '../lib/logger'
+import { markPerf, measurePerf } from '@lib/perfMarks'
 
 const logger = createLogger('pages/Login')
 
@@ -49,6 +50,10 @@ export default function Login() {
   )
 
   const dismissedRecoveryForUserId = useRef<string | null>(null)
+
+  useEffect(() => {
+    measurePerf('boot:shell-ready', 'boot:start')
+  }, [])
 
   useEffect(() => {
     // Keys are still unlocking, so the recovery modal must not flash on the same device.
@@ -97,10 +102,13 @@ export default function Login() {
         return
       }
 
+      markPerf('login:prepare:start')
       const [usernameHash] = await Promise.all([
         hashUsername(data.a),
         prepareDeviceUnlockKeys(data.b).catch(() => {})
       ])
+      markPerf('login:prepare:end')
+      measurePerf('login:prepare', 'login:prepare:start', 'login:prepare:end')
 
       await login(usernameHash, data.b, restoredNotSynced)
     } catch (err: unknown) {

@@ -53,6 +53,7 @@ import {
 import i18n from '../i18n'
 import { enqueueConversationJob, hasPendingConversationJobs } from '@lib/conversationQueue'
 import { createLogger } from '@lib/logger'
+import { markPerf, measurePerf } from '@lib/perfMarks'
 
 const logger = createLogger('MessageStore')
 
@@ -103,6 +104,8 @@ async function sendConversationMessage(
       deleteSecret: payload.deleteSecret,
       idempotencyKey: `${conversationId}:${payload.tempId}`
     })
+    markPerf('send:relay-accepted')
+    measurePerf('flow:send-relay', 'send:start', 'send:relay-accepted')
     const senderId = useAuthStore.getState().user?.id ?? ''
     const missingRecipients = result?.missingRecipients ?? []
     callback(null, {
@@ -1076,6 +1079,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
     const isAutoDeleteRequested = !!data.expiresAt
 
     if (!shouldBeSilent) {
+      markPerf('send:start')
       let optimisticContent = data.content
       let isOptimisticSilent = false
 
@@ -1141,6 +1145,8 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
       }
 
       get().addOptimisticMessage(conversationId, optimisticMessage)
+      markPerf('send:optimistic')
+      measurePerf('flow:send-optimistic', 'send:start', 'send:optimistic')
 
       let lastMsgPreview = optimisticMessage.content
       try {
@@ -2036,6 +2042,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
   loadMessagesForConversation: async (id, options) => {
     if (id.startsWith('burner_')) return
     if (get().isFetchingMore[id]) return
+    markPerf('messages:load:start')
     set((state) => ({ isFetchingMore: { ...state.isFetchingMore, [id]: true } }))
 
     void import('@lib/mailboxDelivery')
@@ -2061,7 +2068,10 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
       }
 
       // Render local history first; message-request status is a banner, not a render gate.
+      markPerf('messages:vault:start')
       const localMessagesRaw = await shadowVault.getMessagesByConversation(id, 50)
+      markPerf('messages:vault:end')
+      measurePerf('messages:vault-decrypt', 'messages:vault:start', 'messages:vault:end')
       if (localMessagesRaw.length > 0) {
         const localProcessed = processMessagesAndReactions(localMessagesRaw, [])
         const localEnriched = enrichMessagesWithSenderProfile(id, localProcessed)
@@ -2086,6 +2096,8 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
       logger.error('[Local Vault] Failed to load messages from IndexedDB:', e)
       set((state) => ({ hasLoadedHistory: { ...state.hasLoadedHistory, [id]: true } }))
     } finally {
+      markPerf('messages:load:end')
+      measurePerf('messages:load', 'messages:load:start', 'messages:load:end')
       set((state) => ({ isFetchingMore: { ...state.isFetchingMore, [id]: false } }))
     }
   },

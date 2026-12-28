@@ -21,11 +21,15 @@ import LanguageSwitcher from '../components/LanguageSwitcher'
 import { Spinner } from '@components/Spinner'
 import { getFullDeviceIdentity } from '../utils/fingerprint'
 import { createLogger } from '../lib/logger'
+import { markPerf, measurePerf } from '@lib/perfMarks'
 
 const logger = createLogger('pages/Register')
 
 export default function Register() {
   const { t } = useTranslation(['auth', 'common'])
+  useEffect(() => {
+    measurePerf('boot:shell-ready', 'boot:start')
+  }, [])
   const [error, setError] = useState('')
   const [step, setStep] = useState<'form' | 'biometric' | 'recovery'>('form')
   const [recoveryPhrase, setRecoveryPhrase] = useState('')
@@ -66,6 +70,7 @@ export default function Register() {
       : '')
 
   async function handleProofOfWork() {
+    markPerf('register:pow:start')
     setMiningStatus('mining')
     const toastId = toast.loading(
       t('auth:messages.mining_connecting', 'Establishing trust sequence...')
@@ -113,6 +118,8 @@ export default function Register() {
         { id: toastId }
       )
     } finally {
+      markPerf('register:pow:end')
+      measurePerf('register:pow', 'register:pow:start', 'register:pow:end')
       setMiningStatus('idle')
     }
   }
@@ -153,6 +160,7 @@ export default function Register() {
     }
 
     try {
+      markPerf('register:start')
       sessionStorage.setItem('nyx_registration_in_progress', 'true')
 
       const { hashUsername, generateProfileKey, encryptProfile } =
@@ -173,6 +181,8 @@ export default function Register() {
 
       await saveProfileKey(result.userId, profileKeyB64)
       setRecoveryPhrase(result.phrase)
+      markPerf('register:end')
+      measurePerf('register:total', 'register:start', 'register:end')
 
       sessionStorage.setItem('nyx_just_registered', 'true')
 

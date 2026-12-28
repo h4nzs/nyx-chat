@@ -13,6 +13,7 @@ import i18n from '../i18n'
 import { getParticipantUserId } from '@nyx/shared'
 import { useTranslation } from 'react-i18next'
 import { createLogger } from '../lib/logger'
+import { markPerf, measurePerf } from '@lib/perfMarks'
 
 const logger = createLogger('hooks/useChatList')
 
@@ -79,6 +80,7 @@ export function useChatList() {
         return
       }
       setIsSearching(true)
+      markPerf('search:user:start')
       try {
         const hashedQuery = await hashUsername(rawQuery)
         const users = (await searchUsersByHash(hashedQuery)) as unknown as User[]
@@ -100,6 +102,8 @@ export function useChatList() {
         logger.error('Search failed', err)
         setSearchResults([])
       } finally {
+        markPerf('search:user:end')
+        measurePerf('search:user:total', 'search:user:start', 'search:user:end')
         setIsSearching(false)
       }
     }, 300),

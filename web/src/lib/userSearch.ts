@@ -5,6 +5,7 @@ import type { MinimalProfile } from '@nyx/shared'
 import { api } from './api'
 import { isRawIdentifierHash, oprfSearchEnabled, oprfSearchIndex } from './searchOprfClient'
 import { PirError, pirEnabled, pirSearch } from './pirClient'
+import { markPerf, measurePerf } from './perfMarks'
 
 export interface UserSearchHit {
   id: string
@@ -32,23 +33,35 @@ export function paddedSearchPath(hashedQuery: string, rng: () => number = Math.r
 }
 
 export async function searchUsersByHash(hashedQuery: string): Promise<UserSearchHit[]> {
-  const effectiveQuery =
-    oprfSearchEnabled() && isRawIdentifierHash(hashedQuery)
-      ? await oprfSearchIndex(hashedQuery)
-      : hashedQuery
-  if (pirEnabled()) {
-    if (isRawIdentifierHash(hashedQuery) && !oprfSearchEnabled()) {
-      throw new PirError('PIR_REQUIRES_OPRF')
+  markPerf('search:user:backend:start')
+  try {
+    let effectiveQuery = hashedQuery
+    if (oprfSearchEnabled() && isRawIdentifierHash(hashedQuery)) {
+      markPerf('search:user:oprf:start')
+      effectiveQuery = await oprfSearchIndex(hashedQuery)
+      markPerf('search:user:oprf:end')
+      measurePerf('search:user:oprf', 'search:user:oprf:start', 'search:user:oprf:end')
     }
-    const record = await pirSearch(effectiveQuery)
-    return record ? [record] : []
+    if (pirEnabled()) {
+      if (isRawIdentifierHash(hashedQuery) && !oprfSearchEnabled()) {
+        throw new PirError('PIR_REQUIRES_OPRF')
+      }
+      markPerf('search:user:pir:start')
+      const record = await pirSearch(effectiveQuery)
+      markPerf('search:user:pir:end')
+      measurePerf('search:user:pir', 'search:user:pir:start', 'search:user:pir:end')
+      return record ? [record] : []
+    }
+    const path = paddedSearchPath(effectiveQuery)
+    const { ohttpJson, ohttpServerAvailable } = await import('./ohttpClient')
+    if (await ohttpServerAvailable()) {
+      return ohttpJson<UserSearchHit[]>(path)
+    }
+    return api<UserSearchHit[]>(path)
+  } finally {
+    markPerf('search:user:backend:end')
+    measurePerf('search:user:backend', 'search:user:backend:start', 'search:user:backend:end')
   }
-  const path = paddedSearchPath(effectiveQuery)
-  const { ohttpJson, ohttpServerAvailable } = await import('./ohttpClient')
-  if (await ohttpServerAvailable()) {
-    return ohttpJson<UserSearchHit[]>(path)
-  }
-  return api<UserSearchHit[]>(path)
 }
 
 export async function searchProfilesByHash(hashedQuery: string): Promise<MinimalProfile[]> {
