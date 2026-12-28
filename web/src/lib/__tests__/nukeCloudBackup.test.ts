@@ -33,6 +33,9 @@ beforeEach(() => {
   })
 
   vi.spyOn(window, 'location', 'get').mockReturnValue({
+    href: 'http://localhost/',
+    search: '',
+    hash: '',
     replace: vi.fn(),
     reload: vi.fn()
   } as unknown as Location)

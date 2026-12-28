@@ -52,9 +52,9 @@ describe('doSyncMessages (reconnect offline sync)', () => {
 
     await socketListeners.doSyncMessages()
 
-    expect(loadMessagesForConversation).toHaveBeenCalledWith('g1')
-    expect(loadMessagesForConversation).toHaveBeenCalledWith('c1')
-    expect(loadMessagesForConversation).not.toHaveBeenCalledWith('burner_x')
+    expect(loadMessagesForConversation).toHaveBeenCalledWith('g1', { refreshRequest: false })
+    expect(loadMessagesForConversation).toHaveBeenCalledWith('c1', { refreshRequest: false })
+    expect(loadMessagesForConversation).not.toHaveBeenCalledWith('burner_x', expect.anything())
     expect(processOfflineQueue).toHaveBeenCalledTimes(1)
   })
 

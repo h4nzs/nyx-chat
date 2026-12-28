@@ -182,6 +182,65 @@ vi.mock('../localAtRest', () => ({
       }
     }
     return ms !== null && ms <= now
+  },
+  openLocalFlags: vi.fn(async (raws: unknown[]) =>
+    raws.map((raw) => {
+      if (typeof raw === 'boolean') return raw
+      if (typeof raw !== 'string' || raw.length === 0) return null
+      const payload = raw.startsWith('ENC1:')
+        ? Buffer.from(raw.slice(5), 'base64').toString('utf8')
+        : raw
+      if (payload === 'true') return true
+      if (payload === 'false') return false
+      return null
+    })
+  ),
+  openLocalTexts: vi.fn(async (raws: unknown[]) =>
+    raws.map((raw) => {
+      if (typeof raw !== 'string' || raw.length === 0) return null
+      if (!raw.startsWith('ENC1:')) return raw
+      const payload = Buffer.from(raw.slice(5), 'base64').toString('utf8')
+      return payload.length > 0 ? payload : null
+    })
+  ),
+  openLocalNumbers: vi.fn(async (raws: unknown[]) =>
+    raws.map((raw) => {
+      if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null
+      if (typeof raw !== 'string' || raw.length === 0) return null
+      if (!raw.startsWith('ENC1:')) return null
+      const parsed = Number(Buffer.from(raw.slice(5), 'base64').toString('utf8'))
+      return Number.isFinite(parsed) ? parsed : null
+    })
+  ),
+  isExpiredMessageRows: async (
+    rowsToCheck: { expiresAt?: string | number | null; autoDelete?: boolean | string | null }[],
+    now: number
+  ) => {
+    return rowsToCheck.map((row) => {
+      const flag = row.autoDelete
+      let auto = false
+      if (typeof flag === 'boolean') auto = flag
+      else if (typeof flag === 'string') {
+        auto =
+          flag === 'true' ||
+          (flag.startsWith('ENC1:') &&
+            Buffer.from(flag.slice(5), 'base64').toString('utf8') === 'true')
+      }
+      if (!auto) return false
+      const raw = row.expiresAt
+      let ms: number | null = null
+      if (typeof raw === 'number') ms = raw
+      else if (typeof raw === 'string') {
+        if (raw.startsWith('ENC1:')) {
+          const parsed = Number(Buffer.from(raw.slice(5), 'base64').toString('utf8'))
+          ms = Number.isFinite(parsed) ? parsed : null
+        } else {
+          const parsed = Date.parse(raw)
+          ms = Number.isFinite(parsed) ? parsed : null
+        }
+      }
+      return ms !== null && ms <= now
+    })
   }
 }))
 

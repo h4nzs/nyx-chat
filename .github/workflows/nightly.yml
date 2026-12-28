@@ -101,12 +101,12 @@ jobs:
       PORT: '4000'
       NODE_ENV: test
       PRISMA_USER_CONSENT_FOR_DANGEROUS_AI_ACTION: 'consent for ephemeral nightly load database schema push'
-      # 100 VUs share ONE IP on the runner; `generalLimiter` (300/15 min per IP, the
-      # unchanged production default) runs out in ~1 minute, so 92% of requests got
-      # 429 and this "read" gate measured the limiter, not the relay. This ephemeral
-      # stack raises the limit so each VU measures the relay path; a large value is
-      # still a limit, not an off switch.
+      # 100 VUs share ONE IP on the runner; the per-IP limiters (300/min default,
+      # unchanged in production) run out in about a minute, so the gate measures the
+      # limiter, not the relay. /api/mailbox skips generalLimiter and has its own IP
+      # cap. This ephemeral stack raises both; a large value is still a limit.
       GENERAL_RATE_LIMIT_MAX: '100000'
+      MAILBOX_IP_RATE_LIMIT_MAX: '100000'
       # Test-only values for default-on privacy features; the load harness does not use OHTTP/PIR.
       KT_V2_SERVER_URL: http://127.0.0.1:18088
       KT_QUERY_URL: http://127.0.0.1:18089

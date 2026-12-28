@@ -18,7 +18,18 @@ vi.mock('../localAtRest', () => ({
     if (payload.length === 0) return null
     const parsed = Number(payload)
     return Number.isFinite(parsed) ? parsed : null
-  })
+  }),
+  openLocalNumbers: vi.fn(async (raws: (number | string | null | undefined)[]) =>
+    raws.map((raw) => {
+      if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null
+      if (typeof raw !== 'string' || raw.length === 0) return null
+      if (!raw.startsWith('ENC1:')) return null
+      const payload = Buffer.from(raw.slice(5), 'base64').toString('utf8')
+      if (payload.length === 0) return null
+      const parsed = Number(payload)
+      return Number.isFinite(parsed) ? parsed : null
+    })
+  )
 }))
 
 import {

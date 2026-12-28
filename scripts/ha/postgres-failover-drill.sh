@@ -115,6 +115,9 @@ while [[ "$(psql_svc "$FIRST_SVC" "select count(*) from pg_stat_replication wher
   sleep 1
 done
 
+# Promotion also requires the DCS /sync key to name the replica; pg_stat_replication alone races Patroni's next loop tick.
+wait_role "$OTHER_PORT" sync || fail "the replica did not become the DCS sync standby"
+
 log "stopping leader $FIRST_SVC (simulated host failure)"
 "${COMPOSE[@]}" stop "$FIRST_SVC" >/dev/null
 

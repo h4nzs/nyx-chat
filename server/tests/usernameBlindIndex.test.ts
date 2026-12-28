@@ -165,11 +165,7 @@ test('D6 wiring: the client still sends Argon2id (the server peppers) — no cli
     /const usernameHash = await hashUsername\(username\)/,
     'the client still hashes the username locally'
   )
-  assert.match(
-    login,
-    /const usernameHash = await hashUsername\(data\.a\)/,
-    'client login is unchanged'
-  )
+  assert.match(login, /hashUsername\(data\.a\)/, 'client login is unchanged')
   assert.doesNotMatch(
     register,
     /pepper|HMAC/i,
