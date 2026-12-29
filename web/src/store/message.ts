@@ -4,18 +4,16 @@ import type { UserId, ConversationId, MessageSendPayload } from '@nyx/shared'
 import { asUserId, asConversationId, asMessageId, getParticipantUserId } from '@nyx/shared'
 import { createWithEqualityFn } from 'zustand/traditional'
 const uuidv4 = () => crypto.randomUUID()
-import { api, ApiError, authFetch } from '@lib/api'
+import { authFetch } from '@lib/api'
 import { fetchConversationMetadata } from '@lib/conversationAuth'
 import { transportClient, emitGroupKeyDistribution } from '@lib/transportClient'
 import { applyMaximumSendDelay } from '@lib/sendTiming'
 import { sendDeliveryReceipts } from '@lib/deliveryReceipts'
 import { captureAndLog } from '@utils/feedback'
-import { apiErrorTranslator, formatApiErrorCode, formatApiErrorOr } from '@lib/apiErrorText'
-import { sanitizeDisplayFilename } from '@lib/fileUtils'
+import { apiErrorTranslator, formatApiErrorCode } from '@lib/apiErrorText'
 import { reportSandboxLimit } from '@lib/sandboxLimitNotice'
 import {
   encryptMessage,
-  encryptFile,
   ensureGroupSession,
   getPseudonymMap,
   resolvePseudonymToUserId
@@ -24,7 +22,6 @@ import toast from 'react-hot-toast'
 import { useAuthStore } from './auth'
 import type { RawServerMessage } from './conversation'
 import type { User, Message, MessageReceipt, Participant } from '@nyx/shared'
-import useDynamicIslandStore, { UploadActivity } from './dynamicIsland'
 import { useConversationStore } from './conversation'
 import { addToQueue, getQueueItems, removeFromQueue, updateQueueAttempt } from '@lib/offlineQueueDb'
 import { shadowVault, saveStoryKey } from '../lib/shadowVaultDb'
@@ -273,7 +270,6 @@ type State = {
 
 type Actions = {
   sendReaction: (conversationId: string, messageId: string, emoji: string) => Promise<void>
-  uploadFile: (conversationId: string, file: File) => Promise<void>
   loadMessagesForConversation: (id: string, options?: { refreshRequest?: boolean }) => Promise<void>
   loadPreviousMessages: (conversationId: string) => Promise<void>
   loadMessageContext: (messageId: string) => Promise<void>
@@ -1880,162 +1876,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         offlineQueueRerunNeeded = false
         get().processOfflineQueue().catch(captureAndLog)
       }
-    }
-  },
-
-  uploadFile: async (conversationId, file) => {
-    const { user, hasRestoredKeys } = useAuthStore.getState()
-    if (!user) return
-
-    if (!hasRestoredKeys) {
-      toast.error(
-        i18n.t(
-          'errors:you_must_restore_your_keys_from_your_rec',
-          'You must restore your keys from your recovery phrase before you can send files.'
-        )
-      )
-      return
-    }
-
-    const conversation = useConversationStore
-      .getState()
-      .conversations.find((c) => c.id === conversationId)
-    if (!conversation) {
-      toast.error(i18n.t('errors:conversation_not_found', 'Conversation not found.'))
-      return
-    }
-
-    const displayName = sanitizeDisplayFilename(file.name)
-    const { addActivity, updateActivity, removeActivity } = useDynamicIslandStore.getState()
-    const activity: Omit<UploadActivity, 'id'> = {
-      type: 'upload',
-      fileName: displayName,
-      progress: 0
-    }
-    const uploadId = addActivity(activity)
-    const tempId = Date.now()
-
-    const optimisticMessage: Message = {
-      id: asMessageId(`temp_${tempId}`),
-      tempId: tempId,
-      optimistic: true,
-      sender: user,
-      senderId: asUserId(user.id),
-      createdAt: new Date().toISOString(),
-      sentAt: Date.now(),
-      conversationId: asConversationId(conversationId),
-      reactions: [],
-      fileName: displayName,
-      fileSize: file.size,
-      fileType: file.type,
-      fileUrl: URL.createObjectURL(file)
-    }
-    get().addOptimisticMessage(conversationId, optimisticMessage)
-    useConversationStore.getState().updateConversationLastMessage(conversationId, optimisticMessage)
-
-    try {
-      updateActivity(uploadId, { progress: 5 })
-
-      const { prepareMediaForUpload } = await import('@lib/mediaUpload')
-      const prepared = await prepareMediaForUpload(file)
-      const fileToProcess = prepared.file
-      if (prepared.warning) {
-        toast.error(
-          i18n.t(
-            prepared.warning === 'video'
-              ? 'chat:metadata_notice.video'
-              : 'chat:metadata_notice.document'
-          ),
-          { duration: 7000 }
-        )
-      }
-
-      const { encryptedBlob, key: fileKey } = await encryptFile(fileToProcess)
-
-      updateActivity(uploadId, { progress: 20 })
-
-      const presignedRes = await api<{ uploadUrl: string; publicUrl: string; key: string }>(
-        '/api/uploads/presigned',
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            fileType: 'application/octet-stream',
-            folder: 'attachments',
-            fileSize: encryptedBlob.size
-          })
-        }
-      )
-
-      updateActivity(uploadId, { progress: 30 })
-
-      await new Promise<void>((resolve, reject) => {
-        const xhr = new XMLHttpRequest()
-        xhr.open('PUT', presignedRes.uploadUrl, true)
-        xhr.setRequestHeader('Content-Type', 'application/octet-stream')
-
-        xhr.upload.onprogress = (e) => {
-          if (e.lengthComputable) {
-            const percentComplete = (e.loaded / e.total) * 60
-            updateActivity(uploadId, { progress: 30 + percentComplete })
-          }
-        }
-
-        xhr.onload = () => {
-          if (xhr.status === 200) resolve()
-          else reject(new ApiError(xhr.status, 'Upload failed'))
-        }
-
-        xhr.onerror = () => reject(new Error('Network error'))
-        xhr.send(encryptedBlob)
-      })
-
-      updateActivity(uploadId, { progress: 95 })
-
-      const metadata = {
-        type: 'file',
-        url: presignedRes.publicUrl,
-        key: fileKey,
-        name: fileToProcess.name,
-        size: fileToProcess.size,
-        mimeType: fileToProcess.type
-      }
-
-      await get().sendMessage(
-        conversationId,
-        {
-          content: JSON.stringify(metadata),
-          fileName: fileToProcess.name,
-          fileType: fileToProcess.type || file.type
-        },
-        tempId
-      )
-
-      updateActivity(uploadId, { progress: 100 })
-      setTimeout(() => removeActivity(uploadId), 1000)
-    } catch (error) {
-      removeActivity(uploadId)
-      logger.error('File upload failed:', error)
-      reportSandboxLimit(error)
-      toast.error(
-        formatApiErrorOr(
-          error,
-          apiErrorTranslator((key, opts) =>
-            i18n.t(key, opts as Record<string, unknown> | undefined)
-          ),
-          i18n.t('errors:failed_to_upload_file', `Failed to upload ${displayName}.`, {
-            filename: displayName
-          })
-        )
-      )
-      set((state) => ({
-        messages: {
-          ...state.messages,
-          [conversationId]:
-            state.messages[conversationId]?.map((m) =>
-              m.tempId === tempId ? { ...m, error: true } : m
-            ) || []
-        }
-      }))
     }
   },
 

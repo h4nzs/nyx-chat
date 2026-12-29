@@ -85,6 +85,7 @@ export type Message = z.infer<typeof IncomingMessageSchema> & {
   imageUrl?: string | null
   fileUrl?: string | null
   fileKey?: string | null
+  fileKeyToken?: string | null
   fileName?: string | null
   fileType?: string
   fileSize?: number

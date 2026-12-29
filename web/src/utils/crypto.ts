@@ -11,6 +11,12 @@ import {
   verifyGroupEnvelopeSignature,
   deriveGroupSenderKeyId,
   constantTimeEqual,
+  FILE_CRYPTO_ABYTES,
+  FILE_CRYPTO_CHUNK_BYTES,
+  FILE_CRYPTO_HEADER_BYTES,
+  FILE_CRYPTO_SIZE_HEADER_BYTES,
+  LIMITS,
+  paddedPlaintextSize,
   type GroupEnvelope
 } from '@nyx/shared'
 import { buildRotatedGroupMetadata, type RotationSourceMetadata } from '@lib/groupMetadataRotation'
@@ -110,6 +116,8 @@ import {
   emitGroupKeyRequest
 } from '@lib/transportClient'
 import type { Participant } from '@store/conversation'
+import type { OpfsBlobWriter } from '@lib/opfsStorage'
+import { AUTO_DECRYPT_MAX_BYTES } from '@lib/fileMetadata'
 import { openSealedForDevice, sealForDevice } from '@lib/pqBoxSeal'
 
 import { createLogger } from '../lib/logger'
@@ -3142,47 +3150,200 @@ export async function storeReceivedSessionKey(payload: ReceiveKeyPayload): Promi
   }
 }
 
-export async function encryptFile(blob: Blob): Promise<{ encryptedBlob: Blob; key: string }> {
+function exactArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  if (bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength) {
+    return bytes.buffer as ArrayBuffer
+  }
+  return bytes.slice().buffer
+}
+
+function assertZeroBytes(bytes: Uint8Array, label: string): void {
+  for (let i = 0; i < bytes.length; i += 1) {
+    if (bytes[i] !== 0) throw new Error(`File decryption failed: ${label}`)
+  }
+}
+
+async function encryptFileStreaming(blob: Blob): Promise<{ encryptedBlob: Blob; key: string }> {
   const sodium = await getSodiumLib()
-  const { worker_file_encrypt } = await getWorkerProxy()
+  const { worker_file_encrypt_begin, worker_file_encrypt_push, worker_file_encrypt_abort } =
+    await getWorkerProxy()
+  const { createOpfsBlobWriter } = await import('@lib/opfsStorage')
 
-  const { combinedData, key } = await worker_file_encrypt(blob)
+  const session = await worker_file_encrypt_begin()
+  const writer = await createOpfsBlobWriter('enc')
+  const parts: Blob[] = []
+  try {
+    const writeChunk = async (bytes: Uint8Array) => {
+      if (writer) await writer.write(bytes)
+      else parts.push(new Blob([exactArrayBuffer(bytes)]))
+    }
 
-  const encryptedBlob = new Blob([combinedData], { type: 'application/octet-stream' })
+    await writeChunk(session.header)
 
-  const keyB64 = sodium.to_base64(key, sodium.base64_variants.URLSAFE_NO_PADDING)
+    const paddedSize = paddedPlaintextSize(blob.size)
+    const totalChunks = Math.max(1, Math.ceil(paddedSize / FILE_CRYPTO_CHUNK_BYTES))
+    const sizeHeader = new Uint8Array(FILE_CRYPTO_SIZE_HEADER_BYTES)
+    new DataView(sizeHeader.buffer).setUint32(0, blob.size, false)
+    let fileOffset = 0
 
-  return { encryptedBlob, key: keyB64 }
+    for (let i = 0; i < totalChunks; i += 1) {
+      const start = i * FILE_CRYPTO_CHUNK_BYTES
+      const chunkLength = Math.min(FILE_CRYPTO_CHUNK_BYTES, paddedSize - start)
+      const chunk = new Uint8Array(chunkLength)
+      let position = 0
+      if (i === 0) {
+        chunk.set(sizeHeader, 0)
+        position = FILE_CRYPTO_SIZE_HEADER_BYTES
+      }
+      const copyLength = Math.min(blob.size - fileOffset, chunkLength - position)
+      if (copyLength > 0) {
+        const bytes = new Uint8Array(
+          await blob.slice(fileOffset, fileOffset + copyLength).arrayBuffer()
+        )
+        if (bytes.length !== copyLength) throw new Error('File read failed: unexpected EOF')
+        chunk.set(bytes, position)
+        fileOffset += copyLength
+      }
+      const encrypted = await worker_file_encrypt_push(
+        session.sessionId,
+        chunk,
+        i === totalChunks - 1
+      )
+      await writeChunk(encrypted)
+    }
+
+    const key = sodium.to_base64(session.key, sodium.base64_variants.URLSAFE_NO_PADDING)
+    sodium.memzero(session.key)
+    const encryptedBlob = writer
+      ? await writer.close()
+      : new Blob(parts, { type: 'application/octet-stream' })
+    return { encryptedBlob, key }
+  } catch (error) {
+    await worker_file_encrypt_abort(session.sessionId).catch(() => {})
+    if (writer) await writer.abort().catch(() => {})
+    throw error
+  }
+}
+
+export async function encryptFile(blob: Blob): Promise<{ encryptedBlob: Blob; key: string }> {
+  return encryptFileStreaming(blob)
 }
 
 export async function encryptFileViaWorker(
   blob: Blob
 ): Promise<{ encryptedBlob: Blob; key: string }> {
-  const sodium = await getSodiumLib()
-  const { worker_file_encrypt } = await getWorkerProxy()
-
-  const { combinedData, key } = await worker_file_encrypt(blob)
-
-  const encryptedBlob = new Blob([combinedData], { type: 'application/octet-stream' })
-
-  const keyB64 = sodium.to_base64(key, sodium.base64_variants.URLSAFE_NO_PADDING)
-
-  return { encryptedBlob, key: keyB64 }
+  return encryptFileStreaming(blob)
 }
 
 export async function decryptFile(
   encryptedBlob: Blob,
   keyB64: string,
-  originalType: string
+  originalType: string,
+  options: { onProgress?: (loaded: number, total: number) => void; signal?: AbortSignal } = {}
 ): Promise<Blob> {
   const sodium = await getSodiumLib()
-  const { worker_file_decrypt } = await getWorkerProxy()
+  const { worker_file_decrypt_begin, worker_file_decrypt_push, worker_file_decrypt_abort } =
+    await getWorkerProxy()
+
+  if (encryptedBlob.size <= FILE_CRYPTO_HEADER_BYTES) {
+    throw new Error('File decryption failed: Invalid or missing ciphertext')
+  }
+  const header = new Uint8Array(
+    await encryptedBlob.slice(0, FILE_CRYPTO_HEADER_BYTES).arrayBuffer()
+  )
+  if (header.length !== FILE_CRYPTO_HEADER_BYTES) {
+    throw new Error('File decryption failed: Invalid or missing ciphertext')
+  }
 
   const keyBytes = sodium.from_base64(keyB64, sodium.base64_variants.URLSAFE_NO_PADDING)
+  const sessionId = await worker_file_decrypt_begin(header, keyBytes)
+  sodium.memzero(keyBytes)
+  let writer: OpfsBlobWriter | null = null
+  let trackTemp: ((alias: Blob, source: Blob) => void) | null = null
+  let writerInitialized = false
+  const parts: Blob[] = []
 
-  const decryptedData = await worker_file_decrypt(encryptedBlob, keyBytes)
+  try {
+    const writeChunk = async (bytes: Uint8Array) => {
+      if (bytes.length === 0) return
+      if (writer) await writer.write(bytes)
+      else parts.push(new Blob([exactArrayBuffer(bytes)]))
+    }
 
-  return new Blob([decryptedData], { type: originalType })
+    const cipherChunkSize = FILE_CRYPTO_CHUNK_BYTES + FILE_CRYPTO_ABYTES
+    let offset = FILE_CRYPTO_HEADER_BYTES
+    let declaredSize: number | null = null
+    let totalPlaintext = 0
+    let written = 0
+    let sawFinal = false
+
+    while (offset < encryptedBlob.size) {
+      if (options.signal?.aborted) {
+        const abort = new Error('Decrypt aborted')
+        abort.name = 'AbortError'
+        throw abort
+      }
+      const end = Math.min(offset + cipherChunkSize, encryptedBlob.size)
+      const ciphertext = new Uint8Array(await encryptedBlob.slice(offset, end).arrayBuffer())
+      offset = end
+      options.onProgress?.(offset, encryptedBlob.size)
+      const { plaintext, final } = await worker_file_decrypt_push(sessionId, ciphertext)
+      totalPlaintext += plaintext.length
+      let bytes = plaintext
+      if (declaredSize === null) {
+        if (bytes.length < FILE_CRYPTO_SIZE_HEADER_BYTES) {
+          throw new Error('File decryption failed: Invalid size header')
+        }
+        const view = new DataView(bytes.buffer, bytes.byteOffset, FILE_CRYPTO_SIZE_HEADER_BYTES)
+        declaredSize = view.getUint32(0, false)
+        bytes = bytes.subarray(FILE_CRYPTO_SIZE_HEADER_BYTES)
+        if (declaredSize > LIMITS.FILE_UPLOAD.FREE) {
+          throw new Error('File decryption failed: Declared size exceeds limit')
+        }
+      }
+      if (!writerInitialized) {
+        writerInitialized = true
+        const opfs = await import('@lib/opfsStorage')
+        trackTemp = opfs.trackOpfsTempBlob
+        if (declaredSize > AUTO_DECRYPT_MAX_BYTES) {
+          writer = await opfs.createOpfsBlobWriter('dec')
+        }
+      }
+      const remaining = declaredSize - written
+      const take = remaining > 0 ? Math.min(remaining, bytes.length) : 0
+      if (take > 0) {
+        await writeChunk(bytes.subarray(0, take))
+        written += take
+      }
+      if (take < bytes.length) {
+        assertZeroBytes(bytes.subarray(take), 'Invalid padding')
+      }
+      if (final) {
+        sawFinal = true
+        if (offset < encryptedBlob.size) {
+          throw new Error('File decryption failed: Trailing data')
+        }
+        break
+      }
+    }
+
+    if (!sawFinal) throw new Error('File truncation detected: Missing TAG_FINAL')
+    if (declaredSize === null) throw new Error('File decryption failed: Invalid size header')
+    if (written !== declaredSize) throw new Error('File decryption failed: Size mismatch')
+    if (totalPlaintext !== paddedPlaintextSize(declaredSize)) {
+      throw new Error('File decryption failed: Invalid padding size')
+    }
+
+    const decrypted = writer ? await writer.close() : new Blob(parts)
+    if (decrypted.type === originalType) return decrypted
+    const result = new Blob([decrypted], { type: originalType })
+    if (writer) trackTemp?.(result, decrypted)
+    return result
+  } catch (error) {
+    await worker_file_decrypt_abort(sessionId).catch(() => {})
+    if (writer) await writer.abort().catch(() => {})
+    throw error
+  }
 }
 
 export async function generateSafetyNumber(

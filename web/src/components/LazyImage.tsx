@@ -11,6 +11,8 @@ import { Spinner } from './Spinner'
 import { FiAlertTriangle, FiImage, FiRefreshCw, FiDownload } from 'react-icons/fi'
 
 import { readImageDimensions, type ImageDimensions } from '@lib/imageDimensions'
+import { resolveFileMimeType } from '@lib/fileMetadata'
+import { fetchEncryptedBlob, maxCiphertextBytesForFileSize } from '@lib/encryptedDownload'
 import { useTranslation } from 'react-i18next'
 import { createLogger } from '../lib/logger'
 
@@ -136,22 +138,27 @@ export default function LazyImage({ message, alt, className, ...props }: LazyIma
           return
         }
 
-        const { getEncryptedFromOPFS, saveEncryptedToOPFS } = await import('@lib/opfsStorage')
+        const { getEncryptedFromOPFS, saveEncryptedToOPFS, releaseOpfsTempBlob } =
+          await import('@lib/opfsStorage')
         let encryptedBlob = await getEncryptedFromOPFS(rawFileKey)
 
         if (!encryptedBlob) {
           const absoluteUrl = toAbsoluteUrl(message.fileUrl)
           if (!absoluteUrl) throw new Error('Invalid URL')
 
-          const response = await fetch(absoluteUrl)
-          if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`)
-          encryptedBlob = await response.blob()
-
-          saveEncryptedToOPFS(rawFileKey, encryptedBlob).catch(logger.warn)
+          encryptedBlob = await fetchEncryptedBlob(absoluteUrl, {
+            maxBytes: maxCiphertextBytesForFileSize(message.fileSize)
+          })
+          await saveEncryptedToOPFS(rawFileKey, encryptedBlob).catch(logger.warn)
         }
 
-        const originalType = message.fileType?.split(';')[0] || 'image/jpeg'
-        let decryptedBlob = await decryptFile(encryptedBlob, rawFileKey, originalType)
+        const originalType = resolveFileMimeType(message.fileType, message.fileName)
+        let decryptedBlob: Blob
+        try {
+          decryptedBlob = await decryptFile(encryptedBlob, rawFileKey, originalType)
+        } finally {
+          await releaseOpfsTempBlob(encryptedBlob).catch(() => {})
+        }
 
         // Sanitize SVG before it becomes an object URL, or it can run script when opened.
         if (originalType === 'image/svg+xml') {
@@ -266,7 +273,7 @@ export default function LazyImage({ message, alt, className, ...props }: LazyIma
             alt={alt || t('media.image_alt')}
             width={dims?.width}
             height={dims?.height}
-            className={`w-full h-full transition-opacity duration-300 ${decryptionStatus === 'succeeded' ? 'opacity-100' : 'opacity-0'} ${message.fileType === 'image/svg+xml' ? 'object-contain bg-black/5 dark:bg-white/5 p-2' : 'object-cover'}`}
+            className={`w-full h-full transition-opacity duration-300 ${decryptionStatus === 'succeeded' ? 'opacity-100' : 'opacity-0'} ${resolveFileMimeType(message.fileType, message.fileName) === 'image/svg+xml' ? 'object-contain bg-black/5 dark:bg-white/5 p-2' : 'object-cover'}`}
             {...props}
           />
           {decryptionStatus === 'succeeded' && (

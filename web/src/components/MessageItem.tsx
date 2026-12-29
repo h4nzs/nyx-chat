@@ -28,6 +28,7 @@ import {
 import { getUserColor } from '@utils/color'
 import { FaCheck, FaCheckDouble } from 'react-icons/fa'
 import { useMessageStore } from '@store/message'
+import { api } from '@lib/api'
 import { useShallow } from 'zustand/react/shallow'
 import toast from 'react-hot-toast'
 import MessageBubble from './MessageBubble'
@@ -275,11 +276,13 @@ const MessageItem = ({
         removeMessage(message.conversationId, message.id)
 
         let r2Key: string | undefined
+        let keyToken: string | undefined = message.fileKeyToken || undefined
         let targetUrl = message.fileUrl
         try {
           if (message.content && message.content.startsWith('{')) {
             const metadata = JSON.parse(message.content) as { url?: string; keyToken?: string }
             if (metadata.url) targetUrl = metadata.url
+            if (metadata.keyToken) keyToken = metadata.keyToken
           }
         } catch (_e) {}
         if (targetUrl && !targetUrl.startsWith('blob:')) {
@@ -297,7 +300,12 @@ const MessageItem = ({
             isSilent: true
           })
 
-          void r2Key
+          if (r2Key && keyToken && !message.conversationId.startsWith('burner_')) {
+            void api('/api/uploads/delete', {
+              method: 'POST',
+              body: JSON.stringify({ key: r2Key, keyToken })
+            }).catch((error) => logger.warn('Attachment delete failed:', error))
+          }
         }
       }
     )

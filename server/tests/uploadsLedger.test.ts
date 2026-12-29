@@ -10,6 +10,7 @@ import {
   purgeUserObjects,
   registerTransientObject,
   registerUploadedObject,
+  setUploadedObjectDeleteAt,
   TRANSIENT_OBJECT_OWNER_TAG,
   type UploadLedgerDb
 } from '../src/utils/uploadsLedger.js'
@@ -53,6 +54,13 @@ function makeDb(rows: Row[]) {
           if (ownerSet.has(row.ownerTag) || keySet.has(row.objectKey)) rows.splice(i, 1)
         }
         return { count: before - rows.length }
+      },
+      async updateMany({ where, data }) {
+        const key = (where as { objectKey?: string }).objectKey
+        const row = rows.find((item) => item.objectKey === key)
+        if (!row) return { count: 0 }
+        row.deleteAt = data.deleteAt ?? null
+        return { count: 1 }
       }
     }
   }
@@ -195,4 +203,15 @@ test('deleteObjectsAndForget: unique, key shape validated, ledger cleared too', 
   assert.deepEqual(batches, [['attachments/a']], 'duplicates & invalid keys dropped')
   assert.equal(rows.length, 1)
   assert.deepEqual(order, ['objects', 'ledger'], 'objects first, ledger after')
+})
+
+test('setUploadedObjectDeleteAt confirms a pending row or reports a missing row', async () => {
+  const ownerTag = await routingIdentity('u-han')
+  const rows: Row[] = [
+    { ownerTag, objectKey: 'attachments/a', folder: 'attachments', deleteAt: new Date(0) }
+  ]
+  const { db } = makeDb(rows)
+  assert.equal(await setUploadedObjectDeleteAt(db, 'attachments/a', null), true)
+  assert.equal(rows[0]!.deleteAt, null)
+  assert.equal(await setUploadedObjectDeleteAt(db, 'attachments/missing', null), false)
 })

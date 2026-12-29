@@ -396,28 +396,6 @@ export default function MessageInput({
       const validFiles: File[] = []
       const MAX_FILE_SIZE = LIMITS.FILE_UPLOAD.FREE
       const MAX_FILES_PER_MESSAGE = 10
-      const restrictedExtensions = [
-        '.exe',
-        '.sh',
-        '.bat',
-        '.cmd',
-        '.msi',
-        '.vbs',
-        '.js',
-        '.ts',
-        '.html',
-        '.php',
-        '.phtml',
-        '.php5',
-        '.py',
-        '.rb',
-        '.pl',
-        '.jar',
-        '.com',
-        '.scr',
-        '.cpl',
-        '.msc'
-      ]
 
       if (stagedFiles.length + selectedFiles.length > MAX_FILES_PER_MESSAGE) {
         toast.error(
@@ -436,16 +414,6 @@ export default function MessageInput({
             t('chat:messages.file_too_large', {
               size: Math.round(file.size / (1024 * 1024)),
               max: Math.round(MAX_FILE_SIZE / (1024 * 1024))
-            })
-          )
-          continue
-        }
-        const ext = file.name.substring(file.name.lastIndexOf('.')).toLowerCase()
-        if (restrictedExtensions.includes(ext)) {
-          toast.error(
-            t('chat:messages.file_restricted', {
-              name: file.name,
-              defaultValue: `"${file.name}" has a restricted file type and cannot be sent.`
             })
           )
           continue

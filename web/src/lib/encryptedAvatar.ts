@@ -1,9 +1,13 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { LIMITS } from '@nyx/shared'
 import { decryptFile, encryptFileViaWorker } from '@utils/crypto'
 import { sanitizeImage } from './imageSanitizer'
 import { uploadToR2 } from './r2'
+import { maxCiphertextBytesForFileSize, fetchEncryptedBlob } from './encryptedDownload'
+import { resolveFileMimeType } from './fileMetadata'
+import { releaseOpfsTempBlob } from './opfsStorage'
 
 export interface EncryptedAvatar {
   url: string
@@ -37,11 +41,24 @@ export function resolveAvatarObjectUrl(
   if (cached) return cached
 
   const pending = (async () => {
-    const response = await fetch(url)
-    if (!response.ok) throw new Error(`AVATAR_FETCH_FAILED_${response.status}`)
-    const encryptedBlob = await response.blob()
-    const decrypted = await decryptFile(encryptedBlob, key, type || 'image/jpeg')
-    return URL.createObjectURL(decrypted)
+    const encryptedBlob = await fetchEncryptedBlob(url, {
+      maxBytes: maxCiphertextBytesForFileSize(LIMITS.FILE_UPLOAD.AVATAR)
+    }).catch((error) => {
+      if (error instanceof Error && error.message.includes('status: 404')) {
+        throw new Error('AVATAR_FETCH_FAILED_404')
+      }
+      throw error
+    })
+    try {
+      const decrypted = await decryptFile(
+        encryptedBlob,
+        key,
+        resolveFileMimeType(type || 'image/jpeg')
+      )
+      return URL.createObjectURL(decrypted)
+    } finally {
+      await releaseOpfsTempBlob(encryptedBlob).catch(() => {})
+    }
   })()
 
   objectUrlCache.set(cacheKey, pending)

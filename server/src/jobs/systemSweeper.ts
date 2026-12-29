@@ -13,6 +13,8 @@ import {
   type UploadLedgerDb
 } from '../utils/uploadsLedger.js'
 import { runCleanup } from './cleanup.js'
+import { abortStaleMultipartUploads, r2Configured } from '../utils/r2.js'
+import { PENDING_UPLOAD_TTL_SECONDS } from '../utils/uploadLimits.js'
 import { runWithJobLock } from '../utils/jobLock.js'
 import {
   incCounter,
@@ -39,6 +41,18 @@ export async function sweepOnce(now: Date = new Date()): Promise<{ result: 'ok' 
       deletedAccountRetentionDays: env.deletedAccountRetentionDays,
       log: (message) => console.log(message)
     })
+
+    // Incomplete multipart uploads never became objects, so only the bucket listing finds them.
+    if (r2Configured()) {
+      try {
+        await abortStaleMultipartUploads(
+          new Date(now.getTime() - PENDING_UPLOAD_TTL_SECONDS * 1000)
+        )
+      } catch (error) {
+        console.error('[Cron] Failed to abort stale multipart uploads:', error)
+        report.errors.push('multipart_cleanup: failed')
+      }
+    }
 
     const perStep: Array<[string, number]> = [
       ['refresh_token', report.refreshTokens],

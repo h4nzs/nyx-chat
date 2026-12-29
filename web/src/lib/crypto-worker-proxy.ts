@@ -559,23 +559,71 @@ export function worker_x3dh_v2_recipient_regenerate(payload: {
   ).then((res) => new Uint8Array(res))
 }
 
-export async function worker_file_encrypt(
-  fileBuffer: ArrayBuffer | Blob
-): Promise<{ combinedData: ArrayBuffer; key: Uint8Array }> {
-  const buffer = fileBuffer instanceof Blob ? await fileBuffer.arrayBuffer() : fileBuffer
-  return sendToWorker('file_encrypt', { fileBuffer: buffer }, [buffer], 600000)
+export interface FileEncryptSession {
+  sessionId: string
+  header: Uint8Array
+  key: Uint8Array
 }
 
-export function worker_file_decrypt(
-  combinedData: ArrayBuffer | Blob,
-  keyBytes: Uint8Array
-): Promise<ArrayBuffer> {
-  return sendToWorker(
-    'file_decrypt',
-    { combinedData, keyBytes: asBuffer(keyBytes) },
-    undefined,
+export async function worker_file_encrypt_begin(): Promise<FileEncryptSession> {
+  const result = await sendToWorker<{
+    sessionId: string
+    header: Uint8Array
+    key: Uint8Array
+  }>('file_encrypt_begin', undefined, undefined, 120000)
+  return {
+    sessionId: result.sessionId,
+    header: asU8(result.header),
+    key: asU8(result.key)
+  }
+}
+
+export async function worker_file_encrypt_push(
+  sessionId: string,
+  chunk: Uint8Array,
+  final: boolean
+): Promise<Uint8Array> {
+  const result = await sendToWorker<{ chunk: ArrayBuffer | Uint8Array }>(
+    'file_encrypt_push',
+    { sessionId, chunk, final },
+    [chunk.buffer as ArrayBuffer],
     600000
   )
+  return asU8(result.chunk)
+}
+
+export function worker_file_encrypt_abort(sessionId: string): Promise<unknown> {
+  return sendToWorker('file_encrypt_abort', { sessionId })
+}
+
+export async function worker_file_decrypt_begin(
+  header: Uint8Array,
+  keyBytes: Uint8Array
+): Promise<string> {
+  const result = await sendToWorker<{ sessionId: string }>(
+    'file_decrypt_begin',
+    { header, keyBytes },
+    undefined,
+    120000
+  )
+  return result.sessionId
+}
+
+export async function worker_file_decrypt_push(
+  sessionId: string,
+  chunk: Uint8Array
+): Promise<{ plaintext: Uint8Array; final: boolean }> {
+  const result = await sendToWorker<{ plaintext: ArrayBuffer | Uint8Array; final: boolean }>(
+    'file_decrypt_push',
+    { sessionId, chunk },
+    [chunk.buffer as ArrayBuffer],
+    600000
+  )
+  return { plaintext: asU8(result.plaintext), final: result.final }
+}
+
+export function worker_file_decrypt_abort(sessionId: string): Promise<unknown> {
+  return sendToWorker('file_decrypt_abort', { sessionId })
 }
 
 export function worker_encrypt_session_key(

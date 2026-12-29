@@ -253,6 +253,7 @@ const RawServerMessageBaseSchema = z.object({
   content: PayloadStringSchema.optional().nullable(),
   fileUrl: z.string().nullable().optional(),
   fileKey: Base64StringSchema.nullable().optional(),
+  fileKeyToken: z.string().max(1024).nullable().optional(),
   fileName: z.string().nullable().optional(),
   fileType: z.string().optional(),
   fileSize: z.number().optional(),

@@ -9,6 +9,8 @@ import { useKeychainStore } from '@store/keychain'
 import { useMessageStore } from '@store/message'
 import { toAbsoluteUrl } from '@utils/url'
 import { readImageDimensions, type ImageDimensions } from '@lib/imageDimensions'
+import { resolveFileMimeType } from '@lib/fileMetadata'
+import { fetchEncryptedBlob, maxCiphertextBytesForFileSize } from '@lib/encryptedDownload'
 import { Spinner } from './Spinner'
 import { useTranslation } from 'react-i18next'
 import { FiDownload, FiX } from 'react-icons/fi'
@@ -107,7 +109,8 @@ export default function Lightbox({ message, onClose }: LightboxProps) {
           return
         }
 
-        const { getEncryptedFromOPFS, saveEncryptedToOPFS } = await import('@lib/opfsStorage')
+        const { getEncryptedFromOPFS, saveEncryptedToOPFS, releaseOpfsTempBlob } =
+          await import('@lib/opfsStorage')
 
         let encryptedBlob = await getEncryptedFromOPFS(rawFileKey)
 
@@ -115,22 +118,27 @@ export default function Lightbox({ message, onClose }: LightboxProps) {
           const absoluteUrl = toAbsoluteUrl(message.fileUrl)
           if (!absoluteUrl) throw new Error(t('media.invalid_url'))
 
-          const response = await fetch(absoluteUrl)
-          if (!response.ok) {
-            if (response.status === 404) throw new Error(t('media.not_found'))
-            throw new Error(`HTTP error! status: ${response.status}`)
+          try {
+            encryptedBlob = await fetchEncryptedBlob(absoluteUrl, {
+              maxBytes: maxCiphertextBytesForFileSize(message.fileSize)
+            })
+          } catch (error) {
+            if (error instanceof Error && error.message.includes('status: 404')) {
+              throw new Error(t('media.not_found'))
+            }
+            throw error
           }
-          encryptedBlob = await response.blob()
-
-          saveEncryptedToOPFS(rawFileKey, encryptedBlob).catch(logger.warn)
+          await saveEncryptedToOPFS(rawFileKey, encryptedBlob).catch(logger.warn)
         }
 
-        let originalType = message.fileType?.split(';')[0] || 'application/octet-stream'
-        if (message.fileName?.toLowerCase().endsWith('.svg')) {
-          originalType = 'image/svg+xml'
-        }
+        const originalType = resolveFileMimeType(message.fileType, message.fileName)
 
-        let decryptedBlob = await decryptFile(encryptedBlob, rawFileKey, originalType)
+        let decryptedBlob: Blob
+        try {
+          decryptedBlob = await decryptFile(encryptedBlob, rawFileKey, originalType)
+        } finally {
+          await releaseOpfsTempBlob(encryptedBlob).catch(() => {})
+        }
 
         if (originalType === 'image/svg+xml') {
           const svgText = await decryptedBlob.text()
@@ -176,8 +184,9 @@ export default function Lightbox({ message, onClose }: LightboxProps) {
     }
   }, [message, lastKeychainUpdate, t])
 
-  const isVideo = message.fileType?.startsWith('video/')
-  const isAudio = message.fileType?.startsWith('audio/')
+  const resolvedFileType = resolveFileMimeType(message.fileType, message.fileName)
+  const isVideo = resolvedFileType.startsWith('video/')
+  const isAudio = resolvedFileType.startsWith('audio/')
 
   const content = (
     <FullScreenDialog
@@ -255,7 +264,7 @@ export default function Lightbox({ message, onClose }: LightboxProps) {
               width={imageDims?.width}
               height={imageDims?.height}
               alt={message.fileName || t('media.lightbox_view')}
-              className={`object-contain max-w-full max-h-[90vh] select-none shadow-2xl rounded-lg ${message.fileType === 'image/svg+xml' ? 'bg-black/5 dark:bg-white/5 p-4' : ''}`}
+              className={`object-contain max-w-full max-h-[90vh] select-none shadow-2xl rounded-lg ${resolvedFileType === 'image/svg+xml' ? 'bg-black/5 dark:bg-white/5 p-4' : ''}`}
               onError={() => {
                 setError(t('media.load_failed'))
                 setIsLoading(false)

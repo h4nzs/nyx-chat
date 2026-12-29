@@ -8,6 +8,7 @@ import { getStoryKey, saveStoryKey } from '@lib/shadowVaultDb'
 import { useConversationStore } from './conversation'
 import { useMessageStore } from './message'
 import { encryptFile } from '@utils/crypto'
+import { uploadEncryptedObject } from '@lib/r2'
 import { prepareMediaForUpload } from '@lib/mediaUpload'
 import toast from 'react-hot-toast'
 import { useAuthStore } from './auth'
@@ -113,41 +114,18 @@ export const useStoryStore = createWithEqualityFn<StoryState>((set, get) => ({
         })
         const prepared = await prepareMediaForUpload(file, { profile: 'story' })
         const fileToProcess = prepared.file
-        if (prepared.warning) {
-          toast.error(
-            i18n.t(
-              prepared.warning === 'video'
-                ? 'chat:metadata_notice.video'
-                : 'chat:metadata_notice.document'
-            ),
-            { duration: 7000 }
-          )
-        }
 
         const { encryptedBlob, key: rawFileKey } = await encryptFile(fileToProcess)
         fileKey = rawFileKey
         mimeType = fileToProcess.type || file.type
 
-        const presignedRes = await api<{ uploadUrl: string; publicUrl: string; key: string }>(
-          '/api/uploads/presigned',
-          {
-            method: 'POST',
-            body: JSON.stringify({
-              fileType: 'application/octet-stream',
-              folder: 'stories',
-              fileSize: encryptedBlob.size,
-              fileRetention: 86400
-            })
-          }
-        )
-
-        await fetch(presignedRes.uploadUrl, {
-          method: 'PUT',
-          body: encryptedBlob,
-          headers: { 'Content-Type': 'application/octet-stream' }
+        const uploaded = await uploadEncryptedObject({
+          blob: encryptedBlob,
+          folder: 'stories',
+          fileRetention: 86400
         })
-        mediaUrl = presignedRes.publicUrl
-        mediaObjectKey = presignedRes.key
+        mediaUrl = uploaded.url
+        mediaObjectKey = uploaded.key
       }
 
       toast.loading(i18n.t('common:story_encrypting', 'Encrypting...'), { id: toastId })

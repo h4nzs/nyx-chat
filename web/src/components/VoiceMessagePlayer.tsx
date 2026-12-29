@@ -8,6 +8,8 @@ import { Message } from '@store/conversation'
 import { decryptFile } from '@utils/crypto'
 import { toAbsoluteUrl } from '@utils/url'
 import { Spinner } from './Spinner'
+import { resolveFileMimeType } from '@lib/fileMetadata'
+import { fetchEncryptedBlob, maxCiphertextBytesForFileSize } from '@lib/encryptedDownload'
 import { useKeychainStore } from '@store/keychain'
 import { useTranslation } from 'react-i18next'
 import { createLogger } from '../lib/logger'
@@ -98,13 +100,25 @@ const VoiceMessagePlayer = ({ message }: VoiceMessagePlayerProps) => {
           throw new Error(t('media.invalid_url'))
         }
 
-        const response = await fetch(absoluteUrl)
-        if (!response.ok) {
-          if (response.status === 404) throw new Error(t('media.not_found'))
-          throw new Error(`Failed to fetch voice file: ${response.statusText}`)
+        const { releaseOpfsTempBlob } = await import('@lib/opfsStorage')
+        const encryptedBlob = await fetchEncryptedBlob(absoluteUrl, {
+          maxBytes: maxCiphertextBytesForFileSize(message.fileSize)
+        }).catch((error) => {
+          if (error instanceof Error && error.message.includes('status: 404')) {
+            throw new Error(t('media.not_found'))
+          }
+          throw error
+        })
+        let decryptedBlob: Blob
+        try {
+          decryptedBlob = await decryptFile(
+            encryptedBlob,
+            rawFileKey,
+            resolveFileMimeType(message.fileType, message.fileName)
+          )
+        } finally {
+          await releaseOpfsTempBlob(encryptedBlob).catch(() => {})
         }
-        const encryptedBlob = await response.blob()
-        const decryptedBlob = await decryptFile(encryptedBlob, rawFileKey, 'audio/webm')
 
         if (isMounted) {
           objectUrl = URL.createObjectURL(decryptedBlob)

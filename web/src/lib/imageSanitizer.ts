@@ -12,8 +12,6 @@ export class MediaSanitizationError extends Error {
   }
 }
 
-export type MetadataWarning = 'video' | 'document'
-
 export interface SanitizeImageOptions {
   maxWidthOrHeight?: number
   maxSizeMB?: number
@@ -94,6 +92,10 @@ const IMAGE_MIME_BY_EXTENSION: Record<string, string> = {
   bmp: 'image/bmp',
   heic: 'image/heic',
   heif: 'image/heif'
+}
+
+function extensionOf(name: string): string {
+  return name.split('.').pop()?.toLowerCase() ?? ''
 }
 
 export function isImageLike(file: File): boolean {
@@ -259,40 +261,4 @@ function isLoopApplicationExtension(bytes: Uint8Array, blockStart: number): bool
   if (bytes[blockStart] !== 11) return false
   const identifier = String.fromCharCode(...bytes.subarray(blockStart + 1, blockStart + 12))
   return identifier === 'NETSCAPE2.0' || identifier === 'ANIMEXTS1.0'
-}
-
-const DOCUMENT_EXTENSIONS = new Set([
-  'pdf',
-  'doc',
-  'docx',
-  'xls',
-  'xlsx',
-  'ppt',
-  'pptx',
-  'odt',
-  'ods',
-  'odp',
-  'rtf'
-])
-const VIDEO_EXTENSIONS = new Set(['mp4', 'm4v', 'mov', 'webm', 'mkv', 'avi', 'ogv'])
-
-function extensionOf(name: string): string {
-  return name.split('.').pop()?.toLowerCase() ?? ''
-}
-
-export function metadataWarningFor(file: File): MetadataWarning | null {
-  const type = file.type.toLowerCase()
-  if (type.startsWith('video/') || VIDEO_EXTENSIONS.has(extensionOf(file.name))) return 'video'
-  if (isImageLike(file)) return null
-  if (
-    type === 'application/pdf' ||
-    type.startsWith('application/vnd.openxmlformats') ||
-    type.startsWith('application/vnd.ms-') ||
-    type.startsWith('application/vnd.oasis.opendocument') ||
-    type === 'application/rtf' ||
-    DOCUMENT_EXTENSIONS.has(extensionOf(file.name))
-  ) {
-    return 'document'
-  }
-  return null
 }

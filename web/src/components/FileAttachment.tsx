@@ -22,6 +22,8 @@ import {
 } from 'react-icons/fi'
 import { transportClient, emitSessionKeyRequest } from '@lib/transportClient'
 import { readImageDimensions, type ImageDimensions } from '@lib/imageDimensions'
+import { AUTO_DECRYPT_MAX_BYTES, resolveFileMimeType } from '@lib/fileMetadata'
+import { fetchEncryptedBlob, maxCiphertextBytesForFileSize } from '@lib/encryptedDownload'
 import { useTranslation } from 'react-i18next'
 import { createLogger } from '../lib/logger'
 
@@ -52,43 +54,83 @@ export default function FileAttachment({ message, isOwn }: FileAttachmentProps) 
   )
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [retryCount, setRetryCount] = useState(0)
+  const [progress, setProgress] = useState(0)
   const [numPages, setNumPages] = useState<number | null>(null)
 
   const hasDecryptedSuccessfully = useRef(false)
+  const abortControllerRef = useRef<AbortController | null>(null)
+  const pendingDownloadRef = useRef(false)
+  const decryptedTempRef = useRef<Blob | null>(null)
+  const largeObjectUrlRef = useRef<string | null>(null)
   const lastKeychainUpdate = useKeychainStore((s) => s.lastUpdated)
 
   const isGroup = useConversationStore(
     (s) => s.conversations.find((c) => c.id === message.conversationId)?.isGroup || false
   )
 
-  const getFileType = () => {
-    if (message.fileType && !message.fileType.includes('application/octet-stream')) {
-      return message.fileType
+  const fileType = resolveFileMimeType(message.fileType, message.fileName)
+  const isPdf = fileType === 'application/pdf'
+  const isImage = fileType.startsWith('image/')
+  const isVideo = fileType.startsWith('video/')
+  const isAudio = fileType.startsWith('audio/')
+
+  useEffect(() => {
+    return () => {
+      if (largeObjectUrlRef.current) {
+        URL.revokeObjectURL(largeObjectUrlRef.current)
+        largeObjectUrlRef.current = null
+      }
+      if (decryptedTempRef.current) {
+        const blob = decryptedTempRef.current
+        decryptedTempRef.current = null
+        void import('@lib/opfsStorage').then((m) => m.releaseOpfsTempBlob(blob)).catch(() => {})
+      }
     }
-    if (message.fileName) {
-      const ext = message.fileName.split('.').pop()?.toLowerCase()
-      if (ext === 'pdf') return 'application/pdf'
-      if (ext === 'svg') return 'image/svg+xml'
-      if (['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(ext!)) return 'image/' + ext!
-      if (['mp4', 'webm', 'ogg', 'mov'].includes(ext!)) return 'video/' + ext!
-      if (['mp3', 'wav', 'ogg', 'm4a'].includes(ext!)) return 'audio/' + ext!
-    }
-    return 'application/octet-stream'
-  }
+  }, [])
 
   useEffect(() => {
     if (hasDecryptedSuccessfully.current) return
 
+    const isEncrypted =
+      !!message.fileKey ||
+      message.fileType?.includes('encrypted=true') ||
+      message.isBlindAttachment ||
+      !message.fileUrl
+    const isSmallEnough =
+      typeof message.fileSize === 'number' && message.fileSize <= AUTO_DECRYPT_MAX_BYTES
+    const isOptimisticBlob = !!message.optimistic && !!message.fileUrl?.startsWith('blob:')
+    const shouldAutoLoad = isOptimisticBlob || isSmallEnough || retryCount > 0
+
+    if (!shouldAutoLoad) {
+      setStatus('idle')
+      return
+    }
+
+    const controller = new AbortController()
+    abortControllerRef.current = controller
     let objectUrl: string | null = null
+    let tempEncryptedBlob: Blob | null = null
+    let cachePromise: Promise<void> | null = null
     let isMounted = true
 
-    const wantsDimensions = (message.fileType || '').startsWith('image/')
+    const wantsDimensions = fileType.startsWith('image/')
     const attachUrl = async (url: string | null) => {
       if (!isMounted) return
       const dims = wantsDimensions && url ? await readImageDimensions(url) : null
       if (!isMounted) return
       setImageDims(dims)
       setDecryptedUrl(url)
+    }
+
+    const triggerPendingDownload = (url: string | null) => {
+      if (!url || !pendingDownloadRef.current) return
+      pendingDownloadRef.current = false
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.download = message.fileName || 'file'
+      document.body.appendChild(anchor)
+      anchor.click()
+      anchor.remove()
     }
 
     const handleDecryption = async () => {
@@ -106,18 +148,13 @@ export default function FileAttachment({ message, isOwn }: FileAttachmentProps) 
         return
       }
 
-      const isEncrypted =
-        !!message.fileKey ||
-        message.fileType?.includes('encrypted=true') ||
-        message.isBlindAttachment ||
-        !message.fileUrl
-
       if (!isEncrypted) {
         const absoluteUrl = toAbsoluteUrl(message.fileUrl)
         if (isMounted) {
           await attachUrl(absoluteUrl || null)
           setStatus('success')
           hasDecryptedSuccessfully.current = true
+          triggerPendingDownload(absoluteUrl || null)
         }
         return
       }
@@ -125,6 +162,7 @@ export default function FileAttachment({ message, isOwn }: FileAttachmentProps) 
       if (isMounted) {
         setStatus('decrypting')
         setErrorMsg(null)
+        setProgress(0)
       }
 
       try {
@@ -176,30 +214,69 @@ export default function FileAttachment({ message, isOwn }: FileAttachmentProps) 
           if (isMounted) setStatus('waiting')
           return
         }
+        if (controller.signal.aborted) {
+          const abort = new Error('Download aborted')
+          abort.name = 'AbortError'
+          throw abort
+        }
 
-        const { getEncryptedFromOPFS, saveEncryptedToOPFS } = await import('@lib/opfsStorage')
+        const {
+          getEncryptedFromOPFS,
+          saveEncryptedToOPFS,
+          releaseOpfsTempBlob,
+          isTrackedOpfsTempBlob
+        } = await import('@lib/opfsStorage')
         let encryptedBlob = await getEncryptedFromOPFS(rawFileKey)
 
         if (!encryptedBlob) {
           const absoluteUrl = toAbsoluteUrl(message.fileUrl)
           if (!absoluteUrl) throw new Error('Invalid file URL')
 
-          const response = await fetch(absoluteUrl)
-          if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`)
-          encryptedBlob = await response.blob()
-
-          saveEncryptedToOPFS(rawFileKey, encryptedBlob).catch(logger.warn)
+          encryptedBlob = await fetchEncryptedBlob(absoluteUrl, {
+            maxBytes: maxCiphertextBytesForFileSize(message.fileSize),
+            signal: controller.signal,
+            onProgress: (loaded, total) => {
+              if (isMounted && total > 0) {
+                setProgress(Math.min(55, Math.round((loaded / total) * 55)))
+              }
+            }
+          })
+          tempEncryptedBlob = encryptedBlob
+          cachePromise = saveEncryptedToOPFS(rawFileKey, encryptedBlob).catch(logger.warn)
         }
 
-        const originalType = getFileType()
-        let decryptedBlob = await decryptFile(encryptedBlob, rawFileKey, originalType)
+        if (controller.signal.aborted) {
+          const abort = new Error('Download aborted')
+          abort.name = 'AbortError'
+          throw abort
+        }
 
-        if (originalType === 'image/svg+xml') {
+        let decryptedBlob = await decryptFile(encryptedBlob, rawFileKey, fileType, {
+          signal: controller.signal,
+          onProgress: (loaded, total) => {
+            if (isMounted && total > 0) {
+              setProgress(60 + Math.round((loaded / total) * 35))
+            }
+          }
+        })
+
+        if (typeof message.fileSize === 'number' && decryptedBlob.size !== message.fileSize) {
+          throw new Error('Decrypted file size does not match metadata')
+        }
+
+        if (fileType === 'image/svg+xml') {
           const svgText = await decryptedBlob.text()
           const DOMPurify = (await import('dompurify')).default
           const sanitizedSvg = DOMPurify.sanitize(svgText, { USE_PROFILES: { svg: true } })
+          const oldBlob = decryptedBlob
           decryptedBlob = new Blob([sanitizedSvg], { type: 'image/svg+xml' })
+          if (isTrackedOpfsTempBlob(oldBlob)) {
+            await releaseOpfsTempBlob(oldBlob).catch(() => {})
+          }
         }
+
+        const isTempDecrypted = isTrackedOpfsTempBlob(decryptedBlob)
+        if (isTempDecrypted) decryptedTempRef.current = decryptedBlob
 
         if (isMounted) {
           objectUrl = URL.createObjectURL(decryptedBlob)
@@ -207,22 +284,41 @@ export default function FileAttachment({ message, isOwn }: FileAttachmentProps) 
           await attachUrl(objectUrl)
           if (!isMounted) return
 
-          if (rawFileKey) {
+          if (isTempDecrypted) {
+            largeObjectUrlRef.current = objectUrl
+          } else if (rawFileKey) {
             const { setCachedBlobUrl } = await import('@utils/blobCache')
             if (!isMounted) return
             setCachedBlobUrl(rawFileKey, objectUrl)
           }
 
+          setProgress(100)
           setStatus('success')
           hasDecryptedSuccessfully.current = true
+          triggerPendingDownload(objectUrl)
         }
       } catch (e: unknown) {
+        if (e instanceof Error && e.name === 'AbortError') {
+          if (isMounted) {
+            setStatus('idle')
+            setProgress(0)
+            setRetryCount(0)
+          }
+          pendingDownloadRef.current = false
+          return
+        }
         logger.error('Decrypt failed:', e)
         if (isMounted) {
           const errorMessage =
             e instanceof Error ? e.message : t('chat:media.default_error', 'Failed to decrypt file')
           setErrorMsg(errorMessage)
           setStatus('error')
+        }
+      } finally {
+        if (cachePromise) await cachePromise
+        if (tempEncryptedBlob) {
+          const { releaseOpfsTempBlob } = await import('@lib/opfsStorage')
+          await releaseOpfsTempBlob(tempEncryptedBlob).catch(() => {})
         }
       }
     }
@@ -231,19 +327,24 @@ export default function FileAttachment({ message, isOwn }: FileAttachmentProps) 
 
     return () => {
       isMounted = false
+      controller.abort()
+      if (abortControllerRef.current === controller) abortControllerRef.current = null
       if (objectUrl && !hasDecryptedSuccessfully.current) {
         try {
           URL.revokeObjectURL(objectUrl)
         } catch {}
       }
     }
-  }, [message, lastKeychainUpdate, retryCount, isGroup, t])
+  }, [message, lastKeychainUpdate, retryCount, isGroup, t, fileType])
 
-  const fileType = getFileType()
-  const isPdf = fileType === 'application/pdf'
-  const isImage = fileType.startsWith('image/')
-  const isVideo = fileType.startsWith('video/')
-  const isAudio = fileType.startsWith('audio/')
+  const startManualDownload = () => {
+    pendingDownloadRef.current = true
+    setRetryCount((c) => c + 1)
+  }
+
+  const cancelLoad = () => {
+    abortControllerRef.current?.abort()
+  }
 
   const containerClass = `flex flex-col gap-2 p-3 rounded-lg my-2 max-w-sm transition-colors ${
     isOwn ? 'bg-primary-dark/20' : 'bg-gray-100 dark:bg-gray-800'
@@ -273,11 +374,60 @@ export default function FileAttachment({ message, isOwn }: FileAttachmentProps) 
     </div>
   )
 
+  if (status === 'idle') {
+    return (
+      <button
+        type="button"
+        onClick={startManualDownload}
+        className={`${containerClass} w-full flex-row items-center gap-3 text-left cursor-pointer hover:bg-black/5 dark:hover:bg-white/5 active:scale-[0.98] transition-all`}
+      >
+        <div className="p-3 bg-gray-200 dark:bg-gray-700 rounded-full text-gray-500 dark:text-gray-300">
+          <FiFile size={20} />
+        </div>
+        <div className="flex-1 min-w-0">
+          <p className="font-medium text-sm truncate">
+            {message.fileName || t('chat:media.file_placeholder', 'File')}
+          </p>
+          <p className="text-2xs opacity-60 uppercase font-bold tracking-tight">
+            {message.fileSize
+              ? formatBytes(message.fileSize)
+              : t('common:defaults.unknown', 'Unknown')}
+          </p>
+        </div>
+        <span
+          className="p-2 rounded-full bg-accent/10 text-accent"
+          aria-label={t('chat:media.download')}
+        >
+          <FiDownload size={18} />
+        </span>
+      </button>
+    )
+  }
+
   if (status === 'decrypting') {
     return (
       <div className={containerClass}>
-        <Spinner size="sm" />
-        <span className="text-sm">{t('chat:media.decrypting')}</span>
+        <div className="flex items-center gap-2">
+          <Spinner size="sm" />
+          <span className="text-sm">{t('chat:media.decrypting')}</span>
+          <span className="text-2xs opacity-60 ml-auto">{progress}%</span>
+        </div>
+        <div
+          className="h-1.5 w-full rounded-full bg-black/10 dark:bg-white/10 overflow-hidden"
+          role="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={progress}
+        >
+          <div className="h-full bg-accent transition-all" style={{ width: `${progress}%` }} />
+        </div>
+        <button
+          type="button"
+          onClick={cancelLoad}
+          className="self-start text-xs font-bold uppercase tracking-wide text-text-secondary hover:text-accent"
+        >
+          {t('common:actions.cancel', 'Cancel')}
+        </button>
       </div>
     )
   }
@@ -298,6 +448,7 @@ export default function FileAttachment({ message, isOwn }: FileAttachmentProps) 
         className={`${containerClass} w-full border border-red-500/30 text-red-500 cursor-pointer hover:bg-red-500/10`}
         onClick={() => {
           hasDecryptedSuccessfully.current = false
+          pendingDownloadRef.current = false
           setRetryCount((c) => c + 1)
         }}
       >
@@ -433,7 +584,7 @@ export default function FileAttachment({ message, isOwn }: FileAttachmentProps) 
     <a
       href={decryptedUrl}
       download={message.fileName || 'download'}
-      className={`${containerClass} flex items-center gap-3 cursor-pointer hover:bg-black/5 dark:hover:bg-black/5 dark:hover:bg-black/5 dark:bg-white/5 active:scale-[0.98] transition-all`}
+      className={`${containerClass} flex items-center gap-3 cursor-pointer hover:bg-black/5 dark:hover:bg-white/5 active:scale-[0.98] transition-all`}
     >
       <div className="p-3 bg-gray-200 dark:bg-gray-700 rounded-full text-gray-500 dark:text-gray-300">
         <FiFile size={20} />

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 import type _sodium from 'libsodium-wrappers'
+import type { StateAddress } from 'libsodium-wrappers'
 import type { DoubleRatchetState } from '@nyx/shared'
 import {
   mlDsaGetPublicKey,
@@ -35,6 +36,15 @@ let isReady = false
 
 let spqrRatchet: SpqrRatchet | null = null
 let spqrWasmBytes: Uint8Array<ArrayBuffer> | null = null
+
+const fileCryptoSessions = new Map<string, { kind: 'encrypt' | 'decrypt'; state: StateAddress }>()
+
+function dropFileSession(sessionId: string): void {
+  const session = fileCryptoSessions.get(sessionId)
+  if (!session) return
+  fileCryptoSessions.delete(sessionId)
+  sodium.free(session.state)
+}
 
 async function loadSpqrWasmBytes(): Promise<Uint8Array<ArrayBuffer>> {
   if (spqrWasmBytes) return spqrWasmBytes
@@ -388,12 +398,24 @@ export type WorkerMessage =
       payload: { combinedPayload: CryptoBuffer; pqPrivateKey: CryptoBuffer }
       id: string
     }
-  | { type: 'file_encrypt'; payload: { fileBuffer: ArrayBuffer | Uint8Array }; id: string }
+  | { type: 'file_encrypt_begin'; payload: void; id: string }
   | {
-      type: 'file_decrypt'
-      payload: { combinedData: ArrayBuffer | Uint8Array; keyBytes: CryptoBuffer }
+      type: 'file_encrypt_push'
+      payload: { sessionId: string; chunk: ArrayBuffer | Uint8Array; final: boolean }
       id: string
     }
+  | { type: 'file_encrypt_abort'; payload: { sessionId: string }; id: string }
+  | {
+      type: 'file_decrypt_begin'
+      payload: { header: ArrayBuffer | Uint8Array; keyBytes: CryptoBuffer }
+      id: string
+    }
+  | {
+      type: 'file_decrypt_push'
+      payload: { sessionId: string; chunk: ArrayBuffer | Uint8Array }
+      id: string
+    }
+  | { type: 'file_decrypt_abort'; payload: { sessionId: string }; id: string }
   | {
       type: 'encryptProfile'
       payload: { profileJsonString: string; profileKeyB64: string }
@@ -1016,131 +1038,74 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
         }
         break
       }
-      case 'file_encrypt': {
-        const { fileBuffer } = payload
-        const isBlob = fileBuffer instanceof Blob
-
+      case 'file_encrypt_begin': {
         const key = sodium.crypto_secretstream_xchacha20poly1305_keygen()
         const res = sodium.crypto_secretstream_xchacha20poly1305_init_push(key)
-        const state = res.state
-        const header = res.header
-
-        try {
-          const chunkSize = 1024 * 1024 * 1
-          const ABYTES = sodium.crypto_secretstream_xchacha20poly1305_ABYTES
-
-          const sourceLength = isBlob
-            ? (fileBuffer as Blob).size
-            : new Uint8Array(fileBuffer as ArrayBuffer).length
-
-          const numChunks = sourceLength === 0 ? 1 : Math.ceil(sourceLength / chunkSize)
-          const totalLength = header.length + sourceLength + numChunks * ABYTES
-          const combinedData = new Uint8Array(totalLength)
-          combinedData.set(header, 0)
-          let offset = header.length
-
-          const pushChunk = (chunkBytes: Uint8Array, isFinal: boolean) => {
-            const tag = isFinal
-              ? sodium.crypto_secretstream_xchacha20poly1305_TAG_FINAL
-              : sodium.crypto_secretstream_xchacha20poly1305_TAG_MESSAGE
-            const encryptedChunk = sodium.crypto_secretstream_xchacha20poly1305_push(
-              state,
-              chunkBytes,
-              null,
-              tag
-            )
-            combinedData.set(encryptedChunk, offset)
-            offset += encryptedChunk.length
-          }
-
-          if (isBlob) {
-            const blob = fileBuffer as Blob
-            if (blob.size === 0) {
-              pushChunk(new Uint8Array(0), true)
-            } else {
-              for (let i = 0; i < blob.size; i += chunkSize) {
-                const slice = blob.slice(i, i + chunkSize)
-                const chunkBuf = await slice.arrayBuffer()
-                const chunkBytes = new Uint8Array(chunkBuf)
-                const isFinal = i + chunkSize >= blob.size
-                pushChunk(chunkBytes, isFinal)
-              }
-            }
-          } else {
-            const fileBytes = new Uint8Array(fileBuffer as ArrayBuffer)
-            if (fileBytes.length === 0) {
-              pushChunk(new Uint8Array(0), true)
-            } else {
-              for (let i = 0; i < fileBytes.length; i += chunkSize) {
-                const chunk = fileBytes.slice(i, i + chunkSize)
-                const isFinal = i + chunkSize >= fileBytes.length
-                pushChunk(chunk, isFinal)
-              }
-            }
-          }
-
-          result = { combinedData: combinedData.buffer, key }
-        } finally {
-          sodium.free(state)
-        }
+        const sessionId = sodium.to_hex(sodium.randombytes_buf(16))
+        fileCryptoSessions.set(sessionId, { kind: 'encrypt', state: res.state })
+        result = { sessionId, header: res.header, key }
         break
       }
-      case 'file_decrypt': {
-        const { combinedData, keyBytes } = payload
-        const isBlob = combinedData instanceof Blob
-
-        let dataBytes: Uint8Array
-        if (isBlob) {
-          dataBytes = new Uint8Array(await (combinedData as Blob).arrayBuffer())
-        } else {
-          dataBytes = new Uint8Array(combinedData as ArrayBuffer)
+      case 'file_encrypt_push': {
+        const { sessionId, chunk, final } = payload
+        const session = fileCryptoSessions.get(sessionId)
+        if (!session || session.kind !== 'encrypt') {
+          throw new Error('File encryption session not found')
         }
-
+        const tag = final
+          ? sodium.crypto_secretstream_xchacha20poly1305_TAG_FINAL
+          : sodium.crypto_secretstream_xchacha20poly1305_TAG_MESSAGE
+        const encryptedChunk = sodium.crypto_secretstream_xchacha20poly1305_push(
+          session.state,
+          new Uint8Array(chunk),
+          null,
+          tag
+        )
+        if (final) dropFileSession(sessionId)
+        result = { chunk: encryptedChunk }
+        break
+      }
+      case 'file_encrypt_abort': {
+        dropFileSession(payload.sessionId)
+        result = { ok: true }
+        break
+      }
+      case 'file_decrypt_begin': {
+        const header = new Uint8Array(payload.header)
         const headerSize = sodium.crypto_secretstream_xchacha20poly1305_HEADERBYTES
-
-        if (dataBytes.length <= headerSize) {
+        if (header.length !== headerSize) {
           throw new Error('File decryption failed: Invalid or missing ciphertext')
         }
-
-        const header = dataBytes.slice(0, headerSize)
-        const key = new Uint8Array(keyBytes)
-
+        const key = new Uint8Array(payload.keyBytes)
         const state = sodium.crypto_secretstream_xchacha20poly1305_init_pull(header, key)
-
-        try {
-          const chunkSize = 1024 * 1024 * 1 + sodium.crypto_secretstream_xchacha20poly1305_ABYTES
-          const decryptedChunks: Uint8Array[] = []
-          let offset = headerSize
-
-          let lastTag: number | null = null
-
-          while (offset < dataBytes.length) {
-            const chunk = dataBytes.slice(offset, Math.min(offset + chunkSize, dataBytes.length))
-            const pullRes = sodium.crypto_secretstream_xchacha20poly1305_pull(state, chunk, null)
-            if (!pullRes) {
-              throw new Error('File decryption failed or corrupted data')
-            }
-            decryptedChunks.push(pullRes.message)
-            lastTag = pullRes.tag
-            offset += chunk.length
-          }
-
-          if (lastTag !== sodium.crypto_secretstream_xchacha20poly1305_TAG_FINAL) {
-            throw new Error('File truncation detected: Missing TAG_FINAL')
-          }
-
-          const totalLength = decryptedChunks.reduce((acc, c) => acc + c.length, 0)
-          const decryptedData = new Uint8Array(totalLength)
-          let currentOffset = 0
-          for (const c of decryptedChunks) {
-            decryptedData.set(c, currentOffset)
-            currentOffset += c.length
-          }
-
-          result = decryptedData.buffer
-        } finally {
-          sodium.free(state)
+        sodium.memzero(key)
+        const sessionId = sodium.to_hex(sodium.randombytes_buf(16))
+        fileCryptoSessions.set(sessionId, { kind: 'decrypt', state })
+        result = { sessionId }
+        break
+      }
+      case 'file_decrypt_push': {
+        const { sessionId, chunk } = payload
+        const session = fileCryptoSessions.get(sessionId)
+        if (!session || session.kind !== 'decrypt') {
+          throw new Error('File decryption session not found')
         }
+        const pullRes = sodium.crypto_secretstream_xchacha20poly1305_pull(
+          session.state,
+          new Uint8Array(chunk),
+          null
+        )
+        if (!pullRes) {
+          throw new Error('File decryption failed or corrupted data')
+        }
+        const final = pullRes.tag === sodium.crypto_secretstream_xchacha20poly1305_TAG_FINAL
+        if (final) dropFileSession(sessionId)
+        result = { plaintext: pullRes.message, final }
+        break
+      }
+      case 'file_decrypt_abort': {
+        dropFileSession(payload.sessionId)
+        result = { ok: true }
         break
       }
       case 'encryptProfile': {

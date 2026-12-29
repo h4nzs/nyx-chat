@@ -47,9 +47,8 @@ describe('prepareMediaForUpload', () => {
 
   it('sanitizes a tiny message image with standard limits', async () => {
     const tiny = file('tiny.jpg', 'image/jpeg', 200)
-    const result = await prepareMediaForUpload(tiny, { profile: 'attachment' })
+    await prepareMediaForUpload(tiny, { profile: 'attachment' })
 
-    expect(result.warning).toBeNull()
     expect(mocks.sanitizeImage).toHaveBeenCalledWith(tiny, {
       maxWidthOrHeight: 1920,
       maxSizeMB: 1
@@ -90,9 +89,8 @@ describe('prepareMediaForUpload', () => {
   it('validates and strips WebP before the image re-encode', async () => {
     const webp = fixture('meta.webp', 'image/webp')
     const validator = fakeValidator()
-    const result = await prepareMediaForUpload(webp, { validator })
+    await prepareMediaForUpload(webp, { validator })
 
-    expect(result.warning).toBeNull()
     expect(validator.validateWebp).toHaveBeenCalledTimes(1)
     expect(mocks.sanitizeImage).toHaveBeenCalledTimes(1)
     const passed = mocks.sanitizeImage.mock.calls[0]?.[0] as File
@@ -110,7 +108,6 @@ describe('prepareMediaForUpload', () => {
     const validator = fakeValidator()
     const result = await prepareMediaForUpload(video, { profile: 'burner', validator })
 
-    expect(result.warning).toBeNull()
     expect(result.file.name).toBe('clipgnp.mp4')
     expect(validator.sanitizeMp4).toHaveBeenCalledTimes(1)
     expect(mocks.sanitizeImage).not.toHaveBeenCalled()
@@ -134,11 +131,10 @@ describe('prepareMediaForUpload', () => {
     await expect(prepareMediaForUpload(video, { validator })).rejects.toThrow('invalid')
   })
 
-  it('strips PDF metadata and reports no warning', async () => {
+  it('strips PDF metadata', async () => {
     const pdf = fixture('meta.pdf', 'application/pdf')
     const result = await prepareMediaForUpload(pdf, { profile: 'story' })
 
-    expect(result.warning).toBeNull()
     const text = new TextDecoder('latin1').decode(await result.file.arrayBuffer())
     expect(text).not.toMatch(/SECRET_(AUTHOR|CREATOR|PRODUCER|TITLE|XMP_CREATOR)/)
     expect(text).toContain('%PDF-1.4')
@@ -152,7 +148,6 @@ describe('prepareMediaForUpload', () => {
     )
     const result = await prepareMediaForUpload(docx)
 
-    expect(result.warning).toBeNull()
     const text = new TextDecoder('latin1').decode(await result.file.arrayBuffer())
     expect(text).toContain('<cp:coreProperties')
     expect(text).not.toContain('SECRET_AUTHOR')

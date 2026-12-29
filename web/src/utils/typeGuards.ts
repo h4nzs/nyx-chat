@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { SystemMessagePayload } from '@nyx/shared'
+import { isSafeAttachmentUrl, isSafeMetadataSize } from '../lib/fileMetadata'
 
 export interface ReactionPayload {
   type: 'reaction'
@@ -83,6 +84,7 @@ export interface FileMetadata {
   type: 'file'
   url?: string
   key?: string
+  keyToken?: string
   name?: string
   size?: number
   mimeType?: string
@@ -93,11 +95,15 @@ export function isFileMetadata(data: unknown): data is FileMetadata {
   if (!isPlainObject(data)) return false
   const d = data
   if (d.type !== 'file') return false
-  if (d.url !== undefined && typeof d.url !== 'string') return false
-  if (d.key !== undefined && typeof d.key !== 'string') return false
-  if (d.name !== undefined && typeof d.name !== 'string') return false
-  if (d.size !== undefined && typeof d.size !== 'number') return false
-  if (d.mimeType !== undefined && typeof d.mimeType !== 'string') return false
+  if (d.url !== undefined && (typeof d.url !== 'string' || !isSafeAttachmentUrl(d.url)))
+    return false
+  if (d.key !== undefined && (typeof d.key !== 'string' || d.key.length > 512)) return false
+  if (d.keyToken !== undefined && (typeof d.keyToken !== 'string' || d.keyToken.length > 1024))
+    return false
+  if (d.name !== undefined && (typeof d.name !== 'string' || d.name.length > 512)) return false
+  if (d.size !== undefined && !isSafeMetadataSize(d.size)) return false
+  if (d.mimeType !== undefined && (typeof d.mimeType !== 'string' || d.mimeType.length > 512))
+    return false
   if (d.isBlindAttachment !== undefined && typeof d.isBlindAttachment !== 'boolean') return false
   return true
 }

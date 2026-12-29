@@ -4,8 +4,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
+import { maxEncryptedFileSize } from '@nyx/shared'
 import {
-  ENCRYPTION_OVERHEAD_BYTES,
   UPLOAD_RETENTION_MAX_SECONDS,
   UPLOAD_URL_TTL_MAX_SECONDS,
   UPLOAD_URL_TTL_MIN_SECONDS,
@@ -13,18 +13,25 @@ import {
   clampFileRetentionSeconds,
   clampUploadUrlTtl,
   isValidObjectKey,
+  expectedMultipartPartSize,
+  finalUploadDeleteAt,
+  multipartPartCount,
   objectKeyToken,
+  pendingUploadDeleteAt,
+  PENDING_UPLOAD_TTL_SECONDS,
   resolveUploadPolicy,
+  signMultipartSession,
   validateUploadSize,
+  verifyMultipartSession,
   verifyObjectKeyToken
 } from '../src/utils/uploadLimits.js'
 
 const MB = 1024 * 1024
 
-test('per-folder caps match the policy (plus encryption overhead)', () => {
+test('per-folder caps match the policy (including padding and secretstream framing)', () => {
   assert.deepEqual(resolveUploadPolicy('avatars'), {
     baseMaxBytes: 5 * MB,
-    allowedMaxBytes: 5 * MB + ENCRYPTION_OVERHEAD_BYTES
+    allowedMaxBytes: maxEncryptedFileSize(5 * MB)
   })
   assert.equal(resolveUploadPolicy('groups').baseMaxBytes, 5 * MB)
   assert.equal(resolveUploadPolicy('attachments').baseMaxBytes, 500 * MB)
@@ -63,7 +70,7 @@ test('the approved size is also signed into the presigned URL', async () => {
   process.env.R2_SECRET_ACCESS_KEY ||= 'test-secret'
   process.env.R2_BUCKET_NAME ||= 'nyx-test'
 
-  const { getPresignedUploadUrl } = await import('../src/utils/r2.js')
+  const { getPresignedUploadPartUrl, getPresignedUploadUrl } = await import('../src/utils/r2.js')
 
   const sized = await getPresignedUploadUrl(
     'attachments/x.bin',
@@ -82,6 +89,10 @@ test('the approved size is also signed into the presigned URL', async () => {
     /content-length/,
     'presign without a limit does not lock the size'
   )
+
+  const partUrl = await getPresignedUploadPartUrl('attachments/x', 'upload-1', 1, 300, 8 * MB)
+  const partHeaders = new URL(partUrl).searchParams.get('X-Amz-SignedHeaders') ?? ''
+  assert.match(partHeaders, /(^|;)content-length(;|$)/, 'multipart part size is signed too')
 })
 
 test('the 50 MB burner limit is reported for the error message', () => {
@@ -146,4 +157,44 @@ test('[T2] HMAC token: only its issued (userId, key) pair passes', () => {
   assert.equal(verifyObjectKeyToken(USER, KEY, undefined, SECRET), false, 'no token rejected')
   assert.equal(verifyObjectKeyToken(USER, KEY, 'x'.repeat(token.length), SECRET), false)
   assert.equal(verifyObjectKeyToken(USER, KEY, token, 'secret-lain'), false)
+})
+
+test('pending uploads expire after seven days; confirmed permanent rows have no deleteAt', () => {
+  const now = new Date('2026-12-01T00:00:00.000Z')
+  assert.equal(
+    pendingUploadDeleteAt(now).getTime() - now.getTime(),
+    PENDING_UPLOAD_TTL_SECONDS * 1000
+  )
+  assert.equal(finalUploadDeleteAt(0, now), null)
+  assert.equal(finalUploadDeleteAt(60, now)?.getTime(), now.getTime() + 60_000)
+})
+
+test('multipart session token binds key, size, checksum and owner', () => {
+  const checksum = 'a'.repeat(64)
+  const session = {
+    ownerId: USER,
+    key: KEY,
+    uploadId: 'upload-1',
+    fileSize: 16 * MB,
+    partSize: 8 * MB,
+    checksum,
+    fileRetention: 0,
+    folder: 'attachments' as const
+  }
+  const token = signMultipartSession(session, SECRET)
+  assert.deepEqual(verifyMultipartSession(token, SECRET), session)
+  assert.equal(verifyMultipartSession(token, 'other-secret'), null)
+  assert.equal(verifyMultipartSession(`${token}x`, SECRET), null)
+  const last = token.at(-1) === 'a' ? 'b' : 'a'
+  assert.equal(verifyMultipartSession(`${token.slice(0, -1)}${last}`, SECRET), null)
+})
+
+test('multipart part sizes cover the final short part and reject outside part numbers', () => {
+  const partSize = 8 * MB
+  const fileSize = 17 * MB
+  assert.equal(multipartPartCount(fileSize, partSize), 3)
+  assert.equal(expectedMultipartPartSize(fileSize, partSize, 1), partSize)
+  assert.equal(expectedMultipartPartSize(fileSize, partSize, 3), 1 * MB)
+  assert.equal(expectedMultipartPartSize(fileSize, partSize, 0), null)
+  assert.equal(expectedMultipartPartSize(fileSize, partSize, 4), null)
 })

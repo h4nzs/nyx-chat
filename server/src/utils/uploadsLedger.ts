@@ -20,6 +20,10 @@ export interface UploadLedgerDb {
       select: { objectKey: true }
     }): Promise<Array<{ objectKey: string }>>
     deleteMany(args: { where: Record<string, unknown> }): Promise<{ count: number }>
+    updateMany(args: {
+      where: Record<string, unknown>
+      data: { deleteAt?: Date | null }
+    }): Promise<{ count: number }>
   }
 }
 
@@ -130,4 +134,40 @@ export async function deleteObjectsAndForget(
     await db.uploadedObject.deleteMany({ where: { objectKey: { in: batch } } })
   }
   return wanted
+}
+
+export async function setUploadedObjectDeleteAt(
+  db: UploadLedgerDb,
+  objectKey: string,
+  deleteAt: Date | null
+): Promise<boolean> {
+  const result = await db.uploadedObject.updateMany({
+    where: { objectKey },
+    data: { deleteAt }
+  })
+  return result.count > 0
+}
+
+export async function forgetUploadedObject(db: UploadLedgerDb, objectKey: string): Promise<void> {
+  await db.uploadedObject.deleteMany({ where: { objectKey } })
+}
+
+interface UploadLedgerLookupDb extends UploadLedgerDb {
+  uploadedObject: UploadLedgerDb['uploadedObject'] & {
+    findFirst(args: {
+      where: { objectKey: string }
+      select: { objectKey: true }
+    }): Promise<{ objectKey: string } | null>
+  }
+}
+
+export async function uploadedObjectExists(
+  db: UploadLedgerDb,
+  objectKey: string
+): Promise<boolean> {
+  const row = await (db as UploadLedgerLookupDb).uploadedObject.findFirst({
+    where: { objectKey },
+    select: { objectKey: true }
+  })
+  return Boolean(row)
 }

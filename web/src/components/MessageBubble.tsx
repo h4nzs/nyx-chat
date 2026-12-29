@@ -14,6 +14,7 @@ import { useUserProfile } from '@hooks/useUserProfile'
 import { useSettingsStore } from '@store/settings'
 import { useMessageStore } from '@store/message'
 import { subscribeExpiryClock } from '@lib/expiryClock'
+import { AUTO_DECRYPT_MAX_BYTES, resolveFileMimeType } from '@lib/fileMetadata'
 import { useTranslation } from 'react-i18next'
 
 const FileAttachment = lazy(() => import('./FileAttachment'))
@@ -101,8 +102,11 @@ function MessageBubble({ message, isOwn, onImageClick, isLastInSequence = true }
     return subscribeExpiryClock(checkExpiration)
   }, [message.autoDelete, message.expiresAt, message.deletedAt, message.id, message.conversationId])
 
-  const isImage = message.fileType?.startsWith('image/')
-  const isVoiceMessage = message.fileType?.startsWith('audio/webm')
+  const resolvedFileType = resolveFileMimeType(message.fileType, message.fileName)
+  const hasKnownSmallSize =
+    typeof message.fileSize === 'number' && message.fileSize <= AUTO_DECRYPT_MAX_BYTES
+  const isImage = resolvedFileType.startsWith('image/') && hasKnownSmallSize
+  const isVoiceMessage = resolvedFileType === 'audio/webm' && hasKnownSmallSize
   const isDeleted = !!message.deletedAt
 
   const hasBubbleStyle =
@@ -142,9 +146,9 @@ function MessageBubble({ message, isOwn, onImageClick, isLastInSequence = true }
                     onClick={() => onImageClick?.(message)}
                     className="flex items-center gap-2 text-accent hover:text-indigo-400 hover:scale-105 active:scale-95 transition-all"
                   >
-                    {message.fileType?.startsWith('video/') ? (
+                    {resolvedFileType.startsWith('video/') ? (
                       <FiVideo size={20} />
-                    ) : message.fileType?.startsWith('audio/') ? (
+                    ) : resolvedFileType.startsWith('audio/') ? (
                       <FiMic size={20} />
                     ) : message.fileUrl ? (
                       <FiCamera size={20} />

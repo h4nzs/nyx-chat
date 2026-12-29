@@ -3,8 +3,8 @@
 import type { Participant } from '@nyx/shared'
 import { asUserId, asConversationId, asMessageId } from '@nyx/shared'
 import { createWithEqualityFn } from 'zustand/traditional'
-import { api } from '@lib/api'
 import { apiErrorTranslator, formatApiError } from '@lib/apiErrorText'
+import { uploadEncryptedObject } from '@lib/r2'
 import { reportSandboxLimit } from '@lib/sandboxLimitNotice'
 import i18n from '../i18n'
 import { ensureGroupSession } from '@utils/crypto'
@@ -248,16 +248,8 @@ export const useMessageInputStore = createWithEqualityFn<State>((set, get) => ({
       updateActivity(activityId, { progress: 10, fileName: `Preparing ${displayName}...` })
       const prepared = await prepareMediaForUpload(file, { isHD })
       const fileToProcess = prepared.file
-      if (prepared.warning) {
-        toast.error(
-          i18n.t(
-            prepared.warning === 'video'
-              ? 'chat:metadata_notice.video'
-              : 'chat:metadata_notice.document'
-          ),
-          { duration: 7000 }
-        )
-      }
+      const fileRetention = expiresIn ? expiresIn : isViewOnce ? 1209600 : 0
+      const isBurner = conversationId.startsWith('burner_')
 
       updateActivity(activityId, { progress: 25, fileName: `Encrypting ${fileToProcess.name}...` })
 
@@ -274,51 +266,25 @@ export const useMessageInputStore = createWithEqualityFn<State>((set, get) => ({
 
       import('@lib/opfsStorage').then((m) => m.saveEncryptedToOPFS(rawFileKey, encryptedBlob))
 
-      const fileRetention = expiresIn ? expiresIn : isViewOnce ? 1209600 : 0
-      const endpoint = conversationId.startsWith('burner_')
-        ? '/api/uploads/burner-presigned'
-        : '/api/uploads/presigned'
-
-      const presignedRes = await api<{
-        uploadUrl: string
-        publicUrl: string
-        key: string
-        keyToken?: string
-      }>(endpoint, {
-        method: 'POST',
-        body: JSON.stringify({
-          fileType: 'application/octet-stream',
-          folder: 'attachments',
-          fileSize: encryptedBlob.size,
-          fileRetention,
-          ...(conversationId.startsWith('burner_') ? { roomId: conversationId } : {})
-        })
-      })
-
-      await new Promise<void>((resolve, reject) => {
-        const xhr = new XMLHttpRequest()
-        xhr.open('PUT', presignedRes.uploadUrl, true)
-        xhr.setRequestHeader('Content-Type', 'application/octet-stream')
-
-        xhr.upload.onprogress = (e) => {
-          if (e.lengthComputable) {
-            const percentComplete = (e.loaded / e.total) * 60
-            updateActivity(activityId, { progress: 30 + percentComplete })
-          }
-        }
-
-        xhr.onload = () => (xhr.status === 200 ? resolve() : reject(new Error('Upload failed')))
-        xhr.onerror = () => reject(new Error('Network error'))
-        xhr.send(encryptedBlob)
+      const uploaded = await uploadEncryptedObject({
+        blob: encryptedBlob,
+        folder: 'attachments',
+        fileRetention,
+        ...(isBurner ? { burnerRoomId: conversationId } : {}),
+        onProgress: (percent) =>
+          updateActivity(activityId, {
+            progress: 30 + Math.round(percent * 0.6),
+            fileName: `Uploading ${fileToProcess.name}...`
+          })
       })
 
       updateActivity(activityId, { progress: 95, fileName: 'Finalizing...' })
 
       const metadata = {
         type: 'file',
-        url: presignedRes.publicUrl,
+        url: uploaded.url,
         key: rawFileKey,
-        keyToken: presignedRes.keyToken,
+        keyToken: uploaded.keyToken,
         name: fileToProcess.name,
         size: fileToProcess.size,
         mimeType: fileToProcess.type || file.type
@@ -433,6 +399,8 @@ export const useMessageInputStore = createWithEqualityFn<State>((set, get) => ({
       const encryptRes = await encryptFileViaWorker(blob)
       const encryptedBlob = encryptRes.encryptedBlob
       const rawFileKey = encryptRes.key
+      const fileRetention = expiresIn ? expiresIn : isViewOnce ? 1209600 : 0
+      const isBurner = conversationId.startsWith('burner_')
 
       if (!isGuestBurner) {
         updateMessage(conversationId, `temp_${tempId}`, { fileKey: rawFileKey })
@@ -442,48 +410,25 @@ export const useMessageInputStore = createWithEqualityFn<State>((set, get) => ({
 
       import('@lib/opfsStorage').then((m) => m.saveEncryptedToOPFS(rawFileKey, encryptedBlob))
 
-      const fileRetention = expiresIn ? expiresIn : isViewOnce ? 1209600 : 0
-      const endpoint = conversationId.startsWith('burner_')
-        ? '/api/uploads/burner-presigned'
-        : '/api/uploads/presigned'
-
-      const presignedRes = await api<{
-        uploadUrl: string
-        publicUrl: string
-        key: string
-        keyToken?: string
-      }>(endpoint, {
-        method: 'POST',
-        body: JSON.stringify({
-          fileType: 'application/octet-stream',
-          folder: 'attachments',
-          fileSize: encryptedBlob.size,
-          fileRetention
-        })
-      })
-
-      await new Promise<void>((resolve, reject) => {
-        const xhr = new XMLHttpRequest()
-        xhr.open('PUT', presignedRes.uploadUrl, true)
-        xhr.setRequestHeader('Content-Type', 'application/octet-stream')
-        xhr.upload.onprogress = (e) => {
-          if (e.lengthComputable) {
-            const percentComplete = (e.loaded / e.total) * 50
-            updateActivity(activityId, { progress: 40 + percentComplete })
-          }
-        }
-        xhr.onload = () => (xhr.status === 200 ? resolve() : reject(new Error('Upload failed')))
-        xhr.onerror = () => reject(new Error('Network error'))
-        xhr.send(encryptedBlob)
+      const uploaded = await uploadEncryptedObject({
+        blob: encryptedBlob,
+        folder: 'attachments',
+        fileRetention,
+        ...(isBurner ? { burnerRoomId: conversationId } : {}),
+        onProgress: (percent) =>
+          updateActivity(activityId, {
+            progress: 40 + Math.round(percent * 0.55),
+            fileName: 'Uploading voice...'
+          })
       })
 
       updateActivity(activityId, { progress: 95, fileName: 'Finalizing...' })
 
       const metadata = {
         type: 'file',
-        url: presignedRes.publicUrl,
+        url: uploaded.url,
         key: rawFileKey,
-        keyToken: presignedRes.keyToken,
+        keyToken: uploaded.keyToken,
         name: 'voice-message.webm',
         size: blob.size,
         mimeType: 'audio/webm',

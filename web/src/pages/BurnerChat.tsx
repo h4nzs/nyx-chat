@@ -10,7 +10,7 @@ import { transportClient } from '../lib/transportClient'
 import { FiPaperclip, FiSend } from 'react-icons/fi'
 import MessageBubble from '../components/MessageBubble'
 import type { Message } from '@nyx/shared'
-import { api } from '../lib/api'
+import { uploadEncryptedObject } from '@lib/r2'
 import { prepareMediaForUpload } from '@lib/mediaUpload'
 import { scrollBehavior } from '@lib/motion'
 import toast from 'react-hot-toast'
@@ -142,56 +142,28 @@ export default function BurnerChat() {
     try {
       const prepared = await prepareMediaForUpload(file, { profile: 'burner' })
       const fileToProcess = prepared.file
-      if (prepared.warning) {
-        toast.error(
-          t(
-            prepared.warning === 'video'
-              ? 'chat:metadata_notice.video'
-              : 'chat:metadata_notice.document'
-          ),
-          { duration: 7000 }
-        )
-      }
 
       const { encryptFileViaWorker } = await import('../utils/crypto')
       const encryptRes = await encryptFileViaWorker(fileToProcess)
       const encryptedBlob = encryptRes.encryptedBlob
       const rawFileKey = encryptRes.key
 
-      const presignedRes = await api<{ uploadUrl: string; publicUrl: string; key: string }>(
-        '/api/uploads/burner-presigned',
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            fileType: 'application/octet-stream',
-            folder: 'attachments',
-            fileSize: encryptedBlob.size,
-            roomId,
-            fileRetention: 7 * 24 * 60 * 60
-          })
-        }
-      )
-
-      await new Promise<void>((resolve, reject) => {
-        const xhr = new XMLHttpRequest()
-        xhr.open('PUT', presignedRes.uploadUrl, true)
-        xhr.setRequestHeader('Content-Type', 'application/octet-stream')
-        xhr.onload = () => {
-          if (xhr.status === 200) resolve()
-          else reject(new Error('Upload failed'))
-        }
-        xhr.onerror = () => reject(new Error('Upload failed'))
-        xhr.send(encryptedBlob)
+      const uploaded = await uploadEncryptedObject({
+        blob: encryptedBlob,
+        folder: 'attachments',
+        fileRetention: 7 * 24 * 60 * 60,
+        burnerRoomId: roomId
       })
 
       const finalContent = JSON.stringify({
         type: 'file',
         text: '',
-        fileUrl: presignedRes.publicUrl,
+        fileUrl: uploaded.url,
         fileName: fileToProcess.name,
         fileType: fileToProcess.type,
         fileSize: fileToProcess.size,
-        fileKey: rawFileKey
+        fileKey: rawFileKey,
+        keyToken: uploaded.keyToken
       })
 
       await sendMessage(finalContent)
@@ -296,6 +268,7 @@ export default function BurnerChat() {
               fileName: msg.fileName,
               fileType: msg.fileType,
               fileKey: msg.fileKey,
+              fileKeyToken: msg.keyToken,
               fileSize: msg.fileSize,
               isSilent: false,
               isEdited: false,

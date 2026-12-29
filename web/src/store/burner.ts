@@ -28,6 +28,7 @@ export type BurnerMessage = {
   fileType?: string
   fileSize?: number
   fileKey?: string
+  keyToken?: string
 }
 
 interface BurnerState {

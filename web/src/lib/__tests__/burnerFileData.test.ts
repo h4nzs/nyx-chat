@@ -51,13 +51,29 @@ describe('extractBurnerFileData', () => {
 
   it('prefers the guest schema when both exist', () => {
     expect(
-      extractBurnerFileData({ ...hostSchema, fileUrl: 'guest-url', fileKey: 'guest-key' })
+      extractBurnerFileData({
+        ...hostSchema,
+        fileUrl: 'https://storage.nyx.example/burner/guest.png',
+        fileKey: 'guest-key'
+      })
     ).toEqual({
-      fileUrl: 'guest-url',
+      fileUrl: 'https://storage.nyx.example/burner/guest.png',
       fileKey: 'guest-key',
       fileName: hostSchema.name,
       fileType: hostSchema.mimeType,
       fileSize: hostSchema.size
     })
+  })
+
+  it('drops unsafe URLs and falls back unknown MIME types', () => {
+    expect(
+      extractBurnerFileData({
+        ...guestSchema,
+        fileUrl: ['javascript', 'alert(1)'].join(':'),
+        fileType: 'text/html'
+      })
+    ).toEqual({})
+    const safe = extractBurnerFileData({ ...guestSchema, fileType: 'text/html' })
+    expect(safe.fileType).toBe('application/octet-stream')
   })
 })

@@ -12,6 +12,8 @@ import { useConversationStore } from '@store/conversation'
 import { decryptFile } from '@utils/crypto'
 import { api } from '@lib/api'
 import { readImageDimensions, type ImageDimensions } from '@lib/imageDimensions'
+import { resolveFileMimeType } from '@lib/fileMetadata'
+import { fetchEncryptedBlob, maxCiphertextBytesForFileSize } from '@lib/encryptedDownload'
 import toast from 'react-hot-toast'
 import type { UserId } from '@nyx/shared'
 import { getParticipantUserId } from '@nyx/shared'
@@ -60,6 +62,8 @@ export default function StoryViewer({ userId, onClose }: { userId: UserId; onClo
 
   useEffect(() => {
     let isActive = true
+    let decryptedTempBlob: Blob | null = null
+    let localObjectUrl: string | null = null
 
     setProgress(0)
     setIsMediaReady(false)
@@ -98,45 +102,57 @@ export default function StoryViewer({ userId, onClose }: { userId: UserId; onClo
             return
           }
 
-          const res = await fetch(currentStory.decryptedData.mediaUrl)
-
-          const encryptedBlob = await res.blob()
-          let originalType =
-            currentStory.decryptedData.mimeType?.split(';')[0] || 'application/octet-stream'
-          if (
-            currentStory.decryptedData.mediaUrl?.toLowerCase().endsWith('.svg') ||
-            currentStory.decryptedData.mimeType?.includes('svg')
-          ) {
-            originalType = 'image/svg+xml'
+          const { releaseOpfsTempBlob, isTrackedOpfsTempBlob } = await import('@lib/opfsStorage')
+          const mediaUrl = toAbsoluteUrl(currentStory.decryptedData.mediaUrl)
+          if (!mediaUrl) throw new Error('Invalid story media URL')
+          const encryptedBlob = await fetchEncryptedBlob(mediaUrl, {
+            maxBytes: maxCiphertextBytesForFileSize(undefined)
+          })
+          const originalType = resolveFileMimeType(currentStory.decryptedData.mimeType)
+          let decryptedBlob: Blob
+          try {
+            decryptedBlob = await decryptFile(
+              encryptedBlob,
+              currentStory.decryptedData.fileKey,
+              originalType
+            )
+          } finally {
+            await releaseOpfsTempBlob(encryptedBlob).catch(() => {})
           }
-          let decryptedBlob = await decryptFile(
-            encryptedBlob,
-            currentStory.decryptedData.fileKey,
-            originalType
-          )
+          if (isTrackedOpfsTempBlob(decryptedBlob)) decryptedTempBlob = decryptedBlob
 
           if (originalType === 'image/svg+xml') {
             const svgText = await decryptedBlob.text()
             const DOMPurify = (await import('dompurify')).default
             const sanitizedSvg = DOMPurify.sanitize(svgText, { USE_PROFILES: { svg: true } })
             decryptedBlob = new Blob([sanitizedSvg], { type: 'image/svg+xml' })
+            if (decryptedTempBlob) {
+              await releaseOpfsTempBlob(decryptedTempBlob).catch(() => {})
+              decryptedTempBlob = null
+            }
           }
 
-          if (isActive) {
-            const url = URL.createObjectURL(decryptedBlob)
+          if (!isActive) {
+            if (decryptedTempBlob) await releaseOpfsTempBlob(decryptedTempBlob).catch(() => {})
+            return
+          }
 
+          const url = URL.createObjectURL(decryptedBlob)
+          if (decryptedTempBlob) {
+            localObjectUrl = url
+          } else {
             const { setCachedBlobUrl } = await import('@utils/blobCache')
             setCachedBlobUrl(rawFileKey, url)
+          }
 
-            mediaBlobUrlRef.current = url
-            setMediaBlobUrl(url)
+          mediaBlobUrlRef.current = url
+          setMediaBlobUrl(url)
 
-            if (!currentStory.decryptedData.mimeType?.startsWith('video/')) {
-              const dims = await readImageDimensions(url)
-              if (!isActive) return
-              if (dims) setImageDims(dims)
-              setIsMediaReady(true)
-            }
+          if (!originalType.startsWith('video/')) {
+            const dims = await readImageDimensions(url)
+            if (!isActive) return
+            if (dims) setImageDims(dims)
+            setIsMediaReady(true)
           }
         } catch (e) {
           logger.error('Failed to load story media', e)
@@ -150,6 +166,12 @@ export default function StoryViewer({ userId, onClose }: { userId: UserId; onClo
     return () => {
       isActive = false
       mediaBlobUrlRef.current = null
+      if (localObjectUrl) URL.revokeObjectURL(localObjectUrl)
+      if (decryptedTempBlob) {
+        const blob = decryptedTempBlob
+        decryptedTempBlob = null
+        void import('@lib/opfsStorage').then((m) => m.releaseOpfsTempBlob(blob)).catch(() => {})
+      }
     }
   }, [currentIndex, currentStory, t])
 

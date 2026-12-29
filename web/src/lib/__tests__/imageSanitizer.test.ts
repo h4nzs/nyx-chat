@@ -4,7 +4,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import {
   MediaSanitizationError,
-  metadataWarningFor,
   sanitizeImage,
   stripGifMetadata,
   type SanitizationBackend
@@ -182,25 +181,5 @@ describe('stripGifMetadata', () => {
       type: 'image/gif'
     })
     await expect(stripGifMetadata(gif)).rejects.toMatchObject({ code: 'INVALID_GIF' })
-  })
-})
-
-describe('metadataWarningFor', () => {
-  it('flags video and documents, and leaves plain images alone', () => {
-    expect(metadataWarningFor(new File(['x'], 'clip.mp4', { type: 'video/mp4' }))).toBe('video')
-    expect(metadataWarningFor(new File(['x'], 'clip.webm', { type: 'video/webm' }))).toBe('video')
-    expect(metadataWarningFor(new File(['%PDF'], 'cv.pdf', { type: 'application/pdf' }))).toBe(
-      'document'
-    )
-    expect(
-      metadataWarningFor(
-        new File(['x'], 'notes.docx', {
-          type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-        })
-      )
-    ).toBe('document')
-    expect(metadataWarningFor(jpeg())).toBeNull()
-    expect(metadataWarningFor(new File(['x'], 'photo.jpg', { type: '' }))).toBeNull()
-    expect(metadataWarningFor(new File(['hello'], 'notes.txt', { type: 'text/plain' }))).toBeNull()
   })
 })

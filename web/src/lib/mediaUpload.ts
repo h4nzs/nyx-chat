@@ -1,12 +1,7 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import {
-  isImageLike,
-  MediaSanitizationError,
-  sanitizeImage,
-  type MetadataWarning
-} from './imageSanitizer'
+import { isImageLike, MediaSanitizationError, sanitizeImage } from './imageSanitizer'
 import { sanitizeDisplayFilename } from './fileUtils'
 import {
   isPdfDocument,
@@ -19,7 +14,6 @@ import {
 
 export interface PreparedMedia {
   file: File
-  warning: MetadataWarning | null
 }
 
 export type MediaUploadProfile = 'attachment' | 'story' | 'burner'
@@ -74,25 +68,25 @@ export async function prepareMediaForUpload(
         maxWidthOrHeight: options.isHD && profile === 'attachment' ? 4000 : limits.maxWidthOrHeight,
         maxSizeMB: options.isHD && profile === 'attachment' ? 10 : limits.maxSizeMB
       })
-      return { file: sanitized, warning: null }
+      return { file: sanitized }
     }
     const sanitized = await sanitizeImage(safeFile, {
       maxWidthOrHeight: options.isHD && profile === 'attachment' ? 4000 : limits.maxWidthOrHeight,
       maxSizeMB: options.isHD && profile === 'attachment' ? 10 : limits.maxSizeMB
     })
-    return { file: sanitized, warning: null }
+    return { file: sanitized }
   }
 
   if (isVideoLike(safeFile)) {
     if (!SANITIZED_VIDEO_EXTENSIONS.has(extensionOf(safeFile.name)) && file.type !== 'video/mp4') {
       throw new MediaSanitizationError('UNSUPPORTED_VIDEO')
     }
-    return { file: await sanitizeMp4Video(safeFile, options.validator), warning: null }
+    return { file: await sanitizeMp4Video(safeFile, options.validator) }
   }
 
   if (isDocumentLike(safeFile)) {
-    return { file: await sanitizeDocument(safeFile), warning: null }
+    return { file: await sanitizeDocument(safeFile) }
   }
 
-  return { file: safeFile, warning: null }
+  return { file: safeFile }
 }

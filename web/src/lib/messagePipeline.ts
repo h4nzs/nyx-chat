@@ -7,6 +7,7 @@ import type { Message, RawServerMessage } from '@nyx/shared'
 import { getSodium } from '@lib/sodiumInitializer'
 import { shadowVault } from '@lib/shadowVaultDb'
 import { sanitizeDisplayFilename } from '@lib/fileUtils'
+import { isSafeAttachmentUrl, isSafeMetadataSize, resolveFileMimeType } from '@lib/fileMetadata'
 import {
   isPlainObject,
   isFileMetadata,
@@ -101,11 +102,14 @@ export async function decryptMessageObject(
     seq: rawMsg.seq,
     createdAt: rawMsg.createdAt,
     content: rawMsg.content,
-    fileUrl: rawMsg.fileUrl,
+    fileUrl: rawMsg.fileUrl && !isSafeAttachmentUrl(rawMsg.fileUrl) ? undefined : rawMsg.fileUrl,
     fileKey: rawMsg.fileKey,
+    fileKeyToken: rawMsg.fileKeyToken,
     fileName: rawMsg.fileName ? sanitizeDisplayFilename(rawMsg.fileName) : rawMsg.fileName,
-    fileType: rawMsg.fileType,
-    fileSize: rawMsg.fileSize,
+    fileType: rawMsg.fileType
+      ? resolveFileMimeType(rawMsg.fileType, rawMsg.fileName)
+      : rawMsg.fileType,
+    fileSize: isSafeMetadataSize(rawMsg.fileSize) ? rawMsg.fileSize : undefined,
     sessionId: rawMsg.sessionId,
     isBlindAttachment: rawMsg.isBlindAttachment,
     repliedToId: rawMsg.repliedToId ? asMessageId(rawMsg.repliedToId) : undefined,
@@ -248,11 +252,12 @@ export async function decryptMessageObject(
                     ...finalMessage,
                     fileUrl: metadata.url,
                     fileKey: metadata.key,
+                    fileKeyToken: metadata.keyToken,
                     fileName: metadata.name
                       ? sanitizeDisplayFilename(metadata.name)
                       : metadata.name,
                     fileSize: metadata.size,
-                    fileType: metadata.mimeType,
+                    fileType: resolveFileMimeType(metadata.mimeType, metadata.name),
                     content: null,
                     isBlindAttachment: true
                   }
@@ -596,9 +601,10 @@ export async function decryptMessageObject(
             ...finalMessage,
             fileUrl: metadata.url,
             fileKey: metadata.key,
+            fileKeyToken: metadata.keyToken,
             fileName: metadata.name ? sanitizeDisplayFilename(metadata.name) : metadata.name,
             fileSize: metadata.size,
-            fileType: metadata.mimeType,
+            fileType: resolveFileMimeType(metadata.mimeType, metadata.name),
             content: null,
             isBlindAttachment:
               metadata.type === 'file'

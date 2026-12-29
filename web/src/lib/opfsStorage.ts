@@ -10,7 +10,11 @@ const SLOT_DIRS = {
   b: `${OPFS_DIR_PREFIX}_b`
 } as const
 const ACTIVE_SLOT_FILE = `${OPFS_DIR_PREFIX}_active`
+const TEMP_DIR = `${OPFS_DIR_PREFIX}_tmp`
+const TEMP_MAX_AGE_MS = 60 * 60 * 1000
 const MAX_CACHE_SIZE_BYTES = 500 * 1024 * 1024
+
+const tempBlobEntries = new WeakMap<Blob, { dir: FileSystemDirectoryHandle; name: string }>()
 
 type Slot = keyof typeof SLOT_DIRS
 
@@ -73,6 +77,74 @@ async function writeFileToDir(
   } finally {
     await writable.close()
   }
+}
+
+async function cleanupOldTempFiles(dir: FileSystemDirectoryHandle): Promise<void> {
+  const now = Date.now()
+  const entries = dir as unknown as AsyncIterable<[string, FileSystemHandle]>
+  for await (const [name, handle] of entries) {
+    if (handle.kind !== 'file') continue
+    try {
+      const file = await (handle as FileSystemFileHandle).getFile()
+      if (now - file.lastModified > TEMP_MAX_AGE_MS) await dir.removeEntry(name)
+    } catch {
+      // Another tab may have removed the temp file already.
+    }
+  }
+}
+
+export interface OpfsBlobWriter {
+  write(chunk: Uint8Array): Promise<void>
+  close(): Promise<Blob>
+  abort(): Promise<void>
+}
+
+// Streams large encrypted/decrypted blobs to disk instead of keeping one contiguous buffer.
+export async function createOpfsBlobWriter(prefix = 'tmp'): Promise<OpfsBlobWriter | null> {
+  try {
+    const root = await navigator.storage.getDirectory()
+    const dir = await root.getDirectoryHandle(TEMP_DIR, { create: true })
+    cleanupOldTempFiles(dir).catch(() => {})
+    const safePrefix = prefix.replace(/[^a-zA-Z0-9_-]/g, '_')
+    const name = `${safePrefix}_${crypto.randomUUID().replace(/-/g, '')}`
+    const fileHandle = await dir.getFileHandle(name, { create: true })
+    const writable = await fileHandle.createWritable()
+    let closed = false
+    return {
+      async write(chunk) {
+        await writable.write(chunk as unknown as FileSystemWriteChunkType)
+      },
+      async close() {
+        closed = true
+        await writable.close()
+        const file = await fileHandle.getFile()
+        tempBlobEntries.set(file, { dir, name })
+        return file
+      },
+      async abort() {
+        if (!closed) await writable.abort().catch(() => {})
+        await dir.removeEntry(name).catch(() => {})
+      }
+    }
+  } catch {
+    return null
+  }
+}
+
+export function trackOpfsTempBlob(alias: Blob, source: Blob): void {
+  const entry = tempBlobEntries.get(source)
+  if (entry) tempBlobEntries.set(alias, entry)
+}
+
+export function isTrackedOpfsTempBlob(blob: Blob): boolean {
+  return tempBlobEntries.has(blob)
+}
+
+export async function releaseOpfsTempBlob(blob: Blob): Promise<void> {
+  const entry = tempBlobEntries.get(blob)
+  if (!entry) return
+  tempBlobEntries.delete(blob)
+  await entry.dir.removeEntry(entry.name).catch(() => {})
 }
 
 export async function saveEncryptedToOPFS(fileId: string, encryptedBlob: Blob): Promise<void> {
@@ -138,6 +210,7 @@ export async function replaceEncryptedOPFS(
 async function removeAllAttachmentDirs(root: FileSystemDirectoryHandle): Promise<void> {
   await removeEntryIfExists(root, SLOT_DIRS.a, true)
   await removeEntryIfExists(root, SLOT_DIRS.b, true)
+  await removeEntryIfExists(root, TEMP_DIR, true)
   await removeEntryIfExists(root, ACTIVE_SLOT_FILE)
 }
 
