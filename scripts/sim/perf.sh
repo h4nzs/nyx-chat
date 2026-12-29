@@ -40,7 +40,11 @@ export NYX_E2E_DATABASE_URL="postgresql://nyx:${SIM_DB_PASSWORD}@127.0.0.1:55432
 export DATABASE_URL="$NYX_E2E_DATABASE_URL"
 export REDIS_URL="redis://127.0.0.1:56379"
 export NYX_STACK_BASE_URL="http://localhost:8080"
-export NYX_PERF_REPORT="${NYX_PERF_REPORT:-$ROOT/web/perf-report/results.json}"
+REPORT_PATH="${NYX_PERF_REPORT:-$ROOT/web/perf-report/results.json}"
+case "$REPORT_PATH" in
+  /*) export NYX_PERF_REPORT="$REPORT_PATH" ;;
+  *) export NYX_PERF_REPORT="$ROOT/$REPORT_PATH" ;;
+esac
 
 (cd "$ROOT/server" && pnpm exec prisma generate)
 

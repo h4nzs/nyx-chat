@@ -46,6 +46,19 @@ services:
       PP_SYNC_REQUIRED: "1"
       ABUSE_REGISTRATION_GUARD: "off"
 
+  # The host harness runs the whole suite from one IP (nginx sees the same
+  # client address for every browser context), so the production 120/min relay
+  # limit is hit by normal fast polling. Raise it for the test stack only.
+  ohttp-relay:
+    environment:
+      OHTTP_RELAY_RATE_LIMIT: "3000"
+  ohttp-relay-a:
+    environment:
+      OHTTP_RELAY_RATE_LIMIT: "3000"
+  ohttp-relay-b:
+    environment:
+      OHTTP_RELAY_RATE_LIMIT: "3000"
+
   postgres:
     ports:
       - "127.0.0.1:55432:5432"
