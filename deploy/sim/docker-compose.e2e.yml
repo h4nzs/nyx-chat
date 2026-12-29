@@ -32,6 +32,9 @@ services:
       PP_SYNC_REQUIRED: "1"
       # The harness registers many users from one IP; the production default is on.
       ABUSE_REGISTRATION_GUARD: "off"
+      # Every browser context shares one client tag/IP, so active 2 s polling
+      # exceeds the API OHTTP gateway's production 120/min limiter.
+      OHTTP_API_RATE_LIMIT: "3000"
     ports:
       - "127.0.0.1:19464:9464"
     networks:
@@ -45,6 +48,7 @@ services:
       PIR_DIRTY_REFRESH_CRON: "*/5 * * * * *"
       PP_SYNC_REQUIRED: "1"
       ABUSE_REGISTRATION_GUARD: "off"
+      OHTTP_API_RATE_LIMIT: "3000"
 
   # The host harness runs the whole suite from one IP (nginx sees the same
   # client address for every browser context), so the production 120/min relay

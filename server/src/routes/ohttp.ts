@@ -26,6 +26,13 @@ import {
 
 const OHTTP_REQUEST_TYPE = 'message/ohttp-req'
 const OHTTP_RESPONSE_TYPE = 'message/ohttp-res'
+const DEFAULT_API_RATE_LIMIT = 120
+
+// Env override exists for the single-IP E2E stack; production keeps 120.
+function apiRateLimitPerMinute(): number {
+  const parsed = Number(process.env.OHTTP_API_RATE_LIMIT)
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_API_RATE_LIMIT
+}
 
 export interface OhttpRouterOptions {
   dispatch?: OhttpDispatcher
@@ -48,7 +55,7 @@ export default function createOhttpRouter(
   const rawBody = express.raw({ type: () => true, limit: '8mb' })
   const ohttpLimiter = rateLimit({
     windowMs: 60_000,
-    limit: 120,
+    limit: apiRateLimitPerMinute(),
     standardHeaders: true,
     legacyHeaders: false,
     keyGenerator: (req) => clientRateLimitTag(req)

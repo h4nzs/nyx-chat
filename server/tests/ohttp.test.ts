@@ -956,6 +956,46 @@ test('gateway limiter: bucket per relay tag, not one shared loopback', async () 
   }
 })
 
+test('gateway limiter: OHTTP_API_RATE_LIMIT overrides the default', async () => {
+  const previous = process.env.OHTTP_API_RATE_LIMIT
+  process.env.OHTTP_API_RATE_LIMIT = '2'
+  const secret = 'internal-limiter-secret'
+  setOhttpInternalToken(secret)
+  const config: OhttpConfig = { ...(await makeConfig()), internalToken: secret }
+  const app = express()
+  app.use(
+    '/api/ohttp',
+    createOhttpRouter(config, {
+      dispatch: async () => ({ status: 200, headers: [], content: new Uint8Array() })
+    })
+  )
+  const server: Server = await new Promise((resolve) => {
+    const instance = createServer(app).listen(0, '127.0.0.1', () =>
+      resolve(instance as unknown as Server)
+    )
+  })
+  const address = server.address()
+  assert.ok(address && typeof address === 'object')
+  const base = `http://127.0.0.1:${address.port}`
+  try {
+    const statuses = await postGateway(
+      base,
+      {
+        [OHTTP_INTERNAL_HEADER]: secret,
+        [OHTTP_CLIENT_TAG_HEADER]: `tag-limit-${'d'.repeat(20)}`
+      },
+      4
+    )
+    assert.ok(!statuses.slice(0, 2).includes(429))
+    assert.deepEqual(statuses.slice(2), [429, 429])
+  } finally {
+    if (previous === undefined) delete process.env.OHTTP_API_RATE_LIMIT
+    else process.env.OHTTP_API_RATE_LIMIT = previous
+    setOhttpInternalToken(undefined)
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+  }
+})
+
 test('relay limiter: 140 different clients do not hit 429, one client is still limited', async () => {
   const stub = express()
   stub.post('/relay', express.raw({ type: () => true }), (_req, res) => {

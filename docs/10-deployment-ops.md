@@ -303,6 +303,7 @@ ls /var/lib/nyx/kt-v2-snapshots/         # verified KT snapshot archive (§10.13
 | `OHTTP_RELAY_TARGET` | API-side relay target (default `http://127.0.0.1:<PORT>/api/ohttp/gateway`); separate relay process uses `OHTTP_GATEWAY_TARGET` |
 | `OHTTP_RELAY_HOST` / `OHTTP_RELAY_PORT` / `OHTTP_RELAY_ALLOW_PUBLIC_BIND` | Separate relay bind (default `127.0.0.1:4100`); non-loopback bind refused unless `ALLOW_PUBLIC_BIND=1` |
 | `OHTTP_RELAY_MAX_BODY` / `OHTTP_RELAY_RATE_LIMIT` | Separate relay body limit and per-minute limiter |
+| `OHTTP_API_RATE_LIMIT` | API-side OHTTP relay/gateway limiter per client tag (per minute, default `120`); override only for a single-IP E2E stack |
 | `KT_V2_BACKFILL_ON_LOGIN` | `1` = backfill KT v2 log at login (opt-in, off by default) |
 | `LINK_HISTORY_ENABLED` | `on` (default) / `off` for linked-device history archive |
 | `DELETED_ACCOUNT_RETENTION_DAYS` | Retention of deleted-account rows (default `30`) |
