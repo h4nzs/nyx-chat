@@ -73,9 +73,26 @@
       "save": "Simpan Pengaturan Privasi",
       "option_all": "Semua Kontak",
       "option_exclude": "Kontak Saya Kecuali...",
-      "option_only": "Hanya Bagikan Dengan..."
+      "option_only": "Hanya Bagikan Dengan...",
+      "allow_replies": "Izinkan balasan",
+      "share_view_receipts": "Bagikan konfirmasi dilihat",
+      "lists": "Daftar tersimpan",
+      "save_list": "Simpan pilihan saat ini sebagai daftar",
+      "list_name_placeholder": "Nama daftar",
+      "save_list_button": "Simpan",
+      "list_saved": "Daftar disimpan",
+      "list_save_failed": "Gagal menyimpan daftar",
+      "save_failed": "Gagal menyimpan pengaturan privasi",
+      "group_fallback": "Grup",
+      "groups_count": "{{count}} grup",
+      "select_groups": "Bagikan ke grup"
     },
-    "error_empty": "Tambahkan teks atau media ke cerita Anda"
+    "error_empty": "Tambahkan teks atau media ke cerita Anda",
+    "video_too_large": "Video terlalu besar untuk cerita.",
+    "video_too_long": "Video untuk cerita harus 30 detik atau kurang.",
+    "video_unsupported": "Hanya video MP4 yang didukung untuk cerita.",
+    "video_unreadable": "Video ini tidak dapat dibaca.",
+    "media_unsupported": "Hanya gambar dan video yang dapat ditambahkan ke cerita."
   },
   "recovery": {
     "title": "Protokol: Pemulihan",

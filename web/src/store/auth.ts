@@ -1000,12 +1000,11 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
           } catch (e) {
             logger.warn('disconnectSocket on logout failed:', e)
           }
-          const [{ useConversationStore }, { useMessageStore }] = await Promise.all([
-            import('./conversation'),
-            import('./message')
-          ])
+          const [{ useConversationStore }, { useMessageStore }, { useStoryStore }] =
+            await Promise.all([import('./conversation'), import('./message'), import('./story')])
           useConversationStore.getState().reset()
           useMessageStore.getState().reset()
+          useStoryStore.getState().reset()
           logoutMark('sync state reset done')
 
           await settleWithin(

@@ -35,6 +35,9 @@ export type SilentType =
   | 'CALL_INIT'
   | 'GHOST_SYNC'
   | 'STORY_KEY'
+  | 'STORY_DELETE'
+  | 'STORY_VIEW'
+  | 'STORY_REACTION'
   | 'UNSEND'
   | 'reaction_remove'
   | 'SYSTEM_KEY_REQUEST'
@@ -42,11 +45,22 @@ export type SilentType =
   | 'COVER'
   | 'PROFILE_SYNC'
 
+export interface StoryEnvelope {
+  id: string
+  senderId: string
+  encryptedPayload: string
+  createdAt: string
+  expiresAt: string
+  allowsReplies?: boolean
+  shareViewReceipts?: boolean
+}
+
 export interface SilentPayload {
   type: SilentType
   text?: string
   key?: string
   storyId?: string
+  story?: StoryEnvelope
   targetMessageId?: string
   emoji?: string
   url?: string
@@ -65,6 +79,9 @@ const SILENT_TYPES: ReadonlySet<string> = new Set<SilentType>([
   'CALL_INIT',
   'GHOST_SYNC',
   'STORY_KEY',
+  'STORY_DELETE',
+  'STORY_VIEW',
+  'STORY_REACTION',
   'UNSEND',
   'reaction_remove',
   'SYSTEM_KEY_REQUEST',
@@ -111,6 +128,7 @@ export function isFileMetadata(data: unknown): data is FileMetadata {
 export interface StoryReplyPayload {
   type: 'story_reply'
   text?: string
+  storyId?: string
   storyAuthorId?: string
   isReply?: boolean
   storyText?: string
@@ -121,7 +139,9 @@ export function isStoryReplyPayload(data: unknown): data is StoryReplyPayload {
   if (!isPlainObject(data)) return false
   const d = data
   if (d.type !== 'story_reply') return false
-  if (d.text !== undefined && typeof d.text !== 'string') return false
+  if (d.text !== undefined && (typeof d.text !== 'string' || d.text.length > 4000)) return false
+  if (d.storyId !== undefined && (typeof d.storyId !== 'string' || d.storyId.length > 128))
+    return false
   if (d.storyAuthorId !== undefined && typeof d.storyAuthorId !== 'string') return false
   if (d.isReply !== undefined && typeof d.isReply !== 'boolean') return false
   if (d.storyText !== undefined && typeof d.storyText !== 'string') return false
@@ -208,12 +228,26 @@ export interface StoryKeyPayload {
   type: 'STORY_KEY'
   storyId?: string
   key?: string
+  story?: StoryEnvelope
 }
 
 export function isStoryKeyPayload(data: unknown): data is StoryKeyPayload {
   if (!isPlainObject(data)) return false
   const d = data
-  return d.type === 'STORY_KEY'
+  if (d.type !== 'STORY_KEY') return false
+  if (d.storyId !== undefined && typeof d.storyId !== 'string') return false
+  if (d.key !== undefined && typeof d.key !== 'string') return false
+  if (d.story !== undefined) {
+    if (!isPlainObject(d.story)) return false
+    const story = d.story
+    if (typeof story.id !== 'string' || typeof story.senderId !== 'string') return false
+    if (typeof story.encryptedPayload !== 'string') return false
+    if (typeof story.createdAt !== 'string' || typeof story.expiresAt !== 'string') return false
+    if (story.allowsReplies !== undefined && typeof story.allowsReplies !== 'boolean') return false
+    if (story.shareViewReceipts !== undefined && typeof story.shareViewReceipts !== 'boolean')
+      return false
+  }
+  return true
 }
 
 export interface GhostSyncPayload {

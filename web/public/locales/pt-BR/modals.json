@@ -73,9 +73,26 @@
       "save": "Salvar Privacidade",
       "option_all": "Todos os Contatos",
       "option_exclude": "Meus Contatos Exceto...",
-      "option_only": "Compartilhar Apenas Com..."
+      "option_only": "Compartilhar Apenas Com...",
+      "allow_replies": "Permitir respostas",
+      "share_view_receipts": "Compartilhar confirmações de visualização",
+      "lists": "Listas salvas",
+      "save_list": "Salvar seleção atual como lista",
+      "list_name_placeholder": "Nome da lista",
+      "save_list_button": "Salvar",
+      "list_saved": "Lista salva",
+      "list_save_failed": "Falha ao salvar a lista",
+      "save_failed": "Falha ao salvar a privacidade",
+      "group_fallback": "Grupo",
+      "groups_count": "{{count}} grupo(s)",
+      "select_groups": "Compartilhar em grupos"
     },
-    "error_empty": "Adicione texto ou mídia ao seu status"
+    "error_empty": "Adicione texto ou mídia ao seu status",
+    "video_too_large": "O vídeo é grande demais para um status.",
+    "video_too_long": "Vídeos para status devem ter 30 segundos ou menos.",
+    "video_unsupported": "Apenas vídeos MP4 são suportados para status.",
+    "video_unreadable": "Não foi possível ler este vídeo.",
+    "media_unsupported": "Apenas imagens e vídeos podem ser adicionados a um status."
   },
   "recovery": {
     "title": "Protocolo: Recuperação",

@@ -6,6 +6,9 @@ import { compareMessagesByOrder } from './messageOrder'
 
 const HIDDEN_PAYLOAD_TYPES = new Set<string>([
   'STORY_KEY',
+  'STORY_DELETE',
+  'STORY_VIEW',
+  'STORY_REACTION',
   'CALL_INIT',
   'GHOST_SYNC',
   'COVER',

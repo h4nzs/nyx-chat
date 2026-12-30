@@ -933,6 +933,10 @@ export async function clearAllKeys(): Promise<void> {
     await closeSqliteMessages().catch(() => {})
     await Promise.all([
       clearAppTable('storyKeys'),
+      clearAppTable('stories'),
+      clearAppTable('storyReads'),
+      clearAppTable('storyLists'),
+      clearAppTable('storyPrefs'),
       clearAppTable('offlineQueue'),
       clearAppTable('conversations'),
       clearAppTable('profileCache'),

@@ -34,7 +34,7 @@ A complete inventory of `web/src`, written to help you find any module quickly. 
 | `presence.ts` | `onlineUsers` (Set), `typingIndicators` | `setOnlineUsers`, `userJoined`, `userLeft`, `addOrUpdate`, `clear` |
 | `profile.ts` | `profiles` cache | `decryptAndCache`, `getCacheOnly` |
 | `settings.ts` | `privacyCloak` | `setPrivacyCloak` |
-| `story.ts` | `stories[]`, `lastFetched`, `isLoading` | `fetchActiveStories`, `postStory` |
+| `story.ts` | `stories[]`, `hydrated`, `posting` | `hydrateStories`, `postStory`, `pruneExpiredStories`, `markStoryRead`, `deleteStory`, `retryStoryDelivery`, `sendStoryReaction` |
 | `systemStore.ts` | `maintenance`, `banner` | `checkStatus` (60 s poll), `setBanner` |
 | `theme.ts` | `theme`, `accent` | `toggleTheme`, `setAccent` |
 | `verification.ts` | `verifiedStatus` | `loadInitialStatus`, `setVerified`, `unsetVerified`, `computeFingerprint` |

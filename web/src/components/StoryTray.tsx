@@ -1,10 +1,11 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useEffect, useState, memo } from 'react'
+import { useEffect, useState, memo, useMemo } from 'react'
 import { useConversationStore } from '@store/conversation'
 import { useAuthStore } from '@store/auth'
 import { useStoryStore } from '@store/story'
+import { isStoryExpired } from '@lib/storyStorage'
 import { useShallow } from 'zustand/react/shallow'
 import { FiPlus } from 'react-icons/fi'
 import CreateStoryModal from './CreateStoryModal'
@@ -59,11 +60,15 @@ const UserStoryRing = memo(function UserStoryRing({
       encryptedProfile?: string | null
     }
   )
-  const stories = useStoryStore((state) => state.stories[userId] || [])
+  const allStories = useStoryStore((state) => state.stories[String(userId)] || [])
+  const stories = useMemo(
+    () => allStories.filter((story) => story.decryptedData && !isStoryExpired(story)),
+    [allStories]
+  )
 
   if (stories.length === 0) return null
 
-  const hasUnseen = true
+  const hasUnseen = stories.some((story) => !story.readAt)
 
   return (
     <button
@@ -105,12 +110,15 @@ const UserStoryRing = memo(function UserStoryRing({
 
 export default function StoryTray() {
   const { t } = useTranslation(['chat', 'common', 'modals'])
-  const { conversations } = useConversationStore(
-    useShallow((s) => ({ conversations: s.conversations }))
+  const { user: me, blockedUserIds } = useAuthStore(
+    useShallow((s) => ({ user: s.user, blockedUserIds: s.blockedUserIds }))
   )
-  const { user: me } = useAuthStore(useShallow((s) => ({ user: s.user })))
-  const { fetchActiveStories, stories } = useStoryStore(
-    useShallow((s) => ({ fetchActiveStories: s.fetchActiveStories, stories: s.stories }))
+  const { hydrateStories, pruneExpiredStories, stories } = useStoryStore(
+    useShallow((s) => ({
+      hydrateStories: s.hydrateStories,
+      pruneExpiredStories: s.pruneExpiredStories,
+      stories: s.stories
+    }))
   )
 
   const [showCreateModal, setShowCreateModal] = useState(false)
@@ -118,44 +126,42 @@ export default function StoryTray() {
 
   useEffect(() => {
     if (!me) return
-    fetchActiveStories(me.id)
+    void hydrateStories()
+    const timer = setInterval(() => {
+      void pruneExpiredStories()
+    }, 60_000)
+    return () => clearInterval(timer)
+  }, [me, hydrateStories, pruneExpiredStories])
 
-    const userIds = new Set<UserId>()
-    const blocked = new Set(useAuthStore.getState().blockedUserIds)
-    conversations.forEach((c) => {
-      if (!c.isGroup) {
-        const other = c.participants.find((p) => getParticipantUserId(p) !== me.id)
-        if (other) {
-          const uid = getParticipantUserId(other)
-          if (uid && !blocked.has(uid)) userIds.add(asUserId(uid))
-        }
-      }
-    })
-
-    import('@lib/contactStore')
-      .then(({ getActiveContacts }) => getActiveContacts())
-      .then((contacts) => {
-        for (const c of contacts) {
-          if (c.conversationId && c.userId !== String(me.id)) userIds.add(asUserId(c.userId))
-          else if (!c.conversationId) userIds.add(asUserId(c.userId))
-        }
-        userIds.forEach((id) => {
-          fetchActiveStories(id)
-        })
+  const usersWithStories = useMemo(() => {
+    const now = Date.now()
+    const blocked = new Set(blockedUserIds.map(String))
+    const entries = Object.entries(stories)
+      .filter(([id, list]) => {
+        if (id === String(me?.id) || blocked.has(id)) return false
+        return list.some((story) => story.decryptedData && !isStoryExpired(story, now))
       })
-      .catch(() => {
-        userIds.forEach((id) => {
-          fetchActiveStories(id)
-        })
+      .map(([id, list]) => {
+        const visible = list.filter((story) => story.decryptedData && !isStoryExpired(story, now))
+        const unseen = visible.some((story) => !story.readAt)
+        const latest = Math.max(...visible.map((story) => Date.parse(story.createdAt) || 0))
+        return { id: asUserId(id), unseen, latest }
       })
-  }, [conversations, me, fetchActiveStories])
-
-  const usersWithStories = Object.keys(stories).filter(
-    (id) => id !== me?.id && stories[id] && stories[id].length > 0
-  ) as UserId[]
+      .sort((a, b) => {
+        if (a.unseen !== b.unseen) return a.unseen ? -1 : 1
+        return b.latest - a.latest
+      })
+    return entries.map((entry) => entry.id)
+  }, [stories, me?.id, blockedUserIds])
 
   const myProfile = useUserProfile(me)
-  const myStories = me ? stories[me.id] || [] : []
+  const myStories = useMemo(() => {
+    if (!me) return []
+    const list = stories[String(me.id)] || []
+    return list.filter(
+      (story) => story.decryptedData && !isStoryExpired(story) && story.senderId === me.id
+    )
+  }, [stories, me])
 
   return (
     <>

@@ -252,5 +252,7 @@
   "backup_reminder": {
     "message": "Your encrypted backup is overdue. Export a new .nyxbak copy from Settings → Data.",
     "action": "Open Data"
-  }
+  },
+  "story_no_recipients": "Choose at least one recipient for your story.",
+  "story_delivery_retried": "Story delivery retried"
 }

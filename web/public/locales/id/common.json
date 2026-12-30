@@ -252,5 +252,7 @@
   "backup_reminder": {
     "message": "Backup terenkripsi Anda sudah jatuh tempo. Ekspor salinan .nyxbak baru dari Pengaturan → Data.",
     "action": "Buka Data"
-  }
+  },
+  "story_no_recipients": "Pilih setidaknya satu penerima untuk cerita Anda.",
+  "story_delivery_retried": "Pengiriman cerita dicoba ulang"
 }

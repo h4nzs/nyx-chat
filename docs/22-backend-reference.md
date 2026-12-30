@@ -23,7 +23,7 @@ A complete inventory of `server/src`. Feature-level behavior is in `14`–`20`; 
 | `sessionKeys.ts` | `/api/session-keys` | `:conversationId/devices/:deviceId`, `:conversationId/ratchet` |
 | `sessions.ts` | `/api/sessions` | list, `:jti` (DELETE revoke) |
 | `burner.ts` | `/api/burner` | `:roomId/status` (room RAM-only, no account) |
-| `stories.ts` | `/api/stories` | create, `user/:userId`, `:id`, `:id` (DELETE) |
+| `stories.ts` | `/api/stories` | create, `:id` (DELETE); no story read/list routes (E2EE delivery) |
 | `uploads.ts` | `/api/uploads` | `presigned`, `burner-presigned`, `groups/:id/avatar` |
 | `previews.ts` | `/api/previews` | `POST /` (link preview), `GET /image` (proxy) |
 | `system.ts` | `/api/system` | `status` |

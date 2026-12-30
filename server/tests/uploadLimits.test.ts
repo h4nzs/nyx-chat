@@ -37,6 +37,7 @@ test('per-folder caps match the policy (including padding and secretstream frami
   assert.equal(resolveUploadPolicy('attachments').baseMaxBytes, 500 * MB)
   assert.equal(resolveUploadPolicy('misc').baseMaxBytes, 500 * MB)
   assert.equal(resolveUploadPolicy('burner').baseMaxBytes, 50 * MB)
+  assert.equal(resolveUploadPolicy('stories').baseMaxBytes, 50 * MB)
 })
 
 test('fileSize required: empty, zero, negative, or non-number rejected', () => {

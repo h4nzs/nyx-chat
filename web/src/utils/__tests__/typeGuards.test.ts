@@ -41,6 +41,11 @@ describe('isSilentPayload', () => {
     expect(isSilentPayload(parse('{"type":"CALL_INIT"}'))).toBe(true)
     expect(isSilentPayload(parse('{"type":"UNSEND","targetMessageId":"m1"}'))).toBe(true)
     expect(isSilentPayload(parse('{"type":"STORY_KEY"}'))).toBe(true)
+    expect(isSilentPayload(parse('{"type":"STORY_DELETE","storyId":"s1"}'))).toBe(true)
+    expect(isSilentPayload(parse('{"type":"STORY_VIEW","storyId":"s1"}'))).toBe(true)
+    expect(isSilentPayload(parse('{"type":"STORY_REACTION","storyId":"s1","emoji":"👍"}'))).toBe(
+      true
+    )
   })
   it('rejects unknown types / non-objects', () => {
     expect(isSilentPayload(parse('{"type":"missing"}'))).toBe(false)
@@ -67,12 +72,29 @@ describe('isSilentPayload', () => {
 describe('isStoryReplyPayload / isStoryKeyPayload', () => {
   it('story reply valid', () => {
     expect(
-      isStoryReplyPayload(parse('{"type":"story_reply","storyAuthorId":"a","storyText":"hi"}'))
+      isStoryReplyPayload(
+        parse('{"type":"story_reply","storyId":"s1","storyAuthorId":"a","text":"hi"}')
+      )
     ).toBe(true)
     expect(isStoryReplyPayload(parse('{"type":"story"}'))).toBe(false)
+    expect(isStoryReplyPayload(parse('{"type":"story_reply","storyId":123}'))).toBe(false)
   })
   it('story key valid', () => {
     expect(isStoryKeyPayload(parse('{"type":"STORY_KEY","storyId":"s1","key":"k"}'))).toBe(true)
+    expect(
+      isStoryKeyPayload(
+        parse(
+          '{"type":"STORY_KEY","storyId":"s1","key":"k","story":{"id":"s1","senderId":"a","encryptedPayload":"p","createdAt":"t","expiresAt":"t2"}}'
+        )
+      )
+    ).toBe(true)
+    expect(
+      isStoryKeyPayload(
+        parse(
+          '{"type":"STORY_KEY","storyId":"s1","key":"k","story":{"id":"s1","senderId":"a","encryptedPayload":"p","createdAt":"t","expiresAt":"t2","allowsReplies":"yes"}}'
+        )
+      )
+    ).toBe(false)
   })
 })
 

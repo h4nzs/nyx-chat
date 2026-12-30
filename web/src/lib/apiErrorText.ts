@@ -20,7 +20,6 @@ const ACCESS_DENIED = 'ACCESS DENIED'
 export const API_ERROR_CODE_KEYS: Readonly<Record<string, string>> = {
   RATE_LIMITED: 'api_rate_limited',
   SEARCH_RATE_LIMITED: 'api_rate_limited',
-  STORY_VIEW_RATE_LIMIT: 'api_rate_limited',
   CONTACT_BUNDLE_RATE_LIMIT: 'api_rate_limited',
 
   TOKEN_UNKNOWN: 'api_group_access_expired',

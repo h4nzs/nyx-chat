@@ -24,13 +24,14 @@ import type { RawServerMessage } from './conversation'
 import type { User, Message, MessageReceipt, Participant } from '@nyx/shared'
 import { useConversationStore } from './conversation'
 import { addToQueue, getQueueItems, removeFromQueue, updateQueueAttempt } from '@lib/offlineQueueDb'
-import { shadowVault, saveStoryKey } from '../lib/shadowVaultDb'
+import { shadowVault } from '../lib/shadowVaultDb'
 import { useProfileStore, type DecryptedProfile } from './profile'
 import {
   decryptMessageObject,
   evaluateControlMessage,
   createRepliedToForStoryReply
 } from '../lib/messagePipeline'
+import { resolveVerifiedStoryReply } from '@lib/storyReply'
 export { decryptMessageObject } from '../lib/messagePipeline'
 import { isPlainObject } from '@utils/typeGuards'
 import { generateTempId as generateTempIdSafe } from '@utils/tempId'
@@ -1178,18 +1179,24 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
           const metadata = JSON.parse(optimisticContent) as {
             type?: string
             text?: string
+            storyId?: string
             storyAuthorId?: string
-            storyText?: string
-            hasMedia?: boolean
           }
           if (metadata.type === 'story_reply') {
             optimisticMessage.content = metadata.text || 'Story reply'
-            optimisticMessage.repliedTo = createRepliedToForStoryReply(
-              conversationId,
-              metadata.storyAuthorId || '',
-              metadata.storyText,
-              metadata.hasMedia
-            )
+            const verified = await resolveVerifiedStoryReply({
+              storyId: metadata.storyId,
+              storyAuthorId: metadata.storyAuthorId,
+              conversationId: String(conversationId)
+            })
+            if (verified) {
+              optimisticMessage.repliedTo = createRepliedToForStoryReply(
+                conversationId,
+                String(verified.senderId),
+                verified.text,
+                verified.hasMedia
+              )
+            }
           }
         } catch (e) {
           logger.error('Failed to parse story_reply metadata:', e)
@@ -1278,7 +1285,12 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
           logger.error('Failed to inject profile key', e)
         }
 
-        const isSilentGroupMsg = conversation.isGroup && shouldBeSilent
+        const isStoryControl =
+          silentPayload?.type === 'STORY_KEY' ||
+          silentPayload?.type === 'STORY_DELETE' ||
+          silentPayload?.type === 'STORY_VIEW' ||
+          silentPayload?.type === 'STORY_REACTION'
+        const isSilentGroupMsg = conversation.isGroup && shouldBeSilent && !isStoryControl
         let savedSenderState: any = null
         if (isSilentGroupMsg) {
           const { getGroupSenderState } = await import('@lib/keychainDb')
@@ -2395,11 +2407,20 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
       flushIncomingBatch(conversationId)
       decrypted.isSilent = true
 
-      if (silentPayload.type === 'STORY_KEY' && silentPayload.key && silentPayload.storyId) {
+      if (
+        silentPayload.type === 'STORY_KEY' ||
+        silentPayload.type === 'STORY_DELETE' ||
+        silentPayload.type === 'STORY_VIEW' ||
+        silentPayload.type === 'STORY_REACTION'
+      ) {
         cleanUpOptimisticBubble()
-        saveStoryKey(silentPayload.storyId, silentPayload.key).catch((e) =>
-          logger.error('Failed to save story key live', e)
-        )
+        const { handleStoryControlMessage } = await import('@lib/storyInbox')
+        await handleStoryControlMessage({
+          conversationId: String(conversationId),
+          senderId: String(decrypted.senderId),
+          createdAt: decrypted.createdAt,
+          payload: silentPayload
+        })
         return null
       }
 

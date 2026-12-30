@@ -252,5 +252,7 @@
   "backup_reminder": {
     "message": "Tu copia de seguridad cifrada está vencida. Exporta una copia .nyxbak nueva desde Ajustes → Datos.",
     "action": "Abrir Datos"
-  }
+  },
+  "story_no_recipients": "Elige al menos un destinatario para tu historia.",
+  "story_delivery_retried": "Envío de historia reintentado"
 }

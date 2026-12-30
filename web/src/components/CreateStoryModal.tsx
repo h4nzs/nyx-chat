@@ -5,15 +5,25 @@ import DefaultAvatar from '@/components/ui/DefaultAvatar'
 import { useState, useMemo, useEffect } from 'react'
 import ModalBase from './ui/ModalBase'
 import { useStoryStore } from '@store/story'
-import { FiImage, FiX, FiEdit3, FiCrop, FiLock, FiUsers } from 'react-icons/fi'
+import { FiImage, FiX, FiEdit3, FiCrop, FiLock, FiUsers, FiTrash2 } from 'react-icons/fi'
 import toast from 'react-hot-toast'
 import ImageEditorModal from './ImageEditorModal'
 import AttachmentCropperModal from './AttachmentCropperModal'
 import { useConversationStore } from '@store/conversation'
 import { useAuthStore } from '@store/auth'
 import { useProfileStore } from '@store/profile'
-import { asUserId, getParticipantUserId } from '@nyx/shared'
+import { asConversationId, asUserId, getParticipantUserId } from '@nyx/shared'
 import { useTranslation } from 'react-i18next'
+import {
+  deleteStoryList,
+  getStoryPrefs,
+  listStoryLists,
+  saveStoryList,
+  saveStoryPrefs,
+  type StoryAudience,
+  type StoryDistributionList
+} from '@lib/storyStorage'
+import { validateStoryVideoFile, type StoryMediaError } from '@lib/storyMedia'
 
 const ContactItem = ({
   contact,
@@ -22,7 +32,7 @@ const ContactItem = ({
 }: {
   contact: {
     id: string
-    encryptedProfile?: string
+    encryptedProfile?: string | null
     username?: string
     avatarUrl?: string
     [key: string]: unknown
@@ -79,14 +89,28 @@ const ContactItem = ({
   )
 }
 
+const MEDIA_ERROR_FALLBACKS: Record<StoryMediaError, string> = {
+  video_too_large: 'Video is too large for a story.',
+  video_too_long: 'Videos for stories must be 30 seconds or shorter.',
+  video_unsupported: 'Only MP4 videos are supported for stories.',
+  video_unreadable: 'This video could not be read.',
+  media_unsupported: 'Only images and videos can be added to a story.'
+}
+
 export default function CreateStoryModal({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation(['modals', 'common'])
   const [text, setText] = useState('')
   const [file, setFile] = useState<File | null>(null)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
-  const [privacyMode, setPrivacyMode] = useState<'ALL' | 'EXCLUDE' | 'ONLY'>('ALL')
+  const [privacyMode, setPrivacyMode] = useState<StoryAudience>('ALL')
   const [selectedUsers, setSelectedUsers] = useState<string[]>([])
+  const [groupIds, setGroupIds] = useState<string[]>([])
+  const [allowsReplies, setAllowsReplies] = useState(true)
+  const [shareViewReceipts, setShareViewReceipts] = useState(true)
+  const [savedLists, setSavedLists] = useState<StoryDistributionList[]>([])
+  const [newListName, setNewListName] = useState('')
   const [showPrivacySettings, setShowPrivacySettings] = useState(false)
+  const [savingSettings, setSavingSettings] = useState(false)
 
   const [showPaintEditor, setShowPaintEditor] = useState(false)
   const [showCropper, setShowCropper] = useState(false)
@@ -94,6 +118,7 @@ export default function CreateStoryModal({ onClose }: { onClose: () => void }) {
   const conversations = useConversationStore((state) => state.conversations)
   const me = useAuthStore((state) => state.user)
   const blockedUserIds = useAuthStore((state) => state.blockedUserIds)
+  const isPosting = useStoryStore((state) => state.posting)
   const [vaultContacts, setVaultContacts] = useState<
     Array<{ id: string; encryptedProfile?: string | null }>
   >([])
@@ -114,8 +139,34 @@ export default function CreateStoryModal({ onClose }: { onClose: () => void }) {
     }
   }, [])
 
+  useEffect(() => {
+    let cancelled = false
+    Promise.all([getStoryPrefs(), listStoryLists()])
+      .then(([prefs, lists]) => {
+        if (cancelled) return
+        setPrivacyMode(prefs.privacy)
+        setSelectedUsers(prefs.selectedUserIds)
+        setAllowsReplies(prefs.allowsReplies)
+        setShareViewReceipts(prefs.shareViewReceipts)
+        setSavedLists(lists)
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
   const contacts = useMemo(() => {
-    const map = new Map()
+    const map = new Map<
+      string,
+      {
+        id: string
+        encryptedProfile?: string | null
+        username?: string
+        avatarUrl?: string
+        [key: string]: unknown
+      }
+    >()
     vaultContacts.forEach((vc) => {
       map.set(vc.id, { id: vc.id, encryptedProfile: vc.encryptedProfile })
     })
@@ -124,18 +175,97 @@ export default function CreateStoryModal({ onClose }: { onClose: () => void }) {
         const other = c.participants.find((p) => getParticipantUserId(p) !== me?.id)
         if (other) {
           const uid = getParticipantUserId(other)
-          map.set(uid, { ...map.get(uid), ...other, id: uid })
+          const previous = map.get(uid)
+          map.set(uid, {
+            ...previous,
+            ...(other as Record<string, unknown>),
+            id: uid,
+            encryptedProfile:
+              (other as { encryptedProfile?: string | null }).encryptedProfile ??
+              previous?.encryptedProfile ??
+              null
+          })
         }
       }
     })
-    const blocked = new Set(blockedUserIds)
-    return Array.from(map.values()).filter(
-      (u: { id: string }) => !blocked.has(u.id) && u.id !== me?.id
-    )
+    const blocked = new Set(blockedUserIds.map(String))
+    return Array.from(map.values()).filter((u) => !blocked.has(u.id) && u.id !== String(me?.id))
   }, [conversations, me, vaultContacts, blockedUserIds])
+
+  const groups = useMemo(
+    () =>
+      conversations
+        .filter((c) => c.isGroup)
+        .map((c) => {
+          const meta = c.decryptedMetadata as { title?: string } | undefined
+          const maybeNamed = c as unknown as { name?: string }
+          return {
+            id: String(c.id),
+            title: meta?.title || maybeNamed.name || t('modals:create_story.privacy.group_fallback')
+          }
+        }),
+    [conversations, t]
+  )
 
   const toggleUser = (id: string) => {
     setSelectedUsers((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
+  }
+
+  const toggleGroup = (id: string) => {
+    setGroupIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
+  }
+
+  const applyList = (list: StoryDistributionList) => {
+    setPrivacyMode('ONLY')
+    setSelectedUsers(list.memberIds)
+    setAllowsReplies(list.allowsReplies)
+  }
+
+  const handleSaveList = async () => {
+    const name = newListName.trim()
+    if (!name || selectedUsers.length === 0) return
+    const list: StoryDistributionList = {
+      id: crypto.randomUUID(),
+      name,
+      memberIds: Array.from(new Set(selectedUsers)),
+      allowsReplies,
+      createdAt: Date.now()
+    }
+    try {
+      await saveStoryList(list)
+      setSavedLists((prev) => [...prev, list])
+      setNewListName('')
+      toast.success(t('modals:create_story.privacy.list_saved'))
+    } catch {
+      toast.error(t('modals:create_story.privacy.list_save_failed'))
+    }
+  }
+
+  const handleDeleteList = async (id: string) => {
+    try {
+      await deleteStoryList(id)
+      setSavedLists((prev) => prev.filter((list) => list.id !== id))
+    } catch {
+      toast.error(t('modals:create_story.privacy.list_save_failed'))
+    }
+  }
+
+  const handleSavePrivacy = async () => {
+    if (savingSettings) return
+    setSavingSettings(true)
+    try {
+      await saveStoryPrefs({
+        privacy: privacyMode,
+        selectedUserIds: privacyMode === 'ALL' ? [] : Array.from(new Set(selectedUsers)),
+        allowsReplies,
+        shareViewReceipts
+      })
+      setShowPrivacySettings(false)
+    } catch {
+      toast.error(t('modals:create_story.privacy.save_failed'))
+    } finally {
+      setSavingSettings(false)
+    }
   }
 
   useEffect(() => {
@@ -146,28 +276,37 @@ export default function CreateStoryModal({ onClose }: { onClose: () => void }) {
     }
   }, [previewUrl])
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0]
-    if (f) {
-      setFile(f)
-      if (previewUrl) URL.revokeObjectURL(previewUrl)
-      setPreviewUrl(URL.createObjectURL(f))
+    if (!f) return
+    const verdict = await validateStoryVideoFile(f)
+    if (!verdict.ok) {
+      toast.error(t(`modals:create_story.${verdict.error}`, MEDIA_ERROR_FALLBACKS[verdict.error]))
+      e.target.value = ''
+      return
     }
+    setFile(f)
+    if (previewUrl) URL.revokeObjectURL(previewUrl)
+    setPreviewUrl(URL.createObjectURL(f))
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!text && !file) {
+    if (isPosting) return
+    if (!text.trim() && !file) {
       toast.error(t('modals:create_story.error_empty'))
       return
     }
-    await useStoryStore.getState().postStory(
+    const ok = await useStoryStore.getState().postStory({
       file,
       text,
-      privacyMode,
-      selectedUsers.map((id) => asUserId(id))
-    )
-    onClose()
+      privacy: privacyMode,
+      selectedUserIds: privacyMode === 'ALL' ? [] : selectedUsers.map((id) => asUserId(id)),
+      groupConversationIds: groupIds.map((id) => asConversationId(id)),
+      allowsReplies,
+      shareViewReceipts
+    })
+    if (ok) onClose()
   }
 
   const getSafeUrl = (url: string | null) => {
@@ -176,6 +315,13 @@ export default function CreateStoryModal({ onClose }: { onClose: () => void }) {
     return undefined
   }
   const safePreviewUrl = getSafeUrl(previewUrl)
+
+  const privacySummary =
+    privacyMode === 'ALL'
+      ? t('modals:create_story.privacy.all')
+      : privacyMode === 'EXCLUDE'
+        ? t('modals:create_story.privacy.exclude', { count: selectedUsers.length })
+        : t('modals:create_story.privacy.only', { count: selectedUsers.length })
 
   return (
     <>
@@ -243,7 +389,7 @@ export default function CreateStoryModal({ onClose }: { onClose: () => void }) {
               <input
                 type="file"
                 className="hidden"
-                accept="image/*,video/*"
+                accept="image/*,video/mp4"
                 onChange={handleFileChange}
               />
             </label>
@@ -265,20 +411,21 @@ export default function CreateStoryModal({ onClose }: { onClose: () => void }) {
             >
               <FiLock size={14} className="text-accent" />
               <span className="font-medium">
-                {privacyMode === 'ALL'
-                  ? t('modals:create_story.privacy.all')
-                  : privacyMode === 'EXCLUDE'
-                    ? t('modals:create_story.privacy.exclude', { count: selectedUsers.length })
-                    : t('modals:create_story.privacy.only', { count: selectedUsers.length })}
+                {privacySummary}
+                {groupIds.length > 0
+                  ? ` · ${t('modals:create_story.privacy.groups_count', { count: groupIds.length })}`
+                  : ''}
               </span>
             </button>
 
             <button
               type="submit"
-              disabled={useStoryStore((state) => state.isLoading)}
-              className="w-full py-3 bg-accent text-white font-bold rounded-xl shadow-neu-icon hover:scale-[1.02] active:scale-[0.98] transition-all"
+              disabled={isPosting}
+              className="w-full py-3 bg-accent text-white font-bold rounded-xl shadow-neu-icon hover:scale-[1.02] active:scale-[0.98] transition-all disabled:opacity-60 disabled:hover:scale-100 disabled:cursor-not-allowed"
             >
-              {t('modals:create_story.post_button')}
+              {isPosting
+                ? t('common:actions.processing', 'Processing...')
+                : t('modals:create_story.post_button')}
             </button>
           </div>
         </form>
@@ -329,7 +476,7 @@ export default function CreateStoryModal({ onClose }: { onClose: () => void }) {
             </div>
 
             <div className="p-2 flex flex-col overflow-y-auto custom-scrollbar">
-              <div className="p-3 space-y-4">
+              <div className="p-3 space-y-2">
                 <label className="flex items-center justify-between cursor-pointer p-3 rounded-xl hover:bg-black/5 dark:hover:bg-black/5 dark:bg-white/5 transition-colors border border-transparent hover:border-text-secondary/10">
                   <span className="text-text-primary font-medium">
                     {t('modals:create_story.privacy.option_all')}
@@ -375,7 +522,87 @@ export default function CreateStoryModal({ onClose }: { onClose: () => void }) {
                     className="accent-accent w-5 h-5"
                   />
                 </label>
+
+                <label className="flex items-center justify-between cursor-pointer p-3 rounded-xl hover:bg-black/5 dark:hover:bg-white/5 transition-colors">
+                  <span className="text-sm text-text-primary">
+                    {t('modals:create_story.privacy.allow_replies')}
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={allowsReplies}
+                    onChange={(e) => setAllowsReplies(e.target.checked)}
+                    className="accent-accent w-5 h-5"
+                  />
+                </label>
+                <label className="flex items-center justify-between cursor-pointer p-3 rounded-xl hover:bg-black/5 dark:hover:bg-white/5 transition-colors">
+                  <span className="text-sm text-text-primary">
+                    {t('modals:create_story.privacy.share_view_receipts')}
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={shareViewReceipts}
+                    onChange={(e) => setShareViewReceipts(e.target.checked)}
+                    className="accent-accent w-5 h-5"
+                  />
+                </label>
               </div>
+
+              {savedLists.length > 0 && (
+                <div className="mt-2 border-t border-text-secondary/10 pt-4 px-3">
+                  <p className="text-2xs font-bold text-text-secondary mb-3 uppercase tracking-wider px-2">
+                    {t('modals:create_story.privacy.lists')}
+                  </p>
+                  <div className="space-y-1">
+                    {savedLists.map((list) => (
+                      <div
+                        key={list.id}
+                        className="flex items-center justify-between gap-2 p-2 rounded-xl bg-black/5 dark:bg-white/5"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => applyList(list)}
+                          className="flex-1 text-left text-sm text-text-primary hover:text-accent transition-colors"
+                        >
+                          {list.name} ({list.memberIds.length})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteList(list.id)}
+                          aria-label={t('common:actions.delete', 'Delete')}
+                          className="p-1.5 text-text-secondary hover:text-red-500 transition-colors"
+                        >
+                          <FiTrash2 size={14} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {selectedUsers.length > 0 && (
+                <div className="mt-2 border-t border-text-secondary/10 pt-4 px-3">
+                  <p className="text-2xs font-bold text-text-secondary mb-2 uppercase tracking-wider px-2">
+                    {t('modals:create_story.privacy.save_list')}
+                  </p>
+                  <div className="flex gap-2 px-2">
+                    <input
+                      type="text"
+                      value={newListName}
+                      onChange={(e) => setNewListName(e.target.value)}
+                      placeholder={t('modals:create_story.privacy.list_name_placeholder')}
+                      className="flex-1 min-w-0 text-sm px-3 py-2 rounded-lg bg-bg-surface border border-text-secondary/10 text-text-primary focus:outline-none focus:ring-1 focus:ring-accent"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void handleSaveList()}
+                      disabled={!newListName.trim()}
+                      className="text-xs font-bold px-3 py-2 rounded-lg bg-accent/10 text-accent hover:bg-accent/20 disabled:opacity-40 transition-colors"
+                    >
+                      {t('modals:create_story.privacy.save_list_button')}
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {privacyMode !== 'ALL' && (
                 <div className="mt-2 border-t border-text-secondary/10 pt-4 px-3">
@@ -383,22 +610,14 @@ export default function CreateStoryModal({ onClose }: { onClose: () => void }) {
                     {t('modals:create_story.privacy.select_contacts')}
                   </p>
                   <div className="space-y-1">
-                    {contacts.map(
-                      (contact: {
-                        id: string
-                        encryptedProfile?: string
-                        username?: string
-                        avatarUrl?: string
-                        [key: string]: unknown
-                      }) => (
-                        <ContactItem
-                          key={contact.id}
-                          contact={contact}
-                          isSelected={selectedUsers.includes(contact.id)}
-                          onToggle={() => toggleUser(contact.id)}
-                        />
-                      )
-                    )}
+                    {contacts.map((contact) => (
+                      <ContactItem
+                        key={contact.id}
+                        contact={contact}
+                        isSelected={selectedUsers.includes(contact.id)}
+                        onToggle={() => toggleUser(contact.id)}
+                      />
+                    ))}
                     {contacts.length === 0 ? (
                       <p className="text-xs text-text-secondary text-center py-6">
                         {t('modals:create_story.privacy.no_contacts')}
@@ -407,12 +626,38 @@ export default function CreateStoryModal({ onClose }: { onClose: () => void }) {
                   </div>
                 </div>
               )}
+
+              {groups.length > 0 && (
+                <div className="mt-2 border-t border-text-secondary/10 pt-4 px-3">
+                  <p className="text-2xs font-bold text-text-secondary mb-3 uppercase tracking-wider px-2">
+                    {t('modals:create_story.privacy.select_groups')}
+                  </p>
+                  <div className="space-y-1">
+                    {groups.map((group) => (
+                      <label
+                        key={group.id}
+                        className="flex items-center justify-between p-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer transition-colors"
+                      >
+                        <span className="text-sm font-medium text-text-primary">{group.title}</span>
+                        <input
+                          type="checkbox"
+                          checked={groupIds.includes(group.id)}
+                          onChange={() => toggleGroup(group.id)}
+                          className="accent-accent rounded w-5 h-5 cursor-pointer"
+                        />
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="p-4 border-t border-text-secondary/10 bg-black/40">
               <button
-                onClick={() => setShowPrivacySettings(false)}
-                className="w-full bg-accent text-white py-3.5 rounded-2xl font-bold shadow-neu-pressed hover:scale-[1.02] active:scale-95 transition-all"
+                type="button"
+                onClick={() => void handleSavePrivacy()}
+                disabled={savingSettings}
+                className="w-full bg-accent text-white py-3.5 rounded-2xl font-bold shadow-neu-pressed hover:scale-[1.02] active:scale-95 transition-all disabled:opacity-60"
               >
                 {t('modals:create_story.privacy.save')}
               </button>

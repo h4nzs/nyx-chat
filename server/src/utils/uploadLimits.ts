@@ -8,16 +8,22 @@ import { maxEncryptedFileSize } from '@nyx/shared'
 
 const MB = 1024 * 1024
 
-export type UploadFolder = 'avatars' | 'attachments' | 'groups' | 'misc' | 'burner'
+export type UploadFolder = 'avatars' | 'attachments' | 'groups' | 'stories' | 'misc' | 'burner'
 
 export interface UploadPolicy {
   baseMaxBytes: number
   allowedMaxBytes: number
 }
 
+export const STORY_MAX_MEDIA_BYTES = 50 * MB
+
 export function resolveUploadPolicy(folder: UploadFolder): UploadPolicy {
   const baseMaxBytes =
-    folder === 'burner' ? 50 * MB : folder === 'avatars' || folder === 'groups' ? 5 * MB : 500 * MB
+    folder === 'burner' || folder === 'stories'
+      ? STORY_MAX_MEDIA_BYTES
+      : folder === 'avatars' || folder === 'groups'
+        ? 5 * MB
+        : 500 * MB
 
   // Padding plus secretstream framing grows the ciphertext past the plaintext cap.
   return { baseMaxBytes, allowedMaxBytes: maxEncryptedFileSize(baseMaxBytes) }
@@ -41,7 +47,13 @@ export function validateUploadSize(rawSize: unknown, policy: UploadPolicy): Uplo
 }
 
 export function normalizeUploadFolder(folder: unknown): UploadFolder {
-  if (folder === 'avatars' || folder === 'attachments' || folder === 'groups') return folder
+  if (
+    folder === 'avatars' ||
+    folder === 'attachments' ||
+    folder === 'groups' ||
+    folder === 'stories'
+  )
+    return folder
   return 'misc'
 }
 
@@ -101,10 +113,10 @@ export function expectedMultipartPartSize(
 }
 
 // Object ownership is proved by an HMAC token, not by the key shape.
-export type ObjectFolder = 'avatars' | 'attachments' | 'groups' | 'misc' | 'burner'
+export type ObjectFolder = 'avatars' | 'attachments' | 'groups' | 'stories' | 'misc' | 'burner'
 
 const OBJECT_KEY_PATTERN =
-  /^(avatars|attachments|groups|misc|burner)\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+  /^(avatars|attachments|groups|stories|misc|burner)\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 export function buildObjectKey(folder: ObjectFolder, id: string = randomUUID()): string {
   return `${folder}/${id}`
@@ -211,6 +223,7 @@ export function verifyMultipartSession(token: unknown, secret: string): Multipar
     data.folder !== 'avatars' &&
     data.folder !== 'attachments' &&
     data.folder !== 'groups' &&
+    data.folder !== 'stories' &&
     data.folder !== 'misc' &&
     data.folder !== 'burner'
   )

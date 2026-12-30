@@ -5,7 +5,7 @@ import express from 'express'
 import { prisma } from '../lib/prisma.js'
 import { requireAuth } from '../middleware/auth.js'
 import { redisClient } from '../lib/redis.js'
-import { storyAuthorTag, tagCandidates, resolveRoutingUser } from '../utils/routingIdentity.js'
+import { storyAuthorTag, tagCandidates } from '../utils/routingIdentity.js'
 import { identityTag } from '../utils/redisIdentity.js'
 import { messageTimeBucket } from '../utils/temporalBucket.js'
 import { z } from 'zod'
@@ -18,7 +18,6 @@ const router = express.Router()
 export const STORY_MAX_PAYLOAD_BYTES = 256 * 1024
 export const STORY_CREATE_DAILY_LIMIT = 20
 
-const STORY_VIEW_PER_HOUR = 120
 const RATE_LIMIT_LUA = `
 local current = redis.call('INCR', KEYS[1])
 if current == 1 then
@@ -26,29 +25,6 @@ if current == 1 then
 end
 return current
 `
-
-async function isStoryViewAllowed(
-  requesterId: string,
-  targetId: string
-): Promise<'ok' | 'blocked' | 'rate_limited'> {
-  const block = await prisma.blockedUser.findFirst({
-    where: {
-      blockerTag: { in: await tagCandidates(targetId) },
-      blockedTag: { in: await tagCandidates(requesterId) }
-    },
-    select: { id: true }
-  })
-  if (block) return 'blocked'
-  const hourBucket = Math.floor(Date.now() / 3_600_000)
-  const key = `rl:story-view:${identityTag(requesterId)}:${identityTag(targetId)}:${hourBucket}`
-  try {
-    const count = Number(
-      await redisClient.eval(RATE_LIMIT_LUA, { keys: [key], arguments: ['3600'] })
-    )
-    if (count > STORY_VIEW_PER_HOUR) return 'rate_limited'
-  } catch (_e) {}
-  return 'ok'
-}
 
 function toClientStory(
   story: { id: string; encryptedPayload: string; createdAt: Date; expiresAt: Date },
@@ -128,66 +104,8 @@ router.post(
   }
 )
 
-router.get('/user/:userId', requireAuth, async (req, res) => {
-  try {
-    if (!req.user) return res.status(401).json({ error: 'Authentication required.' })
-    const requesterId = req.user.id
-    const userId = String(req.params.userId)
-    if (!/^[A-Za-z0-9_-]{1,64}$/.test(userId)) {
-      return res.status(400).json({ error: 'Invalid userId' })
-    }
-    if (userId !== requesterId) {
-      const verdict = await isStoryViewAllowed(requesterId, userId)
-      if (verdict === 'blocked') return res.status(403).json({ error: 'STORY_BLOCKED' })
-      if (verdict === 'rate_limited')
-        return res.status(429).json({ error: 'STORY_VIEW_RATE_LIMIT' })
-    }
-    const stories = await prisma.story.findMany({
-      where: {
-        authorTag: { in: await tagCandidates(userId) },
-        expiresAt: { gt: new Date() }
-      },
-      orderBy: { createdAt: 'asc' }
-    })
-
-    res.json(stories.map((s) => toClientStory(s, userId)))
-  } catch (error) {
-    console.error('[Stories] Get active error:', error)
-    res.status(500).json({ error: 'Failed to fetch active stories' })
-  }
-})
-
-router.get('/:id', requireAuth, async (req, res) => {
-  try {
-    if (!req.user) return res.status(401).json({ error: 'Authentication required.' })
-    const id = String(req.params.id)
-    const story = await prisma.story.findUnique({ where: { id } })
-
-    if (!story) {
-      return res.status(404).json({ error: 'Story not found' })
-    }
-
-    if (story.expiresAt < new Date()) {
-      return res.status(410).json({ error: 'Story has expired' })
-    }
-
-    const authorId = await resolveRoutingUser(story.authorTag)
-    if (!authorId) return res.status(404).json({ error: 'Story not found' })
-
-    if (authorId !== req.user.id) {
-      const verdict = await isStoryViewAllowed(req.user.id, authorId)
-      if (verdict === 'blocked') return res.status(403).json({ error: 'STORY_BLOCKED' })
-      if (verdict === 'rate_limited')
-        return res.status(429).json({ error: 'STORY_VIEW_RATE_LIMIT' })
-    }
-
-    res.json(toClientStory(story, authorId))
-  } catch (error) {
-    console.error('[Stories] Get error:', error)
-    res.status(500).json({ error: 'Failed to fetch story' })
-  }
-})
-
+// Story content and keys travel only through E2EE messages; the server must not
+// expose a lookup endpoint that tells any logged-in user who posted a story.
 router.delete('/:id', requireAuth, async (req, res) => {
   try {
     const id = String(req.params.id)

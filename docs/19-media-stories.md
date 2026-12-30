@@ -22,7 +22,7 @@ flowchart LR
 ## 19.2 Upload path
 
 1. `messageInput.uploadFile` (or `BurnerChat.handleFileUpload` for guests) sanitizes images, encrypts via the worker, caches the ciphertext to OPFS, requests a presigned URL, and PUTs the blob with `Content-Type: application/octet-stream`.
-2. Endpoints: `POST /api/uploads/presigned` (authed, folder `avatars`/`attachments`/`groups`, size caps 5 MB avatar / 500 MB attachments) or `POST /api/uploads/burner-presigned` (anonymous, `burner/`, 50 MB). The client sends only `fileType`, `folder`, `fileSize` and retention — **no `fileName`**.
+2. Endpoints: `POST /api/uploads/presigned` (authed, folder `avatars`/`attachments`/`groups`/`stories`, size caps 5 MB avatar/group / 500 MB attachments / 50 MB stories) or `POST /api/uploads/burner-presigned` (anonymous, `burner/`, 50 MB). The client sends only `fileType`, `folder`, `fileSize` and retention — **no `fileName`**.
 3. R2 object key: `{folder}/{uuid}` (burner: `burner/{uuid}`) — no user id, no extension. Ephemeral files get a `delete-at` metadata timestamp.
 
 ### 19.2b Metadata sanitization
@@ -52,9 +52,12 @@ flowchart LR
 ## 19.4 Stories
 
 - A story is a single encrypted payload (`storyCrypto.ts` → `encryptStoryPayload` with a per-story `storyKey`).
-- `POST /api/stories` (TTL 24 h, payload ≤256 KB, quota 20/24 hours) → `story.ts` store (`fetchActiveStories`, `postStory`) → `StoryTray` + `StoryViewer`. Media story sent `mediaObjectKey` from presign; the server stores them so manual delete and expiry delete the R2 blobs, not just the DB rows.
-- Story keys are stored encrypted at rest (`saveStoryKey`/`getStoryKey`), like other keychain state.
-- Story replies are E2EE (`isStoryReplyPayload`).
+- `POST /api/stories` (TTL 24 h, payload ≤256 KB, quota 20/24 hours) stores only the encrypted payload and optional `mediaObjectKey` (from the `stories` presign, 50 MB cap); there are **no public GET story endpoints**. A client can never enumerate another user's story list or ask for a story by id.
+- Delivery is end-to-end encrypted: the author sends a `STORY_KEY` silent message containing the story envelope (`id`, `senderId`, `encryptedPayload`, `createdAt`, `expiresAt`, `allowsReplies`, `shareViewReceipts`) and the per-story key to each selected 1:1 contact and/or group conversation. Recipients store the story and key only after the envelope sender matches `story.senderId` and the payload decrypts. Keys are stored encrypted at rest (`saveStoryKey`/`getStoryKey`) and the first accepted key cannot be replaced.
+- Stories, read state, distribution lists and privacy preferences are local (sealed app-storage rows): `stories`, `storyReads`, `storyLists`, `storyPrefs`. `story.ts` hydrates locally, prunes expired stories/keys/read rows, and removes cached `story:<id>` blobs on expiry or `STORY_DELETE`.
+- Lifecycle controls are silent E2EE messages: `STORY_DELETE` (author only), `STORY_VIEW` (read receipt, unique per viewer), `STORY_REACTION` (allowed emoji set). Expiry and deletes are applied locally; the server sweeper removes expired rows and R2 media.
+- Story replies are E2EE (`story_reply` with `storyId` + `storyAuthorId`). The quote is built only after resolving the story in the local store, verifying the author, expiry, reply permission, and conversation scope; untrusted `storyText`/`hasMedia` fields are ignored. Replies are recorded on the author's own story record.
+- Story videos are validated client-side: MP4 container, ≤50 MB, ≤30.999 s (playback capped at 30 s); images use the normal sanitizer path. The viewer supports hold/pause, mute, keyboard arrows/Space/Escape, swipe, hover arrows, caption expansion, reaction row, delete confirmation, and a views/replies/details panel with failed-delivery retry.
 
 ## 19.5 Media tools (client)
 
@@ -80,6 +83,10 @@ flowchart LR
 | `web/src/utils/blobCache.ts` | decrypted blob RAM cache |
 | `web/src/components/FileAttachment.tsx`, `LazyImage.tsx`, `VoiceMessagePlayer.tsx` | rendering |
 | `web/src/lib/storyCrypto.ts` | story encryption |
-| `web/src/store/story.ts` | story state |
+| `web/src/lib/storyStorage.ts` | sealed local story, read-state, list and preference rows |
+| `web/src/lib/storyInbox.ts` | story envelope validation, key integrity, delete/view/reaction controls |
+| `web/src/lib/storyReply.ts` | verified story reply quote resolution and author reply recording |
+| `web/src/lib/storyMedia.ts` | story video validation and playback duration |
+| `web/src/store/story.ts` | local story state, E2EE delivery, retries, expiry cleanup |
 | `server/src/routes/uploads.ts` | presigned URLs |
-| `server/src/routes/stories.ts` | story endpoints |
+| `server/src/routes/stories.ts` | story create/delete endpoints only |

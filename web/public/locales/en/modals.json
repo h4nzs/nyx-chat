@@ -73,9 +73,26 @@
       "save": "Save Privacy Settings",
       "option_all": "All Contacts",
       "option_exclude": "My Contacts Except...",
-      "option_only": "Only Share With..."
+      "option_only": "Only Share With...",
+      "allow_replies": "Allow replies",
+      "share_view_receipts": "Share story view receipts",
+      "lists": "Saved lists",
+      "save_list": "Save current selection as a list",
+      "list_name_placeholder": "List name",
+      "save_list_button": "Save",
+      "list_saved": "List saved",
+      "list_save_failed": "Failed to save the list",
+      "save_failed": "Failed to save privacy settings",
+      "group_fallback": "Group",
+      "groups_count": "{{count}} group(s)",
+      "select_groups": "Share to groups"
     },
-    "error_empty": "Add text or media to your story"
+    "error_empty": "Add text or media to your story",
+    "video_too_large": "Video is too large for a story.",
+    "video_too_long": "Videos for stories must be 30 seconds or shorter.",
+    "video_unsupported": "Only MP4 videos are supported for stories.",
+    "video_unreadable": "This video could not be read.",
+    "media_unsupported": "Only images and videos can be added to a story."
   },
   "recovery": {
     "title": "Protocol: Recovery",

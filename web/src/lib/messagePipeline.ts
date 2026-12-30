@@ -11,9 +11,13 @@ import { isSafeAttachmentUrl, isSafeMetadataSize, resolveFileMimeType } from '@l
 import {
   isPlainObject,
   isFileMetadata,
+  isSilentPayload,
   isStoryReplyPayload,
-  isSystemMessagePayload
+  isSystemMessagePayload,
+  type StoryReplyPayload
 } from '@utils/typeGuards'
+import { handleStoryControlMessage } from '@lib/storyInbox'
+import { recordIncomingStoryReply, resolveVerifiedStoryReply } from '@lib/storyReply'
 
 export async function resolveCanonicalProfileIdentity(
   conversationId: string,
@@ -52,6 +56,39 @@ export function createRepliedToForStoryReply(
     createdAt: new Date().toISOString(),
     reactions: []
   } as Message
+}
+
+async function applyVerifiedStoryReply(
+  message: Message,
+  metadata: StoryReplyPayload,
+  rawMessageId: string
+): Promise<Message> {
+  const verified = await resolveVerifiedStoryReply({
+    storyId: metadata.storyId,
+    storyAuthorId: metadata.storyAuthorId,
+    conversationId: String(message.conversationId)
+  })
+  if (!verified) {
+    return { ...message, content: metadata.text, repliedTo: undefined }
+  }
+  void recordIncomingStoryReply({
+    storyId: verified.storyId,
+    messageId: rawMessageId,
+    senderId: String(message.senderId),
+    text: metadata.text ?? '',
+    conversationId: String(message.conversationId),
+    createdAt: message.createdAt
+  }).catch((e) => logger.warn('Failed to record incoming story reply', e))
+  return {
+    ...message,
+    content: metadata.text,
+    repliedTo: createRepliedToForStoryReply(
+      String(message.conversationId),
+      String(verified.senderId),
+      verified.text,
+      verified.hasMedia
+    )
+  }
 }
 
 export function captureSentAt(parsed: Record<string, unknown>, target: { sentAt?: number }): void {
@@ -271,17 +308,11 @@ export async function decryptMessageObject(
               try {
                 const parsed = JSON.parse(finalMessage.content)
                 if (isStoryReplyPayload(parsed)) {
-                  const metadata = parsed
-                  finalMessage = {
-                    ...finalMessage,
-                    content: metadata.text,
-                    repliedTo: createRepliedToForStoryReply(
-                      rawMsg.conversationId,
-                      metadata.storyAuthorId || '',
-                      metadata.storyText,
-                      metadata.hasMedia
-                    )
-                  }
+                  finalMessage = await applyVerifiedStoryReply(
+                    finalMessage,
+                    parsed,
+                    String(rawMsg.id)
+                  )
                 }
               } catch (_e) {}
             }
@@ -613,17 +644,11 @@ export async function decryptMessageObject(
                 : finalMessage.isBlindAttachment
           }
         } else if (isStoryReplyPayload(parsedPayload)) {
-          const metadata = parsedPayload
-          finalMessage = {
-            ...finalMessage,
-            content: metadata.text,
-            repliedTo: createRepliedToForStoryReply(
-              rawMsg.conversationId,
-              metadata.storyAuthorId || '',
-              metadata.storyText,
-              metadata.hasMedia
-            )
-          }
+          finalMessage = await applyVerifiedStoryReply(
+            finalMessage,
+            parsedPayload,
+            String(rawMsg.id)
+          )
         }
       }
     } else if (result?.status === 'pending') {
@@ -693,11 +718,14 @@ export const evaluateControlMessage = async (
   ) {
     try {
       const payloadStr = decrypted.content ? decrypted.content.replace('STORY_KEY:', '') : ''
-      const payload = JSON.parse(payloadStr) as { storyId?: string; key?: string }
-
-      if (payload.storyId && payload.key) {
-        const { saveStoryKey } = await import('@lib/shadowVaultDb')
-        await saveStoryKey(payload.storyId, payload.key)
+      const parsed = JSON.parse(payloadStr)
+      if (isSilentPayload(parsed)) {
+        await handleStoryControlMessage({
+          conversationId,
+          senderId: String(decrypted.senderId),
+          createdAt: decrypted.createdAt,
+          payload: parsed
+        })
       }
     } catch (e) {
       logger.error('[Stories] Failed to parse incoming story key message', e)

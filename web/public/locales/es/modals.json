@@ -73,9 +73,26 @@
       "save": "Guardar privacidad",
       "option_all": "Todos los contactos",
       "option_exclude": "Mis contactos excepto...",
-      "option_only": "Solo compartir con..."
+      "option_only": "Solo compartir con...",
+      "allow_replies": "Permitir respuestas",
+      "share_view_receipts": "Compartir confirmaciones de vista",
+      "lists": "Listas guardadas",
+      "save_list": "Guardar selección actual como lista",
+      "list_name_placeholder": "Nombre de la lista",
+      "save_list_button": "Guardar",
+      "list_saved": "Lista guardada",
+      "list_save_failed": "No se pudo guardar la lista",
+      "save_failed": "No se pudo guardar la privacidad",
+      "group_fallback": "Grupo",
+      "groups_count": "{{count}} grupo(s)",
+      "select_groups": "Compartir en grupos"
     },
-    "error_empty": "Añade texto o multimedia a tu historia"
+    "error_empty": "Añade texto o multimedia a tu historia",
+    "video_too_large": "El video es demasiado grande para una historia.",
+    "video_too_long": "Los videos para historias deben durar 30 segundos o menos.",
+    "video_unsupported": "Solo se admiten videos MP4 para historias.",
+    "video_unreadable": "No se pudo leer este video.",
+    "media_unsupported": "Solo se pueden añadir imágenes y videos a una historia."
   },
   "recovery": {
     "title": "Protocolo: Recuperación",

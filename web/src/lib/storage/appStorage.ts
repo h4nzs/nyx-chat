@@ -8,6 +8,10 @@ export type AppTable =
   | 'conversations'
   | 'profileCache'
   | 'storyKeys'
+  | 'stories'
+  | 'storyReads'
+  | 'storyLists'
+  | 'storyPrefs'
   | 'offlineQueue'
   | 'vaultRetryBatches'
   | 'inboundEnvelopes'
@@ -16,6 +20,10 @@ const PREFIX: Record<AppTable, string> = {
   conversations: 'conversation:',
   profileCache: 'profile:',
   storyKeys: 'story:',
+  stories: 'storyItem:',
+  storyReads: 'storyRead:',
+  storyLists: 'storyList:',
+  storyPrefs: 'storyPref:',
   offlineQueue: 'offline:',
   vaultRetryBatches: 'vaultRetry:',
   inboundEnvelopes: 'inbound:'

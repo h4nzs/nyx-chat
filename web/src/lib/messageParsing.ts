@@ -10,7 +10,10 @@ import {
   isStoryReplyPayload,
   type SilentPayload
 } from '@utils/typeGuards'
-import { saveStoryKey } from '@lib/shadowVaultDb'
+import { handleStoryControlMessage } from '@lib/storyInbox'
+
+// History replay must keep delivery order: DELETE/VIEW after KEY, never before.
+let storyControlChain: Promise<void> = Promise.resolve()
 import { compareMessagesByOrder } from '@utils/messageOrder'
 import { captureAndLog } from '@utils/feedback'
 import { createLogger } from './logger'
@@ -126,10 +129,22 @@ export function processMessagesAndReactions(
       })
     } else {
       if (silentPayload) {
-        if (silentPayload.type === 'STORY_KEY' && silentPayload.key && silentPayload.storyId) {
-          saveStoryKey(silentPayload.storyId, silentPayload.key).catch((e) =>
-            logger.error('Failed to save story key from history', e)
-          )
+        if (
+          silentPayload.type === 'STORY_KEY' ||
+          silentPayload.type === 'STORY_DELETE' ||
+          silentPayload.type === 'STORY_VIEW' ||
+          silentPayload.type === 'STORY_REACTION'
+        ) {
+          storyControlChain = storyControlChain
+            .then(async () => {
+              await handleStoryControlMessage({
+                conversationId: String(msg.conversationId),
+                senderId: String(msg.senderId),
+                createdAt: msg.createdAt,
+                payload: silentPayload
+              })
+            })
+            .catch((e) => logger.error('Failed to apply story control from history', e))
           continue
         }
 

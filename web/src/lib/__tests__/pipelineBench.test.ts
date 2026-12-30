@@ -95,6 +95,7 @@ const FIXTURES: Record<string, string> = {
   storyReply: JSON.stringify({
     type: 'story_reply',
     text: 'balasan story',
+    storyId: 'story-1',
     storyAuthorId: 'u2',
     storyText: 'story',
     hasMedia: false
@@ -190,7 +191,8 @@ describe('pipeline bench: decryptMessageObject', () => {
     state.plaintext = FIXTURES.storyReply!
     const story = (await decryptMessageObject(rawMessage(4))) as Message
     expect(story.content).toBe('balasan story')
-    expect(story.repliedTo).toBeDefined()
+    // No local story record in this fixture: the untrusted quote must be dropped.
+    expect(story.repliedTo).toBeUndefined()
 
     expect(asMessageId('m-1')).toBe('m-1')
     expect(asConversationId('c1')).toBe('c1')

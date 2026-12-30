@@ -131,6 +131,19 @@ test.describe('Story', () => {
         )
         .toBe(true)
 
+      await expect
+        .poll(
+          () =>
+            pageB.evaluate(async (uid) => {
+              // @ts-ignore — absolute Vite dev-server path (runtime-only)
+              const { useStoryStore } = await import('/src/store/story.ts')
+              const list = useStoryStore.getState().stories[uid] || []
+              return list[0]?.decryptedData?.text ?? null
+            }, idA),
+          { timeout: 90000, message: 'story B was not delivered live (without reload)' }
+        )
+        .toBe(storyText)
+
       await pageB.reload()
       await expect
         .poll(
@@ -154,33 +167,63 @@ test.describe('Story', () => {
 
       const apiC = await apiFor(pageC, 'e2e-story-c')
       const rawForC = await apiC.get(`/api/stories/user/${idA}`)
-      expect(rawForC.status()).toBe(200)
-      expect(
-        ((await rawForC.json()) as unknown[]).length,
-        'the server must not know who is excluded'
-      ).toBe(1)
+      expect(rawForC.status(), 'outsider story listing endpoint must not exist').toBe(404)
+      const byIdForC = await apiC.get(`/api/stories/${storyId}`)
+      expect(byIdForC.status(), 'outsider story-by-id endpoint must not exist').toBe(404)
 
       const cVisible = await pageC.evaluate(async (uid) => {
         // @ts-ignore — absolute Vite dev-server path (runtime-only)
         const { useStoryStore } = await import('/src/store/story.ts')
-        await useStoryStore.getState().fetchActiveStories(uid)
+        await useStoryStore.getState().hydrateStories()
         return (useStoryStore.getState().stories[uid] || []).length
       }, idA)
-      expect(cVisible, 'C has no key, the story must be filtered on the client').toBe(0)
+      expect(cVisible, 'C never received the story key, so it has no local story').toBe(0)
 
       const apiA = await apiFor(pageA, 'e2e-story-a')
       const blocked = await apiA.post(`/api/users/${idC}/block`, {})
       expect(blocked.status(), 'block C must return 200').toBe(200)
-      const afterBlock = await apiC.get(`/api/stories/user/${idA}`)
-      expect(afterBlock.status()).toBe(403)
-      expect(((await afterBlock.json()) as { error?: string }).error).toBe('STORY_BLOCKED')
+      expect((await apiC.get(`/api/stories/user/${idA}`)).status()).toBe(404)
 
       expireStory(storyId)
-      const expiredList = await apiA.get(`/api/stories/user/${idA}`)
-      expect(expiredList.status()).toBe(200)
-      expect(((await expiredList.json()) as unknown[]).length).toBe(0)
-      const expiredById = await apiA.get(`/api/stories/${storyId}`)
-      expect(expiredById.status()).toBe(410)
+      await pageA.evaluate(async (uid: string) => {
+        // @ts-ignore — absolute Vite dev-server path (runtime-only)
+        const { useStoryStore } = await import('/src/store/story.ts')
+        type LocalStory = { expiresAt: string; [key: string]: unknown }
+        const state = useStoryStore.getState() as unknown as {
+          stories: Record<string, LocalStory[]>
+        }
+        const expired = (state.stories[uid] || []).map((story: LocalStory) => ({
+          ...story,
+          expiresAt: new Date(Date.now() - 1000).toISOString()
+        }))
+        useStoryStore.setState((previous: { stories: Record<string, LocalStory[]> }) => ({
+          stories: { ...previous.stories, [uid]: expired }
+        }))
+        await useStoryStore.getState().pruneExpiredStories()
+      }, idA)
+      await expect
+        .poll(
+          () =>
+            pageA.evaluate(
+              async ({ uid, id }: { uid: string; id: string }) => {
+                // @ts-ignore — absolute Vite dev-server path (runtime-only)
+                const { useStoryStore } = await import('/src/store/story.ts')
+                // @ts-ignore — absolute Vite dev-server path (runtime-only)
+                const { getStoryKey } = await import('/src/lib/shadowVaultDb.ts')
+                // @ts-ignore — absolute Vite dev-server path (runtime-only)
+                const { getStoryRecord } = await import('/src/lib/storyStorage.ts')
+                const list = useStoryStore.getState().stories[uid] || []
+                return {
+                  count: list.length,
+                  hasKey: !!(await getStoryKey(id)),
+                  hasRecord: !!(await getStoryRecord(id))
+                }
+              },
+              { uid: idA, id: storyId }
+            ),
+          { timeout: 30000, message: 'expired story and key were not pruned locally' }
+        )
+        .toEqual({ count: 0, hasKey: false, hasRecord: false })
     } finally {
       await ctxA.close()
       await ctxB.close()

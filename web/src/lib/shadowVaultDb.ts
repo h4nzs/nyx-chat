@@ -991,12 +991,34 @@ class NyxShadowVaultProxy {
 
 export const shadowVault = new NyxShadowVaultProxy()
 
-export async function saveStoryKey(storyId: string, base64Key: string): Promise<void> {
-  const { encryptValueAtRest } = await import('./keychainDb')
+export type SaveStoryKeyResult = 'saved' | 'key_mismatch' | 'owner_mismatch'
+
+export async function saveStoryKey(
+  storyId: string,
+  base64Key: string,
+  senderId?: string
+): Promise<SaveStoryKeyResult> {
+  const { encryptValueAtRest, decryptValueAtRest } = await import('./keychainDb')
+  const existing = await getAppRow<{
+    storyId: StoryId
+    key: string
+    senderId?: string
+  }>('storyKeys', storyId)
+  if (existing) {
+    if (senderId && existing.senderId && existing.senderId !== senderId) return 'owner_mismatch'
+    const existingKey = await decryptValueAtRest(existing.key)
+    if (existingKey !== base64Key) return 'key_mismatch'
+    if (senderId && !existing.senderId) {
+      await putAppRow('storyKeys', storyId, { ...existing, senderId })
+    }
+    return 'saved'
+  }
   await putAppRow('storyKeys', storyId, {
     storyId: storyId as StoryId,
-    key: await encryptValueAtRest(base64Key)
+    key: await encryptValueAtRest(base64Key),
+    ...(senderId ? { senderId } : {})
   })
+  return 'saved'
 }
 
 export async function getStoryKey(storyId: string): Promise<string | null> {
@@ -1004,4 +1026,8 @@ export async function getStoryKey(storyId: string): Promise<string | null> {
   const record = await getAppRow<{ storyId: StoryId; key: string }>('storyKeys', storyId)
   if (!record) return null
   return decryptValueAtRest(record.key)
+}
+
+export async function deleteStoryKey(storyId: string): Promise<void> {
+  await deleteAppRow('storyKeys', storyId)
 }

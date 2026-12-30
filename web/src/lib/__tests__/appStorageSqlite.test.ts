@@ -57,6 +57,24 @@ describe('remaining app tables in KvStore SQLite', () => {
     ).toEqual([1, 2])
   })
 
+  it('story records, reads, lists and prefs stay in separate app tables', async () => {
+    await putAppRow('storyKeys', 's1', { storyId: 's1', key: 'ENC1:k' })
+    await putAppRow('stories', 's1', { id: 's1', data: 'ENC1:story' })
+    await putAppRow('storyReads', 's1', { id: 's1', readAt: 1 })
+    await putAppRow('storyLists', 'l1', { id: 'l1', name: 'Close' })
+    await putAppRow('storyPrefs', 'myStory', { id: 'myStory', privacy: 'ONLY' })
+
+    expect(rows.has('story:s1')).toBe(true)
+    expect(rows.has('storyItem:s1')).toBe(true)
+    expect(rows.has('storyRead:s1')).toBe(true)
+    expect(rows.has('storyList:l1')).toBe(true)
+    expect(rows.has('storyPref:myStory')).toBe(true)
+
+    await clearAppTable('stories')
+    expect(await getAppRow('storyKeys', 's1')).toBeDefined()
+    expect(await getAppRow('stories', 's1')).toBeUndefined()
+  })
+
   it('replace deletes only the rows of the target table', async () => {
     await putAppRow('conversations', 'old', { id: 'old' })
     await putAppRow('storyKeys', 'keep', { storyId: 'keep', key: 'ENC1:k' })

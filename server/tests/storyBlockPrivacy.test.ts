@@ -145,7 +145,7 @@ test('D8/D9 schema: raw identity columns gone, replaced by sealed tags', () => {
   assert.doesNotMatch(user, /blockedUsers\s+BlockedUser\[\]/, 'User.blockedUsers relation removed')
 })
 
-test('D8: sealed tags are NEVER sent to the client (response whitelist)', () => {
+test('D8: sealed tags are NEVER sent to the client and stories have no public lookup', () => {
   const stories = read('../src/routes/stories.ts')
 
   assert.doesNotMatch(
@@ -153,18 +153,16 @@ test('D8: sealed tags are NEVER sent to the client (response whitelist)', () => 
     /json\(\{ \.\.\.story/,
     'spreading raw records is forbidden (it would leak authorTag)'
   )
-  assert.doesNotMatch(
-    stories,
-    /stories\.map\(s => \(\{ \.\.\.s/,
-    'the story list must also go through the whitelist'
-  )
-  assert.match(stories, /function toClientStory\(/, 'mapper whitelist ada')
+  assert.match(stories, /function toClientStory\(/, 'mapper whitelist exists')
   assert.match(
     stories,
-    /res\.json\(\s*stories\.map\(\(?s\)?\s*=>\s*toClientStory\(s, userId\)\)\s*\)/,
-    'list uses the mapper'
+    /res\.status\(201\)\.json\(toClientStory\(story, userId\)\)/,
+    'create uses the mapper'
   )
-  assert.match(stories, /res\.json\(toClientStory\(story, authorId\)\)/, 'by-id uses the mapper')
+  assert.doesNotMatch(stories, /router\.get\(/, 'no story lookup endpoint may exist')
+  assert.doesNotMatch(stories, /STORY_VIEW_RATE_LIMIT/, 'no public story view route')
+  assert.doesNotMatch(stories, /isStoryViewAllowed/, 'no public story gating route')
+  assert.doesNotMatch(stories, /prisma\.story\.findMany\(/, 'no story enumeration query')
 
   const mapper = stories.slice(stories.indexOf('function toClientStory'))
   const mapperBody = mapper.slice(0, mapper.indexOf('\n}'))
@@ -216,10 +214,10 @@ test('D9: the block endpoint uses tag pairs & still returns identity for the UI'
     'unblock deletes both formats'
   )
   const stories = read('../src/routes/stories.ts')
-  assert.match(
+  assert.doesNotMatch(
     stories,
-    /blockerTag: \{ in: await tagCandidates\(targetId\) \}/,
-    'gating story = kandidat tag'
+    /blockerTag/,
+    'stories are delivered only through E2EE messages; there is no public read endpoint to gate'
   )
 })
 
@@ -327,6 +325,14 @@ test('story media key cannot be shared by an active story; delete keeps a shared
   const port = (server.address() as AddressInfo).port
   try {
     const access = signAccessToken({ id: 'user-story', role: 'USER', jti: 'aj-story' })
+    const listAsOutsider = await fetch(`http://127.0.0.1:${port}/api/stories/user/other-user`, {
+      headers: { cookie: `at=${access}` }
+    })
+    assert.equal(listAsOutsider.status, 404, 'story enumeration endpoint must not exist')
+    const byIdAsOutsider = await fetch(`http://127.0.0.1:${port}/api/stories/story-1`, {
+      headers: { cookie: `at=${access}` }
+    })
+    assert.equal(byIdAsOutsider.status, 404, 'public story-by-id endpoint must not exist')
     const duplicate = await fetch(`http://127.0.0.1:${port}/api/stories`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', cookie: `at=${access}` },

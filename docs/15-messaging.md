@@ -84,7 +84,7 @@ Only a message's own timer counts. Everything else that carries a deadline
 | `MessageBubble` countdown / auto-remove | only when `autoDelete` |
 | `MediaGallery`, `conversation` preview (`pickPreviewLastMessage`) | inherit the vault reader — no own expiry filter |
 | R2 `fileRetention` (uploads presign) | sent only for timer (`expiresIn`) and view-once; plain attachments have no delete-at |
-| `GET /api/stories/user/:id` | stories have their **own** 24 h lifetime (the feature itself), server-filtered; not `Message.expiresAt` |
+| Story delivery | stories have their **own** 24 h lifetime; content and keys travel only as E2EE `STORY_KEY` messages (no public GET story endpoints) |
 | `messageSweeper` (server) | deletes the **server** copy (`expiresAt` or >14 d) — retention, not a signal to delete the recipient's local history |
 
 Groups follow the same rule as 1:1 here: their server TTL is 14 days, so a local message must never be blanked just because its server copy expired.
