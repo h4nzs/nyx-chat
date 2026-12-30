@@ -450,6 +450,16 @@ describe('mailbox tags and sealed send', () => {
     })
   })
 
+  it('passes the silent hint to the mailbox post for a whisper message', async () => {
+    await sendSealedMessage('conv-1', {
+      id: 'msg-whisper',
+      content: 'ciphertext',
+      silent: true
+    })
+    const [, options] = postMailboxItems.mock.calls[0]!
+    expect(options).toMatchObject({ silent: true })
+  })
+
   it('prefers the raw KT identifier over the server username hash', async () => {
     authUser.value = { id: 'me', usernameHash: 'S'.repeat(43) }
     ktIdentifier.value = 'K'.repeat(43)

@@ -39,6 +39,12 @@
     "timer_off": "Desligado",
     "auto_delete": "Autoexcluir"
   },
+  "timer": {
+    "you": "Você",
+    "someone": "Alguém",
+    "set": "{{actor}} definiu mensagens temporárias para {{duration}}.",
+    "off": "{{actor}} desativou mensagens temporárias."
+  },
   "actions": {
     "reply": "Responder",
     "edit": "Editar",

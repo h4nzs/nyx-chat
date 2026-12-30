@@ -62,6 +62,13 @@ import { markPerf, measurePerf } from '@lib/perfMarks'
 
 const logger = createLogger('MessageStore')
 
+export interface SendMessageOptions {
+  /** Internal control payload (timer, unsend, reaction, sync): no bubble, no toast, no preview. */
+  control?: boolean
+  /** Whisper: visible normal message whose recipient gets no notification. */
+  whisper?: boolean
+}
+
 export function stableMessageId(conversationId: string, tempId: number): string {
   const input = `${conversationId}:${tempId}`
   let state = 0x811c9dc5
@@ -106,6 +113,7 @@ async function sendConversationMessage(
       expiresAt: payload.expiresAt ?? null,
       repliedToId: payload.repliedToId,
       isViewOnce: payload.isViewOnce,
+      silent: payload.silent,
       deleteSecret: payload.deleteSecret,
       idempotencyKey: `${conversationId}:${payload.tempId}`
     })
@@ -339,6 +347,8 @@ type Actions = {
   ) => Promise<void>
   removeMessage: (conversationId: string, messageId: string) => void
   removeMessages: (conversationId: string, messageIds: string[]) => Promise<void>
+  expireMessage: (conversationId: string, messageId: string) => void
+  startReceivedTimers: (conversationId: string, messageIds: string[]) => void
   updateMessage: (conversationId: string, messageId: string, updates: Partial<Message>) => void
   markViewOnceOpenedByPeer: (conversationId: string, messageId: string) => Promise<boolean>
   openViewOnceMessage: (conversationId: string, messageId: string) => void
@@ -365,6 +375,7 @@ type Actions = {
   clearMessagesForConversation: (conversationId: string, opts?: { preserveVault?: boolean }) => void
   retrySendMessage: (message: Message) => void
   addSystemMessage: (conversationId: string, content: string) => Promise<void>
+  addTimerNotice: (conversationId: string, content: string) => Promise<void>
   reDecryptPendingMessages: (conversationId: string) => Promise<void>
   failPendingMessages: (conversationId: string, reason: string) => void
   processOfflineQueue: () => Promise<void>
@@ -378,7 +389,7 @@ type Actions = {
     conversationId: string,
     data: Partial<Message>,
     tempId?: number,
-    isSilent?: boolean
+    options?: SendMessageOptions
   ) => Promise<void>
   sendCoverTraffic: (conversationId: string) => Promise<void>
   toggleMessageSelection: (id: string) => void
@@ -620,9 +631,8 @@ function flushIncomingBatch(conversationId: string): void {
     return { messages: { ...state.messages, [conversationId]: Array.from(byId.values()) } }
   })
 
-  const previewMessages = batch.filter((message) => !message.isSilent)
-  if (previewMessages.length > 0) {
-    useConversationStore.getState().updateConversationLastMessages(conversationId, previewMessages)
+  if (batch.length > 0) {
+    useConversationStore.getState().updateConversationLastMessages(conversationId, batch)
   }
 }
 
@@ -900,7 +910,9 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
     }
   },
 
-  sendMessage: async (conversationId, data, tempId?: number, isSilent = false) => {
+  sendMessage: async (conversationId, data, tempId?: number, options: SendMessageOptions = {}) => {
+    const isControl = options.control === true
+    const isWhisper = options.whisper === true
     const { user, hasRestoredKeys } = useAuthStore.getState()
     if (!user) return
 
@@ -934,11 +946,11 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         createdAt: new Date().toISOString(),
         conversationId: asConversationId(conversationId),
         status: 'SENDING' as const,
-        isSilent: isSilent,
+        isSilent: isWhisper || undefined,
         reactions: []
       }
 
-      if (!isSilent) {
+      if (!isControl) {
         get().addOptimisticMessage(conversationId, msg)
         const { useConversationStore } = await import('./conversation')
         useConversationStore.getState().updateConversationLastMessage(conversationId, {
@@ -1096,9 +1108,8 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
       silentPayload?.type === 'SYSTEM_KEY_REQUEST' ||
       (typeof data.content === 'string' && data.content.includes('SYSTEM_KEY_REQUEST')) ||
       (typeof data.content === 'string' && data.content.includes('GROUP_KEY_DISTRIBUTION'))
-    const shouldBeSilent =
-      isSilent ||
-      data.isSilent ||
+    const isControlMessage =
+      isControl ||
       isCallInit ||
       isGhostSync ||
       isUnsend ||
@@ -1114,7 +1125,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         .catch(() => {})
     }
 
-    if (!shouldBeSilent && !conversation.isGroup) {
+    if (!isControlMessage && !conversation.isGroup) {
       try {
         const { hasPendingIdentityChangeForConversation } = await import('@lib/peerIdentityTrust')
         if (await hasPendingIdentityChangeForConversation(conversationId)) {
@@ -1135,18 +1146,19 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
       }
     }
 
-    const isAutoDeleteRequested = !!data.expiresAt
+    const timerSeconds =
+      typeof data.expireTimer === 'number' &&
+      Number.isFinite(data.expireTimer) &&
+      data.expireTimer > 0
+        ? Math.floor(data.expireTimer)
+        : undefined
+    const isAutoDeleteRequested = timerSeconds !== undefined
 
-    if (!shouldBeSilent) {
+    if (!isControlMessage) {
       markPerf('send:start')
-      let optimisticContent = data.content
-      let isOptimisticSilent = false
+      const optimisticContent = data.content
 
-      if (silentPayload) {
-        optimisticContent = silentPayload.text
-        isOptimisticSilent = true
-      }
-
+      const optimisticSentAt = Date.now()
       const optimisticMessage: Message = {
         ...data,
         id: asMessageId(`temp_${actualTempId}`),
@@ -1155,18 +1167,18 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         sender: user,
         senderId: asUserId(user.id),
         createdAt: new Date().toISOString(),
-        sentAt: Date.now(),
+        sentAt: optimisticSentAt,
         conversationId: asConversationId(conversationId),
         reactions: [],
         autoDelete: isAutoDeleteRequested ? true : undefined,
+        expireTimer: timerSeconds,
+        expiresAt: timerSeconds
+          ? new Date(optimisticSentAt + timerSeconds * 1000).toISOString()
+          : undefined,
         status: 'SENDING',
         repliedTo: data.repliedTo,
-        isSilent: isOptimisticSilent || data.isSilent,
+        isSilent: isWhisper || undefined,
         deleteSecret
-      }
-
-      if (silentPayload) {
-        optimisticMessage.isSilent = true
       }
 
       if (
@@ -1233,7 +1245,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
       })
     }
 
-    await applyMaximumSendDelay(String(conversationId), { silent: shouldBeSilent })
+    await applyMaximumSendDelay(String(conversationId), { silent: isControlMessage })
 
     let sendWatchdog: ReturnType<typeof setTimeout> | undefined
     const clearSendWatchdog = () => {
@@ -1273,12 +1285,16 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
             if (myEncryptedProfile) parsedObj.encryptedProfile = myEncryptedProfile
             parsedObj.sentAt = sentAt
             if (isAutoDelete) parsedObj.autoDelete = true
+            if (timerSeconds) parsedObj.expireTimer = timerSeconds
+            if (isWhisper) parsedObj.silent = true
             contentToEncrypt = JSON.stringify(parsedObj)
-          } else if (profileKey || isAutoDelete) {
+          } else if (profileKey || isAutoDelete || isWhisper) {
             const obj: Record<string, unknown> = { text: contentToEncrypt, sentAt }
             if (profileKey) obj.profileKey = profileKey
             if (myEncryptedProfile) obj.encryptedProfile = myEncryptedProfile
             if (isAutoDelete) obj.autoDelete = true
+            if (timerSeconds) obj.expireTimer = timerSeconds
+            if (isWhisper) obj.silent = true
             contentToEncrypt = JSON.stringify(obj)
           }
         } catch (e) {
@@ -1290,9 +1306,9 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
           silentPayload?.type === 'STORY_DELETE' ||
           silentPayload?.type === 'STORY_VIEW' ||
           silentPayload?.type === 'STORY_REACTION'
-        const isSilentGroupMsg = conversation.isGroup && shouldBeSilent && !isStoryControl
+        const isControlGroupMessage = conversation.isGroup && isControlMessage && !isStoryControl
         let savedSenderState: any = null
-        if (isSilentGroupMsg) {
+        if (isControlGroupMessage) {
           const { getGroupSenderState } = await import('@lib/keychainDb')
           savedSenderState = await getGroupSenderState(conversationId)
         }
@@ -1303,10 +1319,10 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
           undefined,
           `temp_${actualTempId}`
         )
-        if (isSilentGroupMsg && savedSenderState) {
+        if (isControlGroupMessage && savedSenderState) {
           const { saveGroupSenderState } = await import('@lib/keychainDb')
           await saveGroupSenderState(savedSenderState).catch((e) =>
-            logger.warn('Failed to restore sender state after silent msg', e)
+            logger.warn('Failed to restore sender state after control msg', e)
           )
         }
         ciphertext = result.ciphertext
@@ -1322,6 +1338,8 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
       const payload = {
         ...data,
         content: ciphertext,
+        silent: isWhisper || undefined,
+        control: isControl || undefined,
         sessionId: undefined,
         fileKey: undefined,
         fileName: undefined,
@@ -1353,11 +1371,12 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         expiresAt: payload.expiresAt ?? undefined,
         repliedToId: payload.repliedToId ?? undefined,
         isViewOnce: payload.isViewOnce ?? false,
+        silent: isWhisper || undefined,
         deleteSecret
       }
 
       sendWatchdog = setTimeout(() => {
-        if (!isReactionPayload && !shouldBeSilent) {
+        if (!isReactionPayload && !isControlMessage) {
           const pending = get().messages[conversationId]?.find(
             (m) => m.id === `temp_${actualTempId}` || m.tempId === actualTempId
           )
@@ -1391,7 +1410,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
           clearSendWatchdog()
           if (err) {
             logger.error('Socket timeout or error:', err)
-            if (!isReactionPayload && !shouldBeSilent) {
+            if (!isReactionPayload && !isControlMessage) {
               get().updateMessage(conversationId, `temp_${actualTempId}`, {
                 error: true,
                 status: 'FAILED'
@@ -1448,7 +1467,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
               }
               return
             }
-            if (shouldBeSilent) {
+            if (isControlMessage) {
               return
             }
             const tempIdStr = `temp_${actualTempId}`
@@ -1557,13 +1576,14 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
               fileType: existingMsg?.fileType,
               fileSize: existingMsg?.fileSize,
               duration: existingMsg?.duration,
+              isSilent: existingMsg?.isSilent || isWhisper || undefined,
               ...(res.degraded
                 ? { error: true, status: 'FAILED' as const }
                 : { status: 'SENT' as const })
             }
 
             get().replaceOptimisticMessage(conversationId, actualTempId, updatedMsg)
-            if (res.degraded && !shouldBeSilent) {
+            if (res.degraded && !isControlMessage) {
               toast.error(
                 i18n.t(
                   'errors:message_delivery_degraded',
@@ -1572,13 +1592,13 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                 )
               )
             }
-            if (res.held && !shouldBeSilent) {
+            if (res.held && !isControlMessage) {
               toast(
                 i18n.t('chat:status.message_held', 'Waiting for the recipient to accept this chat.')
               )
             }
           } else if (!res.ok) {
-            if (!isReactionPayload && !shouldBeSilent) {
+            if (!isReactionPayload && !isControlMessage) {
               get().updateMessage(conversationId, `temp_${actualTempId}`, {
                 error: true,
                 status: 'FAILED'
@@ -1705,6 +1725,8 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
 
         const payloadData = data as Partial<Message> & {
           sessionId?: string
+          silent?: boolean
+          control?: boolean
         }
 
         const sendPayload: MessageSendPayload = {
@@ -1714,7 +1736,8 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
           sessionId: payloadData.sessionId ?? undefined,
           expiresAt: payloadData.expiresAt ?? undefined,
           repliedToId: payloadData.repliedToId ?? undefined,
-          isViewOnce: payloadData.isViewOnce ?? false
+          isViewOnce: payloadData.isViewOnce ?? false,
+          silent: payloadData.silent === true || undefined
         }
 
         await new Promise<void>((resolve) => {
@@ -1768,6 +1791,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                 const isGhostSync = silentPayload?.type === 'GHOST_SYNC'
                 const isUnsend = silentPayload?.type === 'UNSEND'
                 const isReactionRemove = silentPayload?.type === 'reaction_remove'
+                const isCover = silentPayload?.type === 'COVER'
                 const isSystemKeyRequest =
                   silentPayload?.type === 'SYSTEM_KEY_REQUEST' ||
                   (typeof payloadData.content === 'string' &&
@@ -1775,17 +1799,18 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                   (typeof payloadData.content === 'string' &&
                     payloadData.content.includes('GROUP_KEY_DISTRIBUTION'))
 
-                const shouldBeSilent =
-                  payloadData.isSilent ||
+                const isControlMessage =
+                  payloadData.control === true ||
                   isCallInit ||
                   isGhostSync ||
                   isUnsend ||
                   isReactionRemove ||
+                  isCover ||
                   isEditPayload ||
                   isReactionPayload ||
                   isSystemKeyRequest
 
-                if (res.held && !shouldBeSilent) {
+                if (res.held && !isControlMessage) {
                   toast(
                     i18n.t(
                       'chat:status.message_held',
@@ -1814,7 +1839,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                   return
                 }
 
-                if (shouldBeSilent) {
+                if (isControlMessage) {
                   resolve()
                   return
                 }
@@ -1923,6 +1948,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                   fileType: existingMsg?.fileType,
                   fileSize: existingMsg?.fileSize,
                   duration: existingMsg?.duration,
+                  isSilent: existingMsg?.isSilent || payloadData.silent === true || undefined,
                   ...(res.degraded
                     ? { error: true, status: 'FAILED' as const }
                     : { status: 'SENT' as const })
@@ -2282,7 +2308,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
       !isGroup &&
       currentUser &&
       decrypted.senderId !== currentUser.id &&
-      !decrypted.isSilent &&
       decrypted.type !== 'SYSTEM'
     ) {
       try {
@@ -2345,10 +2370,12 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
           )
           sessionStorage.setItem(failCountKey, '0')
 
-          get().sendMessage(conversationId, {
-            content: JSON.stringify({ type: 'PROTOCOL_RESET' }),
-            isSilent: true
-          })
+          get().sendMessage(
+            conversationId,
+            { content: JSON.stringify({ type: 'PROTOCOL_RESET' }) },
+            undefined,
+            { control: true }
+          )
         } else {
           const failedSenderId = decrypted.senderId
           const { emitGroupKeyRequest } = await import('@lib/transportClient')
@@ -2405,7 +2432,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
 
     if (silentPayload) {
       flushIncomingBatch(conversationId)
-      decrypted.isSilent = true
 
       if (
         silentPayload.type === 'STORY_KEY' ||
@@ -2541,7 +2567,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         return null
       }
 
-      decrypted.content = silentPayload.text || ''
+      return null
     }
 
     if (reactionPayload) {
@@ -2643,7 +2669,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
           socket?.connected &&
           currentUser &&
           finalDecrypted.senderId !== currentUser.id &&
-          !finalDecrypted.isSilent &&
           isLiveReadSafe
         ) {
           const liveIsGroup =
@@ -2853,6 +2878,69 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         }
       }
     })
+  },
+
+  startReceivedTimers: (conversationId, messageIds) => {
+    if (messageIds.length === 0) return
+    const wanted = new Set(messageIds)
+    const now = Date.now()
+    const changed: Message[] = []
+    set((state) => {
+      const list = state.messages[conversationId]
+      if (!list) return state
+      const next = list.map((m) => {
+        if (!wanted.has(m.id)) return m
+        if (!m.autoDelete || !m.expireTimer || m.expiresAt || m.isDeletedLocal) return m
+        const updated = { ...m, expiresAt: new Date(now + m.expireTimer * 1000).toISOString() }
+        changed.push(updated)
+        return updated
+      })
+      return changed.length > 0
+        ? { messages: { ...state.messages, [conversationId]: next } }
+        : state
+    })
+    if (changed.length > 0) shadowVault.upsertMessages(changed).catch(captureAndLog)
+  },
+
+  expireMessage: (conversationId, messageId) => {
+    flushIncomingBatch(conversationId)
+    const messages = get().messages[conversationId] || []
+    const target = messages.find((m) => m.id === messageId)
+    const fileKey = target?.fileKey
+    if (fileKey) {
+      void Promise.all([
+        import('@utils/blobCache').then((m) => m.deleteCachedBlobUrl(fileKey)),
+        import('@lib/opfsStorage').then((m) => m.removeEncryptedFromOPFS(fileKey))
+      ]).catch(captureAndLog)
+    }
+    if (target?.fileUrl?.startsWith('blob:')) {
+      try {
+        URL.revokeObjectURL(target.fileUrl)
+      } catch {}
+    }
+    shadowVault.deleteMessage(messageId).catch(captureAndLog)
+    import('@utils/crypto').then((m) => m.deleteMessageKeySecurely(messageId)).catch(captureAndLog)
+
+    const updatedMessages = messages.filter((m) => m.id !== messageId)
+    set((state) => ({
+      messages: { ...state.messages, [conversationId]: updatedMessages },
+      selectedMessageIds: state.selectedMessageIds.filter((id) => id !== messageId)
+    }))
+
+    void (async () => {
+      try {
+        const m = await import('@store/conversation')
+        const conv = m.useConversationStore
+          .getState()
+          .conversations.find((c) => c.id === conversationId)
+        if (conv?.lastMessage?.id !== messageId) return
+        const { pickPreviewLastMessage } = await import('@utils/messagePreview')
+        const fallback = pickPreviewLastMessage(updatedMessages)
+        m.useConversationStore.getState().forceConversationLastMessage(conversationId, fallback)
+      } catch (e) {
+        captureAndLog(e)
+      }
+    })()
   },
 
   removeMessage: (conversationId, messageId) => {
@@ -3199,7 +3287,8 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
     get().sendMessage(
       conversationId,
       { content: preview, fileUrl, fileName, fileType, fileSize, repliedToId },
-      tempId
+      tempId,
+      { whisper: message.isSilent === true }
     )
   },
 
@@ -3233,6 +3322,29 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
       messages: {
         ...state.messages,
         [conversationId]: [...(state.messages[conversationId] || []), systemMessage]
+      }
+    }))
+  },
+
+  addTimerNotice: async (conversationId, content) => {
+    flushIncomingBatch(conversationId)
+    const notice: Message = {
+      id: asMessageId(`timer_${Date.now()}_${Math.random().toString(36).substring(7)}`),
+      type: 'SYSTEM',
+      isTimerNotice: true,
+      conversationId: asConversationId(conversationId),
+      content,
+      createdAt: new Date().toISOString(),
+      senderId: asUserId('system'),
+      reactions: []
+    }
+
+    await shadowVault.upsertMessages([notice])
+
+    set((state) => ({
+      messages: {
+        ...state.messages,
+        [conversationId]: [...(state.messages[conversationId] || []), notice]
       }
     }))
   },

@@ -94,10 +94,14 @@ export async function maybeFireProfileSync(conversationId: string): Promise<bool
     if (!key) return false
     firedProfileSync.add(conversationId)
     const { useMessageStore } = await import('@store/message')
-    await useMessageStore.getState().sendMessage(conversationId, {
-      content: JSON.stringify({ type: 'PROFILE_SYNC', profileKey: key }),
-      isSilent: true
-    })
+    await useMessageStore
+      .getState()
+      .sendMessage(
+        conversationId,
+        { content: JSON.stringify({ type: 'PROFILE_SYNC', profileKey: key }) },
+        undefined,
+        { control: true }
+      )
     return true
   } catch {
     return false

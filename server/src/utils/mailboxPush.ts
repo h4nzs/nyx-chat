@@ -32,6 +32,12 @@ export const MAILBOX_WAKEUP_PAYLOAD = {
 
 export const MAILBOX_REALTIME_WAKE_CHANNEL = 'nyx:mailbox-wake'
 
+// A whisper must not trigger a notification on the recipient device. Open tabs
+// still get the realtime wake so the message syncs immediately.
+export function shouldDeliverMailboxPush(silent: boolean | undefined): boolean {
+  return silent !== true
+}
+
 export interface MailboxWakePublisher {
   publish(channel: string, message: string): Promise<unknown>
 }

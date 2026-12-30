@@ -361,7 +361,8 @@ async function takeOwnProof(
 export async function postOpaqueMailbox(
   conversationId: string,
   items: Array<{ recipientTag: string; kind: SealedSenderKind; payload: string }>,
-  idempotencyKey?: string
+  idempotencyKey?: string,
+  silent = false
 ): Promise<{ written: number; duplicate?: boolean }> {
   if (items.length === 0) return { written: 0 }
   const ownTag = await ownMailboxTag(conversationId)
@@ -373,7 +374,8 @@ export async function postOpaqueMailbox(
         ppProof: grant.proof,
         ppTag: ownTag,
         ppEpoch: grant.epoch,
-        ...(idempotencyKey ? { idempotencyKey } : {})
+        ...(idempotencyKey ? { idempotencyKey } : {}),
+        ...(silent ? { silent: true } : {})
       })
       let prefetch: ((id: string, recipientTag: string) => void) | undefined
       try {
@@ -528,6 +530,7 @@ export async function sendSealedMessage(
     expiresAt?: string | null
     repliedToId?: string
     isViewOnce?: boolean
+    silent?: boolean
     deleteSecret?: string
     idempotencyKey?: string
   }
@@ -656,7 +659,7 @@ export async function sendSealedMessage(
   for (let chunkIndex = 0; chunkIndex < chunks.length; chunkIndex += 1) {
     const chunk = chunks[chunkIndex]!
     const chunkKey = payload.idempotencyKey ? `${payload.idempotencyKey}:${chunkIndex}` : undefined
-    const result = await postOpaqueMailbox(conversationId, chunk, chunkKey)
+    const result = await postOpaqueMailbox(conversationId, chunk, chunkKey, payload.silent === true)
     written += result.duplicate ? chunk.length : Number(result.written ?? 0)
   }
   if (written < items.length) throw new Error('MAILBOX_PARTIAL_WRITE')

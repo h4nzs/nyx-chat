@@ -66,9 +66,9 @@ System protocol payloads (`STORY_KEY`, `SYSTEM_KEY_REQUEST`, `PROTOCOL_RESET`, `
 ## 15.5 View-once, silent, expiry
 
 - **View-once:** the server holds no view-once state. The flag travels inside the sealed mailbox `MESSAGE` (`isViewOnce`) and is enforced by the client. Only one image or video is allowed, with no quote or caption; an invalid incoming view-once is erased and marked unavailable. The sender erases its local payload after a successful send and cannot reopen its own message. On open, the Lightbox decrypts the media, marks the local copy opened/erased, and sends a sealed `VIEW_ONCE` mailbox item to the sender; the sender's copy becomes `Opened` and its R2 object is deleted with the owner token when available. Local plaintext/blob cache/OPFS entries are removed on open. Unopened view-once messages expire after 14 days (the R2 retention window) and are shown as expired instead of staying clickable. View-once rows are excluded from search indexing and history export.
-- **Silent:** content wrapped as `{ type:'silent', text }` (`forceSilent` in `MessageInput`) — no notification on the recipient side. `parseSilent` detects it; in a group a silent message does not advance the sender ratchet (`saveGroupSenderState(savedSenderState)` restores the sender state after the send).
-- **Expiry/auto-delete:** the server sets `expiresAt = messageTimeBucket() + (expiresIn ?? 14 days)` (`MAX_MESSAGE_TTL_SECONDS` cap); `messageSweeper` (cron, every minute) deletes rows where `expiresAt <= now` or older than 14 days and notifies recipients via `message:deleted_batch`. The client only marks an id `isDeletedLocal` when **that message is a timer** (`autoDelete === true`) — the event also fires for ordinary messages whose server copy was dropped by the retention TTL, and blanking those erased history from the UI.
-- **`expiresAt` is not the auto-delete flag.** The server retention deadline is **always** set; the sender's actual choice travels inside the ciphertext as `autoDelete: true` (alongside the precise `sentAt`). `captureAutoDelete()` removes it on decrypt (a leftover field breaks the plaintext-collapse and renders raw JSON), and the flag is persisted sealed in the Shadow Vault (`sealLocalFlag`). `MessageBubble` renders the countdown only when `autoDelete` is set.
+- **Silent/whisper:** the composer mute toggle marks the next send (text, file, or voice) as silent. The flag travels inside the ciphertext (`silent: true`, captured as `Message.isSilent` and kept sealed in the vault), and the sealed mailbox post carries `silent: true` so the server skips the notification push while keeping the realtime wake. Recipients still see the message, preview and unread count, but get no Dynamic Island activity and no browser push notification.
+- **Expiry/auto-delete:** the timer is **per conversation** (`Conversation.expireTimer`, seconds, stored sealed in the vault) and synced with an encrypted `TIMER` control payload. Each message carries `expireTimer` (seconds) inside the ciphertext; the sender's countdown starts at send, the receiver's starts when the message is read (`startReceivedTimers`). The server never sees the timer: mailbox items use a fixed 14-day `MAILBOX_TTL_MS` (`MAX_MESSAGE_TTL_SECONDS`) and the cleanup job deletes expired rows. A client scheduler expires due messages and deletes the vault row plus local media; the vault also purges expired rows on app start and on read.
+- **`expiresAt` is not the auto-delete flag.** `captureExpireTimer()` / `captureAutoDelete()` remove the ciphertext fields on decrypt (a leftover field breaks the plaintext-collapse and renders raw JSON). The flag and timer are persisted sealed in the Shadow Vault. `MessageBubble` renders the countdown only when `autoDelete` is set.
 - **The vault obeys the same rule.** `ShadowVault.upsertMessages` stores `expiresAt` only for `autoDelete` rows (`expiresAtRaw = null` otherwise), and `isExpiredMessageRow` (`shadowVaultDb.ts`) treats a row as expired **only** when `autoDelete` is true and its deadline passed. The background purge and page filter use that predicate, so ordinary conversations never lose history on the server retention clock. `getMessagesForExport` (link-history archive) uses the same predicate and drops view-once rows.
 
 #### 15.5.1 Which paths may read `expiresAt` as "this is expired"
@@ -80,12 +80,11 @@ Only a message's own timer counts. Everything else that carries a deadline
 | Path | Rule |
 |---|---|
 | `shadowVaultDb.isExpiredMessageRow` (page filter, background purge, `getMessagesForExport`) | expired only when `autoDelete` and deadline passed |
-| `socketListeners` `message:deleted_batch` | blanks a local row only when that row is a timer |
-| `MessageBubble` countdown / auto-remove | only when `autoDelete` |
+| `MessageBubble` countdown / `expireMessage` | only when `autoDelete` |
 | `MediaGallery`, `conversation` preview (`pickPreviewLastMessage`) | inherit the vault reader — no own expiry filter |
-| R2 `fileRetention` (uploads presign) | sent only for timer (`expiresIn`) and view-once; plain attachments have no delete-at |
+| R2 `fileRetention` (uploads presign) | sent only for a conversation timer and view-once; plain attachments have no delete-at |
 | Story delivery | stories have their **own** 24 h lifetime; content and keys travel only as E2EE `STORY_KEY` messages (no public GET story endpoints) |
-| `messageSweeper` (server) | deletes the **server** copy (`expiresAt` or >14 d) — retention, not a signal to delete the recipient's local history |
+| `jobs/cleanup.ts` mailbox step (server) | deletes the **server** mailbox copy after the fixed 14-day TTL — retention, not a signal to delete the recipient's local history |
 
 Groups follow the same rule as 1:1 here: their server TTL is 14 days, so a local message must never be blanked just because its server copy expired.
 
@@ -162,4 +161,5 @@ rules:
 | `server/src/network/realtimeHandlers.ts` | `message:unsend`, `group:request_key`, `group:fulfilled_key` |
 | `server/src/routes/messages.ts` | legacy token routes (send/history/receipts/ack/view-once/delete were removed in the sealed-mailbox cutover) |
 | `server/src/utils/payloadAck.ts` | ack floor + payload erase |
-| `server/src/jobs/messageSweeper.ts` | expiry sweep + `message:deleted_batch` |
+| `server/src/jobs/cleanup.ts` | mailbox expiry sweep (fixed 14-day TTL) |
+| `web/src/lib/disappearingMessages.ts` | timer options, formatter, client expiry scheduler |

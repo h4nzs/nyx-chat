@@ -105,6 +105,21 @@ describe('postMailboxItems', () => {
     expect(JSON.stringify(body)).not.toContain('userId')
   })
 
+  it('sends the silent hint for a whisper post', async () => {
+    ohttpMock.mockResolvedValue({
+      status: 201,
+      headers: [['content-type', 'application/json']],
+      body: encode({ written: 1 })
+    })
+    await postMailboxItems([{ recipientTag: TAG, kind: 'MESSAGE', payload: 'x' }], {
+      ppProof: 'P'.repeat(43),
+      silent: true
+    })
+    const [, init] = ohttpMock.mock.calls[0]!
+    const body = JSON.parse(new TextDecoder().decode(init?.body as Uint8Array))
+    expect(body.silent).toBe(true)
+  })
+
   it('fails closed when OHTTP config is unavailable and does not retry directly', async () => {
     ohttpState.available = false
     await expect(

@@ -31,7 +31,6 @@ export function isEditPayload(data: unknown): data is EditPayload {
 }
 
 export type SilentType =
-  | 'silent'
   | 'CALL_INIT'
   | 'GHOST_SYNC'
   | 'STORY_KEY'
@@ -44,6 +43,7 @@ export type SilentType =
   | 'GROUP_KEY'
   | 'COVER'
   | 'PROFILE_SYNC'
+  | 'TIMER'
 
 export interface StoryEnvelope {
   id: string
@@ -57,12 +57,12 @@ export interface StoryEnvelope {
 
 export interface SilentPayload {
   type: SilentType
-  text?: string
   key?: string
   storyId?: string
   story?: StoryEnvelope
   targetMessageId?: string
   emoji?: string
+  expireTimer?: number | null
   url?: string
   profileKey?: string
   groupKey?: {
@@ -75,7 +75,6 @@ export interface SilentPayload {
 }
 
 const SILENT_TYPES: ReadonlySet<string> = new Set<SilentType>([
-  'silent',
   'CALL_INIT',
   'GHOST_SYNC',
   'STORY_KEY',
@@ -87,7 +86,8 @@ const SILENT_TYPES: ReadonlySet<string> = new Set<SilentType>([
   'SYSTEM_KEY_REQUEST',
   'GROUP_KEY',
   'COVER',
-  'PROFILE_SYNC'
+  'PROFILE_SYNC',
+  'TIMER'
 ])
 
 export function isSilentPayload(data: unknown): data is SilentPayload {

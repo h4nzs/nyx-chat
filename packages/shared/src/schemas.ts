@@ -150,6 +150,7 @@ export const MessageSendPayloadSchema = z.object({
   pushPayloads: z.record(z.string(), z.string()).optional(),
   repliedToId: z.string().optional(),
   isViewOnce: z.boolean().optional(),
+  silent: z.boolean().optional(),
   targetRecipients: z.array(userIdShape).max(500).optional(), // hard limit
   deleteSecret: z.string().optional(),
   // Opaque per-group sender id. A group sender supplies it instead of letting
@@ -321,6 +322,8 @@ export const ShadowVaultMessageSchema = z
     isDeletedLocal: z.boolean().optional(),
     fileMeta: z.string().optional(),
     expiresAt: z.string().nullable().optional(),
+    expireTimer: z.number().optional(),
+    isTimerNotice: z.boolean().optional(),
     // Exact send time from the ciphertext, kept locally so the display stays
     // precise after a reload (the server only has a coarse createdAt).
     sentAt: z.number().optional()

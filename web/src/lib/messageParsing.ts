@@ -161,6 +161,28 @@ export function processMessagesAndReactions(
           continue
         }
 
+        if (silentPayload.type === 'TIMER') {
+          const raw = silentPayload.expireTimer
+          const seconds =
+            typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : null
+          void import('@lib/groupPseudonyms')
+            .then(async ({ canSenderChangeTimer }) => {
+              if (!canSenderChangeTimer(String(msg.conversationId), String(msg.senderId))) return
+              const mod = await import('@store/conversation')
+              const conv = mod.useConversationStore
+                .getState()
+                .conversations.find((c) => c.id === String(msg.conversationId))
+              if ((conv?.expireTimer ?? null) === seconds) return
+              await mod.useConversationStore
+                .getState()
+                .setConversationTimer(String(msg.conversationId), seconds, { broadcast: false })
+              const { notifyTimerChange } = await import('@lib/disappearingMessages')
+              await notifyTimerChange(String(msg.conversationId), seconds, msg.sender?.name)
+            })
+            .catch(() => {})
+          continue
+        }
+
         if (silentPayload.type === 'UNSEND' && silentPayload.targetMessageId) {
           unsends.push({
             targetMessageId: silentPayload.targetMessageId,
@@ -171,11 +193,7 @@ export function processMessagesAndReactions(
           continue
         }
 
-        msg.content = silentPayload.text
-        msg.isSilent = true
-        if (!msg.content) {
-          continue
-        }
+        continue
       }
       chatMessages.push(msg)
     }

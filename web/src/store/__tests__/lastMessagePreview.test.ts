@@ -157,13 +157,11 @@ describe('chat list preview — control messages must not overwrite it', () => {
     expect(findConv().lastMessage).toBeNull()
   })
 
-  it('message "silent" text type still becomes the preview (it is visible)', () => {
-    useConversationStore
-      .getState()
-      .updateConversationLastMessage(
-        convId,
-        makeMessage('silent-text', controlPayload('silent', { text: 'psst' }), 1)
-      )
+  it('whisper message (isSilent flag) still becomes the preview (it is visible)', () => {
+    useConversationStore.getState().updateConversationLastMessage(convId, {
+      ...makeMessage('whisper', 'psst', 1),
+      isSilent: true
+    })
     expect(findConv().lastMessage?.preview).toBe('psst')
   })
 })

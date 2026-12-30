@@ -77,7 +77,7 @@ export default function KeyManagementPage() {
                     content: JSON.stringify({ type: 'PROTOCOL_RESET', reason: 'IDENTITY_ROTATION' })
                   },
                   undefined,
-                  true
+                  { control: true }
                 )
               )
               await Promise.allSettled(promises)

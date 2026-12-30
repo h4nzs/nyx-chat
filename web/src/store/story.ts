@@ -147,7 +147,7 @@ async function sendStorySilent(conversationId: ConversationId, content: string):
   try {
     await useMessageStore
       .getState()
-      .sendMessage(conversationId, { type: 'SYSTEM', content, isSilent: true }, undefined, true)
+      .sendMessage(conversationId, { type: 'SYSTEM', content }, undefined, { control: true })
     return true
   } catch (e) {
     logger.warn('Failed to send story control message', e)

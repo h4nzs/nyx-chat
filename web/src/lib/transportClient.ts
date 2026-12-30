@@ -920,10 +920,12 @@ export const fireGhostSync = (conversationId: string, baseDelay: number = 1000) 
   setTimeout(async () => {
     try {
       const messageStore = (await import('../store/message')).useMessageStore.getState()
-      await messageStore.sendMessage(conversationId, {
-        content: JSON.stringify({ type: 'GHOST_SYNC', ts: Date.now() }),
-        isSilent: true
-      })
+      await messageStore.sendMessage(
+        conversationId,
+        { content: JSON.stringify({ type: 'GHOST_SYNC', ts: Date.now() }) },
+        undefined,
+        { control: true }
+      )
       logger.info(`[Ghost Sync] Fired for group ${conversationId}`)
     } catch (e) {
       logger.error('[Ghost Sync] Failed to send', e)

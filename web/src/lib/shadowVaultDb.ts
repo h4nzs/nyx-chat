@@ -348,8 +348,8 @@ class NyxShadowVaultProxy {
         | 'senderAvatarUrl'
         | 'fileMeta'
       type TextField = 'repliedToId' | 'receipt' | 'reactions' | 'senderId' | 'viewOnceState'
-      type FlagField = 'autoDelete' | 'isViewOnce' | 'isDeletedLocal'
-      type NumberField = 'expiresAt' | 'sentAt' | 'seq' | 'orderInstant'
+      type FlagField = 'autoDelete' | 'isViewOnce' | 'isDeletedLocal' | 'isTimerNotice' | 'isSilent'
+      type NumberField = 'expiresAt' | 'expireTimer' | 'sentAt' | 'seq' | 'orderInstant'
       interface WritePlan {
         m: Message
         existing?: DecryptedMessageRecord
@@ -467,6 +467,10 @@ class NyxShadowVaultProxy {
               : undefined
         if (viewOnceState) addText(plan, 'viewOnceState', viewOnceState)
 
+        if (typeof m.expireTimer === 'number' && Number.isFinite(m.expireTimer)) {
+          addNumber(plan, 'expireTimer', m.expireTimer)
+        }
+
         if (m.autoDelete === true) {
           const ms = m.expiresAt ? Date.parse(m.expiresAt) : Number.NaN
           if (Number.isFinite(ms)) {
@@ -490,6 +494,10 @@ class NyxShadowVaultProxy {
         }
         if (typeof m.isViewOnce === 'boolean') addFlag(plan, 'isViewOnce', m.isViewOnce)
         if (typeof m.isDeletedLocal === 'boolean') addFlag(plan, 'isDeletedLocal', m.isDeletedLocal)
+        if (typeof m.isTimerNotice === 'boolean') {
+          addFlag(plan, 'isTimerNotice', m.isTimerNotice)
+        }
+        if (typeof m.isSilent === 'boolean') addFlag(plan, 'isSilent', m.isSilent)
         if (m.sentAt) addNumber(plan, 'sentAt', m.sentAt)
         if (typeof m.seq === 'number' && m.seq > 0) addNumber(plan, 'seq', m.seq)
       }
@@ -560,6 +568,7 @@ class NyxShadowVaultProxy {
         const encryptedFileMeta = vault('fileMeta')
 
         const expiresAtMsSealed = number('expiresAt')
+        const expireTimerSealed = number('expireTimer')
         let expiresAtRaw: string | number | null = existing?.expiresAt ?? null
         if (m.autoDelete === true && plan.numberIndex.expiresAt !== undefined) {
           const ms = numberPlain[plan.numberIndex.expiresAt]!
@@ -595,8 +604,14 @@ class NyxShadowVaultProxy {
           isViewOnce: flag('isViewOnce') ?? m.isViewOnce,
           viewOnceState: text('viewOnceState') ?? existing?.viewOnceState,
           isDeletedLocal: flag('isDeletedLocal') ?? m.isDeletedLocal,
+          isTimerNotice: flag('isTimerNotice') ?? m.isTimerNotice,
+          isSilent: flag('isSilent') ?? m.isSilent,
           fileMeta: erasedViewOnce ? undefined : encryptedFileMeta || existing?.fileMeta,
           expiresAt: expiresAtRaw,
+          expireTimer:
+            plan.numberIndex.expireTimer !== undefined
+              ? (expireTimerSealed ?? undefined)
+              : existing?.expireTimer,
           sentAt: m.sentAt ? (number('sentAt') ?? m.sentAt) : existing?.sentAt,
           seq:
             typeof m.seq === 'number' && m.seq > 0 ? (number('seq') ?? undefined) : existing?.seq,
@@ -704,7 +719,7 @@ class NyxShadowVaultProxy {
     const textRaws: unknown[] = []
     const numberRaws: (string | number | null | undefined)[] = []
     for (const r of records) {
-      flagRaws.push(r.isDeletedLocal, r.isViewOnce, r.autoDelete)
+      flagRaws.push(r.isDeletedLocal, r.isViewOnce, r.autoDelete, r.isTimerNotice, r.isSilent)
       textRaws.push(
         r.senderId,
         r.repliedToId ?? null,
@@ -714,6 +729,7 @@ class NyxShadowVaultProxy {
       )
       numberRaws.push(
         r.expiresAt ?? null,
+        r.expireTimer ?? null,
         r.sentAt ?? null,
         r.seq ?? null,
         r.createdAtSealed ?? null
@@ -728,7 +744,7 @@ class NyxShadowVaultProxy {
     const vaultRaws: (string | null | undefined)[] = []
     for (let i = 0; i < records.length; i += 1) {
       const r = records[i]!
-      const isDeleted = flags[i * 3] === true
+      const isDeleted = flags[i * 5] === true
       vaultRaws.push(
         isDeleted ? null : r.content,
         r.repliedTo ?? null,
@@ -743,9 +759,11 @@ class NyxShadowVaultProxy {
     const messages: Message[] = []
     for (let i = 0; i < records.length; i += 1) {
       const r = records[i]!
-      const isDeletedLocal = flags[i * 3] === true
-      const isViewOnce = flags[i * 3 + 1] === true
-      const autoDelete = flags[i * 3 + 2] === true
+      const isDeletedLocal = flags[i * 5] === true
+      const isViewOnce = flags[i * 5 + 1] === true
+      const autoDelete = flags[i * 5 + 2] === true
+      const isTimerNotice = flags[i * 5 + 3] === true
+      const isSilent = flags[i * 5 + 4] === true
       const senderIdText = texts[i * 5] ?? ''
       const repliedToIdText = texts[i * 5 + 1] ?? null
       const rawReactions = texts[i * 5 + 2]
@@ -757,10 +775,11 @@ class NyxShadowVaultProxy {
         rawViewOnceState === 'invalid'
           ? rawViewOnceState
           : undefined
-      const expiresAtMs = numbers[i * 4] ?? null
-      const sentAt = numbers[i * 4 + 1] ?? undefined
-      const seq = numbers[i * 4 + 2] ?? undefined
-      const sealedInstant = numbers[i * 4 + 3] ?? null
+      const expiresAtMs = numbers[i * 5] ?? null
+      const expireTimer = numbers[i * 5 + 1] ?? undefined
+      const sentAt = numbers[i * 5 + 2] ?? undefined
+      const seq = numbers[i * 5 + 3] ?? undefined
+      const sealedInstant = numbers[i * 5 + 4] ?? null
 
       let instant: number | null = sealedInstant
       if (instant === null) {
@@ -829,6 +848,8 @@ class NyxShadowVaultProxy {
         reactions: decryptedReactions,
         receipt: decryptedReceipt,
         autoDelete,
+        isTimerNotice,
+        isSilent: isSilent || undefined,
         createdAt: new Date(instant ?? 0).toISOString(),
         senderId: asUserId(senderIdText),
         sender: {
@@ -849,6 +870,7 @@ class NyxShadowVaultProxy {
         viewOnceState,
         isDeletedLocal,
         expiresAt: expiresAtMs !== null ? new Date(expiresAtMs).toISOString() : undefined,
+        expireTimer,
         sentAt,
         seq,
         fileUrl: decryptedFileMeta?.fileUrl,
@@ -946,7 +968,11 @@ class NyxShadowVaultProxy {
         isGroup: (await sealLocalFlag(conv.isGroup)) ?? conv.isGroup,
         encryptedMetadata: conv.encryptedMetadata || null,
         decryptedMetadata: encryptedDecryptedMetadata,
-        participants: encryptedParticipants
+        participants: encryptedParticipants,
+        expireTimer:
+          typeof conv.expireTimer === 'number' && conv.expireTimer > 0
+            ? await sealLocalNumber(conv.expireTimer)
+            : null
       })
     } catch (e) {
       logger.error('Failed to save conversation to vault', e)
@@ -977,6 +1003,7 @@ class NyxShadowVaultProxy {
             participants,
             unreadCount: 0,
             encryptionMode: 'SENDER_KEY' as const,
+            expireTimer: (await openLocalNumber(r.expireTimer)) ?? null,
             lastMessage: null
           } as Conversation
         })

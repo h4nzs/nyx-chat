@@ -37,10 +37,10 @@ describe('withPreview — control messages never become a preview', () => {
   ]
 
   for (const type of controlTypes) {
-    it(`${type} → empty preview + isSilent`, () => {
+    it(`${type} → empty preview`, () => {
       const result = withPreview(msg({ content: payload(type), seq: 5 }))
       expect(result.preview).toBe('')
-      expect(result.isSilent).toBe(true)
+      expect(result.isSilent).toBeUndefined()
       expect(isPreviewableMessage(result)).toBe(false)
     })
   }
@@ -64,8 +64,8 @@ describe('withPreview — messages that are really visible', () => {
     expect(isPreviewableMessage(result)).toBe(true)
   })
 
-  it('payload "silent" text type STILL shows (not a control message)', () => {
-    const result = withPreview(msg({ content: payload('silent', { text: 'psst' }) }))
+  it('whisper message (isSilent flag) still shows the text as preview', () => {
+    const result = withPreview(msg({ content: 'psst', isSilent: true }))
     expect(result.preview).toBe('psst')
     expect(result.content).toBe('psst')
     expect(result.isSilent).toBe(true)
@@ -136,7 +136,7 @@ describe('pickPreviewLastMessage', () => {
   })
 
   it('does not mutate input rows', () => {
-    const original = msg({ content: payload('silent', { text: 'halo' }) })
+    const original = msg({ content: payload('edit', { text: 'halo' }) })
     const snapshot = { ...original }
     pickPreviewLastMessage([original])
     expect(original).toEqual(snapshot)

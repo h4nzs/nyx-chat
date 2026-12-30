@@ -39,6 +39,12 @@
     "timer_off": "Mati",
     "auto_delete": "Hapus Otomatis"
   },
+  "timer": {
+    "you": "Anda",
+    "someone": "Seseorang",
+    "set": "{{actor}} mengatur pesan menghilang ke {{duration}}.",
+    "off": "{{actor}} mematikan pesan menghilang."
+  },
   "actions": {
     "reply": "Balas",
     "edit": "Ubah",

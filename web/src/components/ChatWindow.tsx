@@ -15,6 +15,7 @@ import { useMessageStore } from '@store/message'
 import { authFetch } from '@lib/api'
 import { useMessageInputStore } from '@store/messageInput'
 import { scrollBehavior } from '@lib/motion'
+import { formatTimerDuration } from '@lib/disappearingMessages'
 import { getMyPseudonym, resolvePseudonymToUserId } from '@utils/crypto'
 import { useMessageSearchStore } from '@store/messageSearch'
 import { usePresenceStore } from '@store/presence'
@@ -285,7 +286,18 @@ const ChatHeader = ({
               </p>
               {isConvVerified && <FiShield className="text-accent w-3 h-3" />}
             </div>
-            <p className="text-xs text-text-secondary">{getStatus()}</p>
+            <p className="text-xs text-text-secondary">
+              {getStatus()}
+              {conversation.expireTimer ? (
+                <span
+                  className="ml-2 text-orange-500"
+                  aria-label={t('input.set_timer')}
+                  title={t('input.set_timer')}
+                >
+                  ⏱ {formatTimerDuration(conversation.expireTimer)}
+                </span>
+              ) : null}
+            </p>
           </div>
         </button>
       </div>
@@ -358,7 +370,12 @@ export default function ChatWindow({ id, onMenuClick }: { id: string; onMenuClic
     isFetchingMore
   } = useConversation(id)
   const messages = useMemo(
-    () => rawMessages.filter((m) => m.type !== 'SYSTEM' && String(m.type) !== 'SYSTEM_KEY_REQUEST'),
+    () =>
+      rawMessages.filter(
+        (m) =>
+          m.isTimerNotice === true ||
+          (m.type !== 'SYSTEM' && String(m.type) !== 'SYSTEM_KEY_REQUEST')
+      ),
     [rawMessages]
   )
   const { loadMessagesForConversation, selectedMessageIds, clearMessageSelection, removeMessages } =
@@ -552,15 +569,15 @@ export default function ChatWindow({ id, onMenuClick }: { id: string; onMenuClic
     }
   }
 
-  const handleSendMessage = (data: { content: string }) => {
-    actions.sendMessage(data)
+  const handleSendMessage = (data: { content: string }, whisper?: boolean) => {
+    actions.sendMessage(data, whisper)
     if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current)
     sendConversationTyping(id, false)
     setTimeout(scrollToBottom, 100)
   }
 
-  const handleVoiceSend = (blob: Blob, duration: number) => {
-    handleStopRecording(id, blob, duration)
+  const handleVoiceSend = (blob: Blob, duration: number, whisper?: boolean) => {
+    handleStopRecording(id, blob, duration, whisper === true)
   }
 
   const participants = useMemo(() => conversation?.participants || [], [conversation?.participants])

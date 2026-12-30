@@ -49,6 +49,7 @@ describe('isSilentPayload', () => {
   })
   it('rejects unknown types / non-objects', () => {
     expect(isSilentPayload(parse('{"type":"missing"}'))).toBe(false)
+    expect(isSilentPayload(parse('{"type":"silent","text":"psst"}'))).toBe(false)
     expect(isSilentPayload('string')).toBe(false)
   })
   it('[T2] recognizes a GROUP_KEY control payload with a groupKey envelope', () => {

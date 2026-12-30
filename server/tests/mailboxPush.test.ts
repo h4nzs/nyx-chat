@@ -11,6 +11,7 @@ import {
   MAILBOX_WAKEUP_PAYLOAD,
   deliverMailboxWakeups,
   publishMailboxWake,
+  shouldDeliverMailboxPush,
   type MailboxPushSubscription
 } from '../src/utils/mailboxPush.js'
 
@@ -67,6 +68,12 @@ test('publishMailboxWake: publishes unique tags on the content-free realtime cha
   assert.deepEqual(JSON.parse(calls[0]!.message), { tags: [tagA, tagB] })
   assert.equal(calls[0]!.message.includes('userId'), false)
   assert.equal(calls[0]!.message.includes('conversationId'), false)
+})
+
+test('shouldDeliverMailboxPush: a whisper skips the notification push', () => {
+  assert.equal(shouldDeliverMailboxPush(true), false)
+  assert.equal(shouldDeliverMailboxPush(false), true)
+  assert.equal(shouldDeliverMailboxPush(undefined), true)
 })
 
 test('deliverMailboxWakeups: disabled switch sends nothing and skips DB', async () => {

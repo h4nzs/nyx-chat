@@ -13,6 +13,7 @@ import clsx from 'clsx'
 import { useUserProfile } from '@hooks/useUserProfile'
 import { useSettingsStore } from '@store/settings'
 import { useMessageStore } from '@store/message'
+import { formatTimerDuration } from '@lib/disappearingMessages'
 import { subscribeExpiryClock } from '@lib/expiryClock'
 import { AUTO_DECRYPT_MAX_BYTES, resolveFileMimeType } from '@lib/fileMetadata'
 import { isViewOnceExpired } from '@lib/viewOnce'
@@ -73,8 +74,12 @@ function MessageBubble({ message, isOwn, onImageClick, isLastInSequence = true }
     : ''
 
   useEffect(() => {
-    if (!message.autoDelete || !message.expiresAt || message.deletedAt) {
+    if (!message.autoDelete || message.deletedAt) {
       setTimeLeft(null)
+      return
+    }
+    if (!message.expiresAt) {
+      setTimeLeft(message.expireTimer ? formatTimerDuration(message.expireTimer) : null)
       return
     }
 
@@ -84,7 +89,7 @@ function MessageBubble({ message, isOwn, onImageClick, isLastInSequence = true }
       const diff = expireTime - now
 
       if (diff <= 0) {
-        useMessageStore.getState().removeMessage(message.conversationId, message.id)
+        useMessageStore.getState().expireMessage(message.conversationId, message.id)
         setTimeLeft(null)
       } else {
         const hours = Math.floor(diff / 3600000)
@@ -103,7 +108,14 @@ function MessageBubble({ message, isOwn, onImageClick, isLastInSequence = true }
     checkExpiration()
 
     return subscribeExpiryClock(checkExpiration)
-  }, [message.autoDelete, message.expiresAt, message.deletedAt, message.id, message.conversationId])
+  }, [
+    message.autoDelete,
+    message.expiresAt,
+    message.expireTimer,
+    message.deletedAt,
+    message.id,
+    message.conversationId
+  ])
 
   useEffect(() => {
     if (

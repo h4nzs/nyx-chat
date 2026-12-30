@@ -22,7 +22,8 @@ export const MAILBOX_POST_DAILY_QUOTA = { limit: 300, windowSeconds: 24 * 60 * 6
 export const MAILBOX_MAX_TAGS_PER_PULL = 32
 export const MAILBOX_MAX_ITEMS_PER_PULL = 200
 export const MAILBOX_MAX_PULL_BYTES = 1024 * 1024
-export const MAILBOX_TTL_MS = 7 * 24 * 60 * 60 * 1000
+// Must cover the longest user timer (MAX_MESSAGE_TTL_SECONDS, 14 days).
+export const MAILBOX_TTL_MS = 14 * 24 * 60 * 60 * 1000
 const MAILBOX_TAG_RE = /^[A-Za-z0-9_-]{43}$/
 
 export interface MailboxInputItem {

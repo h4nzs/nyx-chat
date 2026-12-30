@@ -214,6 +214,11 @@ type Actions = {
   addOrUpdateConversation: (conversation: Conversation) => void
   removeConversation: (conversationId: string, opts?: { preserveHistory?: boolean }) => void
   updateConversation: (conversationId: string, updates: Partial<Conversation>) => Promise<void>
+  setConversationTimer: (
+    conversationId: string,
+    seconds: number | null,
+    opts?: { broadcast?: boolean }
+  ) => Promise<void>
   updateParticipantDetails: (user: Partial<User>) => void
   addParticipants: (
     conversationId: string,
@@ -1009,6 +1014,30 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
       }
       return { conversations: state.conversations.filter((c) => c.id !== conversationId) }
     })
+  },
+
+  setConversationTimer: async (id, seconds, opts) => {
+    const existing = get().conversations.find((c) => c.id === id)
+    const next = seconds ?? null
+    if (opts?.broadcast !== false && existing?.isGroup) {
+      const { amIGroupAdmin } = await import('@lib/groupPseudonyms')
+      if (!amIGroupAdmin(id)) return
+    }
+    if (existing && (existing.expireTimer ?? null) === next) return
+    await get().updateConversation(id, { expireTimer: next })
+    if (opts?.broadcast === false) return
+    void import('@lib/disappearingMessages')
+      .then((m) => m.notifyTimerChange(id, next))
+      .catch(captureAndLog)
+    const { useMessageStore } = await import('./message')
+    await useMessageStore
+      .getState()
+      .sendMessage(
+        id,
+        { content: JSON.stringify({ type: 'TIMER', expireTimer: next ?? 0 }) },
+        undefined,
+        { control: true }
+      )
   },
 
   updateConversation: async (id, data) => {

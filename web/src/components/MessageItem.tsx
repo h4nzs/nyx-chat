@@ -171,6 +171,7 @@ const MessageItem = ({
       ([entry]) => {
         if (entry?.isIntersecting) {
           onVisibilityChange?.(message.id, true)
+          useMessageStore.getState().startReceivedTimers(message.conversationId, [message.id])
           import('@lib/groupPseudonyms')
             .then(({ isEphemeralReceipts, scheduleEphemeralReceipt, RECEIPT_JITTER_MAX_MS }) => ({
               isEphemeral: isEphemeralReceipts(message.conversationId),
@@ -213,11 +214,13 @@ const MessageItem = ({
 
   if (
     message.type === 'SYSTEM' ||
+    message.isTimerNotice === true ||
     message.content?.startsWith('You sent') ||
     message.content?.startsWith('Secure session') ||
     message.content?.startsWith('System')
   ) {
     const getSystemIcon = (text: string) => {
+      if (message.isTimerNotice) return <FiClock size={12} className="text-orange-500" />
       const lowerText = text.toLowerCase()
       if (
         lowerText.includes('encrypt') ||
@@ -295,10 +298,14 @@ const MessageItem = ({
 
         if (mine) {
           const unsendPayload = { type: 'UNSEND', targetMessageId: message.id }
-          useMessageStore.getState().sendMessage(message.conversationId, {
-            content: JSON.stringify(unsendPayload),
-            isSilent: true
-          })
+          useMessageStore
+            .getState()
+            .sendMessage(
+              message.conversationId,
+              { content: JSON.stringify(unsendPayload) },
+              undefined,
+              { control: true }
+            )
 
           if (r2Key && keyToken && !message.conversationId.startsWith('burner_')) {
             void api('/api/uploads/delete', {
@@ -358,10 +365,14 @@ const MessageItem = ({
         targetMessageId: message.id,
         emoji: emoji
       }
-      useMessageStore.getState().sendMessage(message.conversationId, {
-        content: JSON.stringify(removeReactPayload),
-        isSilent: true
-      })
+      useMessageStore
+        .getState()
+        .sendMessage(
+          message.conversationId,
+          { content: JSON.stringify(removeReactPayload) },
+          undefined,
+          { control: true }
+        )
       return
     }
 
@@ -372,10 +383,14 @@ const MessageItem = ({
         targetMessageId: message.id,
         emoji: userReaction.emoji
       }
-      useMessageStore.getState().sendMessage(message.conversationId, {
-        content: JSON.stringify(removeReactPayload),
-        isSilent: true
-      })
+      useMessageStore
+        .getState()
+        .sendMessage(
+          message.conversationId,
+          { content: JSON.stringify(removeReactPayload) },
+          undefined,
+          { control: true }
+        )
     }
 
     try {

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { useAuthStore } from '@store/auth'
 import { useConversationStore } from '@store/conversation'
-import { asMessageId, asConversationId, asUserId } from '@nyx/shared'
+import { asMessageId, asConversationId, asUserId, MAX_MESSAGE_TTL_SECONDS } from '@nyx/shared'
 import type { Message, RawServerMessage } from '@nyx/shared'
 import { getSodium } from '@lib/sodiumInitializer'
 import { shadowVault } from '@lib/shadowVaultDb'
@@ -106,6 +106,29 @@ export function captureAutoDelete(
   const raw = parsed.autoDelete
   if (raw === true || raw === 'true') target.autoDelete = true
   delete parsed.autoDelete
+}
+
+export function captureExpireTimer(
+  parsed: Record<string, unknown>,
+  target: { expireTimer?: number; autoDelete?: boolean }
+): void {
+  const raw = parsed.expireTimer
+  const value =
+    typeof raw === 'number' ? raw : typeof raw === 'string' && /^\d+$/.test(raw) ? Number(raw) : NaN
+  if (Number.isFinite(value) && value > 0) {
+    target.expireTimer = Math.min(Math.floor(value), MAX_MESSAGE_TTL_SECONDS)
+    target.autoDelete = true
+  }
+  delete parsed.expireTimer
+}
+
+export function captureSilent(
+  parsed: Record<string, unknown>,
+  target: { isSilent?: boolean }
+): void {
+  const raw = parsed.silent
+  if (raw === true || raw === 'true') target.isSilent = true
+  delete parsed.silent
 }
 
 export async function decryptMessageObject(
@@ -217,6 +240,8 @@ export async function decryptMessageObject(
                 if (!isPlainObject(parsed)) return finalMessage
                 captureSentAt(parsed as Record<string, unknown>, finalMessage)
                 captureAutoDelete(parsed as Record<string, unknown>, finalMessage)
+                captureExpireTimer(parsed as Record<string, unknown>, finalMessage)
+                captureSilent(parsed as Record<string, unknown>, finalMessage)
                 if (parsed.senderId) {
                   finalMessage.senderId = asUserId(String(parsed.senderId))
                   if (!finalMessage.sender)
@@ -561,6 +586,8 @@ export async function decryptMessageObject(
 
             captureSentAt(parsed as Record<string, unknown>, finalMessage)
             captureAutoDelete(parsed as Record<string, unknown>, finalMessage)
+            captureExpireTimer(parsed as Record<string, unknown>, finalMessage)
+            captureSilent(parsed as Record<string, unknown>, finalMessage)
 
             if (parsed.senderId) {
               finalMessage.senderId = asUserId(String(parsed.senderId))
@@ -688,6 +715,19 @@ export async function decryptMessageObject(
       finalMessage.type = 'SYSTEM'
     }
 
+    if (finalMessage.autoDelete && finalMessage.expireTimer) {
+      const own = !!currentUser && finalMessage.senderId === currentUser.id
+      if (own) {
+        const start = finalMessage.sentAt ?? Date.parse(finalMessage.createdAt)
+        if (Number.isFinite(start) && !finalMessage.expiresAt) {
+          finalMessage.expiresAt = new Date(start + finalMessage.expireTimer * 1000).toISOString()
+        }
+      } else {
+        // Receiver timer starts on read, not at the sender's send time.
+        finalMessage.expiresAt = undefined
+      }
+    }
+
     if (rawMsg.repliedTo) {
       const repl = await decryptMessageObject(
         rawMsg.repliedTo as RawServerMessage,
@@ -763,6 +803,44 @@ export const evaluateControlMessage = async (
             }
           })
         }
+        return true
+      }
+
+      if (data.type === 'TIMER' && 'expireTimer' in data) {
+        const { canSenderChangeTimer } = await import('@lib/groupPseudonyms')
+        const senderId = decrypted.senderId || data.senderId || ''
+        if (!senderId || !canSenderChangeTimer(conversationId, String(senderId))) {
+          logger.warn('[Timer] Ignored group timer change from a non-admin sender')
+          return true
+        }
+        const raw = (data as { expireTimer?: unknown }).expireTimer
+        const seconds =
+          typeof raw === 'number' && Number.isFinite(raw) && raw > 0
+            ? Math.min(Math.floor(raw), MAX_MESSAGE_TTL_SECONDS)
+            : null
+        const { useConversationStore } = await import('@store/conversation')
+        const conv = useConversationStore
+          .getState()
+          .conversations.find((c) => c.id === conversationId)
+        if ((conv?.expireTimer ?? null) === seconds) return true
+        await useConversationStore
+          .getState()
+          .setConversationTimer(conversationId, seconds, { broadcast: false })
+        const { notifyTimerChange } = await import('@lib/disappearingMessages')
+        const realId = conv?.isGroup
+          ? ((await import('@lib/groupPseudonyms')).resolvePseudonymToUserId(
+              conversationId,
+              String(senderId)
+            ) ?? String(senderId))
+          : String(senderId)
+        const participant = conv?.participants?.find(
+          (p) => String(p.id) === realId || String(p.userId ?? '') === realId
+        )
+        await notifyTimerChange(
+          conversationId,
+          seconds,
+          decrypted.sender?.name || participant?.name
+        )
         return true
       }
 
@@ -930,12 +1008,9 @@ export const evaluateControlMessage = async (
               })
               ;(await import('@store/message')).useMessageStore
                 .getState()
-                .sendMessage(
-                  conversationId,
-                  { content: reqPayload, type: 'SYSTEM' },
-                  undefined,
-                  true
-                )
+                .sendMessage(conversationId, { content: reqPayload, type: 'SYSTEM' }, undefined, {
+                  control: true
+                })
             }
           }
         } catch (e) {

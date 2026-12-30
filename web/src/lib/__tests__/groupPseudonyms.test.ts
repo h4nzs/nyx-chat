@@ -63,7 +63,9 @@ import {
   RECEIPT_JITTER_MAX_MS,
   getGroupMailboxTokenForUser,
   setGroupMailboxTokenOverride,
-  resetGroupMailboxOverridesForTests
+  resetGroupMailboxOverridesForTests,
+  isGroupAdminUserId,
+  canSenderChangeTimer
 } from '../groupPseudonyms'
 import { decryptGroupMetadata } from '@utils/crypto'
 import { readFileSync } from 'node:fs'
@@ -265,6 +267,64 @@ describe('T1 pseudonym helpers (lib/groupPseudonyms)', () => {
     const newMap = await generatePseudonymMap(['u1'])
     expect(oldMap).toEqual({ OLDPSEUDO: 'u1' })
     expect(Object.keys(newMap)[0]).not.toBe('OLDPSEUDO')
+  })
+})
+
+describe('group timer authorization (admin-only)', () => {
+  beforeEach(async () => {
+    await setConversations([])
+  })
+
+  const groupConv = {
+    id: 'g1',
+    isGroup: true,
+    decryptedMetadata: {
+      v: 3,
+      generation: 1,
+      pseudonymMap: { P_ADMIN: 'u-admin', P_MEMBER: 'u-member' },
+      members: [
+        { userId: 'u-owner', role: 'OWNER', joinedAtGeneration: 1 },
+        { userId: 'u-admin', role: 'ADMIN', joinedAtGeneration: 1 },
+        { userId: 'u-member', role: 'MEMBER', joinedAtGeneration: 1 }
+      ]
+    }
+  }
+
+  it('1:1 conversations allow either participant', async () => {
+    await setConversations([{ id: 'dm1', isGroup: false, participants: [] }])
+    expect(canSenderChangeTimer('dm1', 'u1')).toBe(true)
+    expect(canSenderChangeTimer('dm1', 'u2')).toBe(true)
+  })
+
+  it('group OWNER/ADMIN can change the timer; a MEMBER is rejected', async () => {
+    await setConversations([groupConv])
+    expect(canSenderChangeTimer('g1', 'u-owner')).toBe(true)
+    expect(canSenderChangeTimer('g1', 'u-admin')).toBe(true)
+    expect(canSenderChangeTimer('g1', 'P_ADMIN')).toBe(true)
+    expect(canSenderChangeTimer('g1', 'u-member')).toBe(false)
+    expect(canSenderChangeTimer('g1', 'P_MEMBER')).toBe(false)
+  })
+
+  it('falls back to participant roles when v3 members are absent', async () => {
+    await setConversations([
+      {
+        id: 'g2',
+        isGroup: true,
+        participants: [
+          { id: 'u-admin', role: 'ADMIN' },
+          { id: 'u-member', role: 'MEMBER' }
+        ],
+        decryptedMetadata: { v: 2, generation: 1, pseudonymMap: { P_MEMBER: 'u-member' } }
+      }
+    ])
+    expect(isGroupAdminUserId('g2', 'u-admin')).toBe(true)
+    expect(canSenderChangeTimer('g2', 'P_MEMBER')).toBe(false)
+  })
+
+  it('unknown sender or conversation is rejected', async () => {
+    await setConversations([groupConv])
+    expect(canSenderChangeTimer('g1', 'u-stranger')).toBe(false)
+    expect(canSenderChangeTimer('missing', 'u-admin')).toBe(false)
   })
 })
 

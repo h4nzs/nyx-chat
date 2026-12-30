@@ -36,8 +36,10 @@ export function useConversation(conversationId: string) {
     () => ({
       loadPrevious: () => loadPreviousMessages(conversationId),
       loadMessages: () => loadMessagesForConversation(conversationId),
-      sendMessage: (data: { content: string }) => sendMessage(conversationId, data),
-      uploadFile: (file: File) => uploadFile(conversationId, file),
+      sendMessage: (data: { content: string }, whisper?: boolean) =>
+        sendMessage(conversationId, data, undefined, { whisper: whisper === true }),
+      uploadFile: (file: File, whisper?: boolean) =>
+        uploadFile(conversationId, file, whisper === true),
       retrySendMessage: (message: Message) => retrySendMessage(message)
     }),
     [

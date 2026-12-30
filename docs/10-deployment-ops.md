@@ -1089,7 +1089,7 @@ story expired (media R2 deleted before its row). Each step is isolated: one
 failed step does not hold other steps, and its failure is reported per
 step.
 
-**Mailbox cleanup.** The old minute `messageSweeper` and `Message` / `ReceiptBatch` tables are removed (Phase 8G). `MailboxItem` rows expire by `expiresAt` (server `MAILBOX_TTL_MS`, 7 days) and expired `MailboxCredential` and `MailboxGrant` rows (both 24 h TTL) are removed by the daily `jobs/cleanup.ts` mailbox step; schema changes for `MailboxGrant` (tag/epoch removed) and `UserHiddenConversation.mailboxGrantHash` need `prisma db push` on deploy; local encrypted SQLite keeps older history.
+**Mailbox cleanup.** The old minute `messageSweeper` and `Message` / `ReceiptBatch` tables are removed (Phase 8G). `MailboxItem` rows expire by `expiresAt` (server `MAILBOX_TTL_MS`, 14 days) and expired `MailboxCredential` and `MailboxGrant` rows (both 24 h TTL) are removed by the daily `jobs/cleanup.ts` mailbox step; schema changes for `MailboxGrant` (tag/epoch removed) and `UserHiddenConversation.mailboxGrantHash` need `prisma db push` on deploy; local encrypted SQLite keeps older history.
 
 - Metric: `nyx_sweeper_last_run_timestamp_seconds{result}` (alert
   `NyxSweeperStale`), `nyx_sweeper_deleted_rows_total{kind}`,

@@ -39,6 +39,12 @@
     "timer_off": "Off",
     "auto_delete": "Auto-Delete"
   },
+  "timer": {
+    "you": "You",
+    "someone": "Someone",
+    "set": "{{actor}} set disappearing messages to {{duration}}.",
+    "off": "{{actor}} turned off disappearing messages."
+  },
   "actions": {
     "reply": "Reply",
     "edit": "Edit",

@@ -108,8 +108,11 @@ export interface DecryptedMessageRecord {
   isViewOnce?: boolean | string
   viewOnceState?: string
   isDeletedLocal?: boolean | string
+  isTimerNotice?: boolean | string
+  isSilent?: boolean | string
   fileMeta?: string
   expiresAt?: string | number | null
+  expireTimer?: number | string
   sentAt?: number | string
   seq?: number | string
 }
@@ -132,6 +135,7 @@ export interface ConversationRecord {
   participants: string
   isPinned?: boolean
   isArchived?: boolean
+  expireTimer?: number | string | null
 }
 
 export interface ProfileCacheRecord {

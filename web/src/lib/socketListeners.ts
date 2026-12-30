@@ -315,27 +315,6 @@ export function initSocketListeners() {
     }
   )
 
-  transportClient.on(
-    'message:deleted_batch',
-    (data: { conversationId: string; messageIds: string[] }) => {
-      if (!data?.conversationId || !Array.isArray(data.messageIds)) return
-      void enqueueConversationJob(data.conversationId, 'message:deleted_batch', () => {
-        const store = useMessageStore.getState()
-        const loaded = new Map<string, { autoDelete?: boolean }>(
-          (store.messages[data.conversationId] ?? []).map((m) => [String(m.id), m])
-        )
-        for (const messageId of data.messageIds) {
-          if (typeof messageId !== 'string') continue
-          if (loaded.get(messageId)?.autoDelete !== true) continue
-          store.updateMessage(data.conversationId, messageId, {
-            isDeletedLocal: true,
-            content: null
-          })
-        }
-      })
-    }
-  )
-
   transportClient.on('message:viewed', (data: { conversationId: string; messageId: string }) => {
     void enqueueConversationJob(data.conversationId, 'message:viewed', () =>
       useMessageStore.getState().updateMessage(data.conversationId, data.messageId, {

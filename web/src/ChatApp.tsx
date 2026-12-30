@@ -323,6 +323,9 @@ const ChatApp = () => {
         initSocketListeners()
         connectSocket()
       })
+      void import('./lib/disappearingMessages').then(({ startDisappearingScheduler }) => {
+        if (!cancelled) startDisappearingScheduler()
+      })
       import('./lib/webrtc').then(({ initWebRTCListeners }) => {
         if (!cancelled) initWebRTCListeners()
       })

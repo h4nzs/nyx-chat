@@ -129,12 +129,15 @@ describe('applyGroupProfileKeys (pembaca metadata)', () => {
     await applyGroupProfileKeys('conv1', rosterState.members)
     await new Promise((r) => setTimeout(r, 0))
     expect(sendMessageMock).toHaveBeenCalledTimes(1)
-    const [convId, payload] = sendMessageMock.mock.calls[0] as unknown as [
+    const [convId, payload, , options] = sendMessageMock.mock.calls[0] as unknown as [
       string,
-      { content: string; isSilent: boolean }
+      { content: string; isSilent?: boolean },
+      number | undefined,
+      { control?: boolean; whisper?: boolean }
     ]
     expect(convId).toBe('conv1')
-    expect(payload.isSilent).toBe(true)
+    expect(payload.isSilent).toBeUndefined()
+    expect(options.control).toBe(true)
     expect(JSON.parse(payload.content)).toEqual({ type: 'PROFILE_SYNC', profileKey: 'k-me' })
   })
 

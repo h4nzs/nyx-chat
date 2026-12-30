@@ -39,6 +39,12 @@
     "timer_off": "Apagado",
     "auto_delete": "Autoeliminar"
   },
+  "timer": {
+    "you": "Tú",
+    "someone": "Alguien",
+    "set": "{{actor}} activó los mensajes temporales en {{duration}}.",
+    "off": "{{actor}} desactivó los mensajes temporales."
+  },
   "actions": {
     "reply": "Responder",
     "edit": "Editar",

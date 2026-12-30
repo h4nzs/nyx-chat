@@ -2,7 +2,45 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { captureAutoDelete } from '../messagePipeline'
+import { captureAutoDelete, captureExpireTimer, captureSilent } from '../messagePipeline'
+
+describe('captureExpireTimer', () => {
+  it('stores the duration in seconds, sets autoDelete, and removes the field', () => {
+    const parsed: Record<string, unknown> = { text: 'halo', expireTimer: 60 }
+    const target: { expireTimer?: number; autoDelete?: boolean } = {}
+    captureExpireTimer(parsed, target)
+    expect(target.expireTimer).toBe(60)
+    expect(target.autoDelete).toBe(true)
+    expect('expireTimer' in parsed).toBe(false)
+  })
+
+  it('ignores invalid values but still removes the field', () => {
+    const parsed: Record<string, unknown> = { text: 'halo', expireTimer: -5 }
+    const target: { expireTimer?: number; autoDelete?: boolean } = {}
+    captureExpireTimer(parsed, target)
+    expect(target.expireTimer).toBeUndefined()
+    expect(target.autoDelete).toBeUndefined()
+    expect('expireTimer' in parsed).toBe(false)
+  })
+})
+
+describe('captureSilent', () => {
+  it('sets isSilent for a whisper payload and removes the field', () => {
+    const parsed: Record<string, unknown> = { text: 'psst', silent: true }
+    const target: { isSilent?: boolean } = {}
+    captureSilent(parsed, target)
+    expect(target.isSilent).toBe(true)
+    expect('silent' in parsed).toBe(false)
+  })
+
+  it('ignores other values but still removes the field', () => {
+    const parsed: Record<string, unknown> = { text: 'halo', silent: false }
+    const target: { isSilent?: boolean } = {}
+    captureSilent(parsed, target)
+    expect(target.isSilent).toBeUndefined()
+    expect('silent' in parsed).toBe(false)
+  })
+})
 
 describe('captureAutoDelete', () => {
   it('copies the boolean flag then removes the field from parsed', () => {
@@ -164,5 +202,25 @@ describe('ShadowVault — auto-delete marker persistence (BUGFIX 2026-10-18)', (
     expect(fakeMessages._rows.get('m1')?.autoDelete).toBe(firstRaw)
     const restored = await shadowVault.getMessagesByConversation('c1', 50)
     expect(restored[0]!.autoDelete).toBe(true)
+  })
+
+  it('stores the timer notice flag sealed and returns it', async () => {
+    await shadowVault.upsertMessages([baseTombstone('notice1', { isTimerNotice: true }) as never])
+
+    const raw = String(fakeMessages._rows.get('notice1')?.isTimerNotice ?? '')
+    expect(raw.startsWith('ENC1:')).toBe(true)
+
+    const restored = await shadowVault.getMessagesByConversation('c1', 50)
+    expect(restored[0]!.isTimerNotice).toBe(true)
+  })
+
+  it('stores the silent (whisper) flag sealed and returns it', async () => {
+    await shadowVault.upsertMessages([baseTombstone('whisper1', { isSilent: true }) as never])
+
+    const raw = String(fakeMessages._rows.get('whisper1')?.isSilent ?? '')
+    expect(raw.startsWith('ENC1:')).toBe(true)
+
+    const restored = await shadowVault.getMessagesByConversation('c1', 50)
+    expect(restored[0]!.isSilent).toBe(true)
   })
 })

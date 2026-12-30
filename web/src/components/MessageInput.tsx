@@ -3,7 +3,7 @@
 
 import { sendConversationTyping } from '@lib/presenceChannel'
 import { useState, useRef, useEffect, useCallback, ChangeEvent, Suspense, lazy } from 'react'
-import { motion, AnimatePresence } from 'framer-motion'
+import { motion } from 'framer-motion'
 import {
   FiSmile,
   FiMic,
@@ -24,6 +24,9 @@ import clsx from 'clsx'
 import toast from 'react-hot-toast'
 import { useShallow } from 'zustand/react/shallow'
 import { useMessageInputStore } from '@store/messageInput'
+import { useConversationStore } from '@store/conversation'
+import { TIMER_OPTIONS } from '@lib/disappearingMessages'
+import { amIGroupAdmin } from '@lib/groupPseudonyms'
 import { useConnectionStore } from '@store/connection'
 import { useAuthStore } from '@store/auth'
 import { useThemeStore } from '@store/theme'
@@ -46,10 +49,15 @@ const logger = createLogger('components/MessageInput')
 const EmojiPickerPanel = lazy(() => import('./EmojiPickerPanel'))
 
 interface MessageInputProps {
-  onSend: (data: { content: string }) => void
+  onSend: (data: { content: string }, whisper?: boolean) => void
   onTyping: () => void
-  onVoiceSend: (blob: Blob, duration: number) => void
-  conversation: { id: string; isGroup: boolean; participants?: { id: string }[] }
+  onVoiceSend: (blob: Blob, duration: number, whisper?: boolean) => void
+  conversation: {
+    id: string
+    isGroup: boolean
+    participants?: { id: string }[]
+    expireTimer?: number | null
+  }
 }
 
 function throttle<Args extends unknown[]>(func: (...args: Args) => void, limit: number) {
@@ -179,34 +187,20 @@ export default function MessageInput({
   const [showEmojiPicker, setShowEmojiPicker] = useState(false)
   const [showTimerMenu, setShowTimerMenu] = useState(false)
   const [showPlusMenu, setShowPlusMenu] = useState(false)
-  const [showSilentMenu, setShowSilentMenu] = useState(false)
-
-  const DURATIONS = [
-    { label: t('chat:input.timer_off', 'Off'), value: null },
-    { label: '1m', value: 60 },
-    { label: '1h', value: 3600 },
-    { label: '24h', value: 86400 }
-  ]
+  const [isSilentSend, setIsSilentSend] = useState(false)
 
   const fileInputRef = useRef<HTMLInputElement>(null)
   const emojiPickerRef = useRef<HTMLDivElement>(null)
   const timerMenuRef = useRef<HTMLDivElement>(null)
   const plusMenuRef = useRef<HTMLDivElement>(null)
   const audioContextRef = useRef<AudioContext | null>(null)
-  const sendButtonRef = useRef<HTMLButtonElement>(null)
-  const longPressTimerRef = useRef<NodeJS.Timeout | null>(null)
 
-  const handleSendTouchStart = () => {
-    longPressTimerRef.current = setTimeout(() => setShowSilentMenu(true), 500)
-  }
-  const handleSendTouchEnd = () => {
-    if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current)
-  }
+  useEffect(() => {
+    setIsSilentSend(false)
+  }, [conversation.id])
 
   const {
     replyingTo,
-    expiresIn,
-    setExpiresIn,
     isViewOnce,
     setIsViewOnce,
     stagedFiles,
@@ -223,8 +217,6 @@ export default function MessageInput({
   } = useMessageInputStore(
     useShallow((s) => ({
       replyingTo: s.replyingTo,
-      expiresIn: s.expiresIn,
-      setExpiresIn: s.setExpiresIn,
       isViewOnce: s.isViewOnce,
       setIsViewOnce: s.setIsViewOnce,
       stagedFiles: s.stagedFiles,
@@ -242,6 +234,8 @@ export default function MessageInput({
     }))
   )
 
+  const expiresIn = conversation.expireTimer ?? null
+  const canChangeTimer = !conversation.isGroup || amIGroupAdmin(conversation.id)
   const { status: connectionStatus } = useConnectionStore(useShallow((s) => ({ status: s.status })))
   const blockedUserIds = useAuthStore((state) => state.blockedUserIds)
   const theme = useThemeStore((state) => state.theme)
@@ -338,8 +332,6 @@ export default function MessageInput({
         setShowTimerMenu(false)
       if (plusMenuRef.current && !plusMenuRef.current.contains(event.target as Node))
         setShowPlusMenu(false)
-      if (sendButtonRef.current && !sendButtonRef.current.contains(event.target as Node))
-        setShowSilentMenu(false)
     }
     document.addEventListener('mousedown', handleClickOutside)
     return () => document.removeEventListener('mousedown', handleClickOutside)
@@ -452,15 +444,15 @@ export default function MessageInput({
   }
   const hasContentToSend = hasTextUI || stagedFiles.length > 0
 
-  const handleSubmit = async (e?: React.FormEvent, forceSilent = false) => {
+  const handleSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault()
     const currentText = inputRef.current?.value || ''
 
     if (!currentText.trim() && stagedFiles.length === 0) return
     if (!isConnected && (editingMessage || stagedFiles.length > 0 || isBurner)) return
 
-    if (!forceSilent) triggerSendFeedback()
-    setShowSilentMenu(false)
+    const silent = isSilentSend
+    triggerSendFeedback()
 
     if (editingMessage) {
       await sendEdit(conversation.id, editingMessage.id, currentText)
@@ -475,17 +467,13 @@ export default function MessageInput({
       clearStagedFiles()
       ;(async () => {
         for (const staged of filesToProcess) {
-          await useMessageInputStore.getState().uploadFile(conversation.id, staged.file)
+          await useMessageInputStore.getState().uploadFile(conversation.id, staged.file, silent)
         }
       })()
     }
 
     if (currentText.trim() && !isViewOnce) {
-      let finalContent = currentText
-      if (forceSilent) {
-        finalContent = JSON.stringify({ type: 'silent', text: currentText })
-      }
-      onSend({ content: finalContent })
+      onSend({ content: currentText }, silent)
 
       if (inputRef.current) inputRef.current.value = ''
       setHasTextUI(false)
@@ -493,6 +481,7 @@ export default function MessageInput({
       setIsVoiceAnonymized(false)
     }
 
+    if (silent) setIsSilentSend(false)
     if (isConnected) sendTypingStop()
     setShowEmojiPicker(false)
     setShowPlusMenu(false)
@@ -538,7 +527,8 @@ export default function MessageInput({
       mediaRecorderRef.current.onstop = () => {
         if (shouldSendVoiceRef.current) {
           const audioBlob = new Blob(audioChunksRef.current, { type: 'audio/webm' })
-          onVoiceSend(audioBlob, recordingTimeRef.current)
+          onVoiceSend(audioBlob, recordingTimeRef.current, isSilentSend)
+          if (isSilentSend) setIsSilentSend(false)
         }
         stream.getTracks().forEach((track) => track.stop())
         setRecordingTime(0)
@@ -691,20 +681,24 @@ export default function MessageInput({
           <div className="p-2 text-2xs uppercase font-bold text-text-secondary border-b border-text-secondary/10">
             {t('chat:input.auto_delete', 'Auto-Delete')}
           </div>
-          {DURATIONS.map((opt) => (
+          {TIMER_OPTIONS.map((opt) => (
             <button
               key={opt.label}
+              disabled={!canChangeTimer}
               onClick={() => {
-                setExpiresIn(opt.value)
+                if (!canChangeTimer) return
+                void useConversationStore
+                  .getState()
+                  .setConversationTimer(conversation.id, opt.value)
                 setShowTimerMenu(false)
                 setShowPlusMenu(false)
               }}
               className={clsx(
-                'w-full text-left px-4 py-2 text-sm hover:bg-black/5 dark:hover:bg-black/5 dark:bg-white/5 transition-colors flex items-center justify-between',
+                'w-full text-left px-4 py-2 text-sm hover:bg-black/5 dark:hover:bg-black/5 dark:bg-white/5 transition-colors flex items-center justify-between disabled:opacity-40 disabled:cursor-not-allowed',
                 expiresIn === opt.value ? 'text-orange-500 font-bold' : 'text-text-primary'
               )}
             >
-              {opt.label}
+              {opt.value === null ? t('chat:input.timer_off', 'Off') : opt.label}
               {expiresIn === opt.value && (
                 <div className="w-1.5 h-1.5 rounded-full bg-orange-500" />
               )}
@@ -729,11 +723,13 @@ export default function MessageInput({
             <span>{t('input.attach_file')}</span>
           </button>
           <button
+            disabled={!canChangeTimer}
             onClick={() => {
+              if (!canChangeTimer) return
               setShowTimerMenu(true)
               setShowPlusMenu(false)
             }}
-            className="flex items-center gap-3 w-full text-left px-4 py-3 text-sm hover:bg-black/5 dark:hover:bg-black/5 dark:bg-white/5 rounded-lg transition-colors text-text-primary"
+            className="flex items-center gap-3 w-full text-left px-4 py-3 text-sm hover:bg-black/5 dark:hover:bg-black/5 dark:bg-white/5 rounded-lg transition-colors text-text-primary disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <FiClock size={18} className={expiresIn ? 'text-orange-500' : ''} />
             <span>{t('input.set_timer')}</span>
@@ -750,6 +746,19 @@ export default function MessageInput({
           >
             <FiEye size={18} className={isViewOnce ? 'text-accent' : ''} />
             <span>{t('input.toggle_view_once')}</span>
+          </button>
+          <button
+            type="button"
+            aria-pressed={isSilentSend}
+            disabled={isTextDisabled}
+            onClick={() => {
+              setIsSilentSend(!isSilentSend)
+              setShowPlusMenu(false)
+            }}
+            className="flex items-center gap-3 w-full text-left px-4 py-3 text-sm hover:bg-black/5 dark:hover:bg-black/5 dark:bg-white/5 rounded-lg transition-colors text-text-primary disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            <FiVolumeX size={18} className={isSilentSend ? 'text-accent' : ''} />
+            <span>{t('input.send_silent')}</span>
           </button>
           <button
             type="button"
@@ -859,9 +868,9 @@ export default function MessageInput({
               type="button"
               onClick={() => setShowTimerMenu(!showTimerMenu)}
               aria-label={t('chat:input.set_timer')}
-              disabled={isMediaDisabled}
+              disabled={isMediaDisabled || !canChangeTimer}
               className={clsx(
-                'p-3 rounded-xl transition-all active:scale-95 shadow-neu-icon dark:shadow-neu-icon-dark',
+                'p-3 rounded-xl transition-all active:scale-95 shadow-neu-icon dark:shadow-neu-icon-dark disabled:opacity-40 disabled:cursor-not-allowed',
                 expiresIn
                   ? 'text-orange-500 bg-orange-500/10'
                   : 'text-text-secondary hover:text-orange-500'
@@ -881,6 +890,20 @@ export default function MessageInput({
               )}
             >
               <FiEye size={18} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsSilentSend(!isSilentSend)}
+              aria-label={t('chat:input.send_silent')}
+              aria-pressed={isSilentSend}
+              title={t('chat:input.send_silent')}
+              disabled={isTextDisabled}
+              className={clsx(
+                'p-3 rounded-xl transition-all active:scale-95 shadow-neu-icon dark:shadow-neu-icon-dark disabled:opacity-40 disabled:cursor-not-allowed',
+                isSilentSend ? 'text-accent bg-accent/10' : 'text-text-secondary hover:text-accent'
+              )}
+            >
+              <FiVolumeX size={18} />
             </button>
             <button
               type="button"
@@ -982,37 +1005,9 @@ export default function MessageInput({
           </div>
 
           <div className="relative">
-            <AnimatePresence>
-              {showSilentMenu && (
-                <motion.div
-                  initial={{ opacity: 0, y: 10, scale: 0.9 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: 10, scale: 0.9 }}
-                  className="absolute bottom-full right-0 mb-2 p-2 bg-bg-surface backdrop-blur-xl border border-text-secondary/10 rounded-xl shadow-neumorphic-convex z-50 whitespace-nowrap"
-                >
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.preventDefault()
-                      e.stopPropagation()
-                      handleSubmit(undefined, true)
-                    }}
-                    className="flex items-center gap-2 px-3 py-2 text-sm font-bold text-text-primary hover:bg-black/5 dark:hover:bg-black/5 dark:bg-white/5 rounded-lg transition-colors w-full"
-                  >
-                    <FiVolumeX className="text-accent" size={16} /> {t('input.send_silent')}
-                  </button>
-                </motion.div>
-              )}
-            </AnimatePresence>
             {hasContentToSend ? (
               <button
-                ref={sendButtonRef}
                 type="submit"
-                onMouseDown={handleSendTouchStart}
-                onMouseUp={handleSendTouchEnd}
-                onMouseLeave={handleSendTouchEnd}
-                onTouchStart={handleSendTouchStart}
-                onTouchEnd={handleSendTouchEnd}
                 aria-label={t('chat:input.send_message')}
                 disabled={isTextDisabled}
                 className="p-3 rounded-xl bg-accent text-white shadow-neu-flat dark:shadow-neu-flat-dark hover:-translate-y-0.5 active:translate-y-0 transition-all"

@@ -2,7 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { Pseudonym, DeliveryToken, GroupMemberEntry, GroupRole } from '@nyx/shared'
-import { asPseudonym, asDeliveryToken, parseGroupMembers, roleAtLeast } from '@nyx/shared'
+import {
+  asPseudonym,
+  asDeliveryToken,
+  getParticipantUserId,
+  parseGroupMembers,
+  roleAtLeast
+} from '@nyx/shared'
 import { useAuthStore } from '@store/auth'
 import { useConversationStore } from '@store/conversation'
 import { useSettingsStore } from '@store/settings'
@@ -302,6 +308,31 @@ export function getMyGroupRole(conversationId: string): GroupRole | undefined {
 export function amIGroupAdmin(conversationId: string): boolean {
   const role = getMyGroupRole(conversationId)
   return !!role && roleAtLeast(role, 'ADMIN')
+}
+
+export function isGroupAdminUserId(conversationId: string, userId: string): boolean {
+  const conv = useConversationStore.getState().conversations.find((c) => c.id === conversationId)
+  if (!conv) return false
+  if (!conv.isGroup) return true
+  const member = getGroupMembers(conversationId)?.find((m) => m.userId === userId)
+  let role: GroupRole | undefined = member?.role
+  if (!role) {
+    const participant = conv.participants?.find(
+      (p) => String(getParticipantUserId(p)) === userId || String(p.id) === userId
+    )
+    const raw = participant?.role ? String(participant.role).toUpperCase() : ''
+    if (raw === 'ADMIN' || raw === 'OWNER' || raw === 'MEMBER') role = raw as GroupRole
+  }
+  return !!role && roleAtLeast(role, 'ADMIN')
+}
+
+// Group timer changes are admin-only, like Signal; a member's TIMER is ignored.
+export function canSenderChangeTimer(conversationId: string, senderId: string): boolean {
+  const conv = useConversationStore.getState().conversations.find((c) => c.id === conversationId)
+  if (!conv) return false
+  if (!conv.isGroup) return true
+  const realId = resolvePseudonymToUserId(conversationId, senderId) ?? senderId
+  return isGroupAdminUserId(conversationId, realId)
 }
 
 export async function getMyPseudonym(conversationId: string): Promise<Pseudonym | undefined> {

@@ -18,9 +18,6 @@ const conversationDeletedHandlers: Array<
 const deletedRemotelyHandlers: Array<
   (data: { conversationId: string; messageId: string; deletedBy?: string }) => void
 > = []
-const deletedBatchHandlers: Array<
-  (data: { conversationId: string; messageIds: string[] }) => void
-> = []
 const viewedHandlers: Array<(data: { conversationId: string; messageId: string }) => void> = []
 const messageNewHandlers: Array<(payload: unknown) => void> = []
 const sessionKeyRequestHandlers: Array<
@@ -46,10 +43,6 @@ const transportClientOn = vi.fn((event: string, cb: (arg?: unknown) => void) => 
   else if (event === 'message:deleted_remotely')
     deletedRemotelyHandlers.push(
       cb as (data: { conversationId: string; messageId: string }) => void
-    )
-  else if (event === 'message:deleted_batch')
-    deletedBatchHandlers.push(
-      cb as (data: { conversationId: string; messageIds: string[] }) => void
     )
   else if (event === 'message:viewed')
     viewedHandlers.push(cb as (data: { conversationId: string; messageId: string }) => void)
@@ -132,7 +125,6 @@ beforeEach(() => {
   burnerHandlers.length = 0
   conversationDeletedHandlers.length = 0
   deletedRemotelyHandlers.length = 0
-  deletedBatchHandlers.length = 0
   viewedHandlers.length = 0
   messageNewHandlers.length = 0
   sessionKeyRequestHandlers.length = 0
@@ -368,58 +360,6 @@ describe('server events that previously had no listener (GAP 2026-10-18)', () =>
     deletedRemotelyHandlers[0]!({ conversationId: 'c1', messageId: 'm1', deletedBy: 'u2' })
     await flushConversationQueue()
     expect(updateMessage).toHaveBeenCalledWith('c1', 'm1', { isDeletedLocal: true, content: null })
-  })
-
-  it('message:deleted_batch deletes expired timer messages (and ignores non-string ids)', async () => {
-    messageState = {
-      c1: [
-        { id: 'm1', autoDelete: true },
-        { id: 'm2', autoDelete: true }
-      ]
-    }
-    await initHandlers()
-    deletedBatchHandlers[0]!({
-      conversationId: 'c1',
-      messageIds: ['m1', 'm2', 42 as unknown as string]
-    })
-    await flushConversationQueue()
-    expect(updateMessage).toHaveBeenCalledTimes(2)
-    expect(updateMessage).toHaveBeenNthCalledWith(1, 'c1', 'm1', {
-      isDeletedLocal: true,
-      content: null
-    })
-    expect(updateMessage).toHaveBeenNthCalledWith(2, 'c1', 'm2', {
-      isDeletedLocal: true,
-      content: null
-    })
-  })
-
-  it('message:deleted_batch does NOT blank regular messages whose server copy was dropped (retention/READ grace)', async () => {
-    messageState = {
-      c1: [
-        { id: 'regular-old', content: 'halo' },
-        { id: 'timer', autoDelete: true }
-      ]
-    }
-    await initHandlers()
-    deletedBatchHandlers[0]!({
-      conversationId: 'c1',
-      messageIds: ['regular-old', 'timer', 'not-loaded']
-    })
-    await flushConversationQueue()
-    expect(updateMessage).toHaveBeenCalledTimes(1)
-    expect(updateMessage).toHaveBeenCalledWith('c1', 'timer', {
-      isDeletedLocal: true,
-      content: null
-    })
-  })
-
-  it('message:deleted_batch ignores malformed payloads without throwing', async () => {
-    await initHandlers()
-    expect(() =>
-      deletedBatchHandlers[0]!({ conversationId: '', messageIds: undefined as unknown as string[] })
-    ).not.toThrow()
-    expect(updateMessage).not.toHaveBeenCalled()
   })
 
   it('message:viewed marks a view-once already opened by the peer as opened', async () => {

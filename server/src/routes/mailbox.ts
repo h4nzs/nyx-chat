@@ -17,6 +17,7 @@ import { incCounter, GROUP_SYNC, PRIVACY_PASS } from '../utils/metrics.js'
 import {
   deliverMailboxWakeups,
   publishMailboxWake,
+  shouldDeliverMailboxPush,
   type MailboxPushDb
 } from '../utils/mailboxPush.js'
 import {
@@ -64,7 +65,8 @@ const mailboxPostBodySchema = z
     ppProof: ppProofSchema.optional(),
     ppTag: tagSchema.optional(),
     ppEpoch: z.number().int().min(0).max(100_000_000).optional(),
-    idempotencyKey: z.string().min(16).max(128).optional()
+    idempotencyKey: z.string().min(16).max(128).optional(),
+    silent: z.boolean().optional()
   })
   .strict()
 
@@ -108,7 +110,8 @@ router.post('/post', zodValidate({ body: mailboxPostBodySchema }), async (req, r
       ppProof,
       ppTag,
       ppEpoch,
-      idempotencyKey: idemKey
+      idempotencyKey: idemKey,
+      silent
     } = req.body as z.infer<typeof mailboxPostBodySchema>
     const now = new Date()
 
@@ -190,7 +193,9 @@ router.post('/post', zodValidate({ body: mailboxPostBodySchema }), async (req, r
     }
     if (env.mailboxPushWakeupEnabled) {
       void publishMailboxWake(redisClient, uniqueTags).catch(() => {})
-      void deliverMailboxWakeups(prisma as unknown as MailboxPushDb, uniqueTags).catch(() => {})
+      if (shouldDeliverMailboxPush(silent)) {
+        void deliverMailboxWakeups(prisma as unknown as MailboxPushDb, uniqueTags).catch(() => {})
+      }
     }
     incCounter(GROUP_SYNC, { result: 'mailbox_post' })
     res.status(201).json({ written })

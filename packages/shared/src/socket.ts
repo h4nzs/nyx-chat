@@ -28,6 +28,8 @@ export interface MessageSendPayload {
   pushPayloads?: Record<string, string> // { userId: encryptedPushPayload }
   repliedToId?: string
   isViewOnce?: boolean
+  /** Whisper message: the recipient device must not show a notification. */
+  silent?: boolean
   deleteSecret?: string // blind authorization for deletion
 }
 

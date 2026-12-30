@@ -33,6 +33,8 @@ export interface MailboxPostOptions {
   ppTag?: string
   ppEpoch?: number
   idempotencyKey?: string
+  /** Whisper: skip the notification wake-up, keep the realtime wake. */
+  silent?: boolean
 }
 
 export interface MailboxPostResult {
@@ -218,7 +220,8 @@ export async function postMailboxItems(
     ppProof: options.ppProof,
     ...(options.ppTag ? { ppTag: options.ppTag } : {}),
     ...(options.ppEpoch !== undefined ? { ppEpoch: options.ppEpoch } : {}),
-    ...(options.idempotencyKey ? { idempotencyKey: options.idempotencyKey } : {})
+    ...(options.idempotencyKey ? { idempotencyKey: options.idempotencyKey } : {}),
+    ...(options.silent ? { silent: true } : {})
   })
   const record = response as { written?: unknown; duplicate?: unknown }
   return {

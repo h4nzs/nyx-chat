@@ -16,14 +16,15 @@ const HIDDEN_PAYLOAD_TYPES = new Set<string>([
   'PROFILE_SYNC',
   'UNSEND',
   'reaction_remove',
-  'SYSTEM_KEY_REQUEST'
+  'SYSTEM_KEY_REQUEST',
+  'TIMER'
 ])
 
 export function withPreview(msg: Message): Message {
   if (msg.content) {
     const contentToParse = msg.content.trim()
     if (contentToParse.startsWith('STORY_KEY:')) {
-      return { ...msg, preview: '', isSilent: true }
+      return { ...msg, preview: '' }
     }
 
     if (contentToParse.startsWith('{')) {
@@ -36,14 +37,11 @@ export function withPreview(msg: Message): Message {
         if (payload.type === 'reaction') {
           return { ...msg, preview: `Reacted ${payload.emoji || ''}` }
         }
-        if (payload.type === 'silent' && typeof payload.text === 'string') {
-          return { ...msg, preview: payload.text, content: payload.text, isSilent: true }
-        }
         if (payload.type === 'edit' && typeof payload.text === 'string') {
           return { ...msg, preview: `✎ ${payload.text}`, content: payload.text, isEdited: true }
         }
         if (payload.type && HIDDEN_PAYLOAD_TYPES.has(payload.type)) {
-          return { ...msg, preview: '', isSilent: true }
+          return { ...msg, preview: '' }
         }
       } catch {}
     }

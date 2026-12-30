@@ -112,16 +112,21 @@ export type Message = z.infer<typeof IncomingMessageSchema> & {
   deletedAt?: string | Date | null
   expiresAt?: string | null
   /**
-   * True when the sender chose auto-delete. `expiresAt` cannot tell: the server
-   * always sets a 14-day TTL and shortens it to 24 h on READ in 1:1. Travels
-   * inside the ciphertext, so the countdown shows only for real auto-delete.
+   * True when the sender chose auto-delete. Travels inside the ciphertext, so
+   * the countdown shows only for real auto-delete.
    */
   autoDelete?: boolean
+  /** Timer duration in seconds, sent inside the ciphertext. The receiver starts
+   * its countdown on read, never from the sender's clock. */
+  expireTimer?: number
+  /** Centered chat notice shown when a conversation timer is set or turned off. */
+  isTimerNotice?: boolean
   isBlindAttachment?: boolean
   isViewOnce?: boolean
   isViewed?: boolean
   viewOnceState?: 'opened' | 'expired' | 'invalid'
   isEdited?: boolean
+  /** Whisper message: visible in chat, but the recipient gets no notification. */
   isSilent?: boolean
   isDeletedLocal?: boolean
   deleteSecret?: string // blind authorization for deletion
@@ -154,6 +159,8 @@ export type Conversation = z.infer<typeof MinimalConversationSchema> & {
   lastMessage: (Message & { preview?: string }) | null
   lastUpdated?: number
   authSecret?: string // blind authorization for group management
+  /** Per-conversation disappearing timer in seconds; null/undefined = off. */
+  expireTimer?: number | null
 }
 
 export interface GroupMetadataBase {

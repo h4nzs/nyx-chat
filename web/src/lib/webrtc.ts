@@ -207,10 +207,14 @@ export const startCall = async (to: string, isVideo: boolean, callerProfile: Min
     }
 
     const { useMessageStore } = await import('../store/message')
-    await useMessageStore.getState().sendMessage(conversation.id, {
-      content: JSON.stringify({ type: 'CALL_INIT', key: callKey }),
-      isSilent: true
-    })
+    await useMessageStore
+      .getState()
+      .sendMessage(
+        conversation.id,
+        { content: JSON.stringify({ type: 'CALL_INIT', key: callKey }) },
+        undefined,
+        { control: true }
+      )
 
     await new Promise((r) => setTimeout(r, 500))
 

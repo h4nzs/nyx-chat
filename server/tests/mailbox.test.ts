@@ -260,7 +260,7 @@ test('mailbox validation: closed kinds, tag/header match, fresh bucket, and size
   }
 })
 
-test('mailbox post: opaque columns only, 7-day TTL, one createMany per batch', async () => {
+test('mailbox post: opaque columns only, 14-day TTL, one createMany per batch', async () => {
   const { db, created } = makeDb()
   let calls = 0
   const createMany = db.mailboxItem.createMany
