@@ -580,6 +580,8 @@ const withOperatorStun = (
   stunOnly: true
 })
 
+const CLOUDFLARE_TURN_TTL_SECONDS = 86_400
+
 router.get('/turn', requireAuth, async (req, res): Promise<unknown> => {
   const stun = operatorStunServers()
   try {
@@ -596,7 +598,7 @@ router.get('/turn', requireAuth, async (req, res): Promise<unknown> => {
         credential
       )
       for (const urls of stun) iceServers.push({ urls })
-      return res.json({ iceServers })
+      return res.json({ iceServers, expiresAt: credential.expiresAt })
     }
 
     const { env } = await import('../config.js')
@@ -620,7 +622,7 @@ router.get('/turn', requireAuth, async (req, res): Promise<unknown> => {
         Authorization: `Bearer ${env.cfTurnApiToken}`,
         'Content-Type': 'application/json'
       },
-      body: JSON.stringify({ ttl: 86400 }),
+      body: JSON.stringify({ ttl: CLOUDFLARE_TURN_TTL_SECONDS }),
       signal: AbortSignal.timeout(5000)
     })
 
@@ -632,7 +634,10 @@ router.get('/turn', requireAuth, async (req, res): Promise<unknown> => {
 
     const data = (await response.json()) as TurnResponse
     if (data.iceServers && data.iceServers.length > 0) {
-      return res.json({ iceServers: data.iceServers })
+      return res.json({
+        iceServers: data.iceServers,
+        expiresAt: Math.floor(Date.now() / 1000) + CLOUDFLARE_TURN_TTL_SECONDS
+      })
     }
 
     console.error(

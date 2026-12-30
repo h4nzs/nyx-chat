@@ -195,17 +195,29 @@ const ChatHeader = ({
     return isOnline ? t('header.online') : t('header.offline')
   }
 
+  const peerProfileForCall = (): MinimalProfile => ({
+    id: (peerUser?.id ?? 'unknown') as MinimalProfile['id'],
+    name: peerProfile.name,
+    avatarUrl: peerProfile.avatarUrl ?? undefined
+  })
+
   const handleVoiceCall = async () => {
-    if (peerUser) {
-      const { startCall } = await import('@lib/webrtc')
-      startCall(peerUser.id, false, (user as MinimalProfile) || { id: user?.id || 'unknown' })
+    const { startCall } = await import('@lib/webrtc')
+    const caller = (user as MinimalProfile) || { id: user?.id || 'unknown' }
+    if (conversation.isGroup) {
+      startCall(conversation.id, false, caller)
+    } else if (peerUser) {
+      startCall(peerUser.id, false, caller, peerProfileForCall())
     }
   }
 
   const handleVideoCall = async () => {
-    if (peerUser) {
-      const { startCall } = await import('@lib/webrtc')
-      startCall(peerUser.id, true, (user as MinimalProfile) || { id: user?.id || 'unknown' })
+    const { startCall } = await import('@lib/webrtc')
+    const caller = (user as MinimalProfile) || { id: user?.id || 'unknown' }
+    if (conversation.isGroup) {
+      startCall(conversation.id, true, caller)
+    } else if (peerUser) {
+      startCall(peerUser.id, true, caller, peerProfileForCall())
     }
   }
 
@@ -312,7 +324,7 @@ const ChatHeader = ({
           </button>
         )}
 
-        {!conversation.isGroup && !isBurner && (
+        {!isBurner && (
           <>
             <button
               onClick={handleVoiceCall}

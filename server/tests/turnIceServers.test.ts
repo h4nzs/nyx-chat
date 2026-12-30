@@ -20,6 +20,7 @@ test('29 §5.7: the server has no third-party STUN path', () => {
   assert.match(keys, /res\.status\(503\)/, '503 status when TURN is not configured')
   assert.match(keys, /res\.status\(502\)/, '502 status when TURN fails upstream')
   assert.match(keys, /iceServers: data\.iceServers/)
+  assert.match(keys, /expiresAt/, 'the client must know when TURN credentials expire')
   assert.match(keys, /TURN_STATIC_AUTH_SECRET/, 'the coturn secret is read from env')
   assert.match(keys, /parseTurnUrls/, 'TURN_URLS is parsed from env')
   assert.match(keys, /mintTurnCredential/, 'coturn credentials issued by the server')

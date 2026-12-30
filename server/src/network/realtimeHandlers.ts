@@ -655,6 +655,11 @@ export async function handleWebRtcRelay(
   payload: { to?: string; type?: string; payload?: string },
   opCode: TransportOpCode
 ): Promise<void> {
+  if (!(await ctx.checkRateLimit(fromUserId, 'webrtc_relay', 300, 60))) {
+    incCounter(SECURITY_BLOCKS, { op: opcodeLabel(opCode), reason: 'call_relay_rate_limited' })
+    return
+  }
+
   const decision = await relayCallSignal(ctx.redisClient, {
     fromUserId,
     fromDeviceId: fromDeviceId ?? null,
@@ -666,11 +671,12 @@ export async function handleWebRtcRelay(
     return
   }
 
+  // Always reliable: a lost ICE candidate stalls the handshake with no retransmit.
   await ctx.sendJsonToUser(
     decision.target.userId,
     opCode,
     decision.envelope,
-    opCode === TransportOpCode.WEBRTC_ICE,
+    false,
     decision.target.deviceId ?? undefined
   )
 }

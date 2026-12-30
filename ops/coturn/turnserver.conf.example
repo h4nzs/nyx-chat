@@ -1,0 +1,34 @@
+# Production coturn config for NYX (edge host).
+# Credentials are minted by the API (/api/keys/turn) with TURN_STATIC_AUTH_SECRET;
+# the same secret must be set here and never committed.
+#
+# Keep TURN_TTL short (default 600 s) and make sure turnserver is reachable only
+# on the public edge ports from scripts/mesh/hosts.tsv.
+
+listening-port=3478
+tls-listening-port=5349
+min-port=49152
+max-port=65535
+
+# Static auth secret: username is "<expiry>:<identityTag>".
+use-auth-secret
+static-auth-secret=REPLACE_WITH_TURN_STATIC_AUTH_SECRET
+realm=nyx.example
+
+# TLS for turns:// on 5349 (turn: on 3478 stays available as a fallback).
+cert=/etc/letsencrypt/live/turn.nyx.example/fullchain.pem
+pkey=/etc/letsencrypt/live/turn.nyx.example/privkey.pem
+no-tlsv1
+no-tlsv1_1
+
+# Do not expose TURN to private ranges or the loopback interface in production.
+no-multicast-peers
+denied-peer-ip=10.0.0.0-10.255.255.255
+denied-peer-ip=172.16.0.0-172.31.255.255
+denied-peer-ip=192.168.0.0-192.168.255.255
+no-cli
+
+fingerprint
+lt-cred-mech
+# Logs go to stdout/journal so the coturn unit collects them.
+log-file=stdout
