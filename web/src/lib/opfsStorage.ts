@@ -169,6 +169,18 @@ export async function getEncryptedFromOPFS(fileId: string): Promise<Blob | null>
   }
 }
 
+export async function removeEncryptedFromOPFS(fileId: string): Promise<void> {
+  try {
+    const dir = await getOpfsDir()
+    const safeId = fileId.replace(/[^a-zA-Z0-9_-]/g, '_')
+    await dir.removeEntry(safeId)
+  } catch (err) {
+    if ((err as { name?: string }).name !== 'NotFoundError') {
+      logger.warn('[OPFS] Failed to remove encrypted blob:', err)
+    }
+  }
+}
+
 export async function listEncryptedFromOPFS(): Promise<Array<{ id: string; data: Uint8Array }>> {
   const dir = await getOpfsDir()
   const out: Array<{ id: string; data: Uint8Array }> = []

@@ -7,10 +7,13 @@ import type { Message } from '@store/conversation'
 import { decryptFile } from '@utils/crypto'
 import { useKeychainStore } from '@store/keychain'
 import { useMessageStore } from '@store/message'
+import { useAuthStore } from '@store/auth'
 import { toAbsoluteUrl } from '@utils/url'
 import { readImageDimensions, type ImageDimensions } from '@lib/imageDimensions'
 import { resolveFileMimeType } from '@lib/fileMetadata'
 import { fetchEncryptedBlob, maxCiphertextBytesForFileSize } from '@lib/encryptedDownload'
+import { isViewOnceExpired, isViewOnceUsable } from '@lib/viewOnce'
+import { resolvePseudonymToUserId } from '@lib/groupPseudonyms'
 import { Spinner } from './Spinner'
 import { useTranslation } from 'react-i18next'
 import { FiDownload, FiX } from 'react-icons/fi'
@@ -30,46 +33,44 @@ export default function Lightbox({ message, onClose }: LightboxProps) {
   const [decryptedUrl, setDecryptedUrl] = useState<string | null>(null)
   const [imageDims, setImageDims] = useState<ImageDimensions | null>(null)
   const lastKeychainUpdate = useKeychainStore((s) => s.lastUpdated)
-  const isMountedRef = useRef(true)
   const hasDecryptedSuccessfully = useRef(false)
-
-  useEffect(() => {
-    isMountedRef.current = true
-    return () => {
-      isMountedRef.current = false
-    }
-  }, [])
+  const hasMarkedOpened = useRef(false)
+  const isViewOnce = message.isViewOnce === true
 
   const handleClose = useCallback(() => {
-    if (message.isViewOnce && !message.isViewed) {
-      useMessageStore
-        .getState()
-        .updateMessage(message.conversationId, message.id, { isViewed: true })
-      void import('@lib/mailboxDelivery')
-        .then(({ sendSealedViewOnceOpened }) =>
-          sendSealedViewOnceOpened(
-            message.conversationId,
-            message.id,
-            String(message.senderId ?? '')
-          )
-        )
-        .catch((error: unknown) => {
-          logger.warn('[ViewOnce] failed to report open:', error)
-        })
-      useMessageStore
-        .getState()
-        .updateMessage(message.conversationId, message.id, { fileUrl: undefined, content: null })
-    }
     onClose()
-  }, [message.conversationId, message.id, message.isViewOnce, message.isViewed, onClose])
+  }, [onClose])
 
   useEffect(() => {
     let objectUrl: string | null = null
     let isMounted = true
 
     const handleDecryption = async () => {
+      if (isViewOnce) {
+        const me = useAuthStore.getState().user?.id
+        const resolvedSender = resolvePseudonymToUserId(
+          message.conversationId,
+          String(message.senderId ?? '')
+        )
+        const isOwn = String(message.senderId ?? '') === String(me ?? '') || resolvedSender === me
+        if (isOwn || !isViewOnceUsable(message)) {
+          if (isMounted) {
+            setError(
+              isViewOnceExpired(message)
+                ? t('messages.view_once_expired', 'View once expired')
+                : t('messages.view_once_unavailable', 'View once unavailable')
+            )
+            setIsLoading(false)
+          }
+          return
+        }
+      }
+
       if (!message.fileUrl) {
-        if (isMounted) setError(t('media.no_url'))
+        if (isMounted) {
+          setError(t('media.no_url'))
+          setIsLoading(false)
+        }
         return
       }
 
@@ -95,22 +96,28 @@ export default function Lightbox({ message, onClose }: LightboxProps) {
       }
 
       try {
-        const { getCachedBlobUrl } = await import('@utils/blobCache')
-        const cachedUrl = getCachedBlobUrl(rawFileKey)
-        if (cachedUrl) {
-          if (isMounted) {
-            const dims = await readImageDimensions(cachedUrl)
-            if (!isMounted) return
-            setImageDims(dims)
-            setDecryptedUrl(cachedUrl)
-            setIsLoading(false)
-            hasDecryptedSuccessfully.current = true
+        if (!isViewOnce) {
+          const { getCachedBlobUrl } = await import('@utils/blobCache')
+          const cachedUrl = getCachedBlobUrl(rawFileKey)
+          if (cachedUrl) {
+            if (isMounted) {
+              const dims = await readImageDimensions(cachedUrl)
+              if (!isMounted) return
+              setImageDims(dims)
+              setDecryptedUrl(cachedUrl)
+              setIsLoading(false)
+              hasDecryptedSuccessfully.current = true
+            }
+            return
           }
-          return
         }
 
-        const { getEncryptedFromOPFS, saveEncryptedToOPFS, releaseOpfsTempBlob } =
-          await import('@lib/opfsStorage')
+        const {
+          getEncryptedFromOPFS,
+          saveEncryptedToOPFS,
+          releaseOpfsTempBlob,
+          removeEncryptedFromOPFS
+        } = await import('@lib/opfsStorage')
 
         let encryptedBlob = await getEncryptedFromOPFS(rawFileKey)
 
@@ -128,7 +135,9 @@ export default function Lightbox({ message, onClose }: LightboxProps) {
             }
             throw error
           }
-          await saveEncryptedToOPFS(rawFileKey, encryptedBlob).catch(logger.warn)
+          if (!isViewOnce) {
+            await saveEncryptedToOPFS(rawFileKey, encryptedBlob).catch(logger.warn)
+          }
         }
 
         const originalType = resolveFileMimeType(message.fileType, message.fileName)
@@ -153,9 +162,19 @@ export default function Lightbox({ message, onClose }: LightboxProps) {
           const dims = await readImageDimensions(objectUrl)
           if (!isMounted) return
 
-          const { setCachedBlobUrl } = await import('@utils/blobCache')
-          if (!isMounted) return
-          setCachedBlobUrl(rawFileKey, objectUrl)
+          if (isViewOnce) {
+            await removeEncryptedFromOPFS(rawFileKey).catch(() => {})
+            const { deleteCachedBlobUrl } = await import('@utils/blobCache')
+            deleteCachedBlobUrl(rawFileKey)
+            if (!hasMarkedOpened.current) {
+              hasMarkedOpened.current = true
+              useMessageStore.getState().openViewOnceMessage(message.conversationId, message.id)
+            }
+          } else {
+            const { setCachedBlobUrl } = await import('@utils/blobCache')
+            if (!isMounted) return
+            setCachedBlobUrl(rawFileKey, objectUrl)
+          }
 
           setImageDims(dims)
           setDecryptedUrl(objectUrl)
@@ -176,13 +195,13 @@ export default function Lightbox({ message, onClose }: LightboxProps) {
 
     return () => {
       isMounted = false
-      if (objectUrl && !hasDecryptedSuccessfully.current) {
+      if (objectUrl && (isViewOnce || !hasDecryptedSuccessfully.current)) {
         try {
           URL.revokeObjectURL(objectUrl)
         } catch {}
       }
     }
-  }, [message, lastKeychainUpdate, t])
+  }, [message, isViewOnce ? 0 : lastKeychainUpdate, t, isViewOnce])
 
   const resolvedFileType = resolveFileMimeType(message.fileType, message.fileName)
   const isVideo = resolvedFileType.startsWith('video/')
@@ -196,7 +215,7 @@ export default function Lightbox({ message, onClose }: LightboxProps) {
       onClick={handleClose}
     >
       <div className="absolute top-4 right-4 flex items-center gap-4 z-10">
-        {!isLoading && decryptedUrl && (
+        {!isViewOnce && !isLoading && decryptedUrl && (
           <a
             href={decryptedUrl}
             download={message.fileName || 'download'}
@@ -217,8 +236,11 @@ export default function Lightbox({ message, onClose }: LightboxProps) {
         </button>
       </div>
       <div
-        className="relative max-w-[90vw] max-h-[90vh] flex items-center justify-center"
+        className={`relative max-w-[90vw] max-h-[90vh] flex items-center justify-center ${isViewOnce ? 'select-none' : ''}`}
         onClick={(e) => e.stopPropagation()}
+        onContextMenu={(event) => {
+          if (isViewOnce) event.preventDefault()
+        }}
       >
         {isLoading && <Spinner size="lg" />}
         {error && !isLoading && (
@@ -233,10 +255,13 @@ export default function Lightbox({ message, onClose }: LightboxProps) {
             <video
               src={decryptedUrl}
               autoPlay
-              controls
+              controls={!isViewOnce}
+              loop={isViewOnce}
+              disablePictureInPicture={isViewOnce}
+              draggable={isViewOnce ? false : undefined}
               playsInline
               className="max-w-full max-h-[90vh] shadow-2xl rounded-lg outline-none bg-black"
-              onEnded={handleClose}
+              onEnded={isViewOnce ? undefined : handleClose}
             />
           ) : isAudio ? (
             <div className="bg-bg-surface p-8 rounded-3xl flex flex-col items-center justify-center gap-6 border border-text-secondary/10 shadow-2xl min-w-[280px]">
@@ -247,9 +272,10 @@ export default function Lightbox({ message, onClose }: LightboxProps) {
               <audio
                 src={decryptedUrl}
                 autoPlay
-                controls
+                controls={!isViewOnce}
+                loop={isViewOnce}
                 className="w-full outline-none"
-                onEnded={handleClose}
+                onEnded={isViewOnce ? undefined : handleClose}
               />
               <p className="text-xs text-text-secondary uppercase tracking-widest font-mono">
                 {t('media.view_once_audio')}
@@ -263,6 +289,10 @@ export default function Lightbox({ message, onClose }: LightboxProps) {
               src={decryptedUrl}
               width={imageDims?.width}
               height={imageDims?.height}
+              draggable={isViewOnce ? false : undefined}
+              onContextMenu={(event) => {
+                if (isViewOnce) event.preventDefault()
+              }}
               alt={message.fileName || t('media.lightbox_view')}
               className={`object-contain max-w-full max-h-[90vh] select-none shadow-2xl rounded-lg ${resolvedFileType === 'image/svg+xml' ? 'bg-black/5 dark:bg-white/5 p-4' : ''}`}
               onError={() => {

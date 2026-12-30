@@ -422,11 +422,14 @@ describe('server events that previously had no listener (GAP 2026-10-18)', () =>
     expect(updateMessage).not.toHaveBeenCalled()
   })
 
-  it('message:viewed marks a view-once already opened by the peer as gone', async () => {
+  it('message:viewed marks a view-once already opened by the peer as opened', async () => {
     await initHandlers()
     viewedHandlers[0]!({ conversationId: 'c1', messageId: 'm9' })
     await flushConversationQueue()
-    expect(updateMessage).toHaveBeenCalledWith('c1', 'm9', { isDeletedLocal: true, content: null })
+    expect(updateMessage).toHaveBeenCalledWith('c1', 'm9', {
+      isViewed: true,
+      viewOnceState: 'opened'
+    })
   })
 
   it('session:request_key from the server (PQ-only) triggers fulfillKeyRequest', async () => {

@@ -214,8 +214,8 @@ test('CSRF exemption is limited to the token-only POST routes', () => {
       method: 'POST',
       path: '/api/messages/c1/view-once-opened'
     }),
-    true,
-    'view-once open is token-authenticated and must not require a cookie CSRF token'
+    false,
+    'the removed view-once route must not be CSRF-exempt'
   )
   for (const path of [
     '/api/presence/c1/poll',

@@ -4,7 +4,7 @@
 import { useEffect, useState, memo, lazy, Suspense } from 'react'
 import { Message } from '@store/conversation'
 import { useAuthStore } from '@store/auth'
-import { FiClock, FiEyeOff, FiCamera, FiVideo, FiMic, FiEye, FiVolumeX } from 'react-icons/fi'
+import { FiClock, FiEyeOff, FiCamera, FiVideo, FiEye, FiVolumeX } from 'react-icons/fi'
 import LinkPreviewCard from './LinkPreviewCard'
 import LazyImage from './LazyImage'
 import { formatTime } from '@utils/date'
@@ -15,19 +15,22 @@ import { useSettingsStore } from '@store/settings'
 import { useMessageStore } from '@store/message'
 import { subscribeExpiryClock } from '@lib/expiryClock'
 import { AUTO_DECRYPT_MAX_BYTES, resolveFileMimeType } from '@lib/fileMetadata'
+import { isViewOnceExpired } from '@lib/viewOnce'
 import { useTranslation } from 'react-i18next'
 
 const FileAttachment = lazy(() => import('./FileAttachment'))
 const VoiceMessagePlayer = lazy(() => import('./VoiceMessagePlayer'))
 
 const ReplyQuote = ({ message }: { message: Message }) => {
+  const { t } = useTranslation('chat')
   const profile = useUserProfile(message.sender as { id: string; encryptedProfile?: string | null })
   const currentUser = useAuthStore.getState().user
   const isMe = message.senderId === currentUser?.id
   const authorName = isMe ? 'You' : profile.name || 'Unknown'
   let contentPreview: string
 
-  if (message.duration) contentPreview = 'Voice Message'
+  if (message.isViewOnce) contentPreview = `[${t('messages.view_once_message')}]`
+  else if (message.duration) contentPreview = 'Voice Message'
   else if (message.fileName) contentPreview = message.fileName
   else if (message.fileUrl) contentPreview = 'File'
   else contentPreview = message.content || '...'
@@ -102,7 +105,35 @@ function MessageBubble({ message, isOwn, onImageClick, isLastInSequence = true }
     return subscribeExpiryClock(checkExpiration)
   }, [message.autoDelete, message.expiresAt, message.deletedAt, message.id, message.conversationId])
 
+  useEffect(() => {
+    if (
+      !message.isViewOnce ||
+      message.isViewed ||
+      message.viewOnceState ||
+      message.isDeletedLocal
+    ) {
+      return
+    }
+    const checkViewOnceExpiry = () => {
+      if (isViewOnceExpired(message, Date.now())) {
+        useMessageStore.getState().expireViewOnceMessage(message.conversationId, message.id)
+      }
+    }
+    checkViewOnceExpiry()
+    return subscribeExpiryClock(checkViewOnceExpiry)
+  }, [
+    message.isViewOnce,
+    message.isViewed,
+    message.viewOnceState,
+    message.isDeletedLocal,
+    message.createdAt,
+    message.sentAt,
+    message.conversationId,
+    message.id
+  ])
+
   const resolvedFileType = resolveFileMimeType(message.fileType, message.fileName)
+  const viewOnceExpiredNow = message.isViewOnce && isViewOnceExpired(message, Date.now())
   const hasKnownSmallSize =
     typeof message.fileSize === 'number' && message.fileSize <= AUTO_DECRYPT_MAX_BYTES
   const isImage = resolvedFileType.startsWith('image/') && hasKnownSmallSize
@@ -136,10 +167,31 @@ function MessageBubble({ message, isOwn, onImageClick, isLastInSequence = true }
           <>
             {message.isViewOnce ? (
               <div className="p-3 bg-black/20 rounded-xl flex items-center justify-center min-w-[160px] my-1 mx-2 border border-text-secondary/10">
-                {message.isViewed ? (
+                {message.isViewed || message.viewOnceState === 'opened' ? (
                   <div className="flex items-center gap-2 text-text-secondary italic select-none">
                     <FiEyeOff size={18} />
                     <span className="text-sm font-medium">{t('messages.opened', 'Opened')}</span>
+                  </div>
+                ) : message.viewOnceState === 'expired' || viewOnceExpiredNow ? (
+                  <div className="flex items-center gap-2 text-text-secondary italic select-none">
+                    <FiClock size={18} />
+                    <span className="text-sm font-medium">
+                      {t('messages.view_once_expired', 'View once expired')}
+                    </span>
+                  </div>
+                ) : message.viewOnceState === 'invalid' ? (
+                  <div className="flex items-center gap-2 text-text-secondary italic select-none">
+                    <FiEyeOff size={18} />
+                    <span className="text-sm font-medium">
+                      {t('messages.view_once_unavailable', 'View once unavailable')}
+                    </span>
+                  </div>
+                ) : isOwn ? (
+                  <div className="flex items-center gap-2 text-text-secondary italic select-none">
+                    <FiEye size={18} />
+                    <span className="text-sm font-medium">
+                      {t('messages.view_once_message', 'View once message')}
+                    </span>
                   </div>
                 ) : (
                   <button
@@ -148,8 +200,6 @@ function MessageBubble({ message, isOwn, onImageClick, isLastInSequence = true }
                   >
                     {resolvedFileType.startsWith('video/') ? (
                       <FiVideo size={20} />
-                    ) : resolvedFileType.startsWith('audio/') ? (
-                      <FiMic size={20} />
                     ) : message.fileUrl ? (
                       <FiCamera size={20} />
                     ) : (

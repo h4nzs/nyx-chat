@@ -130,7 +130,7 @@ Broadcast adds `user_ids: [...]`; the sidecar frames the payload and sends it to
 ## 5.4 REST and realtime split
 
 - **Auth/keys/upload/admin/presence** are REST (`web/src/lib/api.ts` — single client: `api`, `authFetch`; conversation-scoped routes use `conversationFetch`).
-- **Messages are REST:** send = `POST /api/messages`; history = `GET /api/messages/:conversationId?limit=250` (backfill walks up to 4 pages with `before=<seq|createdAt>` cursor), older pages `limit=50&before=`; receipts, acks, view-once-opened and delete are also REST. There is no `GET /api/conversations/sync`.
+- **Messages use the sealed mailbox:** `POST /api/mailbox/post` and `POST /api/mailbox/pull` carry message, receipt, key-envelope and view-once items; the legacy `/api/messages` REST routes (`view-once-opened` included) were removed. There is no `GET /api/conversations/sync`.
 - **Realtime (WebTransport or WSS fallback)** delivers `message:new`, key-sync events, WebRTC signaling, burner traffic, receipts batches and kicks. Upstream `CHAT_MESSAGE` from the client is not handled server-side anymore (`unhandled`), because sending moved to REST.
 - **Reconnect:** exponential backoff 1 s → 30 s plus 0–1000 ms jitter; skipped while the tab is hidden or no access token exists.
 - On reconnect, `doSyncMessages` reloads conversations with a bounded retry (3 failures, 5 s) and then drains the offline queue.

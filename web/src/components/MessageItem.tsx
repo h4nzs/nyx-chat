@@ -395,6 +395,7 @@ const MessageItem = ({
     const isEditable =
       mine &&
       !message.optimistic &&
+      !message.isViewOnce &&
       !message.fileUrl &&
       message.type !== 'SYSTEM' &&
       !message.content?.startsWith('{') &&
@@ -423,11 +424,15 @@ const MessageItem = ({
             }
           ]
         : []),
-      {
-        label: t('chat:actions.copy_text'),
-        icon: <FiCopy />,
-        onClick: () => copyToClipboard(message.content || '')
-      },
+      ...(!message.isViewOnce
+        ? [
+            {
+              label: t('chat:actions.copy_text'),
+              icon: <FiCopy />,
+              onClick: () => copyToClipboard(message.content || '')
+            }
+          ]
+        : []),
       {
         label: t('chat:actions.security_info'),
         icon: <FiShield />,

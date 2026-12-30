@@ -78,6 +78,19 @@ const DEFERRED_BACKOFF_MAX_MS = 5 * 60_000
 let deferredRetryAt = 0
 let deferredBackoffMs = 0
 
+interface PendingViewOnceOpened {
+  conversationId: string
+  messageId: string
+  targetSenderId: string
+}
+
+const VIEW_ONCE_PENDING_KEY = 'nyx_mailbox_view_once_pending_v1'
+const VIEW_ONCE_PENDING_MAX = 200
+let pendingViewOnceOpened: PendingViewOnceOpened[] = []
+let pendingViewOnceLoaded = false
+let pendingViewOnceLoad: Promise<void> | null = null
+let flushingViewOnceOpened = false
+
 export function resetMailboxDeliveryForTests(): void {
   tagCursors.clear()
   processedSeq.clear()
@@ -85,12 +98,62 @@ export function resetMailboxDeliveryForTests(): void {
   tagSeedCache.clear()
   deferredRetryAt = 0
   deferredBackoffMs = 0
+  pendingViewOnceOpened = []
+  pendingViewOnceLoaded = false
+  pendingViewOnceLoad = null
+  flushingViewOnceOpened = false
   stateLoaded = false
   stateDirty = false
   loadPromise = null
   activeConversationId = null
   wakeSender = undefined
   lastWakeSignature = null
+}
+
+async function ensurePendingViewOnceLoaded(): Promise<void> {
+  if (pendingViewOnceLoaded) return
+  if (pendingViewOnceLoad) return pendingViewOnceLoad
+  pendingViewOnceLoad = (async () => {
+    const stored = await readSealedJson<unknown>(VIEW_ONCE_PENDING_KEY).catch(() => null)
+    if (Array.isArray(stored)) {
+      pendingViewOnceOpened = stored.filter(
+        (entry): entry is PendingViewOnceOpened =>
+          typeof entry === 'object' &&
+          entry !== null &&
+          typeof (entry as PendingViewOnceOpened).conversationId === 'string' &&
+          typeof (entry as PendingViewOnceOpened).messageId === 'string' &&
+          typeof (entry as PendingViewOnceOpened).targetSenderId === 'string'
+      )
+    }
+    pendingViewOnceLoaded = true
+  })()
+  try {
+    await pendingViewOnceLoad
+  } finally {
+    pendingViewOnceLoad = null
+  }
+}
+
+async function persistPendingViewOnceOpened(): Promise<void> {
+  await writeSealedJson(
+    VIEW_ONCE_PENDING_KEY,
+    pendingViewOnceOpened.length > 0 ? pendingViewOnceOpened : null
+  ).catch(() => {})
+}
+
+async function queuePendingViewOnceOpened(entry: PendingViewOnceOpened): Promise<void> {
+  await ensurePendingViewOnceLoaded().catch(() => {})
+  if (
+    !pendingViewOnceOpened.some(
+      (item) => item.conversationId === entry.conversationId && item.messageId === entry.messageId
+    )
+  ) {
+    pendingViewOnceOpened.push(entry)
+    if (pendingViewOnceOpened.length > VIEW_ONCE_PENDING_MAX) {
+      pendingViewOnceOpened = pendingViewOnceOpened.slice(-VIEW_ONCE_PENDING_MAX)
+    }
+  }
+  await persistPendingViewOnceOpened()
 }
 
 async function ensureDeliveryStateLoaded(): Promise<void> {
@@ -623,7 +686,7 @@ export async function sendSealedReceipt(
   if (result.written < 1) throw new Error('MAILBOX_PARTIAL_WRITE')
 }
 
-export async function sendSealedViewOnceOpened(
+async function postViewOnceOpened(
   conversationId: string,
   messageId: string,
   targetSenderId: string
@@ -638,6 +701,41 @@ export async function sendSealedViewOnceOpened(
   if (!item) throw new Error('VIEW_ONCE_RECIPIENT_UNAVAILABLE')
   const result = await postOpaqueMailbox(conversationId, [item])
   if (result.written < 1) throw new Error('MAILBOX_PARTIAL_WRITE')
+}
+
+export async function sendSealedViewOnceOpened(
+  conversationId: string,
+  messageId: string,
+  targetSenderId: string
+): Promise<void> {
+  try {
+    await postViewOnceOpened(conversationId, messageId, targetSenderId)
+  } catch (error) {
+    await queuePendingViewOnceOpened({ conversationId, messageId, targetSenderId })
+    throw error
+  }
+}
+
+export async function flushPendingViewOnceOpened(): Promise<void> {
+  if (flushingViewOnceOpened) return
+  await ensurePendingViewOnceLoaded().catch(() => {})
+  if (pendingViewOnceOpened.length === 0) return
+  flushingViewOnceOpened = true
+  try {
+    const remaining: PendingViewOnceOpened[] = []
+    for (const entry of pendingViewOnceOpened) {
+      try {
+        await postViewOnceOpened(entry.conversationId, entry.messageId, entry.targetSenderId)
+      } catch (error) {
+        remaining.push(entry)
+        logger.warn('[Mailbox] View-once open report retry failed:', error)
+      }
+    }
+    pendingViewOnceOpened = remaining
+    await persistPendingViewOnceOpened()
+  } finally {
+    flushingViewOnceOpened = false
+  }
 }
 
 interface OwnTagInfo {
@@ -920,26 +1018,10 @@ async function processPulledItem(
     return enqueueConversationJob(conversationId, 'mailbox:view_once', async () => {
       const { useMessageStore } = await import('@store/message')
       const messageState = useMessageStore.getState() as {
-        messages?: Record<string, Message[]>
-        updateMessage: (
-          conversationId: string,
-          messageId: string,
-          updates: Partial<Message>
-        ) => void
+        markViewOnceOpenedByPeer?: (conversationId: string, messageId: string) => Promise<boolean>
       }
-      const target = messageState.messages?.[conversationId]?.find((m) => m.id === messageId)
       const me = authState.user?.id
-      let ownerId = String(target?.senderId ?? '')
-      if (me && ownerId && ownerId !== String(me)) {
-        const { resolvePseudonymToUserId } = await import('./groupPseudonyms')
-        ownerId = resolvePseudonymToUserId(conversationId, ownerId) ?? ownerId
-      }
-      if (!target || target.isViewOnce !== true || !me || ownerId !== String(me)) {
-        logger.warn(
-          '[Mailbox] Ignoring VIEW_ONCE control for a message I did not send or that is not view-once'
-        )
-        return 0
-      }
+      if (!me) return 0
       if (!senderUserId || senderUserId === String(me)) {
         logger.warn('[Mailbox] Ignoring VIEW_ONCE control from the message owner')
         return 0
@@ -960,10 +1042,13 @@ async function processPulledItem(
           return 0
         }
       }
-      messageState.updateMessage(conversationId, messageId, {
-        isDeletedLocal: true,
-        content: null
-      })
+      const marked = await messageState.markViewOnceOpenedByPeer?.(conversationId, messageId)
+      if (!marked) {
+        logger.warn(
+          '[Mailbox] Ignoring VIEW_ONCE control for a message I did not send or that is not view-once'
+        )
+        return 0
+      }
       return 1
     })
   }
@@ -1081,6 +1166,7 @@ export async function pollOwnMailboxOnce(
     await persistDeliveryState()
     return 0
   }
+  await flushPendingViewOnceOpened()
   let handled = await retryDeferredItems(tags, !onlyIds)
   let stop = false
   for (let pageIndex = 0; pageIndex < MAX_PAGES_PER_POLL && !stop; pageIndex += 1) {

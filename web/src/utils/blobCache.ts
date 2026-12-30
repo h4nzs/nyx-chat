@@ -26,6 +26,18 @@ export function setCachedBlobUrl(fileKey: FileKey, url: BlobUrl): void {
   blobCache.set(fileKey, url)
 }
 
+export function deleteCachedBlobUrl(fileKey: FileKey): void {
+  if (!fileKey) return
+  const existing = blobCache.get(fileKey)
+  if (!existing) return
+  blobCache.delete(fileKey)
+  if (existing.startsWith('blob:')) {
+    try {
+      URL.revokeObjectURL(existing)
+    } catch {}
+  }
+}
+
 export function clearBlobCache(): void {
   for (const url of blobCache.values()) {
     if (url.startsWith('blob:')) {

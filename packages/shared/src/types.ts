@@ -120,6 +120,7 @@ export type Message = z.infer<typeof IncomingMessageSchema> & {
   isBlindAttachment?: boolean
   isViewOnce?: boolean
   isViewed?: boolean
+  viewOnceState?: 'opened' | 'expired' | 'invalid'
   isEdited?: boolean
   isSilent?: boolean
   isDeletedLocal?: boolean

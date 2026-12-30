@@ -338,9 +338,10 @@ export function initSocketListeners() {
 
   transportClient.on('message:viewed', (data: { conversationId: string; messageId: string }) => {
     void enqueueConversationJob(data.conversationId, 'message:viewed', () =>
-      useMessageStore
-        .getState()
-        .updateMessage(data.conversationId, data.messageId, { isDeletedLocal: true, content: null })
+      useMessageStore.getState().updateMessage(data.conversationId, data.messageId, {
+        isViewed: true,
+        viewOnceState: 'opened'
+      })
     )
   })
 

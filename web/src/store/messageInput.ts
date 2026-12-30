@@ -17,6 +17,11 @@ import { useConversationStore } from './conversation'
 import type { Message } from './conversation'
 import { prepareMediaForUpload } from '@lib/mediaUpload'
 import { sanitizeDisplayFilename } from '@lib/fileUtils'
+import {
+  VIEW_ONCE_RETENTION_SECONDS,
+  isViewOnceMediaType,
+  redactViewOnceQuote
+} from '@lib/viewOnce'
 import useDynamicIslandStore, { UploadActivity } from './dynamicIsland'
 import { createLogger } from '../lib/logger'
 
@@ -134,9 +139,16 @@ export const useMessageInputStore = createWithEqualityFn<State>((set, get) => ({
   isVoiceAnonymized: false,
   editingMessage: null,
 
-  setReplyingTo: (message) => set({ replyingTo: message }),
-  setEditingMessage: (message) => set({ editingMessage: message }),
+  setReplyingTo: (message) =>
+    set(message ? { replyingTo: message, isViewOnce: false } : { replyingTo: message }),
+  setEditingMessage: (message) =>
+    set(message ? { editingMessage: message, isViewOnce: false } : { editingMessage: message }),
   sendEdit: async (conversationId, messageId, newText) => {
+    if (get().editingMessage?.isViewOnce) return
+    const target = useMessageStore
+      .getState()
+      .messages[conversationId]?.find((m) => m.id === messageId)
+    if (target?.isViewOnce) return
     const payload = { type: 'edit', targetMessageId: messageId, text: newText }
     const tempId = generateTempId()
     await get().sendMessage(conversationId, { content: JSON.stringify(payload) }, tempId, true)
@@ -169,16 +181,17 @@ export const useMessageInputStore = createWithEqualityFn<State>((set, get) => ({
 
   sendMessage: async (conversationId, data, tempId?: number, isSilent = false) => {
     const { sendMessage: coreSendMessage } = useMessageStore.getState()
-    const { replyingTo, expiresIn, isViewOnce } = get()
+    const { replyingTo, expiresIn } = get()
+    const quoted = replyingTo ? redactViewOnceQuote(replyingTo) : undefined
 
     await coreSendMessage(
       conversationId,
       {
         ...data,
-        repliedToId: replyingTo?.id,
-        repliedTo: replyingTo || undefined,
+        repliedToId: quoted?.id,
+        repliedTo: quoted,
         expiresAt: expiresIn ? new Date(Date.now() + expiresIn * 1000).toISOString() : undefined,
-        isViewOnce
+        isViewOnce: false
       },
       tempId,
       isSilent
@@ -197,6 +210,8 @@ export const useMessageInputStore = createWithEqualityFn<State>((set, get) => ({
     }
     const activityId = addActivity(activity)
     const { replyingTo, expiresIn, isViewOnce, isHD } = get()
+    const quoted = replyingTo ? redactViewOnceQuote(replyingTo) : undefined
+    const fileIsViewOnce = isViewOnce && !replyingTo && isViewOnceMediaType(file.type, file.name)
 
     const {
       addOptimisticMessage,
@@ -236,8 +251,8 @@ export const useMessageInputStore = createWithEqualityFn<State>((set, get) => ({
         fileSize: file.size,
         sessionId: conversationId.startsWith('group_') ? null : conversationId,
         expiresAt,
-        repliedTo: replyingTo || undefined,
-        isViewOnce
+        repliedTo: quoted,
+        isViewOnce: fileIsViewOnce
       }
       addOptimisticMessage(conversationId, optimisticMessage)
     }
@@ -248,7 +263,7 @@ export const useMessageInputStore = createWithEqualityFn<State>((set, get) => ({
       updateActivity(activityId, { progress: 10, fileName: `Preparing ${displayName}...` })
       const prepared = await prepareMediaForUpload(file, { isHD })
       const fileToProcess = prepared.file
-      const fileRetention = expiresIn ? expiresIn : isViewOnce ? 1209600 : 0
+      const fileRetention = expiresIn ? expiresIn : fileIsViewOnce ? VIEW_ONCE_RETENTION_SECONDS : 0
       const isBurner = conversationId.startsWith('burner_')
 
       updateActivity(activityId, { progress: 25, fileName: `Encrypting ${fileToProcess.name}...` })
@@ -264,7 +279,9 @@ export const useMessageInputStore = createWithEqualityFn<State>((set, get) => ({
 
       updateActivity(activityId, { progress: 30, fileName: `Uploading ${fileToProcess.name}...` })
 
-      import('@lib/opfsStorage').then((m) => m.saveEncryptedToOPFS(rawFileKey, encryptedBlob))
+      if (!fileIsViewOnce) {
+        import('@lib/opfsStorage').then((m) => m.saveEncryptedToOPFS(rawFileKey, encryptedBlob))
+      }
 
       const uploaded = await uploadEncryptedObject({
         blob: encryptedBlob,
@@ -298,12 +315,12 @@ export const useMessageInputStore = createWithEqualityFn<State>((set, get) => ({
           conversationId,
           {
             content: JSON.stringify(metadata),
-            repliedToId: replyingTo?.id || undefined,
-            repliedTo: replyingTo || undefined,
+            repliedToId: quoted?.id || undefined,
+            repliedTo: quoted,
             expiresAt: expiresIn
               ? new Date(Date.now() + expiresIn * 1000).toISOString()
               : undefined,
-            isViewOnce
+            isViewOnce: fileIsViewOnce
           },
           tempId
         )
@@ -344,7 +361,8 @@ export const useMessageInputStore = createWithEqualityFn<State>((set, get) => ({
       progress: 0
     }
     const activityId = addActivity(activity)
-    const { replyingTo, expiresIn, isViewOnce } = get()
+    const { replyingTo, expiresIn } = get()
+    const quoted = replyingTo ? redactViewOnceQuote(replyingTo) : undefined
 
     const {
       addOptimisticMessage,
@@ -384,8 +402,8 @@ export const useMessageInputStore = createWithEqualityFn<State>((set, get) => ({
         duration,
         sessionId: conversationId.startsWith('group_') ? null : conversationId,
         expiresAt,
-        repliedTo: replyingTo || undefined,
-        isViewOnce
+        repliedTo: quoted,
+        isViewOnce: false
       }
 
       addOptimisticMessage(conversationId, optimisticMessage)
@@ -399,7 +417,7 @@ export const useMessageInputStore = createWithEqualityFn<State>((set, get) => ({
       const encryptRes = await encryptFileViaWorker(blob)
       const encryptedBlob = encryptRes.encryptedBlob
       const rawFileKey = encryptRes.key
-      const fileRetention = expiresIn ? expiresIn : isViewOnce ? 1209600 : 0
+      const fileRetention = expiresIn ? expiresIn : 0
       const isBurner = conversationId.startsWith('burner_')
 
       if (!isGuestBurner) {
@@ -443,12 +461,12 @@ export const useMessageInputStore = createWithEqualityFn<State>((set, get) => ({
           conversationId,
           {
             content: JSON.stringify(metadata),
-            repliedToId: replyingTo?.id || undefined,
-            repliedTo: replyingTo || undefined,
+            repliedToId: quoted?.id || undefined,
+            repliedTo: quoted,
             expiresAt: expiresIn
               ? new Date(Date.now() + expiresIn * 1000).toISOString()
               : undefined,
-            isViewOnce
+            isViewOnce: false
           },
           tempId
         )

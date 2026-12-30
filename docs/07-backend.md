@@ -32,7 +32,7 @@ See [12-api-reference.md](12-api-reference.md) for the complete endpoint catalog
 | `webauthn.ts` | `/api/auth` | Passkey register/login/credentials |
 | `users.ts` | `/api/users` | Profile, devices, block/unblock, contact bundle, onboarding, search (blind-index + OPRF), logout, account deletion |
 | `conversations.ts` | `/api/conversations` | Metadata, create (sandbox/quota), membership-token, message-request decisions, details, participant updates, pin, key-rotation, leave, group purge (`DELETE /:id/group`, admin capability guard), delete |
-| `messages.ts` | `/api/messages` | History (`limit`/`before` cursor, 250 cap), REST send, view-once-opened, blind delete (R2 cleanup), receipts, ack |
+| `messages.ts` | `/api/messages` | legacy token routes; message traffic moved to the sealed mailbox (`/api/mailbox`) |
 | `keys.ts` | `/api/keys` | Prekey bundle upload/fetch (Redis 1h cache, invalidated on rotation), OTPK lifecycle/quota, TURN credentials |
 | `sessionKeys.ts` | `/api/session-keys` | Device key lookup and ratchet relay |
 | `sessions.ts` | `/api/sessions` | List sessions and revoke by JTI |

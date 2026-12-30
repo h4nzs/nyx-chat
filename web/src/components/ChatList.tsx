@@ -49,6 +49,7 @@ import SwipeableItem from './SwipeableItem'
 import { useContextMenuStore } from '../store/contextMenu'
 import { useSettingsStore } from '@store/settings'
 import { amIGroupAdmin } from '@lib/groupPseudonyms'
+import { isViewOnceExpired } from '@lib/viewOnce'
 import StoryTray from './StoryTray'
 import type { UserId } from '@nyx/shared'
 import DefaultAvatar from '@/components/ui/DefaultAvatar'
@@ -311,11 +312,21 @@ const ConversationItem = memo(
     const renderPreviewText = () => {
       if (!conversation.lastMessage) return t('chat:messages.no_messages_yet', 'No messages yet')
       if (conversation.lastMessage.isViewOnce) {
+        const last = conversation.lastMessage
         return (
           <span className="flex items-center gap-1 text-accent text-sm font-medium">
-            {conversation.lastMessage.isViewed ? (
+            {last.isViewed || last.viewOnceState === 'opened' ? (
               <span className="flex items-center gap-1">
                 <FiLock size={12} /> {t('chat:messages.opened', 'Opened')}
+              </span>
+            ) : last.viewOnceState === 'expired' || isViewOnceExpired(last) ? (
+              <span className="flex items-center gap-1">
+                <FiEyeOff size={12} /> {t('chat:messages.view_once_expired', 'View once expired')}
+              </span>
+            ) : last.viewOnceState === 'invalid' ? (
+              <span className="flex items-center gap-1">
+                <FiEyeOff size={12} />
+                {t('chat:messages.view_once_unavailable', 'View once unavailable')}
               </span>
             ) : (
               <span className="flex items-center gap-1">

@@ -43,6 +43,13 @@ import {
 } from '@lib/messageParsing'
 import { coverTargetAllowed } from '@lib/coverTraffic'
 import {
+  isViewOnceExpired,
+  isValidIncomingViewOnce,
+  redactViewOnceQuote,
+  viewOnceErasedFields,
+  viewOnceSenderErasedFields
+} from '@lib/viewOnce'
+import {
   isEphemeralReceipts,
   scheduleEphemeralReceipt,
   RECEIPT_JITTER_MAX_MS
@@ -217,6 +224,54 @@ function enrichMessagesWithSenderProfile(conversationId: string, messages: Messa
   })
 }
 
+function isOwnSenderId(conversationId: string, senderId: unknown): boolean {
+  const me = useAuthStore.getState().user?.id
+  const raw = String(senderId ?? '')
+  if (!me || !raw) return false
+  if (raw === String(me)) return true
+  return resolvePseudonymToUserId(conversationId, raw) === String(me)
+}
+
+async function cleanupViewOnceLocalMedia(message: Message): Promise<void> {
+  const fileKey = message.fileKey
+  if (fileKey) {
+    const [{ deleteCachedBlobUrl }, { removeEncryptedFromOPFS }] = await Promise.all([
+      import('@utils/blobCache'),
+      import('@lib/opfsStorage')
+    ])
+    deleteCachedBlobUrl(fileKey)
+    await removeEncryptedFromOPFS(fileKey)
+  }
+  if (message.fileUrl?.startsWith('blob:')) {
+    try {
+      URL.revokeObjectURL(message.fileUrl)
+    } catch {}
+  }
+}
+
+async function deleteViewOnceRemoteUpload(message: Message): Promise<void> {
+  if (!isOwnSenderId(message.conversationId, message.senderId)) return
+  if (message.conversationId.startsWith('burner_')) return
+  const url = message.fileUrl
+  const keyToken = message.fileKeyToken
+  if (!url || !keyToken || url.startsWith('blob:')) return
+  let key: string | undefined
+  try {
+    key = new URL(url).pathname.substring(1) || undefined
+  } catch {
+    return
+  }
+  if (!key) return
+  try {
+    await authFetch('/api/uploads/delete', {
+      method: 'POST',
+      body: JSON.stringify({ key, keyToken })
+    })
+  } catch (error) {
+    logger.warn('View-once R2 delete failed:', error)
+  }
+}
+
 function reconstructDirectParticipants(conversationId: string, messages: Message[]): void {
   const currentUser = useAuthStore.getState().user
   if (!currentUser || messages.length === 0) return
@@ -284,6 +339,9 @@ type Actions = {
   removeMessage: (conversationId: string, messageId: string) => void
   removeMessages: (conversationId: string, messageIds: string[]) => Promise<void>
   updateMessage: (conversationId: string, messageId: string, updates: Partial<Message>) => void
+  markViewOnceOpenedByPeer: (conversationId: string, messageId: string) => Promise<boolean>
+  openViewOnceMessage: (conversationId: string, messageId: string) => void
+  expireViewOnceMessage: (conversationId: string, messageId: string) => void
   addLocalReaction: (
     conversationId: string,
     messageId: string,
@@ -761,6 +819,10 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
     for (const id of messageIds) {
       const existing = selectedMessages.find((m) => m.id === id)
       if (existing) {
+        if (existing.isViewOnce) {
+          void cleanupViewOnceLocalMedia(existing).catch(captureAndLog)
+          void deleteViewOnceRemoteUpload(existing).catch(captureAndLog)
+        }
         tombstones.push({ ...existing, content: null, fileUrl: undefined, isDeletedLocal: true })
       } else {
         tombstones.push({
@@ -1384,6 +1446,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
 
             let realFileUrl = existingMsg?.fileUrl
             let realFileKey = existingMsg?.fileKey
+            let realFileKeyToken = existingMsg?.fileKeyToken
             try {
               if (
                 data.content &&
@@ -1394,6 +1457,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                   type?: string
                   url?: string
                   key?: string
+                  keyToken?: string
                   name?: string
                   size?: number
                   mimeType?: string
@@ -1406,6 +1470,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                 if (meta.type === 'file' && meta.url) {
                   realFileUrl = meta.url
                   realFileKey = meta.key
+                  if (meta.keyToken) realFileKeyToken = meta.keyToken
                 }
               }
             } catch {}
@@ -1475,6 +1540,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
               sentAt: existingMsg?.sentAt,
               fileUrl: realFileUrl,
               fileKey: realFileKey,
+              fileKeyToken: realFileKeyToken,
               fileName: existingMsg?.fileName,
               fileType: existingMsg?.fileType,
               fileSize: existingMsg?.fileSize,
@@ -1747,6 +1813,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
 
                 let realFileUrl = existingMsg?.fileUrl
                 let realFileKey = existingMsg?.fileKey
+                let realFileKeyToken = existingMsg?.fileKeyToken
                 try {
                   if (
                     payloadData.content &&
@@ -1757,6 +1824,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                       type?: string
                       url?: string
                       key?: string
+                      keyToken?: string
                       name?: string
                       size?: number
                       mimeType?: string
@@ -1769,6 +1837,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                     if (meta.type === 'file' && meta.url) {
                       realFileUrl = meta.url
                       realFileKey = meta.key
+                      if (meta.keyToken) realFileKeyToken = meta.keyToken
                     }
                   }
                 } catch {}
@@ -1837,6 +1906,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                   sentAt: existingMsg?.sentAt,
                   fileUrl: realFileUrl,
                   fileKey: realFileKey,
+                  fileKeyToken: realFileKeyToken,
                   fileName: existingMsg?.fileName,
                   fileType: existingMsg?.fileType,
                   fileSize: existingMsg?.fileSize,
@@ -2170,6 +2240,23 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
       }
     }
 
+    if (decrypted.repliedTo?.isViewOnce) {
+      decrypted = { ...decrypted, repliedTo: redactViewOnceQuote(decrypted.repliedTo) }
+    }
+
+    const decryptDidNotSucceed =
+      decrypted.error === true ||
+      decrypted.content === 'waiting_for_key' ||
+      decrypted.type === 'SYSTEM'
+    if (decrypted.isViewOnce && !decryptDidNotSucceed) {
+      if (!isValidIncomingViewOnce(decrypted)) {
+        logger.warn('[ViewOnce] Ignoring invalid incoming view-once payload')
+        decrypted = { ...decrypted, ...viewOnceErasedFields('invalid') }
+      } else if (isViewOnceExpired(decrypted)) {
+        decrypted = { ...decrypted, ...viewOnceErasedFields('expired') }
+      }
+    }
+
     if (await evaluateControlMessage(decrypted, conversationId)) {
       return null
     }
@@ -2476,6 +2563,13 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
     } else if (editPayload) {
       flushIncomingBatch(conversationId)
       cleanUpOptimisticBubble()
+      const editTarget =
+        get().messages[conversationId]?.find((m) => m.id === editPayload.targetMessageId) ??
+        (await shadowVault.getMessage(editPayload.targetMessageId))
+      if (editTarget?.isViewOnce) {
+        logger.warn('[ViewOnce] Ignoring edit for a view-once message')
+        return null
+      }
       set((state) => {
         const currentMessages = state.messages[conversationId] || []
         const updatedMessages = currentMessages.map((m) =>
@@ -2677,13 +2771,15 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         delete pendingReceipts[pendingKey]
       }
 
-      const finalMessage: Message = {
+      let finalMessage: Message = {
         ...oldMsg,
         ...(newMessage as Message),
         receipt: finalReceipt,
         content: newMessage.content !== undefined ? newMessage.content : oldMsg?.content,
         fileUrl: newMessage.fileUrl !== undefined ? newMessage.fileUrl : oldMsg?.fileUrl,
         fileKey: newMessage.fileKey !== undefined ? newMessage.fileKey : oldMsg?.fileKey,
+        fileKeyToken:
+          newMessage.fileKeyToken !== undefined ? newMessage.fileKeyToken : oldMsg?.fileKeyToken,
         fileName: newMessage.fileName !== undefined ? newMessage.fileName : oldMsg?.fileName,
         fileType: newMessage.fileType !== undefined ? newMessage.fileType : oldMsg?.fileType,
         fileSize: newMessage.fileSize !== undefined ? newMessage.fileSize : oldMsg?.fileSize,
@@ -2695,6 +2791,32 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         repliedTo: newMessage.repliedTo !== undefined ? newMessage.repliedTo : oldMsg?.repliedTo,
         tempId: oldMsg?.tempId || tempId,
         optimistic: false
+      }
+
+      if (oldMsg?.fileUrl?.startsWith('blob:') && oldMsg.fileUrl !== finalMessage.fileUrl) {
+        try {
+          URL.revokeObjectURL(oldMsg.fileUrl)
+        } catch {}
+      }
+
+      if (
+        finalMessage.isViewOnce &&
+        !finalMessage.error &&
+        finalMessage.status !== 'FAILED' &&
+        isOwnSenderId(conversationId, finalMessage.senderId)
+      ) {
+        const fileKeyForCleanup = oldMsg?.fileKey ?? finalMessage.fileKey
+        finalMessage = { ...finalMessage, ...viewOnceSenderErasedFields() }
+        if (fileKeyForCleanup) {
+          void cleanupViewOnceLocalMedia({
+            ...finalMessage,
+            fileKey: fileKeyForCleanup,
+            fileUrl: oldMsg?.fileUrl
+          }).catch(captureAndLog)
+        }
+        import('@utils/crypto')
+          .then((m) => m.deleteMessageKeySecurely(finalMessage.id))
+          .catch(captureAndLog)
       }
 
       shadowVault.upsertMessages([finalMessage]).catch(captureAndLog)
@@ -2718,6 +2840,10 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
     const messageToRemove = messages.find((m) => m.id === messageId)
 
     if (messageToRemove) {
+      if (messageToRemove.isViewOnce) {
+        void cleanupViewOnceLocalMedia(messageToRemove).catch(captureAndLog)
+        void deleteViewOnceRemoteUpload(messageToRemove).catch(captureAndLog)
+      }
       if (messageToRemove.fileUrl?.startsWith('blob:')) {
         URL.revokeObjectURL(messageToRemove.fileUrl)
       }
@@ -2783,6 +2909,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
   updateMessage: (conversationId, messageId, updates) => {
     flushIncomingBatch(conversationId)
     set((state) => {
+      const previousMsg = (state.messages[conversationId] || []).find((m) => m.id === messageId)
       let updatedMessages = (state.messages[conversationId] || []).map((m) =>
         m.id === messageId ? { ...m, ...updates } : m
       )
@@ -2790,19 +2917,27 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
 
       if (updatedMsg) {
         let messageForPreview = updatedMsg
-        if (updatedMsg.isViewOnce && updatedMsg.isViewed) {
-          import('@utils/crypto')
-            .then((m) => m.deleteMessageKeySecurely(messageId))
-            .catch(captureAndLog)
-          const tombstone = {
-            ...updatedMsg,
-            content: null,
-            fileUrl: undefined,
-            isDeletedLocal: true
+        const terminalViewOnce = updatedMsg.isViewOnce
+          ? updatedMsg.isViewed
+            ? ('opened' as const)
+            : updatedMsg.viewOnceState
+          : undefined
+        if (terminalViewOnce) {
+          const snapshot = { ...(previousMsg ?? updatedMsg) }
+          const wasTerminal =
+            previousMsg?.isViewOnce === true &&
+            (previousMsg.isViewed === true || previousMsg.viewOnceState !== undefined)
+          const erased = { ...updatedMsg, ...viewOnceErasedFields(terminalViewOnce) }
+          if (!wasTerminal) {
+            import('@utils/crypto')
+              .then((m) => m.deleteMessageKeySecurely(messageId))
+              .catch(captureAndLog)
+            void cleanupViewOnceLocalMedia(snapshot).catch(captureAndLog)
+            void deleteViewOnceRemoteUpload(snapshot).catch(captureAndLog)
           }
-          shadowVault.upsertMessages([tombstone]).catch(captureAndLog)
-          updatedMessages = updatedMessages.map((m) => (m.id === messageId ? tombstone : m))
-          messageForPreview = tombstone
+          shadowVault.upsertMessages([erased]).catch(captureAndLog)
+          updatedMessages = updatedMessages.map((m) => (m.id === messageId ? erased : m))
+          messageForPreview = erased
         } else {
           shadowVault.upsertMessages([updatedMsg])
         }
@@ -2831,6 +2966,61 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
       }
       return { messages: { ...state.messages, [conversationId]: updatedMessages } }
     })
+  },
+
+  markViewOnceOpenedByPeer: async (conversationId, messageId) => {
+    const inState = get().messages[conversationId]?.find((m) => m.id === messageId)
+    const target = inState ?? (await shadowVault.getMessage(messageId).catch(() => null))
+    if (!target || target.conversationId !== conversationId || target.isViewOnce !== true) {
+      return false
+    }
+    if (!isOwnSenderId(conversationId, target.senderId)) return false
+    if (inState) {
+      get().updateMessage(conversationId, messageId, viewOnceErasedFields('opened'))
+      return true
+    }
+    const alreadyTerminal = target.isViewed === true || target.viewOnceState !== undefined
+    const erased = { ...target, ...viewOnceErasedFields('opened') }
+    if (!alreadyTerminal) {
+      await cleanupViewOnceLocalMedia(target).catch(captureAndLog)
+      await deleteViewOnceRemoteUpload(target).catch(captureAndLog)
+      import('@utils/crypto')
+        .then((m) => m.deleteMessageKeySecurely(messageId))
+        .catch(captureAndLog)
+    }
+    await shadowVault.upsertMessages([erased]).catch(captureAndLog)
+    const convModule = await import('@store/conversation')
+    const conv = convModule.useConversationStore
+      .getState()
+      .conversations.find((c) => c.id === conversationId)
+    if (conv?.lastMessage?.id === messageId) {
+      convModule.useConversationStore
+        .getState()
+        .updateConversationLastMessage(conversationId, erased)
+    }
+    return true
+  },
+
+  openViewOnceMessage: (conversationId, messageId) => {
+    const msg = get().messages[conversationId]?.find((m) => m.id === messageId)
+    if (!msg || !msg.isViewOnce || msg.isViewed || msg.viewOnceState || msg.isDeletedLocal) return
+    if (isViewOnceExpired(msg)) return
+    if (isOwnSenderId(conversationId, msg.senderId)) return
+    get().updateMessage(conversationId, messageId, viewOnceErasedFields('opened'))
+    void import('@lib/mailboxDelivery')
+      .then(({ sendSealedViewOnceOpened }) =>
+        sendSealedViewOnceOpened(conversationId, messageId, String(msg.senderId ?? ''))
+      )
+      .catch((error: unknown) => {
+        logger.warn('[ViewOnce] failed to report open:', error)
+      })
+  },
+
+  expireViewOnceMessage: (conversationId, messageId) => {
+    const msg = get().messages[conversationId]?.find((m) => m.id === messageId)
+    if (!msg || !msg.isViewOnce || msg.isViewed || msg.viewOnceState || msg.isDeletedLocal) return
+    if (!isViewOnceExpired(msg)) return
+    get().updateMessage(conversationId, messageId, viewOnceErasedFields('expired'))
   },
 
   addLocalReaction: (

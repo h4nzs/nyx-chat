@@ -32,6 +32,7 @@ import { useVerificationStore } from '@store/verification'
 import { LIMITS } from '@nyx/shared'
 import { triggerSendFeedback } from '@utils/feedback'
 import { useUserProfile } from '@hooks/useUserProfile'
+import { isViewOnceComposerEligible } from '@lib/viewOnce'
 import AttachmentCropperModal from './AttachmentCropperModal'
 import ImageEditorModal from './ImageEditorModal'
 import Portal from './ui/Portal'
@@ -123,7 +124,8 @@ const ReplyPreview = () => {
   const authorName = isMe ? t('input.you') : profile.name || t('input.unknown')
   let contentPreview = '...'
 
-  if (replyingTo.duration) contentPreview = `[${t('input.voice_transmission')}]`
+  if (replyingTo.isViewOnce) contentPreview = `[${t('messages.view_once_message')}]`
+  else if (replyingTo.duration) contentPreview = `[${t('input.voice_transmission')}]`
   else if (replyingTo.fileName)
     contentPreview = `[${t('input.file_attachment', { fileName: replyingTo.fileName })}]`
   else if (replyingTo.fileUrl) contentPreview = `[${t('input.attachment')}]`
@@ -202,6 +204,7 @@ export default function MessageInput({
   }
 
   const {
+    replyingTo,
     expiresIn,
     setExpiresIn,
     isViewOnce,
@@ -219,6 +222,7 @@ export default function MessageInput({
     sendEdit
   } = useMessageInputStore(
     useShallow((s) => ({
+      replyingTo: s.replyingTo,
       expiresIn: s.expiresIn,
       setExpiresIn: s.setExpiresIn,
       isViewOnce: s.isViewOnce,
@@ -269,6 +273,27 @@ export default function MessageInput({
 
   const hasIdentityAlert = useVerificationStore((s) => !!s.identityAlerts[conversation.id])
   const isOffline = !isConnected
+  const canUseViewOnce =
+    !editingMessage &&
+    !replyingTo &&
+    stagedFiles.length === 1 &&
+    isViewOnceComposerEligible({
+      fileType: stagedFiles[0]?.file.type,
+      fileName: stagedFiles[0]?.file.name,
+      hasQuote: false
+    })
+
+  useEffect(() => {
+    if (isViewOnce && !canUseViewOnce) setIsViewOnce(false)
+  }, [canUseViewOnce, isViewOnce, setIsViewOnce])
+
+  useEffect(() => {
+    if (!isViewOnce) return
+    if (inputRef.current?.value) {
+      inputRef.current.value = ''
+      setHasTextUI(false)
+    }
+  }, [isViewOnce])
   // An unaccepted peer key change disables the composer, so nothing is sent to the new key.
   const isTextDisabled =
     isOtherParticipantBlocked ||
@@ -455,7 +480,7 @@ export default function MessageInput({
       })()
     }
 
-    if (currentText.trim()) {
+    if (currentText.trim() && !isViewOnce) {
       let finalContent = currentText
       if (forceSilent) {
         finalContent = JSON.stringify({ type: 'silent', text: currentText })
@@ -716,11 +741,12 @@ export default function MessageInput({
           <button
             type="button"
             aria-pressed={isViewOnce}
+            disabled={isMediaDisabled || !canUseViewOnce}
             onClick={() => {
               setIsViewOnce(!isViewOnce)
               setShowPlusMenu(false)
             }}
-            className="flex items-center gap-3 w-full text-left px-4 py-3 text-sm hover:bg-black/5 dark:hover:bg-black/5 dark:bg-white/5 rounded-lg transition-colors text-text-primary"
+            className="flex items-center gap-3 w-full text-left px-4 py-3 text-sm hover:bg-black/5 dark:hover:bg-black/5 dark:bg-white/5 rounded-lg transition-colors text-text-primary disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <FiEye size={18} className={isViewOnce ? 'text-accent' : ''} />
             <span>{t('input.toggle_view_once')}</span>
@@ -848,9 +874,9 @@ export default function MessageInput({
               onClick={() => setIsViewOnce(!isViewOnce)}
               aria-label={t('chat:input.toggle_view_once')}
               aria-pressed={isViewOnce}
-              disabled={isMediaDisabled}
+              disabled={isMediaDisabled || !canUseViewOnce}
               className={clsx(
-                'p-3 rounded-xl transition-all active:scale-95 shadow-neu-icon dark:shadow-neu-icon-dark',
+                'p-3 rounded-xl transition-all active:scale-95 shadow-neu-icon dark:shadow-neu-icon-dark disabled:opacity-40 disabled:cursor-not-allowed',
                 isViewOnce ? 'text-accent bg-accent/10' : 'text-text-secondary hover:text-accent'
               )}
             >
@@ -948,7 +974,7 @@ export default function MessageInput({
                 if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
                 event.currentTarget.form?.requestSubmit()
               }}
-              disabled={isTextDisabled}
+              disabled={isTextDisabled || isViewOnce}
               enterKeyHint="send"
               placeholder={getPlaceholderText()}
               className="w-full h-auto max-h-32 min-h-10 resize-none overflow-y-auto bg-transparent border-none outline-none text-text-primary placeholder:text-text-secondary px-2 py-2 font-medium [field-sizing:content]"

@@ -330,7 +330,7 @@ class NyxShadowVaultProxy {
       )
         return false
 
-      return hasContent || isFile || isTombstone
+      return hasContent || isFile || isTombstone || m.isViewOnce === true
     })
 
     if (validMessages.length === 0) return
@@ -347,7 +347,7 @@ class NyxShadowVaultProxy {
         | 'senderUsername'
         | 'senderAvatarUrl'
         | 'fileMeta'
-      type TextField = 'repliedToId' | 'receipt' | 'reactions' | 'senderId'
+      type TextField = 'repliedToId' | 'receipt' | 'reactions' | 'senderId' | 'viewOnceState'
       type FlagField = 'autoDelete' | 'isViewOnce' | 'isDeletedLocal'
       type NumberField = 'expiresAt' | 'sentAt' | 'seq' | 'orderInstant'
       interface WritePlan {
@@ -432,13 +432,21 @@ class NyxShadowVaultProxy {
           addVault(plan, 'senderAvatarUrl', mSender.avatarUrl)
         }
 
-        if (m.fileUrl || m.isBlindAttachment) {
+        const isErasedViewOnce =
+          m.isViewOnce === true &&
+          (m.isViewed === true ||
+            m.viewOnceState === 'opened' ||
+            m.viewOnceState === 'expired' ||
+            m.viewOnceState === 'invalid' ||
+            m.isDeletedLocal === true)
+        if (!isErasedViewOnce && (m.fileUrl || m.isBlindAttachment || m.fileKeyToken)) {
           addVault(
             plan,
             'fileMeta',
             JSON.stringify({
               fileUrl: m.fileUrl,
               fileKey: m.fileKey,
+              fileKeyToken: m.fileKeyToken,
               fileName: m.fileName,
               fileType: m.fileType,
               fileSize: m.fileSize,
@@ -447,6 +455,17 @@ class NyxShadowVaultProxy {
             })
           )
         }
+
+        const viewOnceState =
+          m.isViewOnce === true &&
+          (m.viewOnceState === 'opened' ||
+            m.viewOnceState === 'expired' ||
+            m.viewOnceState === 'invalid')
+            ? m.viewOnceState
+            : m.isViewOnce === true && m.isViewed === true
+              ? 'opened'
+              : undefined
+        if (viewOnceState) addText(plan, 'viewOnceState', viewOnceState)
 
         if (m.autoDelete === true) {
           const ms = m.expiresAt ? Date.parse(m.expiresAt) : Number.NaN
@@ -550,6 +569,13 @@ class NyxShadowVaultProxy {
         }
 
         const createdAtSealed = number('orderInstant')
+        const erasedViewOnce =
+          m.isViewOnce === true &&
+          (m.isViewed === true ||
+            m.viewOnceState === 'opened' ||
+            m.viewOnceState === 'expired' ||
+            m.viewOnceState === 'invalid' ||
+            m.isDeletedLocal === true)
         const record: DecryptedMessageRecord = {
           id: m.id,
           conversationId: m.conversationId,
@@ -567,8 +593,9 @@ class NyxShadowVaultProxy {
           senderUsername: encryptedSenderUsername,
           senderAvatarUrl: encryptedSenderAvatarUrl,
           isViewOnce: flag('isViewOnce') ?? m.isViewOnce,
+          viewOnceState: text('viewOnceState') ?? existing?.viewOnceState,
           isDeletedLocal: flag('isDeletedLocal') ?? m.isDeletedLocal,
-          fileMeta: encryptedFileMeta || existing?.fileMeta,
+          fileMeta: erasedViewOnce ? undefined : encryptedFileMeta || existing?.fileMeta,
           expiresAt: expiresAtRaw,
           sentAt: m.sentAt ? (number('sentAt') ?? m.sentAt) : existing?.sentAt,
           seq:
@@ -678,7 +705,13 @@ class NyxShadowVaultProxy {
     const numberRaws: (string | number | null | undefined)[] = []
     for (const r of records) {
       flagRaws.push(r.isDeletedLocal, r.isViewOnce, r.autoDelete)
-      textRaws.push(r.senderId, r.repliedToId ?? null, r.reactions ?? null, r.receipt ?? null)
+      textRaws.push(
+        r.senderId,
+        r.repliedToId ?? null,
+        r.reactions ?? null,
+        r.receipt ?? null,
+        r.viewOnceState ?? null
+      )
       numberRaws.push(
         r.expiresAt ?? null,
         r.sentAt ?? null,
@@ -713,10 +746,17 @@ class NyxShadowVaultProxy {
       const isDeletedLocal = flags[i * 3] === true
       const isViewOnce = flags[i * 3 + 1] === true
       const autoDelete = flags[i * 3 + 2] === true
-      const senderIdText = texts[i * 4] ?? ''
-      const repliedToIdText = texts[i * 4 + 1] ?? null
-      const rawReactions = texts[i * 4 + 2]
-      const rawReceipt = texts[i * 4 + 3]
+      const senderIdText = texts[i * 5] ?? ''
+      const repliedToIdText = texts[i * 5 + 1] ?? null
+      const rawReactions = texts[i * 5 + 2]
+      const rawReceipt = texts[i * 5 + 3]
+      const rawViewOnceState = texts[i * 5 + 4]
+      const viewOnceState =
+        rawViewOnceState === 'opened' ||
+        rawViewOnceState === 'expired' ||
+        rawViewOnceState === 'invalid'
+          ? rawViewOnceState
+          : undefined
       const expiresAtMs = numbers[i * 4] ?? null
       const sentAt = numbers[i * 4 + 1] ?? undefined
       const seq = numbers[i * 4 + 2] ?? undefined
@@ -805,12 +845,15 @@ class NyxShadowVaultProxy {
           return 'SENT'
         })(),
         isViewOnce,
+        isViewed: viewOnceState === 'opened',
+        viewOnceState,
         isDeletedLocal,
         expiresAt: expiresAtMs !== null ? new Date(expiresAtMs).toISOString() : undefined,
         sentAt,
         seq,
         fileUrl: decryptedFileMeta?.fileUrl,
         fileKey: decryptedFileMeta?.fileKey,
+        fileKeyToken: decryptedFileMeta?.fileKeyToken,
         fileName: decryptedFileMeta?.fileName,
         fileType: decryptedFileMeta?.fileType,
         fileSize: decryptedFileMeta?.fileSize,

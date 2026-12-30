@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { viewOnceErasedFields } from '../viewOnce'
 
 const sealedStore = vi.hoisted(() => new Map<string, unknown>())
 const sealedKvControl = vi.hoisted(() => ({
@@ -50,6 +51,9 @@ const privateKey = new Uint8Array(32).fill(7)
 const messages: {
   value: Record<string, Array<{ id: string; senderId: string; isViewOnce?: boolean }>>
 } = { value: {} }
+const vaultMessages: {
+  value: Map<string, { id: string; senderId: string; isViewOnce?: boolean }>
+} = { value: new Map() }
 const pseudonymMap: { value: Record<string, string> } = { value: {} }
 const pseudonymMapMissing: { value: boolean } = { value: false }
 const failConv2Credential: { value: boolean } = { value: false }
@@ -161,6 +165,15 @@ vi.mock('@lib/directMailbox', () => ({
 
 const addIncomingMessage = vi.fn(async (_conversationId: string, message: unknown) => message)
 const updateMessage = vi.fn()
+const markViewOnceOpenedByPeer = vi.fn(async (conversationId: string, messageId: string) => {
+  const stateTarget = messages.value[conversationId]?.find((m) => m.id === messageId)
+  const target = stateTarget ?? vaultMessages.value.get(messageId)
+  if (!target || target.isViewOnce !== true) return false
+  const owner = pseudonymMap.value[target.senderId] ?? target.senderId
+  if (owner !== authUser.value?.id) return false
+  if (stateTarget) updateMessage(conversationId, messageId, viewOnceErasedFields('opened'))
+  return true
+})
 const refreshMessageRequest =
   vi.fn<(conversationId: string) => Promise<'PENDING' | 'ACCEPTED' | 'DECLINED' | undefined>>()
 vi.mock('@store/message', () => ({
@@ -168,6 +181,7 @@ vi.mock('@store/message', () => ({
     getState: () => ({
       addIncomingMessage,
       updateMessage,
+      markViewOnceOpenedByPeer,
       messages: messages.value,
       messageRequests: messageRequests.value,
       refreshMessageRequest
@@ -346,6 +360,7 @@ beforeEach(() => {
   blockedUserIds.value = []
   messageRequests.value = {}
   messages.value = {}
+  vaultMessages.value.clear()
   pseudonymMap.value = {}
   pseudonymMapMissing.value = false
   failConv2Credential.value = false
@@ -373,6 +388,7 @@ beforeEach(() => {
   applyIncomingReceiptContent.mockClear()
   addIncomingMessage.mockClear()
   updateMessage.mockClear()
+  markViewOnceOpenedByPeer.mockClear()
   storeReceivedSessionKey.mockReset()
   storeReceivedSessionKey.mockResolvedValue(undefined)
   resetMailboxDeliveryForTests()
@@ -627,6 +643,29 @@ describe('mailbox tags and sealed send', () => {
       messageId: 'm-1',
       conversationId: 'conv-1'
     })
+  })
+
+  it('queues a failed view-once open report and retries it on the next poll', async () => {
+    postMailboxItems.mockRejectedValueOnce(new Error('network down'))
+    await expect(sendSealedViewOnceOpened('conv-1', 'm-retry', 'peer')).rejects.toThrow(
+      'network down'
+    )
+
+    const ownTag = (await directOwnTag())!
+    pullMailboxItems.mockResolvedValue({
+      items: [],
+      nextCursor: null,
+      truncated: false
+    })
+    await pollOwnMailboxOnce()
+
+    expect(postMailboxItems).toHaveBeenCalledTimes(2)
+    const retriedItems = postMailboxItems.mock.calls[1]![0]
+    expect(retriedItems[0]).toMatchObject({ kind: 'VIEW_ONCE' })
+    expect(
+      JSON.parse((createSealedSenderPayload.mock.calls[1]![0] as { content: string }).content)
+    ).toEqual({ v: 1, messageId: 'm-retry', conversationId: 'conv-1' })
+    expect(ownTag).toBeTruthy()
   })
 })
 
@@ -1025,10 +1064,7 @@ describe('sealed mailbox receive path', () => {
 
     expect(await pollOwnMailboxOnce()).toBe(2)
     expect(applyIncomingReceiptContent).toHaveBeenCalledWith('conv-1', 'receipt-ct', false)
-    expect(updateMessage).toHaveBeenCalledWith('conv-1', 'm-9', {
-      isDeletedLocal: true,
-      content: null
-    })
+    expect(updateMessage).toHaveBeenCalledWith('conv-1', 'm-9', viewOnceErasedFields('opened'))
   })
 
   it('accepts a VIEW_ONCE control for my own message with a pseudonym sender id', async () => {
@@ -1057,10 +1093,36 @@ describe('sealed mailbox receive path', () => {
     })
 
     expect(await pollOwnMailboxOnce()).toBe(1)
-    expect(updateMessage).toHaveBeenCalledWith('conv-1', 'm-pseudo', {
-      isDeletedLocal: true,
-      content: null
+    expect(updateMessage).toHaveBeenCalledWith('conv-1', 'm-pseudo', viewOnceErasedFields('opened'))
+  })
+
+  it('accepts a VIEW_ONCE control whose target is only in the vault', async () => {
+    vaultMessages.value.set('m-vault', { id: 'm-vault', senderId: 'me', isViewOnce: true })
+    const ownTag = (await directOwnTag())!
+    pullMailboxItems.mockResolvedValue({
+      items: [
+        { seq: '15', recipientTag: ownTag, kind: 'VIEW_ONCE', payload: 'vv', createdAtBucket: 1 }
+      ],
+      nextCursor: null,
+      truncated: false
     })
+    openSealedSenderPayload.mockResolvedValueOnce({
+      senderVerified: true,
+      envelope: { kind: 'VIEW_ONCE' },
+      inner: {
+        version: 1,
+        senderUserId: 'peer',
+        senderDeviceKey: new Uint8Array([1]),
+        senderSigningKeyV2: signingKeyBytes,
+        conversationId: 'conv-1',
+        content: JSON.stringify({ v: 1, messageId: 'm-vault' }),
+        signature: new Uint8Array(64)
+      }
+    })
+
+    expect(await pollOwnMailboxOnce()).toBe(1)
+    expect(markViewOnceOpenedByPeer).toHaveBeenCalledWith('conv-1', 'm-vault')
+    expect(updateMessage).not.toHaveBeenCalled()
   })
 
   it('ignores a VIEW_ONCE control for my ordinary message', async () => {

@@ -106,6 +106,7 @@ export interface DecryptedMessageRecord {
   senderUsername?: string
   senderAvatarUrl?: string
   isViewOnce?: boolean | string
+  viewOnceState?: string
   isDeletedLocal?: boolean | string
   fileMeta?: string
   expiresAt?: string | number | null

@@ -630,7 +630,12 @@ per key.
 
 ---
 
-## 44.7 C — Move view-once state to Redis (implemented 2026-12-09)
+## 44.7 C — Move view-once state to Redis (superseded 2026-12-22)
+
+> Superseded: the sealed-mailbox cutover removed the view-once server state,
+> Redis keys, route and metric. View-once is now client-enforced over sealed
+> `VIEW_ONCE` mailbox items (`docs/15` §15.5). The section below is kept only
+> as history.
 
 ### 44.7.1 Target
 

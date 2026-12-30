@@ -73,7 +73,7 @@ export function isConversationTokenHttpRequest(request: {
   return (
     headerValue(request.headers, CONVERSATION_TOKEN_HEADERS.token) !== undefined &&
     request.method === 'POST' &&
-    /^\/api\/(?:messages(?:\/[^/]+\/(?:receipts|view-once-opened|ack))?|presence\/[^/]+\/(?:poll|typing|away))\/?$/.test(
+    /^\/api\/(?:messages(?:\/[^/]+\/(?:receipts|ack))?|presence\/[^/]+\/(?:poll|typing|away))\/?$/.test(
       request.path
     )
   )

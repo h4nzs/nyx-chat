@@ -323,12 +323,6 @@ export const SWEEPER_LAST_RUN = defineGauge(
   ['result']
 )
 
-export const VIEW_ONCE_FINALIZE = defineCounter(
-  'nyx_viewonce_finalize_total',
-  'View-once open handling, per outcome',
-  ['result']
-)
-
 export const PAYLOAD_DELETED = defineCounter(
   'nyx_payload_deleted_total',
   'Message ciphertext removed, per reason',
