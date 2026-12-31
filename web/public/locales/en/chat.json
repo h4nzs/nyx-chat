@@ -42,7 +42,8 @@
     "unblock_signal": "Unblock Signal",
     "timer_off": "Off",
     "auto_delete": "Auto-Delete",
-    "create_poll": "Create poll"
+    "create_poll": "Create poll",
+    "placeholder_admins_only": "Only admins can send messages"
   },
   "timer": {
     "you": "You",
@@ -81,7 +82,9 @@
     "block_sender": "Block Sender",
     "report_failed": "Could not send the report.",
     "sender_blocked": "Sender blocked.",
-    "end_poll": "End poll"
+    "end_poll": "End poll",
+    "pin_message": "Pin message",
+    "unpin_message": "Unpin message"
   },
   "banners": {
     "message_request": "Message request",
@@ -306,5 +309,51 @@
     "video": "Video is sent as-is: container metadata (device, GPS, creation time) is not removed.",
     "document": "Documents are sent as-is: PDF/Office metadata (author, device, timestamps) is not guaranteed to be removed."
   },
-  "skip_to_content": "Skip to content"
+  "skip_to_content": "Skip to content",
+  "pinned": {
+    "title": "Pinned messages",
+    "bar_label": "Pinned messages ({{count}})",
+    "count_label": "{{index}} of {{count}}",
+    "pin_for": "Pin message for...",
+    "duration_24h": "24 hours",
+    "duration_7d": "7 days",
+    "duration_30d": "30 days",
+    "duration_forever": "Forever",
+    "cancel": "Cancel",
+    "pin": "Pin",
+    "continue": "Continue",
+    "replace_title": "Replace a pinned message?",
+    "replace_desc": "You can only pin up to 3 messages in a chat. Pinning this message will remove the oldest pinned message.",
+    "unpin": "Unpin",
+    "unpin_all": "Unpin all",
+    "jump": "Jump to pinned message",
+    "previous": "Previous pinned message",
+    "next": "Next pinned message",
+    "see_all": "See all pinned messages",
+    "close": "Close",
+    "empty": "No pinned messages",
+    "not_found": "Message is no longer available.",
+    "missing": "Message unavailable",
+    "view_once": "View-once message",
+    "voice": "Voice message",
+    "file": "Attachment",
+    "poll": "Poll: {{question}}",
+    "you": "You",
+    "someone": "Someone"
+  },
+  "group_system": {
+    "you": "You",
+    "someone": "Someone",
+    "title_changed": "{{actor}} changed the group name to {{title}}.",
+    "description_changed": "{{actor}} changed the group description.",
+    "avatar_changed": "{{actor}} changed the group photo.",
+    "member_added": "{{actor}} added {{targets}}.",
+    "member_removed": "{{actor}} removed {{target}}.",
+    "member_left": "{{actor}} left the group.",
+    "role_admin": "{{actor}} made {{target}} an admin.",
+    "role_member": "{{actor}} removed admin rights from {{target}}.",
+    "role_owner": "{{actor}} made {{target}} the group owner.",
+    "permissions_changed": "{{actor}} changed group permissions.",
+    "member_left_owner": "{{actor}} left the group. {{target}} is now the group owner."
+  }
 }

@@ -335,6 +335,15 @@ export function canSenderChangeTimer(conversationId: string, senderId: string): 
   return isGroupAdminUserId(conversationId, realId)
 }
 
+// Pinned messages are admin-only in groups, like Signal; both sides can pin in a DM.
+export function canSenderPinMessages(conversationId: string, senderId: string): boolean {
+  const conv = useConversationStore.getState().conversations.find((c) => c.id === conversationId)
+  if (!conv) return false
+  if (!conv.isGroup) return true
+  const realId = resolvePseudonymToUserId(conversationId, senderId) ?? senderId
+  return isGroupAdminUserId(conversationId, realId)
+}
+
 export async function getMyPseudonym(conversationId: string): Promise<Pseudonym | undefined> {
   const map = getPseudonymMap(conversationId)
   if (!map) return undefined

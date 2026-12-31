@@ -42,7 +42,8 @@
     "unblock_signal": "Desbloquear",
     "timer_off": "Desligado",
     "auto_delete": "Autoexcluir",
-    "create_poll": "Criar enquete"
+    "create_poll": "Criar enquete",
+    "placeholder_admins_only": "Somente administradores podem enviar mensagens"
   },
   "timer": {
     "you": "Você",
@@ -81,7 +82,9 @@
     "block_sender": "Bloquear remetente",
     "report_failed": "Não foi possível enviar a denúncia.",
     "sender_blocked": "Remetente bloqueado.",
-    "end_poll": "Encerrar enquete"
+    "end_poll": "Encerrar enquete",
+    "pin_message": "Fixar mensagem",
+    "unpin_message": "Desafixar mensagem"
   },
   "banners": {
     "message_request": "Solicitação de mensagem",
@@ -306,5 +309,51 @@
     "video": "O vídeo é enviado como está: os metadados do contêiner (dispositivo, GPS, data de criação) não são removidos.",
     "document": "Documentos são enviados como estão: não há garantia de remoção de metadados de PDF/Office (autor, dispositivo, datas)."
   },
-  "skip_to_content": "Pular para o conteúdo"
+  "skip_to_content": "Pular para o conteúdo",
+  "pinned": {
+    "title": "Mensagens fixadas",
+    "bar_label": "Mensagens fixadas ({{count}})",
+    "count_label": "{{index}} de {{count}}",
+    "pin_for": "Fixar mensagem por...",
+    "duration_24h": "24 horas",
+    "duration_7d": "7 dias",
+    "duration_30d": "30 dias",
+    "duration_forever": "Para sempre",
+    "cancel": "Cancelar",
+    "pin": "Fixar",
+    "continue": "Continuar",
+    "replace_title": "Substituir uma mensagem fixada?",
+    "replace_desc": "Você só pode fixar até 3 mensagens em uma conversa. Fixar esta mensagem removerá a mensagem fixada mais antiga.",
+    "unpin": "Desafixar",
+    "unpin_all": "Desafixar todas",
+    "jump": "Ir para a mensagem fixada",
+    "previous": "Mensagem fixada anterior",
+    "next": "Próxima mensagem fixada",
+    "see_all": "Ver todas as mensagens fixadas",
+    "close": "Fechar",
+    "empty": "Nenhuma mensagem fixada",
+    "not_found": "A mensagem não está mais disponível.",
+    "missing": "Mensagem indisponível",
+    "view_once": "Mensagem de visualização única",
+    "voice": "Mensagem de voz",
+    "file": "Anexo",
+    "poll": "Enquete: {{question}}",
+    "you": "Você",
+    "someone": "Alguém"
+  },
+  "group_system": {
+    "you": "Você",
+    "someone": "Alguém",
+    "title_changed": "{{actor}} alterou o nome do grupo para {{title}}.",
+    "description_changed": "{{actor}} alterou a descrição do grupo.",
+    "avatar_changed": "{{actor}} alterou a foto do grupo.",
+    "member_added": "{{actor}} adicionou {{targets}}.",
+    "member_removed": "{{actor}} removeu {{target}}.",
+    "member_left": "{{actor}} saiu do grupo.",
+    "role_admin": "{{actor}} tornou {{target}} administrador.",
+    "role_member": "{{actor}} removeu os direitos de administrador de {{target}}.",
+    "role_owner": "{{actor}} tornou {{target}} o dono do grupo.",
+    "permissions_changed": "{{actor}} alterou as permissões do grupo.",
+    "member_left_owner": "{{actor}} saiu do grupo. {{target}} agora é o dono do grupo."
+  }
 }

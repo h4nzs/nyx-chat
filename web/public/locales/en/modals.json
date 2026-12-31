@@ -179,6 +179,19 @@
       "disabled_toast": "Cover traffic disabled.",
       "bundle_cover": "Encrypted filler messages (~{{mb}} MB/day)",
       "bundle_ephemeral": "Delayed (jittered) read receipts — up to 45s"
+    },
+    "permissions": {
+      "title": "Group permissions",
+      "description_admin": "Choose who can send messages, edit group info, and add members.",
+      "description_member": "Only admins can change these settings.",
+      "send_messages": "Send messages",
+      "edit_group_info": "Edit group info",
+      "add_members": "Add members",
+      "everyone": "All members",
+      "admins": "Only admins",
+      "updated": "Group permissions updated.",
+      "update_failed": "Could not update group permissions: {{error}}",
+      "no_permission": "You do not have permission to do this."
     }
   },
   "user_info": {

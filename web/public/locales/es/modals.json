@@ -179,6 +179,19 @@
       "disabled_toast": "Tráfico de cobertura desactivado.",
       "bundle_cover": "Mensajes cifrados de relleno (~{{mb}} MB/día)",
       "bundle_ephemeral": "Confirmaciones de lectura retrasadas (con jitter) — hasta 45 s"
+    },
+    "permissions": {
+      "title": "Permisos del grupo",
+      "description_admin": "Elige quién puede enviar mensajes, editar la información del grupo y añadir miembros.",
+      "description_member": "Solo los administradores pueden cambiar esta configuración.",
+      "send_messages": "Enviar mensajes",
+      "edit_group_info": "Editar información del grupo",
+      "add_members": "Añadir miembros",
+      "everyone": "Todos los miembros",
+      "admins": "Solo administradores",
+      "updated": "Permisos del grupo actualizados.",
+      "update_failed": "No se pudieron actualizar los permisos del grupo: {{error}}",
+      "no_permission": "No tienes permiso para hacer esto."
     }
   },
   "user_info": {

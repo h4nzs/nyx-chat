@@ -42,7 +42,8 @@
     "unblock_signal": "Desbloquear",
     "timer_off": "Apagado",
     "auto_delete": "Autoeliminar",
-    "create_poll": "Crear encuesta"
+    "create_poll": "Crear encuesta",
+    "placeholder_admins_only": "Solo los administradores pueden enviar mensajes"
   },
   "timer": {
     "you": "Tú",
@@ -81,7 +82,9 @@
     "block_sender": "Bloquear remitente",
     "report_failed": "No se pudo enviar el reporte.",
     "sender_blocked": "Remitente bloqueado.",
-    "end_poll": "Finalizar encuesta"
+    "end_poll": "Finalizar encuesta",
+    "pin_message": "Fijar mensaje",
+    "unpin_message": "Desfijar mensaje"
   },
   "banners": {
     "message_request": "Solicitud de mensaje",
@@ -306,5 +309,51 @@
     "video": "El vídeo se envía tal cual: no se eliminan los metadatos del contenedor (dispositivo, GPS, fecha de creación).",
     "document": "Los documentos se envían tal cual: no se garantiza la eliminación de metadatos de PDF/Office (autor, dispositivo, fechas)."
   },
-  "skip_to_content": "Saltar al contenido"
+  "skip_to_content": "Saltar al contenido",
+  "pinned": {
+    "title": "Mensajes fijados",
+    "bar_label": "Mensajes fijados ({{count}})",
+    "count_label": "{{index}} de {{count}}",
+    "pin_for": "Fijar mensaje durante...",
+    "duration_24h": "24 horas",
+    "duration_7d": "7 días",
+    "duration_30d": "30 días",
+    "duration_forever": "Siempre",
+    "cancel": "Cancelar",
+    "pin": "Fijar",
+    "continue": "Continuar",
+    "replace_title": "¿Reemplazar un mensaje fijado?",
+    "replace_desc": "Solo puedes fijar hasta 3 mensajes en un chat. Al fijar este mensaje se eliminará el mensaje fijado más antiguo.",
+    "unpin": "Desfijar",
+    "unpin_all": "Desfijar todos",
+    "jump": "Ir al mensaje fijado",
+    "previous": "Mensaje fijado anterior",
+    "next": "Siguiente mensaje fijado",
+    "see_all": "Ver todos los mensajes fijados",
+    "close": "Cerrar",
+    "empty": "No hay mensajes fijados",
+    "not_found": "El mensaje ya no está disponible.",
+    "missing": "Mensaje no disponible",
+    "view_once": "Mensaje de una sola vez",
+    "voice": "Mensaje de voz",
+    "file": "Adjunto",
+    "poll": "Encuesta: {{question}}",
+    "you": "Tú",
+    "someone": "Alguien"
+  },
+  "group_system": {
+    "you": "Tú",
+    "someone": "Alguien",
+    "title_changed": "{{actor}} cambió el nombre del grupo a {{title}}.",
+    "description_changed": "{{actor}} cambió la descripción del grupo.",
+    "avatar_changed": "{{actor}} cambió la foto del grupo.",
+    "member_added": "{{actor}} añadió a {{targets}}.",
+    "member_removed": "{{actor}} eliminó a {{target}}.",
+    "member_left": "{{actor}} salió del grupo.",
+    "role_admin": "{{actor}} hizo administrador a {{target}}.",
+    "role_member": "{{actor}} quitó los derechos de administrador a {{target}}.",
+    "role_owner": "{{actor}} hizo propietario del grupo a {{target}}.",
+    "permissions_changed": "{{actor}} cambió los permisos del grupo.",
+    "member_left_owner": "{{actor}} salió del grupo. {{target}} ahora es el propietario del grupo."
+  }
 }

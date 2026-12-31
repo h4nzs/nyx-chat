@@ -354,7 +354,13 @@ class NyxShadowVaultProxy {
         | 'reactions'
         | 'senderId'
         | 'viewOnceState'
-      type FlagField = 'autoDelete' | 'isViewOnce' | 'isDeletedLocal' | 'isTimerNotice' | 'isSilent'
+      type FlagField =
+        | 'autoDelete'
+        | 'isViewOnce'
+        | 'isDeletedLocal'
+        | 'isTimerNotice'
+        | 'isGroupNotice'
+        | 'isSilent'
       type NumberField = 'expiresAt' | 'expireTimer' | 'sentAt' | 'seq' | 'orderInstant'
       interface WritePlan {
         m: Message
@@ -504,6 +510,9 @@ class NyxShadowVaultProxy {
         if (typeof m.isTimerNotice === 'boolean') {
           addFlag(plan, 'isTimerNotice', m.isTimerNotice)
         }
+        if (typeof m.isGroupNotice === 'boolean') {
+          addFlag(plan, 'isGroupNotice', m.isGroupNotice)
+        }
         if (typeof m.isSilent === 'boolean') addFlag(plan, 'isSilent', m.isSilent)
         if (m.sentAt) addNumber(plan, 'sentAt', m.sentAt)
         if (typeof m.seq === 'number' && m.seq > 0) addNumber(plan, 'seq', m.seq)
@@ -617,6 +626,7 @@ class NyxShadowVaultProxy {
           viewOnceState: text('viewOnceState') ?? existing?.viewOnceState,
           isDeletedLocal: flag('isDeletedLocal') ?? m.isDeletedLocal,
           isTimerNotice: flag('isTimerNotice') ?? m.isTimerNotice,
+          isGroupNotice: flag('isGroupNotice') ?? m.isGroupNotice,
           isSilent: flag('isSilent') ?? m.isSilent,
           fileMeta: erasedViewOnce ? undefined : encryptedFileMeta || existing?.fileMeta,
           expiresAt: expiresAtRaw,
@@ -731,7 +741,14 @@ class NyxShadowVaultProxy {
     const textRaws: unknown[] = []
     const numberRaws: (string | number | null | undefined)[] = []
     for (const r of records) {
-      flagRaws.push(r.isDeletedLocal, r.isViewOnce, r.autoDelete, r.isTimerNotice, r.isSilent)
+      flagRaws.push(
+        r.isDeletedLocal,
+        r.isViewOnce,
+        r.autoDelete,
+        r.isTimerNotice,
+        r.isGroupNotice,
+        r.isSilent
+      )
       textRaws.push(
         r.senderId,
         r.repliedToId ?? null,
@@ -757,7 +774,7 @@ class NyxShadowVaultProxy {
     const vaultRaws: (string | null | undefined)[] = []
     for (let i = 0; i < records.length; i += 1) {
       const r = records[i]!
-      const isDeleted = flags[i * 5] === true
+      const isDeleted = flags[i * 6] === true
       vaultRaws.push(
         isDeleted ? null : r.content,
         r.repliedTo ?? null,
@@ -772,11 +789,12 @@ class NyxShadowVaultProxy {
     const messages: Message[] = []
     for (let i = 0; i < records.length; i += 1) {
       const r = records[i]!
-      const isDeletedLocal = flags[i * 5] === true
-      const isViewOnce = flags[i * 5 + 1] === true
-      const autoDelete = flags[i * 5 + 2] === true
-      const isTimerNotice = flags[i * 5 + 3] === true
-      const isSilent = flags[i * 5 + 4] === true
+      const isDeletedLocal = flags[i * 6] === true
+      const isViewOnce = flags[i * 6 + 1] === true
+      const autoDelete = flags[i * 6 + 2] === true
+      const isTimerNotice = flags[i * 6 + 3] === true
+      const isGroupNotice = flags[i * 6 + 4] === true
+      const isSilent = flags[i * 6 + 5] === true
       const senderIdText = texts[i * 6] ?? ''
       const repliedToIdText = texts[i * 6 + 1] ?? null
       const rawReactions = texts[i * 6 + 2]
@@ -880,6 +898,7 @@ class NyxShadowVaultProxy {
         receipt: decryptedReceipt,
         autoDelete,
         isTimerNotice,
+        isGroupNotice: isGroupNotice || undefined,
         isSilent: isSilent || undefined,
         createdAt: new Date(instant ?? 0).toISOString(),
         senderId: asUserId(senderIdText),

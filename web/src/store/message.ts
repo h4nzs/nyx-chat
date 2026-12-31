@@ -60,10 +60,21 @@ import {
   viewOnceSenderErasedFields
 } from '@lib/viewOnce'
 import {
+  canSenderPinMessages,
   isEphemeralReceipts,
   scheduleEphemeralReceipt,
   RECEIPT_JITTER_MAX_MS
 } from '@lib/groupPseudonyms'
+import { usePinnedMessagesStore } from './pinnedMessages'
+import {
+  buildPinMessagePayload,
+  buildUnpinMessagePayload,
+  findActivePin,
+  isValidPinDurationSeconds,
+  parsePinMessagePayload,
+  parseUnpinMessagePayload,
+  pinExpiresAt
+} from '@lib/pinnedMessages'
 import i18n from '../i18n'
 import { enqueueConversationJob, hasPendingConversationJobs } from '@lib/conversationQueue'
 import { createLogger } from '@lib/logger'
@@ -349,6 +360,12 @@ type Actions = {
     optionIndexes: number[]
   ) => Promise<void>
   sendPollTerminate: (conversationId: string, messageId: string) => Promise<void>
+  sendPinMessage: (
+    conversationId: string,
+    messageId: string,
+    pinDurationSeconds: number | null
+  ) => Promise<void>
+  sendUnpinMessage: (conversationId: string, messageId: string) => Promise<void>
   loadMessagesForConversation: (id: string, options?: { refreshRequest?: boolean }) => Promise<void>
   loadPreviousMessages: (conversationId: string) => Promise<void>
   loadMessageContext: (messageId: string) => Promise<void>
@@ -391,6 +408,12 @@ type Actions = {
   retrySendMessage: (message: Message) => void
   addSystemMessage: (conversationId: string, content: string) => Promise<void>
   addTimerNotice: (conversationId: string, content: string) => Promise<void>
+  addGroupSystemNotice: (
+    conversationId: string,
+    eventId: string,
+    content: string,
+    options?: { createdAt?: string }
+  ) => Promise<void>
   reDecryptPendingMessages: (conversationId: string) => Promise<void>
   failPendingMessages: (conversationId: string, reason: string) => void
   processOfflineQueue: () => Promise<void>
@@ -862,6 +885,10 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
       import('@utils/crypto').then((m) => m.deleteMessageKeySecurely(id)).catch(captureAndLog)
     }
     shadowVault.upsertMessages(tombstones).catch(captureAndLog)
+    void usePinnedMessagesStore
+      .getState()
+      .removeMessages(conversationId, messageIds)
+      .catch(captureAndLog)
 
     set((state) => {
       const current = state.messages[conversationId] || []
@@ -959,6 +986,47 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
       {
         content: JSON.stringify({ type: 'poll_terminate', targetMessageId: messageId })
       },
+      undefined,
+      { control: true }
+    )
+  },
+
+  sendPinMessage: async (conversationId, messageId, pinDurationSeconds) => {
+    const { user } = useAuthStore.getState()
+    if (!user) return
+    if (conversationId.startsWith('burner_')) return
+    if (!isValidPinDurationSeconds(pinDurationSeconds)) return
+    if (!canSenderPinMessages(conversationId, user.id)) return
+    const inMemory = get().messages[conversationId]?.find((m) => m.id === messageId)
+    const target = inMemory ?? (await shadowVault.getMessage(messageId))
+    if (!target || target.isDeletedLocal || target.deletedAt) return
+
+    const pinnedAt = Date.now()
+    await usePinnedMessagesStore.getState().applyPin(conversationId, {
+      messageId,
+      pinnedAt,
+      expiresAt: pinExpiresAt(pinnedAt, pinDurationSeconds),
+      pinnedBy: String(user.id)
+    })
+    await get().sendMessage(
+      conversationId,
+      { content: buildPinMessagePayload(messageId, pinnedAt, pinDurationSeconds) },
+      undefined,
+      { control: true }
+    )
+  },
+
+  sendUnpinMessage: async (conversationId, messageId) => {
+    const { user } = useAuthStore.getState()
+    if (!user) return
+    if (conversationId.startsWith('burner_')) return
+    if (!canSenderPinMessages(conversationId, user.id)) return
+    const entries = usePinnedMessagesStore.getState().byConversation[conversationId]
+    if (!findActivePin(entries, messageId)) return
+    await usePinnedMessagesStore.getState().unpin(conversationId, messageId)
+    await get().sendMessage(
+      conversationId,
+      { content: buildUnpinMessagePayload(messageId) },
       undefined,
       { control: true }
     )
@@ -1187,6 +1255,8 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
     const isCover = silentPayload?.type === 'COVER'
     const isPollControl =
       silentPayload?.type === 'poll_vote' || silentPayload?.type === 'poll_terminate'
+    const isPinControl =
+      silentPayload?.type === 'pin_message' || silentPayload?.type === 'unpin_message'
     const isSystemKeyRequest =
       silentPayload?.type === 'SYSTEM_KEY_REQUEST' ||
       (typeof data.content === 'string' && data.content.includes('SYSTEM_KEY_REQUEST')) ||
@@ -1201,7 +1271,21 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
       isReactionPayload ||
       isSystemKeyRequest ||
       isCover ||
-      isPollControl
+      isPollControl ||
+      isPinControl
+
+    if (!isControlMessage && conversation.isGroup) {
+      const { canUserSendMessages } = await import('@lib/groupPermissions')
+      if (!canUserSendMessages(conversationId, String(user.id))) {
+        toast.error(
+          i18n.t(
+            'errors:only_admins_can_send_messages',
+            'Only admins can send messages in this group.'
+          )
+        )
+        return
+      }
+    }
 
     if (!isCover && !conversationId.startsWith('burner_')) {
       import('@lib/coverTraffic')
@@ -1891,6 +1975,8 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                 const isCover = silentPayload?.type === 'COVER'
                 const isPollControl =
                   silentPayload?.type === 'poll_vote' || silentPayload?.type === 'poll_terminate'
+                const isPinControl =
+                  silentPayload?.type === 'pin_message' || silentPayload?.type === 'unpin_message'
                 const isSystemKeyRequest =
                   silentPayload?.type === 'SYSTEM_KEY_REQUEST' ||
                   (typeof payloadData.content === 'string' &&
@@ -1908,7 +1994,8 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                   isEditPayload ||
                   isReactionPayload ||
                   isSystemKeyRequest ||
-                  isPollControl
+                  isPollControl ||
+                  isPinControl
 
                 if (res.held && !isControlMessage) {
                   toast(
@@ -2510,6 +2597,26 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
     const editPayload = parseEdit(decrypted.content)
     const silentPayload = parseSilent(decrypted.content)
 
+    if (
+      isGroup &&
+      !silentPayload &&
+      !reactionPayload &&
+      !editPayload &&
+      decrypted.type !== 'SYSTEM'
+    ) {
+      const { canSenderSendMessages } = await import('@lib/groupPermissions')
+      const { getGroupMembers } = await import('@lib/groupPseudonyms')
+      const rawSender = String(decrypted.senderId)
+      const resolvedSender = resolvePseudonymToUserId(conversationId, rawSender)
+      const knownSender =
+        resolvedSender !== undefined ||
+        getGroupMembers(conversationId)?.some((m) => m.userId === rawSender) === true
+      if (knownSender && !canSenderSendMessages(conversationId, rawSender)) {
+        logger.debug('[Group] Dropped message from a non-admin sender in an admins-only group')
+        return null
+      }
+    }
+
     const cleanUpOptimisticBubble = () => {
       if (message.tempId && currentUser && message.senderId === currentUser.id) {
         const tempIdStr = `temp_${message.tempId}`
@@ -2592,6 +2699,22 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         return null
       }
 
+      if (silentPayload.type === 'group_system') {
+        cleanUpOptimisticBubble()
+        const { parseGroupSystemPayload, addIncomingGroupSystemNotice } =
+          await import('@lib/groupSystemMessages')
+        const event = parseGroupSystemPayload(decrypted.content)
+        if (event) {
+          await addIncomingGroupSystemNotice(
+            conversationId,
+            String(decrypted.senderId),
+            event,
+            decrypted.sender?.name
+          )
+        }
+        return null
+      }
+
       if (silentPayload.type === 'GROUP_KEY' && silentPayload.groupKey) {
         cleanUpOptimisticBubble()
         try {
@@ -2625,6 +2748,8 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         if (target && target.senderId === decrypted.senderId) {
           get().removeMessage(conversationId, targetId)
         } else if (!target) {
+          const stored = await shadowVault.getMessage(String(targetId)).catch(() => null)
+          if (stored && stored.senderId !== decrypted.senderId) return null
           import('@lib/shadowVaultDb')
             .then((m) =>
               m.shadowVault.upsertMessages([
@@ -2638,6 +2763,10 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                 } as Message
               ])
             )
+            .catch(captureAndLog)
+          void usePinnedMessagesStore
+            .getState()
+            .unpin(conversationId, String(targetId))
             .catch(captureAndLog)
         }
         return null
@@ -2719,6 +2848,35 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
             }
           }
         }
+        return null
+      }
+
+      if (silentPayload.type === 'pin_message' || silentPayload.type === 'unpin_message') {
+        cleanUpOptimisticBubble()
+        if (!canSenderPinMessages(conversationId, decrypted.senderId)) return null
+        if (silentPayload.type === 'unpin_message') {
+          const unpinPayload = parseUnpinMessagePayload(decrypted.content)
+          if (!unpinPayload) return null
+          await usePinnedMessagesStore
+            .getState()
+            .unpin(conversationId, unpinPayload.targetMessageId)
+          return null
+        }
+        const pinPayload = parsePinMessagePayload(decrypted.content)
+        if (!pinPayload) return null
+        const inMemory = get().messages[conversationId]?.find(
+          (m) => m.id === pinPayload.targetMessageId
+        )
+        const target = inMemory ?? (await shadowVault.getMessage(pinPayload.targetMessageId))
+        if (!target || target.isDeletedLocal || target.deletedAt) return null
+        const canonicalSender =
+          resolvePseudonymToUserId(conversationId, decrypted.senderId) ?? String(decrypted.senderId)
+        await usePinnedMessagesStore.getState().applyPin(conversationId, {
+          messageId: pinPayload.targetMessageId,
+          pinnedAt: pinPayload.pinnedAt,
+          expiresAt: pinExpiresAt(pinPayload.pinnedAt, pinPayload.pinDurationSeconds),
+          pinnedBy: canonicalSender
+        })
         return null
       }
 
@@ -3132,6 +3290,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
     }
 
     import('@utils/crypto').then((m) => m.deleteMessageKeySecurely(messageId)).catch(captureAndLog)
+    void usePinnedMessagesStore.getState().unpin(conversationId, messageId).catch(captureAndLog)
 
     const updatedMessages = messages.map((m) => {
       if (m.id === messageId) {
@@ -3423,6 +3582,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
     discardIncomingBatch(conversationId)
     if (!opts?.preserveVault) {
       shadowVault.deleteConversationMessages(conversationId).catch(captureAndLog)
+      void usePinnedMessagesStore.getState().clearConversation(conversationId).catch(captureAndLog)
       import('@utils/crypto')
         .then((m) => m.deleteConversationKeychain(conversationId))
         .catch(captureAndLog)
@@ -3526,6 +3686,36 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         [conversationId]: [...(state.messages[conversationId] || []), notice]
       }
     }))
+  },
+
+  addGroupSystemNotice: async (conversationId, eventId, content, options) => {
+    flushIncomingBatch(conversationId)
+    const id = asMessageId(`group_notice_${eventId}`)
+    const current = get().messages[conversationId] || []
+    if (current.some((m) => m.id === id)) return
+    const notice: Message = {
+      id,
+      type: 'SYSTEM',
+      isGroupNotice: true,
+      conversationId: asConversationId(conversationId),
+      content,
+      createdAt: options?.createdAt ?? new Date().toISOString(),
+      senderId: asUserId('system'),
+      reactions: []
+    }
+
+    await shadowVault.upsertMessages([notice])
+
+    set((state) => {
+      const existing = state.messages[conversationId] || []
+      if (existing.some((m) => m.id === id)) return state
+      return {
+        messages: {
+          ...state.messages,
+          [conversationId]: [...existing, notice]
+        }
+      }
+    })
   },
 
   reDecryptPendingMessages: async (conversationId: string) => {

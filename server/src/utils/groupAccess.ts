@@ -112,14 +112,14 @@ export async function authorizeMemberLeave(
 }
 
 // A missing conversation answers 403 (not 404) on details; keep the client contract.
+// Permissions are encrypted, so any group member token may write metadata and receivers validate the change.
 export async function authorizeDetailsWrite(
   db: GroupAccessDb,
   conversationId: string,
   headers: Record<string, unknown>
 ): Promise<GroupGate> {
   const tokenGate = await checkGroupToken(db, conversationId, headers)
-  if (tokenGate.ok)
-    return requireAdminCapability(db as unknown as AdminCapabilityDb, conversationId, headers)
+  if (tokenGate.ok) return tokenGate
   return { ok: false, status: 403, error: BLIND_AUTH_REQUIRED }
 }
 

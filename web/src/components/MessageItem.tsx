@@ -24,7 +24,8 @@ import {
   FiLock,
   FiAlertTriangle,
   FiMoreHorizontal,
-  FiBarChart2
+  FiBarChart2,
+  FiBookmark
 } from 'react-icons/fi'
 import { getUserColor } from '@utils/color'
 import { FaCheck, FaCheckDouble } from 'react-icons/fa'
@@ -38,7 +39,9 @@ import SwipeableItem from './SwipeableItem'
 import { useContextMenuStore } from '../store/contextMenu'
 import DefaultAvatar from '@/components/ui/DefaultAvatar'
 import { useTranslation } from 'react-i18next'
-import { resolvePseudonymToUserId } from '@lib/groupPseudonyms'
+import { canSenderPinMessages, resolvePseudonymToUserId } from '@lib/groupPseudonyms'
+import { usePinnedMessagesStore } from '@store/pinnedMessages'
+import { findActivePin } from '@lib/pinnedMessages'
 import { createLogger } from '../lib/logger'
 
 const logger = createLogger('components/MessageItem')
@@ -126,6 +129,7 @@ const MessageItem = ({
   const setReplyingTo = useMessageInputStore((state) => state.setReplyingTo)
   const setEditingMessage = useMessageInputStore((state) => state.setEditingMessage)
   const showConfirm = useModalStore((state) => state.showConfirm)
+  const openPinMessageDialog = useModalStore((state) => state.openPinMessageDialog)
   const {
     selectedMessageIds,
     toggleMessageSelection,
@@ -216,6 +220,7 @@ const MessageItem = ({
   if (
     message.type === 'SYSTEM' ||
     message.isTimerNotice === true ||
+    message.isGroupNotice === true ||
     message.content?.startsWith('You sent') ||
     message.content?.startsWith('Secure session') ||
     message.content?.startsWith('System')
@@ -405,6 +410,12 @@ const MessageItem = ({
     ;(window as { currentReactionHandler?: (emoji: string) => void }).currentReactionHandler =
       reactToMessage
 
+    const canPin = !!meId && canSenderPinMessages(message.conversationId, meId)
+    const isPinned = !!findActivePin(
+      usePinnedMessagesStore.getState().byConversation[message.conversationId],
+      message.id
+    )
+
     const isWithinEditWindow =
       Date.now() - new Date(message.sentAt ?? message.createdAt).getTime() < 5 * 60 * 1000
 
@@ -463,6 +474,26 @@ const MessageItem = ({
               label: t('chat:actions.end_poll'),
               icon: <FiBarChart2 />,
               onClick: handleEndPoll
+            }
+          ]
+        : []),
+      ...(canPin && !message.optimistic
+        ? [
+            {
+              label: isPinned ? t('chat:actions.unpin_message') : t('chat:actions.pin_message'),
+              icon: <FiBookmark />,
+              onClick: () => {
+                if (isPinned) {
+                  void useMessageStore
+                    .getState()
+                    .sendUnpinMessage(message.conversationId, message.id)
+                } else {
+                  openPinMessageDialog({
+                    conversationId: message.conversationId,
+                    messageId: String(message.id)
+                  })
+                }
+              }
             }
           ]
         : []),

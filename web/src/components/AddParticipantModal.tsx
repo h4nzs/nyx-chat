@@ -71,6 +71,10 @@ const AddParticipantModal = ({
 
     setIsLoading(true)
     try {
+      const { canUserAddMembers } = await import('@lib/groupPermissions')
+      if (!me?.id || !canUserAddMembers(conversationId, me.id)) {
+        throw new Error(t('modals:group_info.permissions.no_permission'))
+      }
       const addRecipients =
         conversation?.participants
           ?.filter((participant) => String(participant.id) !== String(me?.id))
@@ -107,6 +111,15 @@ const AddParticipantModal = ({
         await sendOwnMailboxHandleToAddedMembers(conversationId, selectedUserIds)
       } catch (handleError) {
         logger.warn('[Mailbox] Handle notice to added member failed:', handleError)
+      }
+      try {
+        const { sendGroupSystemNotice } = await import('@lib/groupSystemMessages')
+        await sendGroupSystemNotice(conversationId, {
+          kind: 'member_added',
+          userIds: selectedUserIds
+        })
+      } catch (noticeError) {
+        logger.warn('[Group] Member added system notice failed:', noticeError)
       }
       toast.success(t('modals:add_participant.success'))
       onClose()

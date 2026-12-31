@@ -98,6 +98,33 @@ const ParticipantActions = ({
         logger.warn('[T1] Metadata notice after role change failed:', e)
       )
       useConversationStore.getState().updateParticipantRole(conversationId, participant.id, newRole)
+      useConversationStore.setState((state) => ({
+        conversations: state.conversations.map((c) =>
+          c.id === conversationId
+            ? {
+                ...c,
+                encryptedMetadata,
+                decryptedMetadata: {
+                  ...(c.decryptedMetadata as Record<string, unknown> | undefined),
+                  members
+                } as typeof c.decryptedMetadata
+              }
+            : c
+        )
+      }))
+      const updatedConv = useConversationStore
+        .getState()
+        .conversations.find((c) => c.id === conversationId)
+      if (updatedConv) {
+        const { shadowVault } = await import('@lib/shadowVaultDb')
+        await shadowVault.saveConversation(updatedConv).catch(() => {})
+      }
+      const { sendGroupSystemNotice } = await import('@lib/groupSystemMessages')
+      await sendGroupSystemNotice(conversationId, {
+        kind: 'role_changed',
+        userId: String(participant.id),
+        role: newRole
+      }).catch((e) => logger.warn('[Group] Role change system notice failed:', e))
       if (newRole === 'ADMIN') {
         import('@utils/crypto').then(({ distributeAdminToken }) =>
           distributeAdminToken(conversationId, participant.id).catch((e) =>
@@ -156,6 +183,15 @@ const ParticipantActions = ({
             await rotateGroupKey(conversationId, 'membership_change', true, newAuthSecret)
           } catch (rotErr) {
             logger.warn('[T1] Active rotation after kick failed (will retry lazily):', rotErr)
+          }
+          try {
+            const { sendGroupSystemNotice } = await import('@lib/groupSystemMessages')
+            await sendGroupSystemNotice(conversationId, {
+              kind: 'member_removed',
+              userId: String(participant.id)
+            })
+          } catch (noticeErr) {
+            logger.warn('[Group] Member removed system notice failed:', noticeErr)
           }
           toast.success(t('modals:participants.toasts.removed', { name: profile.name }))
         } catch (error: unknown) {

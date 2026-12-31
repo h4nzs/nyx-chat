@@ -38,6 +38,7 @@ const CommandPalette = lazy(() => import('@components/CommandPalette'))
 const ContextMenu = lazy(() => import('@components/ContextMenu'))
 const CallOverlay = lazy(() => import('@components/CallOverlay'))
 const SystemInitModal = lazy(() => import('@components/SystemInitModal'))
+const PinMessageDialog = lazy(() => import('@components/PinMessageDialog'))
 
 const ModalSuspense = ({ children }: { children: React.ReactNode }) => (
   <Suspense fallback={null}>{children}</Suspense>
@@ -137,15 +138,21 @@ const ChatApp = () => {
   const navigate = useNavigate()
   const location = useLocation()
 
-  const { isConfirmOpen, isProfileModalOpen, isPasswordPromptOpen, isChatInfoModalOpen } =
-    useModalStore(
-      useShallow((s) => ({
-        isConfirmOpen: s.isConfirmOpen,
-        isProfileModalOpen: s.isProfileModalOpen,
-        isPasswordPromptOpen: s.isPasswordPromptOpen,
-        isChatInfoModalOpen: s.isChatInfoModalOpen
-      }))
-    )
+  const {
+    isConfirmOpen,
+    isProfileModalOpen,
+    isPasswordPromptOpen,
+    isChatInfoModalOpen,
+    isPinMessageDialogOpen
+  } = useModalStore(
+    useShallow((s) => ({
+      isConfirmOpen: s.isConfirmOpen,
+      isProfileModalOpen: s.isProfileModalOpen,
+      isPasswordPromptOpen: s.isPasswordPromptOpen,
+      isChatInfoModalOpen: s.isChatInfoModalOpen,
+      isPinMessageDialogOpen: s.pinMessageTarget !== null
+    }))
+  )
   const isContextMenuOpen = useContextMenuStore((s) => s.isOpen)
   const isCallActive = useCallStore((s) => s.callState !== 'idle')
 
@@ -298,6 +305,13 @@ const ChatApp = () => {
   const isDeviceFlow = useCallback((pathname: string) => {
     return pathname.startsWith('/link')
   }, [])
+
+  useEffect(() => {
+    void import('@store/pinnedMessages').then(({ usePinnedMessagesStore }) => {
+      if (user && hasRestoredKeys) void usePinnedMessagesStore.getState().hydrate()
+      else usePinnedMessagesStore.getState().reset()
+    })
+  }, [user, hasRestoredKeys])
 
   useEffect(() => {
     if (!user || !hasRestoredKeys) return
@@ -634,6 +648,7 @@ const ChatApp = () => {
             <ModalSuspense>{isProfileModalOpen && <UserInfoModal />}</ModalSuspense>
             <ModalSuspense>{isPasswordPromptOpen && <PasswordPromptModal />}</ModalSuspense>
             <ModalSuspense>{isChatInfoModalOpen && <ChatInfoModal />}</ModalSuspense>
+            <ModalSuspense>{isPinMessageDialogOpen && <PinMessageDialog />}</ModalSuspense>
             <ModalSuspense>
               <DynamicIsland />
             </ModalSuspense>

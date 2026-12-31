@@ -327,6 +327,7 @@ export const ShadowVaultMessageSchema = z
     expiresAt: z.string().nullable().optional(),
     expireTimer: z.number().optional(),
     isTimerNotice: z.boolean().optional(),
+    isGroupNotice: z.boolean().optional(),
     // Exact send time from the ciphertext, kept locally so the display stays
     // precise after a reload (the server only has a coarse createdAt).
     sentAt: z.number().optional()

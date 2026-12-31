@@ -139,6 +139,7 @@ export async function encryptGroupMetadata(
     pseudonymMap?: Record<string, string>
     deliveryTokenMap?: Record<string, string>
     members?: GroupMemberEntry[]
+    permissions?: import('@nyx/shared').GroupPermissions
   },
   conversationId: string,
   opts?: { pseudonym?: string; forcePairwiseUserIds?: ReadonlySet<string> }
@@ -321,6 +322,13 @@ export async function decryptGroupMetadata(
           const plaintext = await workerXChaChaOpen(record.metadataKey!, wrapper.ct)
           const parsed = JSON.parse(plaintext)
           await auditGroupReceiverStates(conversationId, parsed)
+          // Non-enumerable so the signer never leaks into persisted metadata JSON.
+          if (typeof record.senderUserId === 'string' && record.senderUserId.length > 0) {
+            Object.defineProperty(parsed, '__signerUserId', {
+              value: record.senderUserId,
+              enumerable: false
+            })
+          }
           return parsed
         } catch {
           continue

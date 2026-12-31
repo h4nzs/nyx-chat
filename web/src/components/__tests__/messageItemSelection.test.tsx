@@ -23,7 +23,8 @@ vi.mock('@hooks/useUserProfile', () => ({
   useUserProfile: () => ({ name: 'Alice', avatarUrl: null, description: null })
 }))
 vi.mock('@lib/groupPseudonyms', () => ({
-  resolvePseudonymToUserId: () => null
+  resolvePseudonymToUserId: () => null,
+  canSenderPinMessages: () => true
 }))
 vi.mock('@lib/transportClient', () => ({
   transportClient: { connected: false, sendEvent: vi.fn() }
@@ -56,8 +57,9 @@ vi.mock('@store/messageInput', () => ({
     })
 }))
 vi.mock('@store/modal', () => ({
-  useModalStore: (selector: (state: { showConfirm: () => void }) => unknown) =>
-    selector({ showConfirm: vi.fn() })
+  useModalStore: (
+    selector: (state: { showConfirm: () => void; openPinMessageDialog: () => void }) => unknown
+  ) => selector({ showConfirm: vi.fn(), openPinMessageDialog: vi.fn() })
 }))
 
 import MessageItem from '../MessageItem'

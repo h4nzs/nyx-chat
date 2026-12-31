@@ -11,7 +11,19 @@ import {
   type SilentPayload
 } from '@utils/typeGuards'
 import { handleStoryControlMessage } from '@lib/storyInbox'
-import { resolvePseudonymToUserId } from '@lib/groupPseudonyms'
+import {
+  canSenderPinMessages,
+  getGroupMembers,
+  resolvePseudonymToUserId
+} from '@lib/groupPseudonyms'
+import { canSenderSendMessages } from '@lib/groupPermissions'
+import {
+  groupSystemNoticeText,
+  isAuthorizedGroupSystemEvent,
+  parseGroupSystemPayload
+} from '@lib/groupSystemMessages'
+import { usePinnedMessagesStore } from '@store/pinnedMessages'
+import { parsePinMessagePayload, parseUnpinMessagePayload, pinExpiresAt } from '@lib/pinnedMessages'
 import {
   applyPollTerminate,
   applyPollVote,
@@ -23,6 +35,7 @@ import {
 
 // History replay must keep delivery order: DELETE/VIEW after KEY, never before.
 let storyControlChain: Promise<void> = Promise.resolve()
+let pinControlChain: Promise<void> = Promise.resolve()
 import { compareMessagesByOrder } from '@utils/messageOrder'
 import { captureAndLog } from '@utils/feedback'
 import { createLogger } from './logger'
@@ -119,6 +132,15 @@ export function processMessagesAndReactions(
     voteCount?: number
     timestamp: number
   }> = []
+  const pinEvents: Array<{
+    kind: 'pin' | 'unpin'
+    targetMessageId: string
+    senderId: string
+    conversationId: string
+    pinnedAt?: number
+    pinDurationSeconds?: number | null
+    timestamp: number
+  }> = []
 
   for (const msg of decryptedItems) {
     const reactionPayload = parseReaction(msg.content)
@@ -175,6 +197,38 @@ export function processMessagesAndReactions(
             emoji: silentPayload.emoji,
             senderId: msg.senderId
           })
+          continue
+        }
+
+        if (silentPayload.type === 'group_system') {
+          const event = parseGroupSystemPayload(msg.content)
+          if (
+            event &&
+            isAuthorizedGroupSystemEvent(String(msg.conversationId), String(msg.senderId), event)
+          ) {
+            const resolvedSender =
+              resolvePseudonymToUserId(String(msg.conversationId), String(msg.senderId)) ??
+              String(msg.senderId)
+            const notice: Message = {
+              id: asMessageId(`group_notice_${event.id}`),
+              type: 'SYSTEM',
+              isGroupNotice: true,
+              conversationId: asConversationId(String(msg.conversationId)),
+              content: groupSystemNoticeText(
+                event,
+                resolvedSender,
+                String(msg.conversationId),
+                msg.sender?.name
+              ),
+              createdAt: preciseSentAt,
+              senderId: asUserId('system'),
+              reactions: []
+            }
+            chatMessages.push(notice)
+            import('@lib/shadowVaultDb')
+              .then((m) => m.shadowVault.upsertMessages([notice]))
+              .catch(captureAndLog)
+          }
           continue
         }
 
@@ -242,6 +296,36 @@ export function processMessagesAndReactions(
           continue
         }
 
+        if (silentPayload.type === 'pin_message') {
+          const pinPayload = parsePinMessagePayload(msg.content)
+          if (pinPayload) {
+            pinEvents.push({
+              kind: 'pin',
+              targetMessageId: pinPayload.targetMessageId,
+              senderId: String(msg.senderId),
+              conversationId: String(msg.conversationId),
+              pinnedAt: pinPayload.pinnedAt,
+              pinDurationSeconds: pinPayload.pinDurationSeconds,
+              timestamp: new Date(preciseSentAt).getTime()
+            })
+          }
+          continue
+        }
+
+        if (silentPayload.type === 'unpin_message') {
+          const unpinPayload = parseUnpinMessagePayload(msg.content)
+          if (unpinPayload) {
+            pinEvents.push({
+              kind: 'unpin',
+              targetMessageId: unpinPayload.targetMessageId,
+              senderId: String(msg.senderId),
+              conversationId: String(msg.conversationId),
+              timestamp: new Date(preciseSentAt).getTime()
+            })
+          }
+          continue
+        }
+
         continue
       }
       if (!msg.poll) {
@@ -252,6 +336,15 @@ export function processMessagesAndReactions(
             String(msg.senderId)
           msg.poll = createPollState(pollPayload, authorId)
         }
+      }
+      if (msg.type !== 'SYSTEM' && !msg.isGroupNotice) {
+        const conversationId = String(msg.conversationId)
+        const senderId = String(msg.senderId)
+        const resolvedSender = resolvePseudonymToUserId(conversationId, senderId)
+        const knownSender =
+          resolvedSender !== undefined ||
+          getGroupMembers(conversationId)?.some((m) => m.userId === senderId) === true
+        if (knownSender && !canSenderSendMessages(conversationId, senderId)) continue
       }
       chatMessages.push(msg)
     }
@@ -334,6 +427,40 @@ export function processMessagesAndReactions(
     if (nextPoll !== target.poll) target.poll = nextPoll
   }
 
+  pinEvents.sort((a, b) => a.timestamp - b.timestamp)
+  for (const event of pinEvents) {
+    if (!canSenderPinMessages(event.conversationId, event.senderId)) continue
+    const canonicalSender =
+      resolvePseudonymToUserId(event.conversationId, event.senderId) ?? event.senderId
+    pinControlChain = pinControlChain
+      .then(async () => {
+        const store = usePinnedMessagesStore.getState()
+        if (event.kind === 'unpin') {
+          await store.unpin(event.conversationId, event.targetMessageId)
+          return
+        }
+        if (event.pinnedAt === undefined || event.pinDurationSeconds === undefined) return
+        const targetId = asMessageId(event.targetMessageId)
+        let target = messageMap.get(targetId)
+        if (!target) {
+          const { shadowVault } = await import('@lib/shadowVaultDb')
+          target = (await shadowVault.getMessage(String(targetId)).catch(() => null)) ?? undefined
+        }
+        if (!target || target.isDeletedLocal || target.deletedAt) return
+        const existing = store.byConversation[event.conversationId]?.find(
+          (entry) => entry.messageId === event.targetMessageId
+        )
+        if (existing && existing.pinnedAt >= event.pinnedAt) return
+        await store.applyPin(event.conversationId, {
+          messageId: event.targetMessageId,
+          pinnedAt: event.pinnedAt,
+          expiresAt: pinExpiresAt(event.pinnedAt, event.pinDurationSeconds),
+          pinnedBy: canonicalSender
+        })
+      })
+      .catch((e) => logger.warn('Failed to apply pin control from history:', e))
+  }
+
   edits.sort((a, b) => a.timestamp - b.timestamp)
   for (const edit of edits) {
     const target = messageMap.get(asMessageId(edit.targetMessageId))
@@ -346,6 +473,21 @@ export function processMessagesAndReactions(
   for (const un of unsends) {
     const targetId = asMessageId(un.targetMessageId)
     const target = messageMap.get(targetId)
+    pinControlChain = pinControlChain
+      .then(async () => {
+        if (target) {
+          if (target.senderId === un.senderId) {
+            await usePinnedMessagesStore.getState().unpin(un.conversationId, un.targetMessageId)
+          }
+          return
+        }
+        const { shadowVault } = await import('@lib/shadowVaultDb')
+        const stored = await shadowVault.getMessage(String(targetId)).catch(() => null)
+        if (stored?.senderId === un.senderId) {
+          await usePinnedMessagesStore.getState().unpin(un.conversationId, un.targetMessageId)
+        }
+      })
+      .catch((e) => logger.warn('Failed to remove pin for unsent message:', e))
 
     if (target && target.senderId === un.senderId) {
       target.content = null

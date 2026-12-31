@@ -234,16 +234,16 @@ test('details: 403 for a missing conversation OR wrong token (old contract, not 
   })
 })
 
-test('details: correct group token but no X-Admin-Token → 403 ADMIN_AUTH_REQUIRED', async () => {
-  const { db } = fakeDb()
-  assert.deepEqual(await authorizeDetailsWrite(db, CONVERSATION_ID, headers()), {
-    ok: false,
-    status: 403,
-    error: 'ADMIN_AUTH_REQUIRED: Invalid or missing X-Admin-Token'
-  })
+test('details: correct group token validates as a member token without X-Admin-Token', async () => {
+  const { db, calls } = fakeDb()
+  assert.deepEqual(await authorizeDetailsWrite(db, CONVERSATION_ID, headers()), { ok: true })
+  assert.ok(
+    calls.conversationSelects.every((s) => !readsAdminHash(s)),
+    'details write must not read the admin hash'
+  )
 })
 
-test('details: a wrong group token does NOT check admin (token first)', async () => {
+test('details: a wrong group token does NOT check admin', async () => {
   const { db, calls } = fakeDb()
   await authorizeDetailsWrite(db, CONVERSATION_ID, {
     'x-group-token': 'wrong',
@@ -255,23 +255,19 @@ test('details: a wrong group token does NOT check admin (token first)', async ()
   )
 })
 
-test('details: group token + correct X-Admin-Token → ok', async () => {
-  const { db } = fakeDb()
+test('details: expired group token → 403 even with an admin token', async () => {
+  const { db } = fakeDb({ groupTokenExpired: true })
   assert.deepEqual(
     await authorizeDetailsWrite(db, CONVERSATION_ID, headers({ 'x-admin-token': ADMIN_TOKEN })),
-    { ok: true }
+    { ok: false, status: 403, error: BLIND_AUTH_REQUIRED }
   )
 })
 
-test('details: NULL admin hash (legacy) → fail-closed regardless of the token', async () => {
+test('details: NULL admin hash no longer blocks a valid member token', async () => {
   const { db } = fakeDb({ adminSecretHash: null })
   assert.deepEqual(
     await authorizeDetailsWrite(db, CONVERSATION_ID, headers({ 'x-admin-token': ADMIN_TOKEN })),
-    {
-      ok: false,
-      status: 403,
-      error: 'ADMIN_AUTH_REQUIRED: Invalid or missing X-Admin-Token'
-    }
+    { ok: true }
   )
 })
 

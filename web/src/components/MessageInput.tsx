@@ -29,6 +29,7 @@ import { useMessageInputStore } from '@store/messageInput'
 import { useConversationStore } from '@store/conversation'
 import { TIMER_OPTIONS } from '@lib/disappearingMessages'
 import { amIGroupAdmin } from '@lib/groupPseudonyms'
+import { canUserSendMessages } from '@lib/groupPermissions'
 import { useConnectionStore } from '@store/connection'
 import { useAuthStore } from '@store/auth'
 import { useThemeStore } from '@store/theme'
@@ -250,6 +251,8 @@ export default function MessageInput({
 
   const expiresIn = conversation.expireTimer ?? null
   const canChangeTimer = !conversation.isGroup || amIGroupAdmin(conversation.id)
+  const meId = useAuthStore((state) => state.user?.id)
+  const canSendMessages = !conversation.isGroup || canUserSendMessages(conversation.id, meId ?? '')
   const { status: connectionStatus } = useConnectionStore(useShallow((s) => ({ status: s.status })))
   const blockedUserIds = useAuthStore((state) => state.blockedUserIds)
   const theme = useThemeStore((state) => state.theme)
@@ -304,6 +307,7 @@ export default function MessageInput({
   }, [isViewOnce])
   // An unaccepted peer key change disables the composer, so nothing is sent to the new key.
   const isTextDisabled =
+    !canSendMessages ||
     isOtherParticipantBlocked ||
     isWaitingForGuest ||
     hasIdentityAlert ||
@@ -311,6 +315,7 @@ export default function MessageInput({
   const isMediaDisabled = isTextDisabled || isOffline
 
   const getPlaceholderText = () => {
+    if (!canSendMessages) return t('chat:input.placeholder_admins_only')
     if (isWaitingForGuest) return 'Waiting for guest to establish secure connection...'
     if (isOffline) return t('chat:input.placeholder_offline')
     return t('chat:input.placeholder')
@@ -524,6 +529,7 @@ export default function MessageInput({
 
   const handleSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault()
+    if (!canSendMessages) return
     const currentText = inputRef.current?.value || ''
 
     if (!currentText.trim() && stagedFiles.length === 0) return
@@ -579,7 +585,7 @@ export default function MessageInput({
   }
 
   const handleStartRecording = async () => {
-    if (!isConnected) return
+    if (!isConnected || !canSendMessages) return
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
       let finalStream = stream

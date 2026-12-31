@@ -139,7 +139,9 @@ rules:
 
 - **Ghost sync** (`fireGhostSync` in `lib/transportClient.ts`): after a group metadata reconcile (`loadConversations`), sends a silent `{ type:'GHOST_SYNC', ts }` message through the normal send path after a random delay (base 1–2 s + up to 2.5 s jitter) to reconcile membership/key state.
 - **Link preview:** opt-in (`linkPreviewsEnabled`, default off). No fetch while typing: an HTTPS link shows a **Preview link** button, and the fetch runs only when pressed. The browser sends metadata and image requests through the dedicated preview OHTTP relay (`/api/ohttp/preview/relay`, config `/api/ohttp/preview/config`) to the isolated `egress` host; the core API never sees the target URL and only issues an account-free 120 s capability token (`POST /api/previews/token`). The target site sees the egress IP, not the user's IP; the egress sees the relay IP, the URL and the anonymous token, never an account ID. The gateway rejects non-HTTPS/SSRF targets, enforces 4 KiB request bodies, and caps each token at 8 requests/120 s. The image is sanitized, encrypted and uploaded as an encrypted attachment. Only `{url,title,description,siteName,image:{url,key,type,size}}` travels inside the E2EE message JSON; the remote image URL is never sent. The receiver drops previews whose HTTPS URL is no longer in the message body, and `LinkPreviewCard` decrypts the image locally.
+- **Pinned messages:** end-to-end encrypted control events (`pin_message` / `unpin_message`, targeting a message id, duration 24 h / 7 d / 30 d / forever, max 3 per chat with the oldest replaced). Group pins are admin-only; DMs allow both sides, matching Signal. The server stores no pin data or routes: each client keeps the resolved pinned list in the sealed KV key `nyx_pinned_messages_v1`, replaying control events from history, pruning expired pins, and removing pins when the target message is deleted or unsent. A bar under the chat header cycles and jumps to pins; the panel lists all active pins and unpins one or all.
 - **Cover traffic** (`sendCoverTraffic`): `{ type:'COVER', ts }` silent messages, rate/size gated by `coverTargetAllowed` (T4).
+- **Group permission system notices:** group changes (title, description, avatar, member add/remove/leave, role, permissions) send an encrypted `group_system` silent control payload; live and history paths validate the sender against the group permissions and persist a deterministic local `isGroupNotice` message. The control type is hidden from conversation previews.
 
 ## 15.9 Files to know
 
@@ -149,6 +151,10 @@ rules:
 | `web/src/store/messageInput.ts` | composer state, staged files, reply/edit/expiry/view-once/HD/anon/silent |
 | `web/src/lib/messagePipeline.ts` | central decrypt + control-message evaluation |
 | `web/src/lib/messageParsing.ts` | `parseReaction`, `parseEdit`, `parseSilent`, `processMessagesAndReactions` |
+| `web/src/lib/pinnedMessages.ts`, `web/src/store/pinnedMessages.ts` | pure pin payload/expiry/limit rules and sealed local pin store |
+| `web/src/hooks/usePinnedMessages.ts`, `web/src/components/PinnedMessages*.tsx`, `PinMessageDialog.tsx` | pin resolution, header bar, panel, duration dialog |
+| `web/src/lib/groupPermissions.ts`, `web/src/components/GroupPermissionsCard.tsx` | encrypted group permission rules, metadata transition validation, admin controls |
+| `web/src/lib/groupSystemMessages.ts` | E2EE group moderation system notices (`group_system` silent payload) |
 | `web/src/utils/crypto.ts` | `encryptMessage` / `decryptMessage`, SPQR + sender-key orchestration, `mk` storage |
 | `web/src/lib/spqrState.ts`, `spqrSession.ts`, `spqrWire.ts` | braid state, session steps, header framing |
 | `web/src/lib/groupMailbox.ts` | group key/request envelopes in the server mailbox |

@@ -43,6 +43,12 @@ export default function EditGroupInfoModal({
         .getState()
         .conversations.find((c) => c.id === conversationId)
       if (!conversation) throw new Error('Conversation not found')
+      const { useAuthStore } = await import('@store/auth')
+      const meId = useAuthStore.getState().user?.id
+      const { canUserEditGroupInfo } = await import('@lib/groupPermissions')
+      if (!meId || !canUserEditGroupInfo(conversationId, meId)) {
+        throw new Error(t('modals:group_info.permissions.no_permission'))
+      }
 
       const distributionKeys = await ensureGroupSession(conversationId, conversation.participants)
       if (distributionKeys && distributionKeys.length > 0) {
@@ -62,24 +68,60 @@ export default function EditGroupInfoModal({
 
       const encryptedMetadata = await encryptGroupMetadata(newMetadata, conversationId)
       const authSecret = currentMetadata.authSecret
-      const { useAuthStore } = await import('@store/auth')
-      const meId = useAuthStore.getState().user?.id
       const editRecipients =
-        conversation.participants?.filter((p) => p.id !== meId)?.map((p) => p.id) || []
+        conversation.participants
+          ?.filter((p) => String(p.id) !== meId)
+          ?.map((p) => p.id as string) || []
 
       const { getMyAdminToken } = await import('@lib/groupPseudonyms')
+      const headers: Record<string, string> = {}
+      if (authSecret) headers['X-Group-Token'] = authSecret
+      const adminToken = getMyAdminToken(conversationId)
+      if (adminToken) headers['X-Admin-Token'] = adminToken
       await api(`/api/conversations/${conversationId}/details`, {
         method: 'PUT',
-        headers: {
-          ...(authSecret ? { 'X-Group-Token': authSecret } : {}),
-          'X-Admin-Token': getMyAdminToken(conversationId) ?? ''
-        },
+        headers,
         body: JSON.stringify({ encryptedMetadata, targetRecipients: editRecipients })
       })
+
+      useConversationStore.setState((state) => ({
+        conversations: state.conversations.map((c) =>
+          c.id === conversationId
+            ? {
+                ...c,
+                encryptedMetadata,
+                decryptedMetadata: {
+                  ...(c.decryptedMetadata as Record<string, unknown> | undefined),
+                  title: newMetadata.title,
+                  description: newMetadata.description
+                } as typeof c.decryptedMetadata
+              }
+            : c
+        )
+      }))
+      const updated = useConversationStore
+        .getState()
+        .conversations.find((c) => c.id === conversationId)
+      if (updated) {
+        const { shadowVault } = await import('@lib/shadowVaultDb')
+        await shadowVault.saveConversation(updated).catch(() => {})
+      }
       const { sendGroupMetadataNotice } = await import('@lib/groupMetadataEvents')
       await sendGroupMetadataNotice(conversationId).catch((e) =>
         logger.warn('[T1] Metadata notice after edit failed:', e)
       )
+      const { sendGroupSystemNotice } = await import('@lib/groupSystemMessages')
+      if (newMetadata.title !== (currentMetadata.title || '')) {
+        await sendGroupSystemNotice(conversationId, {
+          kind: 'title_changed',
+          title: newMetadata.title
+        }).catch((e) => logger.warn('[Group] Title system notice failed:', e))
+      }
+      if (newMetadata.description !== (currentMetadata.description || '')) {
+        await sendGroupSystemNotice(conversationId, { kind: 'description_changed' }).catch((e) =>
+          logger.warn('[Group] Description system notice failed:', e)
+        )
+      }
       toast.success(t('modals:edit_group.success'))
       onClose()
     } catch (error: unknown) {

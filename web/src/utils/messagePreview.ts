@@ -20,7 +20,10 @@ const HIDDEN_PAYLOAD_TYPES = new Set<string>([
   'SYSTEM_KEY_REQUEST',
   'TIMER',
   'poll_vote',
-  'poll_terminate'
+  'poll_terminate',
+  'pin_message',
+  'unpin_message',
+  'group_system'
 ])
 
 export function withPreview(msg: Message): Message {
@@ -71,6 +74,7 @@ export function withPreview(msg: Message): Message {
 export function isPreviewableMessage(msg: Message | null | undefined): boolean {
   if (!msg) return false
   if (msg.isDeletedLocal) return false
+  if (msg.isGroupNotice) return false
   if (msg.isViewOnce) return true
   const preview = withPreview(msg).preview
   return typeof preview === 'string' && preview.length > 0

@@ -32,7 +32,7 @@ sequenceDiagram
     S->>API: POST /api/conversations { userIds, isGroup:true, encryptedMetadata:null, deliveryTokens, adminSecretHash }
     API-->>S: { id, authSecret, ... }
     S->>S: generatePseudonymMap; encryptGroupMetadata({ title, participants, authSecret, v:3, generation:1, pseudonymMap, deliveryTokenMap, members })
-    S->>API: PUT /api/conversations/:id/details (X-Group-Token: authSecret, X-Admin-Token)
+    S->>API: PUT /api/conversations/:id/details (X-Group-Token: authSecret)
     S->>S: storeMyAdminToken(id, adminToken); emitMetadataUpdated -> conversation:updated / metadata:updated
 ```
 
@@ -81,7 +81,7 @@ sequenceDiagram
 The server never learns roles (opaque mailbox), so authorization = possession of a capability:
 
 - **Creation:** `createGroup` generates a random 256-bit admin token client-side; the server receives only its SHA-256 hex (`Conversation.groupState.adminSecretHash`, validated `^[a-f0-9]{64}$`). The client caches the plaintext token per conversation in KvStore key `nyx_group_admin_tokens` (`ENC1:`), hydrated in `loadConversations`.
-- **Guard:** `requireAdminCapability` (`server/src/utils/adminCapability.ts`) gates `PUT /:id/details` (after the group token), kick (`DELETE /:id/participants/:userId`), `POST /:id/key-rotation`, `GET/POST /api/groups/:id/epoch`, and the purge (`DELETE /:id/group`) via header `X-Admin-Token` (constant-time compare against `hashAdminToken`). **NULL hash = fail-closed**; a missing conversation answers 404 except on details, which keeps the legacy **403** contract (`BLIND_AUTH_REQUIRED`).
+- **Guard:** `requireAdminCapability` (`server/src/utils/adminCapability.ts`) gates kick (`DELETE /:id/participants/:userId`), `POST /:id/key-rotation`, `GET/POST /api/groups/:id/epoch`, and the purge (`DELETE /:id/group`) via header `X-Admin-Token` (constant-time compare against `hashAdminToken`). **NULL hash = fail-closed**; a missing conversation answers 404 except on details, which keeps the legacy **403** contract (`BLIND_AUTH_REQUIRED`). `PUT /:id/details` requires a valid group member token (`X-Group-Token`) only, because the encrypted metadata holds group permissions and the server cannot read them; receivers validate sensitive transitions (`isAuthorizedGroupMetadataUpdate`).
 - **Where the checks live:** every group-route decision is a testable util (`server/src/utils/groupAccess.ts` for membership/leave/details/rotation/purge; `adminCapability.ts` for admin). `server/tests/groupAccess.test.ts` locks the status codes, message strings (`BLIND_AUTH_REQUIRED: …`, `ADMIN_AUTH_REQUIRED: …`, `MEMBERS_REMAIN: …`) and the gate ORDER (token → admin → member count).
 - **Distribution:** `distributeAdminToken` seals the token pairwise (`pq_box_seal_v2`) to each target device and relays it via `group:fulfilled_key` with `adminToken: true` (processed as a capability, never as a chain key). It is called from `rotateGroupKey` to re-seal the token to the other admins listed in the group `members`; the creator already holds it from `createGroup`.
 - **Trade-off:** the server cannot distinguish admins from a stolen token, and the token stays valid until it is rotated (make sure to rotate after removing an admin).
@@ -90,7 +90,9 @@ The server never learns roles (opaque mailbox), so authorization = possession of
 
 ## 16.6 Group info & UI
 
-- `GroupInfoPanel` / `EditGroupInfoModal` show/edit the decrypted metadata; `ParticipantList` renders members from the decrypted `members`/`participants` list (profile enrichment via `useUserProfile`); `AddParticipantModal` picks users and triggers the add flow. Admin-only actions check `amIGroupAdmin` / `getMyGroupRole` locally; the server guard is the source of truth.
+- `GroupInfoPanel` / `EditGroupInfoModal` show/edit the decrypted metadata; `ParticipantList` renders members from the decrypted `members`/`participants` list (profile enrichment via `useUserProfile`); `AddParticipantModal` picks users and triggers the add flow. Admin-only actions check `amIGroupAdmin` / `getMyGroupRole` locally.
+- **Group permissions** live in encrypted metadata (`GroupMetadataV3.permissions`: `sendMessages`, `editGroupInfo`, `addMembers`, each `everyone` or `admins`) with Signal defaults (`everyone`). `GroupPermissionsCard` in the info panel lets admins change them; `web/src/lib/groupPermissions.ts` resolves helpers (`canUserSendMessages`, `canUserEditGroupInfo`, `canUserAddMembers`) and validates incoming metadata transitions against the signer's role. The composer and message store block non-admin sends in admins-only groups, and incoming/history messages from non-admins are dropped there.
+- **Group system notices** are end-to-end encrypted control events (`group_system` silent payload with a stable `event.id`) for title/description/avatar changes, member add/remove/leave, role changes, and permission changes. Both live delivery and history replay validate the sender against the current permissions, then store a local centered `SYSTEM` message (`isGroupNotice`) with a deterministic id so replay does not duplicate it. The payload never includes plaintext metadata beyond the changed title.
 
 ## 16.7 Edge cases & invariants
 
@@ -127,6 +129,8 @@ The server never learns roles (opaque mailbox), so authorization = possession of
 | `web/src/lib/groupEra.ts` | `isSameEraDistribution`, `isArchivedEraReplay`, `pickChainState` (pure, unit-tested) |
 | `web/src/lib/groupMailbox.ts` | mailbox `KEY_ENVELOPE` / `KEY_REQUEST` / `META` / `COVER` posts + pulls (tag `nyx-mailbox-v1`) |
 | `web/src/lib/groupPseudonyms.ts` | pseudonym + delivery-token maps, admin token (`generateAdminCapabilityToken`, `storeMyAdminToken`, `hydrateMyAdminTokens`) |
+| `web/src/lib/groupPermissions.ts`, `web/src/components/GroupPermissionsCard.tsx` | encrypted group permissions, metadata transition validation, admin controls |
+| `web/src/lib/groupSystemMessages.ts` | encrypted group moderation system notices (`group_system`) |
 | `web/src/lib/groupMetadata.ts` | `resolveGroupMetadata` (decrypt + persist decryptedMetadata) |
 | `web/src/lib/groupMetadataRotation.ts` | `buildRotatedGroupMetadata` (v3, generation+1, fresh pseudonym map) |
 | `web/src/lib/groupEpochRotation.ts` / `groupEpochPolicy.ts` | periodic PCS-lite rotation loop + pure `decideEpochRotation` |

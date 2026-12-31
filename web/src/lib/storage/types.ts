@@ -110,6 +110,7 @@ export interface DecryptedMessageRecord {
   viewOnceState?: string
   isDeletedLocal?: boolean | string
   isTimerNotice?: boolean | string
+  isGroupNotice?: boolean | string
   isSilent?: boolean | string
   fileMeta?: string
   expiresAt?: string | number | null

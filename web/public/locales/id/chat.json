@@ -42,7 +42,8 @@
     "unblock_signal": "Buka Blokir",
     "timer_off": "Mati",
     "auto_delete": "Hapus Otomatis",
-    "create_poll": "Buat poll"
+    "create_poll": "Buat poll",
+    "placeholder_admins_only": "Hanya admin yang dapat mengirim pesan"
   },
   "timer": {
     "you": "Anda",
@@ -81,7 +82,9 @@
     "block_sender": "Blokir Pengirim",
     "report_failed": "Gagal mengirim laporan.",
     "sender_blocked": "Pengirim diblokir.",
-    "end_poll": "Tutup poll"
+    "end_poll": "Tutup poll",
+    "pin_message": "Sematkan pesan",
+    "unpin_message": "Lepas sematan pesan"
   },
   "banners": {
     "message_request": "Permintaan pesan",
@@ -306,5 +309,51 @@
     "video": "Video dikirim apa adanya: metadata kontainer (perangkat, GPS, waktu pembuatan) tidak dihapus.",
     "document": "Dokumen dikirim apa adanya: metadata PDF/Office (penulis, perangkat, waktu) tidak dijamin terhapus."
   },
-  "skip_to_content": "Lewati ke konten"
+  "skip_to_content": "Lewati ke konten",
+  "pinned": {
+    "title": "Pesan yang disematkan",
+    "bar_label": "Pesan yang disematkan ({{count}})",
+    "count_label": "{{index}} dari {{count}}",
+    "pin_for": "Sematkan pesan selama...",
+    "duration_24h": "24 jam",
+    "duration_7d": "7 hari",
+    "duration_30d": "30 hari",
+    "duration_forever": "Selamanya",
+    "cancel": "Batal",
+    "pin": "Sematkan",
+    "continue": "Lanjutkan",
+    "replace_title": "Ganti pesan yang disematkan?",
+    "replace_desc": "Kamu hanya bisa menyematkan hingga 3 pesan per chat. Menyematkan pesan ini akan menghapus sematan tertua.",
+    "unpin": "Lepas sematan",
+    "unpin_all": "Lepas semua sematan",
+    "jump": "Lompat ke pesan yang disematkan",
+    "previous": "Pesan sematan sebelumnya",
+    "next": "Pesan sematan berikutnya",
+    "see_all": "Lihat semua pesan yang disematkan",
+    "close": "Tutup",
+    "empty": "Tidak ada pesan yang disematkan",
+    "not_found": "Pesan sudah tidak tersedia.",
+    "missing": "Pesan tidak tersedia",
+    "view_once": "Pesan sekali lihat",
+    "voice": "Pesan suara",
+    "file": "Lampiran",
+    "poll": "Poll: {{question}}",
+    "you": "Kamu",
+    "someone": "Seseorang"
+  },
+  "group_system": {
+    "you": "Anda",
+    "someone": "Seseorang",
+    "title_changed": "{{actor}} mengubah nama grup menjadi {{title}}.",
+    "description_changed": "{{actor}} mengubah deskripsi grup.",
+    "avatar_changed": "{{actor}} mengubah foto grup.",
+    "member_added": "{{actor}} menambahkan {{targets}}.",
+    "member_removed": "{{actor}} mengeluarkan {{target}}.",
+    "member_left": "{{actor}} keluar dari grup.",
+    "role_admin": "{{actor}} menjadikan {{target}} admin.",
+    "role_member": "{{actor}} mencabut hak admin {{target}}.",
+    "role_owner": "{{actor}} menjadikan {{target}} pemilik grup.",
+    "permissions_changed": "{{actor}} mengubah izin grup.",
+    "member_left_owner": "{{actor}} keluar dari grup. {{target}} sekarang pemilik grup."
+  }
 }

@@ -114,7 +114,7 @@ Router-level `requireAuth` for all routes.
 | GET | `/:id/membership-token` | Own token epoch status (creates nothing) |
 | POST | `/:id/membership-token` | Body `{token, mailboxGrantToken?}` → `{tokenEpoch}`; enrolls/refreshes the caller's conversation token and stores its `mailboxGrantHash`. Direct 1:1 passes the grant token; groups accept `mailboxGrantToken` only together with the matching creator-issued `token`, so self-rotation moves the mailbox handle without replacing membership. `409 GROUP_TOKEN_MANAGED_BY_METADATA` when a group token does not match |
 | POST | `/:id/message-request/accept` / `/:id/message-request/decline` | Accept/decline a message request → `{status: 'ACCEPTED'\|'DECLINED'}`; `404 MESSAGE_REQUEST_NOT_FOUND` |
-| PUT | `/:id/details` | Update `{encryptedMetadata}` — requires group auth (`X-Group-Token`) **and** admin capability (`X-Admin-Token`, `requireAdminCapability`; NULL hash = fail-closed). Optionally fans out `targetRecipients` metadata update |
+| PUT | `/:id/details` | Update `{encryptedMetadata}` — requires a valid group member token (`X-Group-Token`). Group permissions are inside the encrypted metadata, so receivers validate admin-only transitions. Optionally fans out `targetRecipients` metadata update |
 | POST | `/:id/participants` | Add participants `{userIds, deliveryTokens}` (authorization via group admin/member gate) |
 | DELETE | `/:id/participants/:userId` | **Admin-only** (`X-Admin-Token`): removes the member and atomically rotates the group auth secret; returns `{ authSecret }` for encrypted metadata redistribution |
 | DELETE | `/:id/leave` | Leave group (member token gate) |

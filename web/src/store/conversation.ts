@@ -20,7 +20,12 @@ import type {
   ConversationUi as Conversation,
   GroupMemberEntry
 } from '@nyx/shared'
-import { asUserId, parseGroupMembers, getParticipantUserId } from '@nyx/shared'
+import {
+  asUserId,
+  DEFAULT_GROUP_PERMISSIONS,
+  parseGroupMembers,
+  getParticipantUserId
+} from '@nyx/shared'
 import toast from 'react-hot-toast'
 import { captureAndLog } from '@utils/feedback'
 
@@ -779,7 +784,8 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
           generation: 1,
           pseudonymMap,
           deliveryTokenMap,
-          members
+          members,
+          permissions: DEFAULT_GROUP_PERMISSIONS
         } as Parameters<typeof encryptGroupMetadata>[0],
         conv.id,
         { pseudonym: myPseudonym }
@@ -814,7 +820,8 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
           generation: 1,
           pseudonymMap,
           deliveryTokenMap,
-          members
+          members,
+          permissions: DEFAULT_GROUP_PERMISSIONS
         },
         encryptedMetadata
       }
@@ -869,31 +876,40 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
             conversation.id
           )
           if (dec) {
-            decryptedMetadata = dec
-            const metaParticipants = (dec as { participants?: string[] }).participants
+            const { isAuthorizedGroupMetadataUpdate } = await import('@lib/groupPermissions')
+            const signerId = (dec as { __signerUserId?: string }).__signerUserId
             if (
-              Array.isArray(metaParticipants) &&
-              metaParticipants.length > 0 &&
-              (!conversation.participants || conversation.participants.length === 0)
+              existing?.decryptedMetadata &&
+              !isAuthorizedGroupMetadataUpdate(existing.decryptedMetadata, dec, signerId)
             ) {
-              const currentUser = useAuthStore.getState().user
-              conversation.participants = metaParticipants.map((id: string) => ({
-                id,
-                name: id === currentUser?.id ? currentUser.name || '' : '',
-                role: 'MEMBER' as const
-              })) as Participant[]
-              import('@lib/keychainDb').then((m) =>
-                m.saveCachedGroupParticipants(conversation.id, metaParticipants)
-              )
+              logger.warn('[Group] Ignored an unauthorized metadata update')
+            } else {
+              decryptedMetadata = dec
+              const metaParticipants = (dec as { participants?: string[] }).participants
+              if (
+                Array.isArray(metaParticipants) &&
+                metaParticipants.length > 0 &&
+                (!conversation.participants || conversation.participants.length === 0)
+              ) {
+                const currentUser = useAuthStore.getState().user
+                conversation.participants = metaParticipants.map((id: string) => ({
+                  id,
+                  name: id === currentUser?.id ? currentUser.name || '' : '',
+                  role: 'MEMBER' as const
+                })) as Participant[]
+                import('@lib/keychainDb').then((m) =>
+                  m.saveCachedGroupParticipants(conversation.id, metaParticipants)
+                )
+              }
+              void import('@lib/groupProfileKeys')
+                .then(({ applyGroupProfileKeys }) =>
+                  applyGroupProfileKeys(conversation.id, (dec as { members?: unknown }).members)
+                )
+                .catch(() => {})
+              import('@store/message').then(({ useMessageStore }) => {
+                useMessageStore.getState().reDecryptPendingMessages(conversation.id)
+              })
             }
-            void import('@lib/groupProfileKeys')
-              .then(({ applyGroupProfileKeys }) =>
-                applyGroupProfileKeys(conversation.id, (dec as { members?: unknown }).members)
-              )
-              .catch(() => {})
-            import('@store/message').then(({ useMessageStore }) => {
-              useMessageStore.getState().reDecryptPendingMessages(conversation.id)
-            })
           }
         } catch (e) {
           logger.warn('Failed to decrypt metadata for conversation', e)
@@ -990,6 +1006,9 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
 
   removeConversation: (conversationId, opts) => {
     const preserveHistory = opts?.preserveHistory === true
+    void import('./pinnedMessages')
+      .then((m) => m.usePinnedMessagesStore.getState().clearConversation(conversationId))
+      .catch(() => {})
     ;(async () => {
       const { useMessageStore } = await import('./message')
       useMessageStore
@@ -1079,37 +1098,46 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
         try {
           const dec = await decryptGroupMetadata(data.encryptedMetadata, id)
           if (dec) {
-            decryptedMetadata = dec
-            import('@store/message')
-              .then(({ useMessageStore }) => {
-                setTimeout(() => useMessageStore.getState().reDecryptPendingMessages(id), 150)
-              })
-              .catch(() => {})
-            const metaParticipants = (dec as { participants?: string[] }).participants
-            if (Array.isArray(metaParticipants) && metaParticipants.length > 0) {
-              const currentUser = useAuthStore.getState().user
-              data.participants = metaParticipants.map((pid: string) => {
-                const old = existingById.get(pid)
-                return {
-                  ...old,
-                  id: old?.id ?? asUserId(pid),
-                  name: old?.name || (pid === currentUser?.id ? currentUser.name || '' : ''),
-                  role: old?.role ?? ('MEMBER' as const)
-                } as Participant
-              })
-              import('@lib/keychainDb').then((m) =>
-                m.saveCachedGroupParticipants(id, metaParticipants)
-              )
-            }
-            void import('@lib/groupProfileKeys')
-              .then(({ applyGroupProfileKeys }) =>
-                applyGroupProfileKeys(id, (dec as { members?: unknown }).members)
-              )
-              .catch(() => {})
-            if (get().activeId === id) {
-              import('@store/message').then(({ useMessageStore }) => {
-                void useMessageStore.getState().loadMessagesForConversation(id)
-              })
+            const { isAuthorizedGroupMetadataUpdate } = await import('@lib/groupPermissions')
+            const signerId = (dec as { __signerUserId?: string }).__signerUserId
+            if (
+              existing?.decryptedMetadata &&
+              !isAuthorizedGroupMetadataUpdate(existing.decryptedMetadata, dec, signerId)
+            ) {
+              logger.warn('[Group] Ignored an unauthorized metadata update')
+            } else {
+              decryptedMetadata = dec
+              import('@store/message')
+                .then(({ useMessageStore }) => {
+                  setTimeout(() => useMessageStore.getState().reDecryptPendingMessages(id), 150)
+                })
+                .catch(() => {})
+              const metaParticipants = (dec as { participants?: string[] }).participants
+              if (Array.isArray(metaParticipants) && metaParticipants.length > 0) {
+                const currentUser = useAuthStore.getState().user
+                data.participants = metaParticipants.map((pid: string) => {
+                  const old = existingById.get(pid)
+                  return {
+                    ...old,
+                    id: old?.id ?? asUserId(pid),
+                    name: old?.name || (pid === currentUser?.id ? currentUser.name || '' : ''),
+                    role: old?.role ?? ('MEMBER' as const)
+                  } as Participant
+                })
+                import('@lib/keychainDb').then((m) =>
+                  m.saveCachedGroupParticipants(id, metaParticipants)
+                )
+              }
+              void import('@lib/groupProfileKeys')
+                .then(({ applyGroupProfileKeys }) =>
+                  applyGroupProfileKeys(id, (dec as { members?: unknown }).members)
+                )
+                .catch(() => {})
+              if (get().activeId === id) {
+                import('@store/message').then(({ useMessageStore }) => {
+                  void useMessageStore.getState().loadMessagesForConversation(id)
+                })
+              }
             }
           } else {
             logger.warn('Failed to decrypt metadata')

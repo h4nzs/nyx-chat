@@ -46,6 +46,9 @@ export type SilentType =
   | 'TIMER'
   | 'poll_vote'
   | 'poll_terminate'
+  | 'pin_message'
+  | 'unpin_message'
+  | 'group_system'
 
 export interface StoryEnvelope {
   id: string
@@ -93,7 +96,10 @@ const SILENT_TYPES: ReadonlySet<string> = new Set<SilentType>([
   'PROFILE_SYNC',
   'TIMER',
   'poll_vote',
-  'poll_terminate'
+  'poll_terminate',
+  'pin_message',
+  'unpin_message',
+  'group_system'
 ])
 
 export function isSilentPayload(data: unknown): data is SilentPayload {

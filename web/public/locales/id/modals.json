@@ -179,6 +179,19 @@
       "disabled_toast": "Trafik penyamar dimatikan.",
       "bundle_cover": "Pesan pengisi terenkripsi (~{{mb}} MB/hari)",
       "bundle_ephemeral": "Laporan dibaca tertunda (berjacak) — hingga 45 detik"
+    },
+    "permissions": {
+      "title": "Izin grup",
+      "description_admin": "Pilih siapa yang dapat mengirim pesan, mengubah info grup, dan menambah anggota.",
+      "description_member": "Hanya admin yang dapat mengubah pengaturan ini.",
+      "send_messages": "Kirim pesan",
+      "edit_group_info": "Ubah info grup",
+      "add_members": "Tambah anggota",
+      "everyone": "Semua anggota",
+      "admins": "Hanya admin",
+      "updated": "Izin grup diperbarui.",
+      "update_failed": "Tidak dapat memperbarui izin grup: {{error}}",
+      "no_permission": "Anda tidak memiliki izin untuk melakukan ini."
     }
   },
   "user_info": {

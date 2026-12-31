@@ -17,6 +17,7 @@ import { useMessageInputStore } from '@store/messageInput'
 import { scrollBehavior } from '@lib/motion'
 import { formatTimerDuration } from '@lib/disappearingMessages'
 import { getMyPseudonym, resolvePseudonymToUserId } from '@utils/crypto'
+import { canSenderPinMessages } from '@lib/groupPseudonyms'
 import { useMessageSearchStore } from '@store/messageSearch'
 import { usePresenceStore } from '@store/presence'
 import { toAbsoluteUrl } from '@utils/url'
@@ -42,6 +43,8 @@ import toast from 'react-hot-toast'
 import MessageInput from './MessageInput'
 import MessageSkeleton from './MessageSkeleton'
 import MessageRequestBanner from './MessageRequestBanner'
+import PinnedMessagesBar from './PinnedMessagesBar'
+import PinnedMessagesPanel from './PinnedMessagesPanel'
 import { useUserProfile } from '@hooks/useUserProfile'
 import { useDecryptedAvatar } from '@hooks/useDecryptedAvatar'
 import { useEdgeSwipe } from '@hooks/useEdgeSwipe'
@@ -50,7 +53,7 @@ import { sendConversationTyping } from '@lib/presenceChannel'
 import { useSettingsStore } from '@store/settings'
 import { getParticipantUserId } from '@nyx/shared'
 import type { MinimalProfile } from '@store/callStore'
-import { asConversationId } from '@nyx/shared'
+import { asConversationId, asMessageId } from '@nyx/shared'
 import { createLogger } from '../lib/logger'
 
 const logger = createLogger('components/ChatWindow')
@@ -386,6 +389,7 @@ export default function ChatWindow({ id, onMenuClick }: { id: string; onMenuClic
       rawMessages.filter(
         (m) =>
           m.isTimerNotice === true ||
+          m.isGroupNotice === true ||
           (m.type !== 'SYSTEM' && String(m.type) !== 'SYSTEM_KEY_REQUEST')
       ),
     [rawMessages]
@@ -421,6 +425,13 @@ export default function ChatWindow({ id, onMenuClick }: { id: string; onMenuClic
     }))
   )
 
+  const jumpToMessage = useCallback(
+    (messageId: string) => {
+      setHighlightedMessageId(asMessageId(messageId))
+    },
+    [setHighlightedMessageId]
+  )
+
   const handleStopRecording = useMessageInputStore((state) => state.handleStopRecording)
 
   const typingIndicators = usePresenceStore((state) => state.typingIndicators)
@@ -434,6 +445,7 @@ export default function ChatWindow({ id, onMenuClick }: { id: string; onMenuClic
   const virtuosoRef = useRef<VirtuosoHandle>(null)
   const [lightboxMessage, setLightboxMessage] = useState<Message | null>(null)
   const [isGroupInfoOpen, setIsGroupInfoOpen] = useState(false)
+  const [isPinnedPanelOpen, setIsPinnedPanelOpen] = useState(false)
   const [isAtBottom, setIsAtBottom] = useState(true)
   const navigate = useNavigate()
 
@@ -551,11 +563,14 @@ export default function ChatWindow({ id, onMenuClick }: { id: string; onMenuClic
           )
           setHighlightedMessageId(null)
         }, 2000)
+      } else {
+        toast.error(t('pinned.not_found'))
+        setHighlightedMessageId(null)
       }
     }
 
     handleJump()
-  }, [highlightedMessageId, loadMessageContext, setHighlightedMessageId])
+  }, [highlightedMessageId, loadMessageContext, setHighlightedMessageId, t])
 
   const typingUsersInThisConvo = typingIndicators.filter(
     (i) => i.conversationId === id && i.id !== meId && i.isTyping
@@ -697,6 +712,25 @@ export default function ChatWindow({ id, onMenuClick }: { id: string; onMenuClic
                   onBack={() => navigate('/chat')}
                   onInfoToggle={() => setIsGroupInfoOpen(true)}
                   onMenuClick={onMenuClick}
+                />
+              )}
+
+              {!isSelectionMode && (
+                <PinnedMessagesBar
+                  conversationId={conversation.id}
+                  messages={visibleMessages}
+                  canPin={!!meId && canSenderPinMessages(conversation.id, meId)}
+                  onJump={jumpToMessage}
+                  onOpenAll={() => setIsPinnedPanelOpen(true)}
+                />
+              )}
+              {isPinnedPanelOpen && (
+                <PinnedMessagesPanel
+                  conversationId={conversation.id}
+                  messages={visibleMessages}
+                  canPin={!!meId && canSenderPinMessages(conversation.id, meId)}
+                  onJump={jumpToMessage}
+                  onClose={() => setIsPinnedPanelOpen(false)}
                 />
               )}
 

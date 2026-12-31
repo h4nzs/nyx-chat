@@ -9,11 +9,13 @@ import { useShallow } from 'zustand/react/shallow'
 import ParticipantList from './ParticipantList'
 import EditGroupInfoModal from './EditGroupInfoModal'
 import AddParticipantModal from './AddParticipantModal'
+import GroupPermissionsCard from './GroupPermissionsCard'
 import { api } from '@lib/api'
 import toast from 'react-hot-toast'
 import { FiEdit2, FiLogOut, FiPlus, FiX, FiLock } from 'react-icons/fi'
 import { useGlobalEscape } from '../hooks/useGlobalEscape'
 import { amIGroupAdmin, getGroupMembers } from '@lib/groupPseudonyms'
+import { canUserAddMembers, canUserEditGroupInfo } from '@lib/groupPermissions'
 import { useModalStore } from '@store/modal'
 import MediaGallery from './MediaGallery'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -204,6 +206,8 @@ const GroupInfoPanel = ({
   }
 
   const amIAdmin = amIGroupAdmin(conversation.id)
+  const canEditInfo = canUserEditGroupInfo(conversation.id, user?.id ?? '')
+  const canAddMembers = canUserAddMembers(conversation.id, user?.id ?? '')
 
   const handleAvatarChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (!e.target.files?.[0]) return
@@ -213,6 +217,11 @@ const GroupInfoPanel = ({
   }
 
   const handleUploadCroppedAvatar = async (croppedFile: File) => {
+    if (!canEditInfo) {
+      toast.error(t('modals:group_info.permissions.no_permission'))
+      setAvatarCropTarget(null)
+      return
+    }
     const toastId = toast.loading(t('modals:group_info.toasts.processing_avatar'))
 
     try {
@@ -284,6 +293,10 @@ const GroupInfoPanel = ({
         }
       }
 
+      const { sendGroupSystemNotice } = await import('@lib/groupSystemMessages')
+      await sendGroupSystemNotice(conversation.id, { kind: 'avatar_changed' }).catch((e) =>
+        logger.warn('[Group] Avatar system notice failed:', e)
+      )
       toast.success(t('modals:group_info.toasts.avatar_updated'), { id: toastId })
       setAvatarCropTarget(null)
     } catch (error: unknown) {
@@ -317,6 +330,7 @@ const GroupInfoPanel = ({
 
   const performLeave = async (deleteGroup: boolean) => {
     const toastId = toast.loading(t('modals:group_info.toasts.leaving'))
+    let leaveSuccessorId: string | undefined
     try {
       const groupToken = (conversation.decryptedMetadata as { authSecret?: string } | undefined)
         ?.authSecret
@@ -335,6 +349,7 @@ const GroupInfoPanel = ({
       ) {
         const remaining = parseGroupMembers(meta.members).filter((m) => m.userId !== myId)
         const successor = pickOwnershipSuccessor(myId)
+        leaveSuccessorId = successor?.userId
         const newMembers = remaining.map((m) =>
           m.userId === successor?.userId ? { ...m, role: 'OWNER' as const } : m
         )
@@ -365,6 +380,14 @@ const GroupInfoPanel = ({
             logger.warn('[RBAC] Failed to transfer admin token on owner leave:', e)
           )
         }
+      }
+
+      if (!deleteGroup) {
+        const { sendGroupSystemNotice } = await import('@lib/groupSystemMessages')
+        await sendGroupSystemNotice(conversation.id, {
+          kind: 'member_left',
+          ...(leaveSuccessorId ? { successorId: leaveSuccessorId } : {})
+        }).catch((e) => logger.warn('[Group] Leave system notice failed:', e))
       }
 
       await api(`/api/conversations/${conversation.id}/leave`, {
@@ -498,7 +521,7 @@ const GroupInfoPanel = ({
                           className="w-full h-full bg-bg-primary"
                         />
                       )}
-                      {amIAdmin && (
+                      {canEditInfo && (
                         <>
                           <button
                             onClick={() => fileInputRef.current?.click()}
@@ -522,7 +545,7 @@ const GroupInfoPanel = ({
                       {conversation.decryptedMetadata?.description ||
                         t('modals:group_info.no_desc')}
                     </p>
-                    {amIAdmin && (
+                    {canEditInfo && (
                       <button
                         onClick={() => setIsEditing(true)}
                         aria-label={t('modals:edit_group.title')}
@@ -535,6 +558,8 @@ const GroupInfoPanel = ({
 
                   <CoverTrafficCard conversationId={conversation.id} />
 
+                  <GroupPermissionsCard conversationId={conversation.id} isAdmin={amIAdmin} />
+
                   <div className="bg-bg-surface rounded-xl shadow-neumorphic-convex">
                     <div className="p-6 border-b border-border">
                       <h4 className="text-lg font-semibold text-text-primary">
@@ -542,7 +567,7 @@ const GroupInfoPanel = ({
                           count: conversation.participants.length
                         })}
                       </h4>
-                      {amIAdmin && (
+                      {canAddMembers && (
                         <button
                           onClick={() => setIsAddParticipantModalOpen(true)}
                           className="w-full flex items-center justify-center p-3 mt-4 rounded-lg text-text-primary shadow-neumorphic-convex active:shadow-neumorphic-pressed transition-all"

@@ -144,6 +144,8 @@ export type Message = z.infer<typeof IncomingMessageSchema> & {
   isEdited?: boolean
   /** Whisper message: visible in chat, but the recipient gets no notification. */
   isSilent?: boolean
+  /** Centered group moderation notice, persisted locally. */
+  isGroupNotice?: boolean
   isDeletedLocal?: boolean
   deleteSecret?: string // blind authorization for deletion
 }
@@ -205,6 +207,36 @@ export interface GroupMetadataV2 extends GroupMetadataBase {
 // Signal's membersV2. The server sees only an opaque blob plus blind auth.
 export type GroupRole = 'OWNER' | 'ADMIN' | 'MEMBER'
 
+export type GroupPermission = 'everyone' | 'admins'
+
+export interface GroupPermissions {
+  sendMessages: GroupPermission
+  editGroupInfo: GroupPermission
+  addMembers: GroupPermission
+}
+
+// Signal defaults: every member can send, edit group info, and add members.
+export const DEFAULT_GROUP_PERMISSIONS: GroupPermissions = {
+  sendMessages: 'everyone',
+  editGroupInfo: 'everyone',
+  addMembers: 'everyone'
+}
+
+function parseGroupPermission(value: unknown, fallback: GroupPermission): GroupPermission {
+  if (value === undefined) return fallback
+  return value === 'everyone' ? 'everyone' : 'admins'
+}
+
+export function parseGroupPermissions(input: unknown): GroupPermissions {
+  if (!input || typeof input !== 'object') return { ...DEFAULT_GROUP_PERMISSIONS }
+  const raw = input as Record<string, unknown>
+  return {
+    sendMessages: parseGroupPermission(raw.sendMessages, DEFAULT_GROUP_PERMISSIONS.sendMessages),
+    editGroupInfo: parseGroupPermission(raw.editGroupInfo, DEFAULT_GROUP_PERMISSIONS.editGroupInfo),
+    addMembers: parseGroupPermission(raw.addMembers, DEFAULT_GROUP_PERMISSIONS.addMembers)
+  }
+}
+
 export interface GroupMemberEntry {
   /** 22-char userId. */
   userId: string
@@ -223,6 +255,8 @@ export interface GroupMetadataV3 extends GroupMetadataBase {
   v: 3
   /** Full roster; the creator is OWNER. */
   members: GroupMemberEntry[]
+  /** Admin-controlled access; missing means DEFAULT_GROUP_PERMISSIONS. */
+  permissions?: GroupPermissions
 }
 
 /** Validate a role from untrusted input (decrypted metadata or payload). */
