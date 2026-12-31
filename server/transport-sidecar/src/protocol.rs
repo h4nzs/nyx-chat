@@ -11,8 +11,6 @@ pub const HANDSHAKE_OPCODE: u8 = 0x0A;
 pub const ACK_OPCODE: u8 = 0x06;
 pub const KICK_OPCODE: u8 = 0x07;
 pub const KEY_SYNC_OPCODE: u8 = 0x02;
-pub const MAILBOX_WAKE_CHANNEL: &str = "nyx:mailbox-wake";
-pub const MAX_MAILBOX_WAKE_TAGS: usize = 256;
 // An empty user_ids list falls back to user_id; it must never become a broadcast.
 pub fn downstream_user_ids(user_id: &str, user_ids: Option<&[String]>) -> Vec<String> {
     let mut ids: Vec<&str> = match user_ids {
@@ -93,78 +91,6 @@ pub fn hello_reply_frame(payload: &[u8]) -> Vec<u8> {
     frame
 }
 
-pub fn is_mailbox_tag(tag: &str) -> bool {
-    tag.len() == 43
-        && tag
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub enum MailboxSubscribeParse {
-    NotSubscribe,
-    Valid(Vec<String>),
-    Invalid,
-}
-
-pub fn parse_mailbox_subscribe(payload: &[u8]) -> MailboxSubscribeParse {
-    #[derive(Deserialize)]
-    struct KeySyncEnvelope {
-        event: Option<String>,
-        data: Option<serde_json::Value>,
-    }
-    let Ok(envelope) = serde_json::from_slice::<KeySyncEnvelope>(payload) else {
-        return MailboxSubscribeParse::NotSubscribe;
-    };
-    if envelope.event.as_deref() != Some("mailbox:subscribe") {
-        return MailboxSubscribeParse::NotSubscribe;
-    }
-    let Some(data) = envelope.data else {
-        return MailboxSubscribeParse::Invalid;
-    };
-    let Some(raw_tags) = data.get("tags").and_then(|value| value.as_array()) else {
-        return MailboxSubscribeParse::Invalid;
-    };
-    if raw_tags.len() > MAX_MAILBOX_WAKE_TAGS {
-        return MailboxSubscribeParse::Invalid;
-    }
-    let mut tags = Vec::with_capacity(raw_tags.len());
-    for item in raw_tags {
-        let Some(tag) = item.as_str() else {
-            return MailboxSubscribeParse::Invalid;
-        };
-        if !is_mailbox_tag(tag) {
-            return MailboxSubscribeParse::Invalid;
-        }
-        if !tags.iter().any(|existing| existing == tag) {
-            tags.push(tag.to_string());
-        }
-    }
-    MailboxSubscribeParse::Valid(tags)
-}
-
-pub fn parse_mailbox_wake(message: &str) -> Option<Vec<String>> {
-    #[derive(Deserialize)]
-    struct WakeMessage {
-        tags: Vec<String>,
-    }
-    let parsed: WakeMessage = serde_json::from_str(message).ok()?;
-    let mut tags = Vec::new();
-    for tag in parsed.tags {
-        if !is_mailbox_tag(&tag) {
-            continue;
-        }
-        if !tags.contains(&tag) {
-            tags.push(tag);
-        }
-    }
-    if tags.is_empty() {
-        None
-    } else {
-        Some(tags)
-    }
-}
-
 // Written to a uni stream before close(); the shape is a client wire contract.
 pub fn kick_frame(payload: &[u8]) -> Vec<u8> {
     let mut frame = Vec::with_capacity(FRAME_HEADER_BYTES + payload.len());
@@ -180,10 +106,6 @@ pub fn hello_reply_payload(client_caps: &[String]) -> Vec<u8> {
         caps: negotiate_capabilities(client_caps, &SERVER_CAPABILITIES),
     };
     serde_json::to_vec(&reply).unwrap_or_else(|_| b"{\"v\":1,\"caps\":[]}".to_vec())
-}
-
-pub fn mailbox_wake_payload() -> Vec<u8> {
-    br#"{"event":"mailbox:wake","data":{}}"#.to_vec()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -288,47 +210,6 @@ mod tests {
         out.extend_from_slice(&(payload.len() as u32).to_be_bytes());
         out.extend_from_slice(payload);
         out
-    }
-
-    #[test]
-    fn mailbox_subscribe_parses_valid_and_rejects_malformed_payloads() {
-        let tag_a = "A".repeat(43);
-        let tag_b = "B".repeat(43);
-        let payload = format!(
-            r#"{{"event":"mailbox:subscribe","data":{{"tags":["{tag_a}","{tag_a}","{tag_b}"]}}}}"#
-        );
-        assert_eq!(
-            parse_mailbox_subscribe(payload.as_bytes()),
-            MailboxSubscribeParse::Valid(vec![tag_a.clone(), tag_b.clone()])
-        );
-        assert_eq!(
-            parse_mailbox_subscribe(br#"{"event":"session:request_key","data":{}}"#),
-            MailboxSubscribeParse::NotSubscribe
-        );
-        assert_eq!(
-            parse_mailbox_subscribe(br#"{"event":"mailbox:subscribe","data":{"tags":["short"]}}"#),
-            MailboxSubscribeParse::Invalid
-        );
-        let many = format!(
-            r#"{{"event":"mailbox:subscribe","data":{{"tags":[{}]}}}}"#,
-            vec![format!("\"{}\"", "C".repeat(43)); MAX_MAILBOX_WAKE_TAGS + 1].join(",")
-        );
-        assert_eq!(
-            parse_mailbox_subscribe(many.as_bytes()),
-            MailboxSubscribeParse::Invalid
-        );
-    }
-
-    #[test]
-    fn mailbox_wake_message_filters_tags_and_payload_shape_is_stable() {
-        let tag = "A".repeat(43);
-        let parsed =
-            parse_mailbox_wake(&format!(r#"{{"tags":["{tag}","short","{tag}"]}}"#)).unwrap();
-        assert_eq!(parsed, vec![tag]);
-        assert!(parse_mailbox_wake(r#"{"tags":[]}"#).is_none());
-        let payload = mailbox_wake_payload();
-        let value: serde_json::Value = serde_json::from_slice(&payload).unwrap();
-        assert_eq!(value["event"], "mailbox:wake");
     }
 
     #[test]

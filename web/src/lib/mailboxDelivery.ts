@@ -62,8 +62,6 @@ let stateLoaded = false
 let stateDirty = false
 let loadPromise: Promise<void> | null = null
 let activeConversationId: string | null = null
-let wakeSender: ((tags: string[]) => void) | undefined
-let lastWakeSignature: string | null = null
 interface DeferredItemEntry {
   tag: string
   conversationId: string
@@ -106,8 +104,6 @@ export function resetMailboxDeliveryForTests(): void {
   stateDirty = false
   loadPromise = null
   activeConversationId = null
-  wakeSender = undefined
-  lastWakeSignature = null
 }
 
 async function ensurePendingViewOnceLoaded(): Promise<void> {
@@ -1152,7 +1148,6 @@ export async function pollOwnMailboxOnce(
         stateDirty = true
       }
     }
-    pushWakeSubscription(tags)
   }
   if (tags.size === 0) {
     await persistDeliveryState()
@@ -1277,32 +1272,6 @@ export async function pollOwnMailboxOnce(
   return handled
 }
 
-function pushWakeSubscription(tags: Map<string, OwnTagInfo>): void {
-  if (!wakeSender) return
-  const sorted = [...tags.keys()].sort()
-  const signature = sorted.join(',')
-  if (signature === lastWakeSignature) return
-  try {
-    wakeSender(sorted)
-    lastWakeSignature = signature
-  } catch (error) {
-    lastWakeSignature = null
-    logger.warn('[Mailbox] Realtime wake subscribe failed:', error)
-  }
-}
-
-export function setMailboxWakeSender(sender: ((tags: string[]) => void) | undefined): void {
-  wakeSender = sender
-  lastWakeSignature = null
-}
-
-export async function refreshMailboxWakeSubscription(force = false): Promise<void> {
-  if (!wakeSender) return
-  if (force) lastWakeSignature = null
-  const tags = await collectOwnTags()
-  pushWakeSubscription(tags)
-}
-
 // Only the open conversation gets the fast poll; all tags still refresh on the full tick.
 export function setActiveConversation(conversationId: string | null): void {
   if (activeConversationId === conversationId) return
@@ -1335,7 +1304,7 @@ export function markMailboxActive(): void {
   wakeActiveLoop?.()
 }
 
-// Push/transport wakeups poll all tags at once instead of waiting for the timer.
+// Push wakeups poll all tags at once instead of waiting for the timer.
 export function pollMailboxNow(): void {
   if (requestImmediatePoll) requestImmediatePoll('full')
   else if (pollNowActiveLoop) pollNowActiveLoop()

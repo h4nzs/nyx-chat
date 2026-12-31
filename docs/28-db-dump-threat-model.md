@@ -875,10 +875,10 @@ can still be linked. Relay/gateway separation holds only under non-collusion
 | OHTTP relay | IP, timing, encrypted OHTTP blob/size | Inner path/body, handle, sender/content; rate-limits by IP and strips the stable tag before API. |
 | OHTTP gateway | Decrypted mailbox path/headers/body (`recipientTag`, `NYX-SS1`) | Plaintext, sender, conversation or account credential; content-free logs. |
 | API | `MailboxItem` rows and presented pull tags | Sender/recipient account or conversation id; no account lookup, account push or `sendJsonToUser` on the sealed path. |
-| Redis | Mailbox rate-limit keys; account-bound presence/calls | Sealed payload or mailbox account link; presence/calls stay residual. |
+| Redis | Mailbox rate-limit keys; conversation-token presence leases; account-bound call routing | Sealed payload or mailbox account link; calls stay account-bound, presence/typing stay token-scoped. |
 | Postgres | `MailboxItem`, `MailboxCredential`, `MailboxGrant` (no account/conversation columns) | Join from mailbox row to `User`; legacy `Message`/`GroupMailboxItem` are removed at cutover. |
 | Push service | Push endpoint and wake-up timing | Content, sender or conversation id; wake-up only. |
-| Sidecar | IP and account JWT/ticket for calls/presence/typing | Sealed message delivery; separate proxy domain is not no-trace. |
+| Sidecar | IP and account JWT/ticket for calls and key sync | Mailbox wake was removed; calls/key sync stay account-bound, separate proxy domain is not no-trace. |
 
 Implemented: `GroupMailboxItem` is replaced by `MailboxItem` (recipientTag,
 kind, payload, createdAtBucket, expiresAt, seq; no sender/user/conversation),
@@ -893,6 +893,6 @@ shared session seed and rotate daily, and deleting the membership's grant on
 ban/logout-all/kick/leave rejects pulls immediately. **Exact residual: full
 no-graph/no-trace is not yet achieved.** The dump still has sealed
 `userId`/`conversationId` plus opaque `mailboxGrantHash`; recipient handle
-during pulls, relay IP, coarse timing, push wake-up timing and account-bound
-calls/presence/typing remain visible; see 8H for the decision gate. Contract
+during pulls, relay IP, coarse timing, push wake-up timing and account-bound calls/key sync remain
+visible; presence/typing are token-scoped; see 8H for the decision gate. Contract
 and limits: `docs/45` Phase 8 (8A), `docs/03` §3.7.1 D4, `docs/37` §37.3.2.

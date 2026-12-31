@@ -7,10 +7,8 @@ import assert from 'node:assert/strict'
 import { env } from '../src/config.js'
 import { sealAtRest } from '../src/utils/atRestSecrets.js'
 import {
-  MAILBOX_REALTIME_WAKE_CHANNEL,
   MAILBOX_WAKEUP_PAYLOAD,
   deliverMailboxWakeups,
-  publishMailboxWake,
   shouldDeliverMailboxPush,
   type MailboxPushSubscription
 } from '../src/utils/mailboxPush.js'
@@ -48,26 +46,6 @@ test('wake-up payload is content-free and contains no identity or message data',
   })
   assert.equal(serialized.includes('userId'), false)
   assert.equal(serialized.includes('conversationId'), false)
-})
-
-test('publishMailboxWake: publishes unique tags on the content-free realtime channel', async () => {
-  const calls: Array<{ channel: string; message: string }> = []
-  const tagA = 'A'.repeat(43)
-  const tagB = 'B'.repeat(43)
-  await publishMailboxWake(
-    {
-      async publish(channel: string, message: string) {
-        calls.push({ channel, message })
-        return 1
-      }
-    },
-    [tagA, tagA, tagB]
-  )
-  assert.equal(calls.length, 1)
-  assert.equal(calls[0]!.channel, MAILBOX_REALTIME_WAKE_CHANNEL)
-  assert.deepEqual(JSON.parse(calls[0]!.message), { tags: [tagA, tagB] })
-  assert.equal(calls[0]!.message.includes('userId'), false)
-  assert.equal(calls[0]!.message.includes('conversationId'), false)
 })
 
 test('shouldDeliverMailboxPush: a whisper skips the notification push', () => {

@@ -30,25 +30,9 @@ export const MAILBOX_WAKEUP_PAYLOAD = {
   data: { mailbox: true }
 } as const
 
-export const MAILBOX_REALTIME_WAKE_CHANNEL = 'nyx:mailbox-wake'
-
-// A whisper must not trigger a notification on the recipient device. Open tabs
-// still get the realtime wake so the message syncs immediately.
+// A whisper must not trigger a notification on the recipient device.
 export function shouldDeliverMailboxPush(silent: boolean | undefined): boolean {
   return silent !== true
-}
-
-export interface MailboxWakePublisher {
-  publish(channel: string, message: string): Promise<unknown>
-}
-
-export async function publishMailboxWake(
-  publisher: MailboxWakePublisher,
-  tags: readonly string[]
-): Promise<void> {
-  const uniqueTags = [...new Set(tags)]
-  if (uniqueTags.length === 0) return
-  await publisher.publish(MAILBOX_REALTIME_WAKE_CHANNEL, JSON.stringify({ tags: uniqueTags }))
 }
 
 function parseSubscription(raw: string): MailboxPushSubscription | null {

@@ -14,12 +14,10 @@ use wtransport::{Connection, Endpoint, Identity, ServerConfig};
 
 use transport_sidecar::protocol::{
     classify_inbound, downstream_user_ids, hello_reply_frame, hello_reply_payload, kick_frame,
-    mailbox_wake_payload, parse_inbound_frame, parse_mailbox_subscribe, parse_mailbox_wake,
-    parse_transport_hello, InboundFrame, InboundHeader, MailboxSubscribeParse, ACK_OPCODE,
-    FRAME_HEADER_BYTES, HANDSHAKE_OPCODE, KEY_SYNC_OPCODE, KICK_OPCODE, MAILBOX_WAKE_CHANNEL,
-    MAX_BIDI_PAYLOAD_BYTES,
+    parse_inbound_frame, parse_transport_hello, InboundFrame, InboundHeader, ACK_OPCODE,
+    FRAME_HEADER_BYTES, HANDSHAKE_OPCODE, KICK_OPCODE, MAX_BIDI_PAYLOAD_BYTES,
 };
-use transport_sidecar::sessions::{SessionTable, TagSubscriptions};
+use transport_sidecar::sessions::SessionTable;
 
 use transport_sidecar::metrics::{
     parse_metrics_addr, AuthFailure, AuthMethod, ConnectionOutcome, Direction, DownstreamOutcome,
@@ -221,29 +219,6 @@ fn spawn_downstream(conn: Arc<Connection>, op_code: u8, payload: Vec<u8>, is_dat
 }
 
 type SessionMap = Arc<SessionTable<Arc<Connection>>>;
-type TagSubscriptionsMap = Arc<TagSubscriptions>;
-
-fn apply_mailbox_subscribe(
-    op_code: u8,
-    payload: &[u8],
-    session_key: &str,
-    tag_subs: &TagSubscriptions,
-) -> bool {
-    if op_code != KEY_SYNC_OPCODE {
-        return false;
-    }
-    match parse_mailbox_subscribe(payload) {
-        MailboxSubscribeParse::NotSubscribe => false,
-        MailboxSubscribeParse::Valid(tags) => {
-            tag_subs.replace_session(session_key, tags);
-            true
-        }
-        MailboxSubscribeParse::Invalid => {
-            warn!("Invalid mailbox subscription payload ignored");
-            true
-        }
-    }
-}
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -360,7 +335,6 @@ async fn main() -> Result<()> {
     let server = Endpoint::server(config).context("Failed to create server")?;
 
     let sessions: SessionMap = Arc::new(SessionTable::new());
-    let tag_subs: TagSubscriptionsMap = Arc::new(TagSubscriptions::new());
 
     let metrics = Arc::new(TransportMetrics::new());
     let metrics_addr_raw =
@@ -385,7 +359,6 @@ async fn main() -> Result<()> {
     let pub_conn = redis_client.get_multiplexed_tokio_connection().await?;
     let redis_url_clone = redis_url.clone();
     let sessions_clone = sessions.clone();
-    let tag_subs_clone = tag_subs.clone();
     let metrics_downstream = metrics.clone();
     tokio::spawn(async move {
         loop {
@@ -413,23 +386,10 @@ async fn main() -> Result<()> {
                 tokio::time::sleep(std::time::Duration::from_secs(3)).await;
                 continue;
             }
-            if let Err(e) = pubsub.subscribe(MAILBOX_WAKE_CHANNEL).await {
-                error!(
-                    "Failed to subscribe to {}: {:?}. Retrying in 3s...",
-                    MAILBOX_WAKE_CHANNEL, e
-                );
-                tokio::time::sleep(std::time::Duration::from_secs(3)).await;
-                continue;
-            }
-
-            info!(
-                "Successfully subscribed to nyx:downstream and {}",
-                MAILBOX_WAKE_CHANNEL
-            );
+            info!("Successfully subscribed to nyx:downstream");
             let mut stream = pubsub.on_message();
 
             while let Some(msg) = stream.next().await {
-                let channel_name = msg.get_channel_name();
                 let payload: String = match msg.get_payload() {
                     Ok(p) => p,
                     Err(_) => {
@@ -437,29 +397,6 @@ async fn main() -> Result<()> {
                         continue;
                     }
                 };
-
-                if channel_name == MAILBOX_WAKE_CHANNEL {
-                    let Some(tags) = parse_mailbox_wake(&payload) else {
-                        metrics_downstream.downstream(DownstreamOutcome::Dropped);
-                        continue;
-                    };
-                    let wake_payload = mailbox_wake_payload();
-                    let mut delivered = 0usize;
-                    for session_key in tag_subs_clone.matching_sessions(&tags) {
-                        if let Some(conn) = sessions_clone.get(&session_key) {
-                            delivered += 1;
-                            metrics_downstream
-                                .add_bytes(Direction::Out, (5 + wake_payload.len()) as u64);
-                            spawn_downstream(conn, KEY_SYNC_OPCODE, wake_payload.clone(), false);
-                        }
-                    }
-                    metrics_downstream.downstream(if delivered > 0 {
-                        DownstreamOutcome::Delivered
-                    } else {
-                        DownstreamOutcome::NoSession
-                    });
-                    continue;
-                }
 
                 let down_msg: DownstreamMessage = match serde_json::from_str(&payload) {
                     Ok(m) => m,
@@ -519,7 +456,6 @@ async fn main() -> Result<()> {
     loop {
         let incoming = server.accept().await;
         let sessions = sessions.clone();
-        let tag_subs = tag_subs.clone();
         let pub_conn = pub_conn.clone();
         let jwt_secret = jwt_secret.clone();
         let at_rest_pepper = at_rest_pepper.clone();
@@ -570,7 +506,6 @@ async fn main() -> Result<()> {
                                 conn,
                                 ConnectionParams {
                                     sessions,
-                                    tag_subs,
                                     pub_conn,
                                     jwt_secret,
                                     at_rest_pepper,
@@ -600,7 +535,6 @@ async fn main() -> Result<()> {
 
 struct ConnectionParams {
     sessions: SessionMap,
-    tag_subs: TagSubscriptionsMap,
     pub_conn: redis::aio::MultiplexedConnection,
     jwt_secret: String,
     at_rest_pepper: String,
@@ -611,7 +545,6 @@ struct ConnectionParams {
 async fn handle_connection(conn: Connection, params: ConnectionParams) -> Result<()> {
     let ConnectionParams {
         sessions,
-        tag_subs,
         mut pub_conn,
         jwt_secret,
         at_rest_pepper,
@@ -748,7 +681,6 @@ async fn handle_connection(conn: Connection, params: ConnectionParams) -> Result
 
     let conn = Arc::new(conn);
     for (old_key, old_conn) in sessions.replace_user(&user_id, session_key.clone(), conn.clone()) {
-        tag_subs.remove_session(&old_key);
         metrics.session_kicked();
         info!("Kicking existing session for user {}: {}", user_id, old_key);
         // replace_user holds a per-user lock, so the last AUTH winner is the only live session.
@@ -760,16 +692,12 @@ async fn handle_connection(conn: Connection, params: ConnectionParams) -> Result
     let device_id_bi = device_id.clone();
     let p_bi = pub_conn.clone();
     let metrics_bi = metrics.clone();
-    let tag_subs_bi = tag_subs.clone();
-    let session_key_bi = session_key.clone();
     tokio::spawn(async move {
         while let Ok((mut send, mut recv)) = c_bi.accept_bi().await {
             let mut p = p_bi.clone();
             let uid = user_id_bi.clone();
             let did = device_id_bi.clone();
             let metrics_stream = metrics_bi.clone();
-            let tag_subs_frame = tag_subs_bi.clone();
-            let session_key_frame = session_key_bi.clone();
             tokio::spawn(async move {
                 let mut header = [0u8; 5];
                 let mut head_read = 0;
@@ -834,15 +762,6 @@ async fn handle_connection(conn: Connection, params: ConnectionParams) -> Result
                         return;
                     }
 
-                    if apply_mailbox_subscribe(
-                        op_code,
-                        &payload,
-                        &session_key_frame,
-                        &tag_subs_frame,
-                    ) {
-                        return;
-                    }
-
                     let b64_payload = data_encoding::BASE64URL_NOPAD.encode(&payload);
                     let msg = UpstreamMessage {
                         user_id: uid,
@@ -875,16 +794,12 @@ async fn handle_connection(conn: Connection, params: ConnectionParams) -> Result
     let device_id2 = device_id.clone();
     let p2 = pub_conn.clone();
     let metrics_uni = metrics.clone();
-    let tag_subs_uni = tag_subs.clone();
-    let session_key_uni = session_key.clone();
     tokio::spawn(async move {
         while let Ok(mut stream) = c2.accept_uni().await {
             let mut p = p2.clone();
             let uid = user_id2.clone();
             let did = device_id2.clone();
             let metrics_stream2 = metrics_uni.clone();
-            let tag_subs_frame = tag_subs_uni.clone();
-            let session_key_frame = session_key_uni.clone();
             tokio::spawn(async move {
                 // Uni streams get the same 32 KB cap as bidi; a larger stream is cut, not read.
                 let uni_read_limit = FRAME_HEADER_BYTES + MAX_BIDI_PAYLOAD_BYTES + 1;
@@ -905,14 +820,6 @@ async fn handle_connection(conn: Connection, params: ConnectionParams) -> Result
 
                 match parse_inbound_frame(&buffer, MAX_BIDI_PAYLOAD_BYTES) {
                     InboundFrame::Forward { op_code, payload } => {
-                        if apply_mailbox_subscribe(
-                            op_code,
-                            payload,
-                            &session_key_frame,
-                            &tag_subs_frame,
-                        ) {
-                            return;
-                        }
                         let b64_payload = data_encoding::BASE64URL_NOPAD.encode(payload);
 
                         let msg = UpstreamMessage {
@@ -955,22 +862,12 @@ async fn handle_connection(conn: Connection, params: ConnectionParams) -> Result
     let device_id3 = device_id.clone();
     let mut p3 = pub_conn.clone();
     let metrics_dgram = metrics.clone();
-    let tag_subs_dgram = tag_subs.clone();
-    let session_key_dgram = session_key.clone();
     tokio::spawn(async move {
         while let Ok(datagram) = c3.receive_datagram().await {
             let ingress_started = std::time::Instant::now();
             // Datagram size is bounded by the QUIC path, so no extra payload cap applies.
             match parse_inbound_frame(&datagram, usize::MAX) {
                 InboundFrame::Forward { op_code, payload } => {
-                    if apply_mailbox_subscribe(
-                        op_code,
-                        payload,
-                        &session_key_dgram,
-                        &tag_subs_dgram,
-                    ) {
-                        continue;
-                    }
                     let b64_payload = data_encoding::BASE64URL_NOPAD.encode(payload);
 
                     let msg = UpstreamMessage {
@@ -1008,7 +905,6 @@ async fn handle_connection(conn: Connection, params: ConnectionParams) -> Result
 
     conn.closed().await;
     sessions.remove(&session_key);
-    tag_subs.remove_session(&session_key);
 
     // Opcode 99 is the disconnect event the API listens on.
     let disconnect_msg = UpstreamMessage {

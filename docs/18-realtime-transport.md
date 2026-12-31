@@ -51,6 +51,7 @@ flowchart LR
 - Maps `TransportOpCode` → handlers: `CHAT_MESSAGE` (inbound-only), `KEY_SYNC` (huge event switch), `WEBRTC_SIGNAL`/`WEBRTC_ICE` (`handleWebRtcRelay` in `realtimeHandlers.ts` — shared with the WSS gateway), `ACK`, `AUTH` (single-device + hardware binding), `99` disconnect. Presence/typing have no opcode; they are token-scoped REST long polls.
 - `emitEventToUser(userId, event, data)` wraps named events as a `KEY_SYNC` frame `{event, data}` for legacy compatibility — the client re-maps to the event table in `packages/shared/src/socket.ts`.
 - Per-event rate limiting uses the atomic Lua `RATE_LIMIT_LUA` — **enforced inside the handlers**, not per relay, so the WT and WSS paths share one counter per `(user, bucket)`. Data buckets: `chat_message` 120/min and `message_ack_delivered` 240/min. Presence/typing use a token-keyed 30/min bucket in `routes/presence.ts`.
+- The account-authenticated socket carries key sync, call signaling, device link and push subscription; it has no mailbox wake path. Sealed message delivery relies on OHTTP mailbox polling plus content-free Web Push, so the account socket does not receive recipient tags.
 
 ## 18.5 Presence & typing
 
@@ -60,7 +61,7 @@ flowchart LR
 
 ## 18.6 Calls (WebRTC, P2P)
 
-- Signaling (SDP/ICE) is relayed through the transport (`WEBRTC_SIGNAL`/`WEBRTC_ICE`), wrapped in E2EE (`encryptCallSignal`). The server only pathfinds; media flows P2P.
+- Signaling (SDP/ICE) is relayed through the transport (`WEBRTC_SIGNAL`/`WEBRTC_ICE`), wrapped in E2EE (`encryptCallSignal`). Call tokens and signaling remain account-bound (account JWT / transport ticket); the server only pathfinds and media flows P2P.
 - `callStore.ts` manages call state (incoming/outgoing, video/audio, streams); `CallOverlay` is the UI.
 - TURN credentials come from `GET /api/keys/turn`: coturn self-host primary (`TURN_URLS` + `TURN_STATIC_AUTH_SECRET`, HMAC time-limited) → Cloudflare TURN → carrier-owned STUN (`ICE_STUN_URLS`) → 503/502. **None** third party STUN (Google STUN has been removed, `docs/45` §45.3.1).
 
