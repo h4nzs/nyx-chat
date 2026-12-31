@@ -3,9 +3,32 @@
 
 import { create } from 'zustand'
 import type { UserId, MinimalProfile } from '@nyx/shared'
+import { shouldAcceptCallKey } from '../lib/callUtils'
 export type { MinimalProfile }
 
 export type CallState = 'idle' | 'ringing' | 'calling' | 'connected'
+
+// CALL_INIT lands before the invite signal, so an idle key is short-lived.
+export const IDLE_CALL_KEY_TTL_MS = 30_000
+
+let idleCallKeyTimer: ReturnType<typeof setTimeout> | null = null
+
+function clearIdleCallKeyTimer() {
+  if (idleCallKeyTimer) {
+    clearTimeout(idleCallKeyTimer)
+    idleCallKeyTimer = null
+  }
+}
+
+function scheduleIdleCallKeyClear() {
+  clearIdleCallKeyTimer()
+  idleCallKeyTimer = setTimeout(() => {
+    idleCallKeyTimer = null
+    if (useCallStore.getState().callState === 'idle') {
+      useCallStore.setState({ ephemeralCallKey: null })
+    }
+  }, IDLE_CALL_KEY_TTL_MS)
+}
 
 export interface RemoteMediaState {
   audio: boolean
@@ -71,11 +94,24 @@ export const useCallStore = create<CallStoreState>((set, get) => ({
   isMinimized: false,
   ephemeralCallKey: null,
 
-  setCallState: (state) => set({ callState: state }),
+  setCallState: (state) => {
+    if (state === 'idle') {
+      clearIdleCallKeyTimer()
+      set({ callState: 'idle', ephemeralCallKey: null })
+      return
+    }
+    set({ callState: state })
+  },
   setLocalStream: (stream) => set({ localStream: stream }),
   toggleMinimize: () => set((state) => ({ isMinimized: !state.isMinimized })),
   setMinimized: (minimized) => set({ isMinimized: minimized }),
-  setCallKey: (key) => set({ ephemeralCallKey: key }),
+  setCallKey: (key) => {
+    const { callState, ephemeralCallKey } = get()
+    if (!shouldAcceptCallKey(callState, ephemeralCallKey, key)) return
+    set({ ephemeralCallKey: key })
+    if (callState === 'idle') scheduleIdleCallKeyClear()
+    else clearIdleCallKeyTimer()
+  },
   setStartedAt: (startedAt) => set({ startedAt }),
   setReconnecting: (reconnecting) => set({ isReconnecting: reconnecting }),
   setReceivingCall: (receiving) => set({ isReceivingCall: receiving }),
@@ -127,7 +163,8 @@ export const useCallStore = create<CallStoreState>((set, get) => ({
       remoteUsers: state.remoteUsers.filter((u) => u.id !== userId)
     })),
 
-  setIncomingCall: (from, isVideo, profile, key, isGroup) =>
+  setIncomingCall: (from, isVideo, profile, key, isGroup) => {
+    clearIdleCallKeyTimer()
     set({
       callState: 'ringing',
       remoteUsers: profile ? [profile] : [{ id: from, username: 'Unknown', name: 'Unknown User' }],
@@ -140,9 +177,11 @@ export const useCallStore = create<CallStoreState>((set, get) => ({
       startedAt: null,
       isMinimized: false,
       ephemeralCallKey: key || null
-    }),
+    })
+  },
 
   setOutgoingCall: (to, isVideo, profile, key, isGroup) => {
+    clearIdleCallKeyTimer()
     const toArray = Array.isArray(to) ? to : [to]
     const profileArray = Array.isArray(profile) ? profile : profile ? [profile] : []
 
@@ -167,6 +206,7 @@ export const useCallStore = create<CallStoreState>((set, get) => ({
   },
 
   endCall: () => {
+    clearIdleCallKeyTimer()
     const state = get()
 
     if (state.localStream) {

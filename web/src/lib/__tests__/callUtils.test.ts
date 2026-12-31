@@ -3,7 +3,7 @@
 
 import { describe, it, expect } from 'vitest'
 import { ICE_CACHE_MAX_MS, computeIceCacheExpiry } from '../callIceCache'
-import { formatCallDuration } from '../callUtils'
+import { formatCallDuration, shouldAcceptCallKey } from '../callUtils'
 
 describe('computeIceCacheExpiry', () => {
   it('caps the cache at the maximum window when no expiry is given', () => {
@@ -21,6 +21,18 @@ describe('computeIceCacheExpiry', () => {
     const now = 1_700_000_000_000
     const expiresAtSeconds = Math.floor(now / 1000) + 86_400
     expect(computeIceCacheExpiry(expiresAtSeconds, now)).toBe(now + ICE_CACHE_MAX_MS)
+  })
+})
+
+describe('shouldAcceptCallKey', () => {
+  it('accepts a key while idle or when no key is set', () => {
+    expect(shouldAcceptCallKey('idle', 'old', 'new')).toBe(true)
+    expect(shouldAcceptCallKey('connected', null, 'new')).toBe(true)
+    expect(shouldAcceptCallKey('connected', 'same', 'same')).toBe(true)
+  })
+
+  it('rejects a stale key during an active call', () => {
+    expect(shouldAcceptCallKey('connected', 'current', 'old')).toBe(false)
   })
 })
 

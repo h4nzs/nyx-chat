@@ -13,6 +13,7 @@ import {
   userIdForCallRelayToken
 } from './callRelayTokens'
 import { computeIceCacheExpiry } from './callIceCache'
+import { createCallPeerState } from './callPeerState'
 import { createLogger } from './logger'
 import type { MinimalProfile } from '../store/callStore'
 
@@ -21,6 +22,8 @@ const logger = createLogger('lib/webrtc')
 const RING_TIMEOUT_MS = 45_000
 const RECONNECT_GRACE_MS = 6_000
 const CALL_KEY_WAIT_MS = 15_000
+const GROUP_INVITE_RETRY_MS = 5_000
+const KEY_REQUEST_THROTTLE_MS = 2_000
 
 let cachedIceServers: RTCIceServer[] | null = null
 let turnCacheExp = 0
@@ -76,8 +79,10 @@ const reconnectTimers = new Map<string, ReturnType<typeof setTimeout>>()
 let localMediaStream: MediaStream | null = null
 let ringTimer: ReturnType<typeof setTimeout> | null = null
 let groupInviteTimer: ReturnType<typeof setTimeout> | null = null
+let groupInviteRetryTimer: ReturnType<typeof setInterval> | null = null
 let callStartedAt = 0
-const acceptedPeers = new Set<string>()
+let activeConversationId: string | null = null
+const peerState = createCallPeerState(KEY_REQUEST_THROTTLE_MS)
 let selfProfile: MinimalProfile | null = null
 let selfId: string | null = null
 let localAudioEnabled = true
@@ -105,17 +110,21 @@ const clearGroupInviteTimer = () => {
   }
 }
 
+const clearGroupInviteRetryTimer = () => {
+  if (groupInviteRetryTimer) {
+    clearInterval(groupInviteRetryTimer)
+    groupInviteRetryTimer = null
+  }
+}
+
 // Invitees who never answer would otherwise stay in the grid with an open PC forever.
 const scheduleGroupInvitePrune = () => {
-  if (groupInviteTimer) return
+  if (groupInviteTimer || Date.now() >= callStartedAt + RING_TIMEOUT_MS) return
   const remaining = Math.max(5_000, RING_TIMEOUT_MS - (Date.now() - callStartedAt))
   groupInviteTimer = setTimeout(() => {
     groupInviteTimer = null
-    const pending = Array.from(peerConnections.keys()).filter((id) => !acceptedPeers.has(id))
-    for (const pid of pending) {
-      void sendSecureSignal(pid, 'end', { reason: 'timeout' })
-      removePeer(pid)
-    }
+    // Keep ringing so their own timeout sends a reject; invite retries stay active.
+    for (const pid of peerState.unaccepted(peerConnections.keys())) removePeer(pid)
   }, remaining)
 }
 
@@ -213,7 +222,7 @@ export const getNetworkQuality = async (): Promise<'Good' | 'Fair' | 'Poor'> => 
 
 const removePeer = (peerId: string) => {
   clearReconnectTimer(peerId)
-  acceptedPeers.delete(peerId)
+  peerState.forget(peerId)
   const pc = peerConnections.get(peerId)
   if (pc) {
     pc.onconnectionstatechange = null
@@ -288,7 +297,9 @@ const handlePeerConnectionState = (peerId: string, pc: RTCPeerConnection) => {
 export const cleanupCall = () => {
   clearRingTimer()
   clearGroupInviteTimer()
-  acceptedPeers.clear()
+  clearGroupInviteRetryTimer()
+  peerState.clear()
+  activeConversationId = null
   callStartedAt = 0
   reconnectTimers.forEach((timer) => clearTimeout(timer))
   reconnectTimers.clear()
@@ -317,26 +328,80 @@ export const cleanupCall = () => {
   useCallStore.getState().endCall()
 }
 
+const sendRelaySignal = async (to: string, type: string, payload: unknown = {}) => {
+  const relayToken = await callRelayTokenFor(to)
+  if (!relayToken) {
+    logger.error(`Cannot send signal ${type}: relay address unavailable (fail-closed)`)
+    return
+  }
+  const data = { to: relayToken, type, payload }
+  const buffer = new TextEncoder().encode(JSON.stringify(data))
+  transportClient.sendStream(TransportOpCode.WEBRTC_SIGNAL, buffer)
+}
+
 const sendSecureSignal = async (to: string, type: string, payload: object = {}) => {
   const callKey = useCallStore.getState().ephemeralCallKey
   if (!callKey) {
     logger.warn(`Cannot send secure signal ${type}: Missing Call Key`)
     return
   }
-  const relayToken = await callRelayTokenFor(to)
-  if (!relayToken) {
-    logger.error(`Cannot send secure signal ${type}: relay address unavailable (fail-closed)`)
-    return
-  }
   try {
     const { encryptCallSignal } = await import('../utils/crypto')
     const encryptedPayload = await encryptCallSignal(payload, callKey)
-    const data = { to: relayToken, type, payload: encryptedPayload }
-    const buffer = new TextEncoder().encode(JSON.stringify(data))
-    // Reliable stream for every signal, including ICE: a dropped candidate stalls setup.
-    transportClient.sendStream(TransportOpCode.WEBRTC_SIGNAL, buffer)
+    await sendRelaySignal(to, type, encryptedPayload)
   } catch (e) {
     logger.error(`Failed to encrypt signal ${type}`, e)
+  }
+}
+
+// The envelope type is already visible to the relay, so a bare key request leaks
+// nothing new; the reply (CALL_INIT) stays E2EE on the group mailbox.
+const requestCallKey = async (from: string) => {
+  if (!peerState.beginKeyRequest(from, Date.now())) return
+  try {
+    await sendRelaySignal(from, 'key-request')
+  } catch (e) {
+    logger.warn('[WebRTC] Failed to request the call key', e)
+  }
+}
+
+const resendCallInit = async () => {
+  const key = useCallStore.getState().ephemeralCallKey
+  const conversationId = activeConversationId
+  if (!key || !conversationId) return
+  try {
+    const { useMessageStore } = await import('../store/message')
+    await useMessageStore
+      .getState()
+      .sendMessage(
+        conversationId,
+        { content: JSON.stringify({ type: 'CALL_INIT', key }) },
+        undefined,
+        { control: true }
+      )
+  } catch (e) {
+    logger.warn('[WebRTC] Failed to resend CALL_INIT', e)
+  }
+}
+
+const handleKeyRequest = async (from: string) => {
+  const store = useCallStore.getState()
+  if (store.callState === 'idle' || !store.ephemeralCallKey || !activeConversationId) return
+  const knownPeer =
+    peerConnections.has(from) ||
+    peerState.isInvitee(from) ||
+    store.remoteUsers.some((u) => u.id === from)
+  if (!knownPeer || peerState.isExcluded(from)) return
+  await resendCallInit()
+  const current = useCallStore.getState()
+  const pendingInvite = peerState.isPendingInvite(from, peerConnections.has(from))
+  if (pendingInvite && current.callState !== 'idle') {
+    void sendSecureSignal(from, 'request', {
+      isVideo: current.isVideoCall,
+      callerProfile: selfProfile ?? undefined,
+      group: current.isGroupCall,
+      conversationId: activeConversationId
+    })
   }
 }
 
@@ -483,6 +548,7 @@ export const startCall = async (
       )
     }
 
+    activeConversationId = conversation.id
     const { useMessageStore } = await import('../store/message')
     await useMessageStore
       .getState()
@@ -497,13 +563,36 @@ export const startCall = async (
     if (conversation.isGroup) await ensureCallRelayTokens(peerIds)
     callStartedAt = Date.now()
 
-    for (const pid of peerIds) {
-      createPeerConnection(pid, iceServers)
-      await sendSecureSignal(pid, 'request', {
+    const sendRequest = (pid: string) =>
+      sendSecureSignal(pid, 'request', {
         isVideo,
         callerProfile: selfProfile,
-        group: conversation.isGroup
+        group: conversation.isGroup,
+        conversationId: conversation.id
       })
+
+    for (const pid of peerIds) {
+      createPeerConnection(pid, iceServers)
+      await sendRequest(pid)
+    }
+
+    // Offline invitees can come online after the ring prune; retry while the call runs.
+    if (conversation.isGroup) {
+      peerState.setInvitees(peerIds)
+      clearGroupInviteRetryTimer()
+      groupInviteRetryTimer = setInterval(() => {
+        const store = useCallStore.getState()
+        if (store.callState === 'idle') {
+          clearGroupInviteRetryTimer()
+          return
+        }
+        const pending = peerState.pendingInvitees()
+        if (pending.length === 0) {
+          clearGroupInviteRetryTimer()
+          return
+        }
+        for (const pid of pending) void sendRequest(pid)
+      }, GROUP_INVITE_RETRY_MS)
     }
 
     startRingTimer(() => {
@@ -543,7 +632,7 @@ export const acceptCall = async () => {
     } catch {}
 
     state.remoteUsers.forEach((user) => {
-      acceptedPeers.add(user.id)
+      peerState.markAccepted(user.id)
       if (!peerConnections.has(user.id)) {
         createPeerConnection(user.id, iceServers)
       }
@@ -584,15 +673,19 @@ type SignalingPayload =
   | { type?: string; reason?: string; callerProfile?: MinimalProfile }
   | Record<string, unknown>
 
-const waitForCallKey = async (initial: string | null): Promise<string | null> => {
-  if (initial) return initial
+const waitForKeyMatching = async (matches: (key: string) => boolean): Promise<string | null> => {
   const deadline = Date.now() + CALL_KEY_WAIT_MS
   while (Date.now() < deadline) {
-    await new Promise((r) => setTimeout(r, 100))
     const key = useCallStore.getState().ephemeralCallKey
-    if (key) return key
+    if (key && matches(key)) return key
+    await new Promise((r) => setTimeout(r, 100))
   }
   return null
+}
+
+const waitForCallKey = async (initial: string | null): Promise<string | null> => {
+  if (initial) return initial
+  return waitForKeyMatching(() => true)
 }
 
 export const initWebRTCListeners = () => {
@@ -621,7 +714,16 @@ export const initWebRTCListeners = () => {
     }
     const data = { ...parsed.data, from: asUserId(senderId) }
 
-    const callKey = await waitForCallKey(useCallStore.getState().ephemeralCallKey)
+    if (data.type === 'key-request') {
+      void handleKeyRequest(senderId)
+      return
+    }
+
+    let callKey = useCallStore.getState().ephemeralCallKey
+    if (!callKey) {
+      void requestCallKey(senderId)
+      callKey = await waitForCallKey(null)
+    }
     if (!callKey) {
       logger.warn(
         `[WebRTC] SECURITY BLOCK: Dropping signal ${data.type} because callKey is missing after timeout.`
@@ -630,20 +732,44 @@ export const initWebRTCListeners = () => {
     }
 
     try {
-      const { decryptCallSignal } = await import('../utils/crypto')
-
-      let decryptedPayload: SignalingPayload
-
-      if (typeof data.payload === 'string') {
-        decryptedPayload = (await decryptCallSignal(data.payload, callKey)) as SignalingPayload
-      } else if (import.meta.env.DEV && typeof data.payload === 'object' && data.payload !== null) {
-        logger.warn(`[WebRTC] DEV MODE: Receiving unencrypted payload for type ${data.type}`)
-        decryptedPayload = data.payload as SignalingPayload
-      } else {
+      const isEncrypted = typeof data.payload === 'string'
+      if (
+        !isEncrypted &&
+        !(import.meta.env.DEV && typeof data.payload === 'object' && data.payload !== null)
+      ) {
         logger.warn(
           `[WebRTC] SECURITY BLOCK: Dropping signal ${data.type} with unencrypted payload.`
         )
         return
+      }
+      const decryptWith = async (key: string): Promise<SignalingPayload> => {
+        if (!isEncrypted) {
+          logger.warn(`[WebRTC] DEV MODE: Receiving unencrypted payload for type ${data.type}`)
+          return data.payload as SignalingPayload
+        }
+        const { decryptCallSignal } = await import('../utils/crypto')
+        return (await decryptCallSignal(data.payload as string, key)) as SignalingPayload
+      }
+
+      let decryptedPayload: SignalingPayload
+      try {
+        decryptedPayload = await decryptWith(callKey)
+      } catch (decryptErr) {
+        if (!isEncrypted) throw decryptErr
+        // A stale key from an earlier call must not silently drop this call's signals.
+        logger.warn(
+          `[WebRTC] Signal ${data.type} from ${senderId} failed to decrypt; requesting the current call key.`
+        )
+        void requestCallKey(senderId)
+        const refreshedKey = await waitForKeyMatching((key) => key !== callKey)
+        if (!refreshedKey) {
+          logger.warn(
+            `[WebRTC] Dropping signal ${data.type} from ${senderId}: no matching call key.`
+          )
+          return
+        }
+        callKey = refreshedKey
+        decryptedPayload = await decryptWith(callKey)
       }
 
       if (data.type === 'request') {
@@ -687,9 +813,15 @@ export const initWebRTCListeners = () => {
             isVideo: boolean
             callerProfile?: MinimalProfile
             group?: boolean
+            conversationId?: string
           }
+          const requestConversationId =
+            typeof payload.conversationId === 'string' && payload.conversationId.length > 0
+              ? payload.conversationId
+              : null
           const store = useCallStore.getState()
           if (store.callState === 'idle') {
+            if (requestConversationId) activeConversationId = requestConversationId
             store.setIncomingCall(
               data.from,
               payload.isVideo,
@@ -704,14 +836,21 @@ export const initWebRTCListeners = () => {
               cleanupCall()
             })
           } else if (store.ephemeralCallKey === callKey) {
+            if (!activeConversationId && requestConversationId) {
+              activeConversationId = requestConversationId
+            }
             const profile = payload.callerProfile ?? {
               id: data.from,
               username: 'Unknown',
               name: 'Unknown User'
             }
             store.addRemoteUser(profile)
-            if (!store.isReceivingCall && payload.group === true) {
-              acceptedPeers.add(data.from)
+            if (
+              !store.isReceivingCall &&
+              payload.group === true &&
+              !peerState.isAccepted(data.from)
+            ) {
+              peerState.markAccepted(data.from)
               if (!peerConnections.has(data.from)) {
                 const iceServers = await getDynamicIceServers()
                 createPeerConnection(data.from, iceServers)
@@ -742,7 +881,7 @@ export const initWebRTCListeners = () => {
             const iceServers = await getDynamicIceServers()
             pc = createPeerConnection(data.from, iceServers)
           }
-          if (pc.signalingState === 'stable') {
+          if (pc.signalingState === 'stable' && !pc.remoteDescription) {
             try {
               const offer = await pc.createOffer()
               await pc.setLocalDescription(offer)
@@ -754,11 +893,11 @@ export const initWebRTCListeners = () => {
           void sendLocalMediaState(data.from)
 
           if (store.isGroupCall) {
-            acceptedPeers.add(data.from)
+            peerState.markAccepted(data.from)
             scheduleGroupInvitePrune()
             const others = useCallStore
               .getState()
-              .remoteUsers.filter((u) => u.id !== data.from && acceptedPeers.has(u.id))
+              .remoteUsers.filter((u) => u.id !== data.from && peerState.isAccepted(u.id))
             for (const other of others) {
               void sendSecureSignal(data.from, 'peer-joined', { user: other })
               void sendSecureSignal(other.id, 'peer-joined', { user: profile })
@@ -781,7 +920,8 @@ export const initWebRTCListeners = () => {
             void sendSecureSignal(user.id, 'request', {
               isVideo: store.isVideoCall,
               callerProfile: selfProfile ?? undefined,
-              group: true
+              group: true,
+              conversationId: activeConversationId ?? undefined
             })
           }
           break
@@ -791,6 +931,7 @@ export const initWebRTCListeners = () => {
           const payload = decryptedPayload as { reason?: string }
           const store = useCallStore.getState()
           const wasRingingOutgoing = store.callState === 'calling'
+          peerState.exclude(data.from)
           removePeer(data.from)
           if (useCallStore.getState().remoteUsers.length === 0) {
             if (wasRingingOutgoing) {

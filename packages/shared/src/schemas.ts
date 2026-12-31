@@ -216,7 +216,8 @@ export const WebRTCSignalTypeSchema = z.enum([
   'end',
   'reject',
   'media-state',
-  'peer-joined'
+  'peer-joined',
+  'key-request'
 ])
 
 // Call relay address: an opaque 24-byte token (base64url, 32 chars) issued per
