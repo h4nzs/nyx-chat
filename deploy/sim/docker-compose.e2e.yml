@@ -62,6 +62,9 @@ services:
   ohttp-relay-b:
     environment:
       OHTTP_RELAY_RATE_LIMIT: "3000"
+  ohttp-relay-preview:
+    environment:
+      OHTTP_RELAY_RATE_LIMIT: "3000"
 
   postgres:
     ports:

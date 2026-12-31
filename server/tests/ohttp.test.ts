@@ -17,6 +17,8 @@ import {
   OHTTP_MAILBOX_PULL_MAX_BODY_BYTES,
   OHTTP_MAILBOX_CREDENTIAL_MAX_BODY_BYTES,
   OHTTP_MAX_MESSAGE_BYTES,
+  OHTTP_PREVIEW_ALLOWLIST,
+  OHTTP_PREVIEW_MAX_BODY_BYTES,
   OHTTP_SYNC_MAX_BODY_BYTES,
   OhttpError,
   assertOhttpKeyPair,
@@ -31,6 +33,7 @@ import {
   encapsulateOhttpRequestWithRandomness,
   generateOhttpKeyPair,
   isOhttpTargetAllowed,
+  ohttpBodyLimitFor,
   sanitizeOhttpForwardHeaders,
   type OhttpRequest
 } from '@nyx/shared'
@@ -273,6 +276,14 @@ test('allowlist: only narrow targets may pass the gateway', () => {
   assert.equal(isOhttpTargetAllowed('POST', '/api/messages/c1/ack'), false)
   assert.equal(isOhttpTargetAllowed('POST', '/api/messages/c1/ack/extra'), false)
   assert.equal(isOhttpTargetAllowed('DELETE', '/api/messages/m1'), false)
+  assert.equal(isOhttpTargetAllowed('POST', '/api/previews'), false)
+  assert.equal(isOhttpTargetAllowed('POST', '/api/previews/image'), false)
+  assert.equal(isOhttpTargetAllowed('POST', '/api/previews', OHTTP_PREVIEW_ALLOWLIST), true)
+  assert.equal(isOhttpTargetAllowed('POST', '/api/previews/image', OHTTP_PREVIEW_ALLOWLIST), true)
+  assert.equal(isOhttpTargetAllowed('GET', '/api/previews', OHTTP_PREVIEW_ALLOWLIST), false)
+  assert.equal(isOhttpTargetAllowed('POST', '/api/previews/extra', OHTTP_PREVIEW_ALLOWLIST), false)
+  assert.equal(ohttpBodyLimitFor('/api/previews'), OHTTP_PREVIEW_MAX_BODY_BYTES)
+  assert.equal(ohttpBodyLimitFor('/api/previews/image'), OHTTP_PREVIEW_MAX_BODY_BYTES)
   assert.equal(isOhttpTargetAllowed('GET', '/api/conversations/c1/metadata'), true)
   assert.equal(isOhttpTargetAllowed('POST', '/api/conversations/c1/metadata'), false)
   assert.equal(isOhttpTargetAllowed('GET', '/api/conversations/c1/membership-token'), false)

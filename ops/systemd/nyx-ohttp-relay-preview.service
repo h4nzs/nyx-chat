@@ -1,0 +1,36 @@
+# NYX preview OHTTP relay (separate process on `edge`, port 4110).
+#
+# Forwards opaque preview OHTTP envelopes from nginx to the preview egress gateway
+# over WireGuard. It holds no OHTTP private key, no preview token secret and no
+# account data; it sees the client IP and ciphertext only.
+#
+# Install once: create /etc/nyx/ohttp (0750), copy
+# nyx-ohttp-relay-preview.env.example to /etc/nyx/ohttp/nyx-ohttp-relay-preview.env
+# (0600), fill it, install this unit, then enable and start. Check
+# `curl -fsS http://127.0.0.1:4110/healthz`.
+
+[Unit]
+Description=NYX preview OHTTP relay (separate process from the API and egress)
+Documentation=file:///root/nyx-app/docs/10-deployment-ops.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/root/nyx-app/server
+EnvironmentFile=-/etc/nyx/ohttp/nyx-ohttp-relay-preview.env
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node /root/nyx-app/server/dist/ohttp/relay.js
+Restart=always
+RestartSec=3
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target

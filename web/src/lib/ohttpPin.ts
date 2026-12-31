@@ -5,6 +5,9 @@ import type { OhttpKeyConfig } from '@nyx/shared'
 
 export const OHTTP_CONFIG_PIN_KEY = 'nyx_ohttp_config_pin_v2'
 export const OHTTP_HYBRID_PIN_KEY = 'nyx_ohttp_hybrid_pin_v1'
+// Separate pins keep the preview egress key rotation independent from the core API.
+export const OHTTP_PREVIEW_CONFIG_PIN_KEY = 'nyx_ohttp_preview_config_pin_v2'
+export const OHTTP_PREVIEW_HYBRID_PIN_KEY = 'nyx_ohttp_preview_hybrid_pin_v1'
 
 export class OhttpPinError extends Error {
   constructor(message: string) {

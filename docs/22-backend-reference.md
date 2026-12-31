@@ -25,7 +25,7 @@ A complete inventory of `server/src`. Feature-level behavior is in `14`–`20`; 
 | `burner.ts` | `/api/burner` | `:roomId/status` (room RAM-only, no account) |
 | `stories.ts` | `/api/stories` | create, `:id` (DELETE); no story read/list routes (E2EE delivery) |
 | `uploads.ts` | `/api/uploads` | `presigned`, `burner-presigned`, `groups/:id/avatar` |
-| `previews.ts` | `/api/previews` | `POST /` (link preview), `GET /image` (proxy) |
+| `previews.ts` | `/api/previews` | `POST /token` (account-free 120 s preview capability; no target URL) |
 | `system.ts` | `/api/system` | `status` |
 | `wellKnown.ts` | `/.well-known` | `api-catalog`, `openid-configuration`, `oauth-*`, `mcp/server-card.json`, `agent-skills/index.json` |
 | `groups.ts` | `/api/groups` | `POST /sync` (token in body, no cookie/JWT — only write path allowed via OHTTP), mailbox/epoch, `tokens` |
@@ -89,7 +89,11 @@ The table below highlights helpers that set security limits; `ls server/src/util
 | `validate.ts` | `safeEqualStrings` (constant-time), `zodValidate` |
 | `mappers.ts` | `toRawServerMessage`, `toConversation`, `toParticipant`, `hoistKeys`, `hoistConvoKeys` — relay payloads must NOT duplicate `content` into `ciphertext` |
 | `r2.ts` | `s3Client`, `getPresignedUploadUrl`, `deleteR2File(s)` |
-| `secureLinkPreview.ts` | SSRF-safe link preview |
+| `secureLinkPreview.ts` | SSRF-safe link preview + image fetch (used by `egress` gateway) |
+| `egress/token.ts` | HMAC preview capability token (`jti/iat/exp` only, no user claim) |
+| `egress/config.ts` | Preview egress config: separate `PREVIEW_OHTTP_*` keys + internal token + allowlist |
+| `egress/previewGateway.ts` | Preview OHTTP dispatcher: token verify, per-token cap, metadata/image fetch, no URL logging |
+| `egress/server.ts` | Standalone `preview-egress` process (`/healthz`, `/config`, `/gateway`); no Postgres/Redis/JWT |
 | `sendPushNotification.ts` | VAPID per-device encrypted push |
 | `sessionKeys.ts` | `relaySessionKeys` (blind relay); the gate is `sessionKeyRelayGuard.ts` — the caller must be a proven participant (membership/receipt, or the device has the line `SessionKey` `issuedByServer` from the creation of the conversation), each `deviceId` must be a real device that is **already registered** in the conversation, and other people's devices only if the owner is a proven participant (audit pass 3 N3-01) |
 | `sessionUtils.ts` | `clearAuthCookies`, `revokeFamily` |

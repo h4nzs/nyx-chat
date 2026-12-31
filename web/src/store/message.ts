@@ -42,7 +42,16 @@ import {
   parseSilent,
   processMessagesAndReactions
 } from '@lib/messageParsing'
+import {
+  applyPollTerminate,
+  applyPollVote,
+  createPollState,
+  parsePollCreatePayload,
+  parsePollTerminatePayload,
+  parsePollVotePayload
+} from '@lib/polls'
 import { coverTargetAllowed } from '@lib/coverTraffic'
+import { parseLinkPreviewPayload } from '@lib/linkPreview'
 import {
   isViewOnceExpired,
   isValidIncomingViewOnce,
@@ -334,6 +343,12 @@ type State = {
 
 type Actions = {
   sendReaction: (conversationId: string, messageId: string, emoji: string) => Promise<void>
+  sendPollVote: (
+    conversationId: string,
+    messageId: string,
+    optionIndexes: number[]
+  ) => Promise<void>
+  sendPollTerminate: (conversationId: string, messageId: string) => Promise<void>
   loadMessagesForConversation: (id: string, options?: { refreshRequest?: boolean }) => Promise<void>
   loadPreviousMessages: (conversationId: string) => Promise<void>
   loadMessageContext: (messageId: string) => Promise<void>
@@ -892,6 +907,63 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
     )
   },
 
+  sendPollVote: async (conversationId, messageId, optionIndexes) => {
+    const { user } = useAuthStore.getState()
+    if (!user) return
+    const inMemory = get().messages[conversationId]?.find((m) => m.id === messageId)
+    const target = inMemory ?? (await shadowVault.getMessage(messageId))
+    if (!target?.poll) return
+    const current = target.poll.votes.find((vote) => vote.userId === user.id)
+    const voteCount = Math.max(Date.now(), (current?.voteCount ?? 0) + 1)
+    const nextPoll = applyPollVote(target.poll, user.id, {
+      userId: user.id,
+      optionIndexes,
+      voteCount
+    })
+    if (nextPoll === target.poll) return
+    if (inMemory) {
+      get().updateMessage(conversationId, messageId, { poll: nextPoll })
+    } else {
+      shadowVault.upsertMessages([{ ...target, poll: nextPoll }]).catch(captureAndLog)
+    }
+    await get().sendMessage(
+      conversationId,
+      {
+        content: JSON.stringify({
+          type: 'poll_vote',
+          targetMessageId: messageId,
+          optionIndexes,
+          voteCount
+        })
+      },
+      undefined,
+      { control: true }
+    )
+  },
+
+  sendPollTerminate: async (conversationId, messageId) => {
+    const { user } = useAuthStore.getState()
+    if (!user) return
+    const inMemory = get().messages[conversationId]?.find((m) => m.id === messageId)
+    const target = inMemory ?? (await shadowVault.getMessage(messageId))
+    if (!target?.poll) return
+    const nextPoll = applyPollTerminate(target.poll, user.id)
+    if (nextPoll === target.poll) return
+    if (inMemory) {
+      get().updateMessage(conversationId, messageId, { poll: nextPoll })
+    } else {
+      shadowVault.upsertMessages([{ ...target, poll: nextPoll }]).catch(captureAndLog)
+    }
+    await get().sendMessage(
+      conversationId,
+      {
+        content: JSON.stringify({ type: 'poll_terminate', targetMessageId: messageId })
+      },
+      undefined,
+      { control: true }
+    )
+  },
+
   sendCoverTraffic: async (conversationId) => {
     const conv = useConversationStore.getState().conversations.find((c) => c.id === conversationId)
     if (
@@ -913,6 +985,10 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
   sendMessage: async (conversationId, data, tempId?: number, options: SendMessageOptions = {}) => {
     const isControl = options.control === true
     const isWhisper = options.whisper === true
+    const requestedLinkPreview = parseLinkPreviewPayload(
+      data.linkPreview,
+      typeof data.content === 'string' ? data.content : ''
+    )
     const { user, hasRestoredKeys } = useAuthStore.getState()
     if (!user) return
 
@@ -936,6 +1012,9 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         }
       } catch {}
 
+      const burnerPollPayload = parsePollCreatePayload(
+        typeof data.content === 'string' ? data.content : undefined
+      )
       const msg: Message = {
         id: asMessageId(`temp_${actualTempId}`),
         tempId: actualTempId,
@@ -947,10 +1026,12 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         conversationId: asConversationId(conversationId),
         status: 'SENDING' as const,
         isSilent: isWhisper || undefined,
-        reactions: []
+        reactions: [],
+        ...(burnerPollPayload ? { poll: createPollState(burnerPollPayload, String(user.id)) } : {})
       }
 
       if (!isControl) {
+        if (burnerPollPayload) lastMsgPreview = `📊 ${burnerPollPayload.question}`
         get().addOptimisticMessage(conversationId, msg)
         const { useConversationStore } = await import('./conversation')
         useConversationStore.getState().updateConversationLastMessage(conversationId, {
@@ -1104,6 +1185,8 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
     const isUnsend = silentPayload?.type === 'UNSEND'
     const isReactionRemove = silentPayload?.type === 'reaction_remove'
     const isCover = silentPayload?.type === 'COVER'
+    const isPollControl =
+      silentPayload?.type === 'poll_vote' || silentPayload?.type === 'poll_terminate'
     const isSystemKeyRequest =
       silentPayload?.type === 'SYSTEM_KEY_REQUEST' ||
       (typeof data.content === 'string' && data.content.includes('SYSTEM_KEY_REQUEST')) ||
@@ -1117,7 +1200,8 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
       isEditPayload ||
       isReactionPayload ||
       isSystemKeyRequest ||
-      isCover
+      isCover ||
+      isPollControl
 
     if (!isCover && !conversationId.startsWith('burner_')) {
       import('@lib/coverTraffic')
@@ -1178,6 +1262,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         status: 'SENDING',
         repliedTo: data.repliedTo,
         isSilent: isWhisper || undefined,
+        linkPreview: requestedLinkPreview,
         deleteSecret
       }
 
@@ -1217,7 +1302,13 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         optimisticMessage.content = optimisticContent
       }
 
-      if (optimisticMessage.content) {
+      const optimisticPollPayload = parsePollCreatePayload(
+        typeof optimisticContent === 'string' ? optimisticContent : undefined
+      )
+      if (optimisticPollPayload) {
+        optimisticMessage.poll = createPollState(optimisticPollPayload, String(user.id))
+        optimisticMessage.preview = `📊 ${optimisticPollPayload.question}`
+      } else if (optimisticMessage.content) {
         optimisticMessage.preview = optimisticMessage.content
       }
 
@@ -1235,6 +1326,8 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         ) {
           const meta = JSON.parse(lastMsgPreview) as { text?: string }
           lastMsgPreview = `Replying to story: ${meta.text}`
+        } else if (optimisticPollPayload) {
+          lastMsgPreview = `📊 ${optimisticPollPayload.question}`
         }
       } catch {}
       useConversationStore.getState().updateConversationLastMessage(conversationId, {
@@ -1284,14 +1377,16 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
             if (profileKey) parsedObj.profileKey = profileKey
             if (myEncryptedProfile) parsedObj.encryptedProfile = myEncryptedProfile
             parsedObj.sentAt = sentAt
+            if (requestedLinkPreview) parsedObj.linkPreview = requestedLinkPreview
             if (isAutoDelete) parsedObj.autoDelete = true
             if (timerSeconds) parsedObj.expireTimer = timerSeconds
             if (isWhisper) parsedObj.silent = true
             contentToEncrypt = JSON.stringify(parsedObj)
-          } else if (profileKey || isAutoDelete || isWhisper) {
+          } else if (profileKey || isAutoDelete || isWhisper || requestedLinkPreview) {
             const obj: Record<string, unknown> = { text: contentToEncrypt, sentAt }
             if (profileKey) obj.profileKey = profileKey
             if (myEncryptedProfile) obj.encryptedProfile = myEncryptedProfile
+            if (requestedLinkPreview) obj.linkPreview = requestedLinkPreview
             if (isAutoDelete) obj.autoDelete = true
             if (timerSeconds) obj.expireTimer = timerSeconds
             if (isWhisper) obj.silent = true
@@ -1340,6 +1435,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         content: ciphertext,
         silent: isWhisper || undefined,
         control: isControl || undefined,
+        linkPreview: undefined,
         sessionId: undefined,
         fileKey: undefined,
         fileName: undefined,
@@ -1568,6 +1664,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
               content: finalContent,
               repliedTo: existingMsg?.repliedTo,
               isBlindAttachment: existingMsg?.isBlindAttachment,
+              linkPreview: existingMsg?.linkPreview,
               sentAt: existingMsg?.sentAt,
               fileUrl: realFileUrl,
               fileKey: realFileKey,
@@ -1792,6 +1889,8 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                 const isUnsend = silentPayload?.type === 'UNSEND'
                 const isReactionRemove = silentPayload?.type === 'reaction_remove'
                 const isCover = silentPayload?.type === 'COVER'
+                const isPollControl =
+                  silentPayload?.type === 'poll_vote' || silentPayload?.type === 'poll_terminate'
                 const isSystemKeyRequest =
                   silentPayload?.type === 'SYSTEM_KEY_REQUEST' ||
                   (typeof payloadData.content === 'string' &&
@@ -1808,7 +1907,8 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                   isCover ||
                   isEditPayload ||
                   isReactionPayload ||
-                  isSystemKeyRequest
+                  isSystemKeyRequest ||
+                  isPollControl
 
                 if (res.held && !isControlMessage) {
                   toast(
@@ -1940,6 +2040,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                   content: finalContent,
                   repliedTo: existingMsg?.repliedTo,
                   isBlindAttachment: existingMsg?.isBlindAttachment,
+                  linkPreview: existingMsg?.linkPreview,
                   sentAt: existingMsg?.sentAt,
                   fileUrl: realFileUrl,
                   fileKey: realFileKey,
@@ -2567,6 +2668,60 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         return null
       }
 
+      if (silentPayload.type === 'poll_vote') {
+        cleanUpOptimisticBubble()
+        const payload = parsePollVotePayload(decrypted.content)
+        if (payload) {
+          const inMemory = get().messages[conversationId]?.find(
+            (m) => m.id === payload.targetMessageId
+          )
+          const target = inMemory ?? (await shadowVault.getMessage(payload.targetMessageId))
+          if (target?.poll) {
+            const canonicalVoter =
+              resolvePseudonymToUserId(conversationId, decrypted.senderId) ??
+              String(decrypted.senderId)
+            const nextPoll = applyPollVote(target.poll, canonicalVoter, {
+              userId: canonicalVoter,
+              optionIndexes: payload.optionIndexes,
+              voteCount: payload.voteCount
+            })
+            if (nextPoll !== target.poll) {
+              if (inMemory) {
+                get().updateMessage(conversationId, payload.targetMessageId, { poll: nextPoll })
+              } else {
+                shadowVault.upsertMessages([{ ...target, poll: nextPoll }]).catch(captureAndLog)
+              }
+            }
+          }
+        }
+        return null
+      }
+
+      if (silentPayload.type === 'poll_terminate') {
+        cleanUpOptimisticBubble()
+        const payload = parsePollTerminatePayload(decrypted.content)
+        if (payload) {
+          const inMemory = get().messages[conversationId]?.find(
+            (m) => m.id === payload.targetMessageId
+          )
+          const target = inMemory ?? (await shadowVault.getMessage(payload.targetMessageId))
+          if (target?.poll) {
+            const canonicalSender =
+              resolvePseudonymToUserId(conversationId, decrypted.senderId) ??
+              String(decrypted.senderId)
+            const nextPoll = applyPollTerminate(target.poll, canonicalSender)
+            if (nextPoll !== target.poll) {
+              if (inMemory) {
+                get().updateMessage(conversationId, payload.targetMessageId, { poll: nextPoll })
+              } else {
+                shadowVault.upsertMessages([{ ...target, poll: nextPoll }]).catch(captureAndLog)
+              }
+            }
+          }
+        }
+        return null
+      }
+
       return null
     }
 
@@ -2722,6 +2877,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                   ?.decryptedProfile?.name ||
                 'Someone'
               let snippet = finalDecrypted.content || 'New secure message'
+              if (finalDecrypted.poll) snippet = `📊 ${finalDecrypted.poll.question}`
               if (finalDecrypted.fileUrl || finalDecrypted.isBlindAttachment)
                 snippet = 'Sent an attachment 📎'
               if (finalDecrypted.content && finalDecrypted.content.startsWith('🔒'))
@@ -2979,7 +3135,14 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
 
     const updatedMessages = messages.map((m) => {
       if (m.id === messageId) {
-        return { ...m, content: null, fileUrl: undefined, isDeletedLocal: true, reactions: [] }
+        return {
+          ...m,
+          content: null,
+          fileUrl: undefined,
+          isDeletedLocal: true,
+          reactions: [],
+          poll: undefined
+        }
       }
       if (m.reactions && m.reactions.some((r) => r.id === messageId)) {
         return {
@@ -3276,8 +3439,17 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
 
   retrySendMessage: (message: Message) => {
     flushIncomingBatch(message.conversationId)
-    const { conversationId, tempId, preview, fileUrl, fileName, fileType, fileSize, repliedToId } =
-      message
+    const {
+      conversationId,
+      tempId,
+      preview,
+      content,
+      fileUrl,
+      fileName,
+      fileType,
+      fileSize,
+      repliedToId
+    } = message
     set((state) => ({
       messages: {
         ...state.messages,
@@ -3286,7 +3458,14 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
     }))
     get().sendMessage(
       conversationId,
-      { content: preview, fileUrl, fileName, fileType, fileSize, repliedToId },
+      {
+        content: message.poll ? (content ?? preview) : preview,
+        fileUrl,
+        fileName,
+        fileType,
+        fileSize,
+        repliedToId
+      },
       tempId,
       { whisper: message.isSilent === true }
     )

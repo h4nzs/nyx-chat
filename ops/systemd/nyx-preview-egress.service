@@ -1,0 +1,40 @@
+# NYX preview egress (anonymous link-preview OHTTP gateway + outbound fetcher).
+#
+# Runs on its own host (`egress`, 10.44.0.8), away from the API and Redis. It
+# decrypts preview OHTTP envelopes from the edge preview relay, validates the
+# account-free preview token, and is the only process that contacts target sites.
+# It has no database, Redis or core JWT secret.
+#
+# Install once: create /etc/nyx/preview-egress (0750), copy
+# nyx-preview-egress.env.example to env (0600), fill the keys/token, install this
+# unit, enable and start. Check `curl -fsS http://10.44.0.8:4200/healthz` on the
+# host or via `edge` WG.
+#
+# The listener must bind the WireGuard address only; public port 4200 is never
+# opened in the mesh firewall (`scripts/mesh/hosts.tsv`).
+
+[Unit]
+Description=NYX anonymous link-preview egress (OHTTP gateway + fetch)
+Documentation=file:///root/nyx-app/docs/10-deployment-ops.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/root/nyx-app/server
+EnvironmentFile=-/etc/nyx/preview-egress/env
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node /root/nyx-app/server/dist/egress/server.js
+Restart=always
+RestartSec=3
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+MemoryMax=512M
+
+[Install]
+WantedBy=multi-user.target

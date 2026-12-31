@@ -448,6 +448,12 @@ export const OHTTP_DEFAULT_ALLOWLIST: readonly OhttpAllowRule[] = [
   { method: 'GET', path: /^\/api\/conversations\/[A-Za-z0-9_-]{1,64}\/metadata$/ }
 ]
 
+// Preview fetches go to the dedicated egress gateway, never the API gateway.
+export const OHTTP_PREVIEW_ALLOWLIST: readonly OhttpAllowRule[] = [
+  { method: 'POST', path: /^\/api\/previews$/ },
+  { method: 'POST', path: /^\/api\/previews\/image$/ }
+]
+
 /**
  * Body limits for POST targets in the allowlist. The envelope itself allows up
  * to 8 MB; these limits keep a "small" target from becoming an upload path
@@ -464,6 +470,7 @@ export const OHTTP_MAILBOX_POST_MAX_BODY_BYTES = 1024 * 1024
 export const OHTTP_MAILBOX_PULL_MAX_BODY_BYTES = 64 * 1024
 export const OHTTP_MAILBOX_CREDENTIAL_MAX_BODY_BYTES = 8 * 1024
 export const OHTTP_INVITE_CLAIM_MAX_BODY_BYTES = 16 * 1024
+export const OHTTP_PREVIEW_MAX_BODY_BYTES = 4 * 1024
 export const OHTTP_SEALED_PATHS = [
   '/api/groups/invites/claim',
   '/api/mailbox/post',
@@ -486,6 +493,9 @@ export function ohttpBodyLimitFor(path: string): number | null {
   if (pathname === '/api/keys/kt/search') return OHTTP_KT_SEARCH_MAX_BODY_BYTES
   if (/^\/api\/presence\/[A-Za-z0-9_-]{1,64}\/(?:poll|typing|away)$/.test(pathname)) {
     return OHTTP_PRESENCE_MAX_BODY_BYTES
+  }
+  if (pathname === '/api/previews' || pathname === '/api/previews/image') {
+    return OHTTP_PREVIEW_MAX_BODY_BYTES
   }
   if (pathname === '/api/mailbox/post') return OHTTP_MAILBOX_POST_MAX_BODY_BYTES
   if (pathname === '/api/mailbox/pull') return OHTTP_MAILBOX_PULL_MAX_BODY_BYTES

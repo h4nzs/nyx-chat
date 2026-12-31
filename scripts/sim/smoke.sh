@@ -194,6 +194,48 @@ for relay in relay-a relay-b; do
     || bad "/api/ohttp/$relay → $code (upstream relay down)"
 done
 
+echo "— Preview egress (isolated OHTTP host) —"
+if "${COMPOSE[@]}" exec -T ohttp-relay-preview node -e \
+  "fetch('http://127.0.0.1:4110/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" >/dev/null 2>&1; then
+  ok "ohttp-relay-preview /healthz"
+else
+  bad "ohttp-relay-preview /healthz"
+fi
+if "${COMPOSE[@]}" exec -T preview-egress node -e \
+  "fetch('http://127.0.0.1:4200/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" >/dev/null 2>&1; then
+  ok "preview-egress /healthz"
+else
+  bad "preview-egress /healthz"
+fi
+code="$(curl -s -o /dev/null -w '%{http_code}' -H "$ohttp_host" "$ohttp_base/api/ohttp/preview/config")"
+[[ "$code" == "200" ]] && ok "/api/ohttp/preview/config → 200" || bad "/api/ohttp/preview/config → $code"
+code="$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "$ohttp_host" \
+  -H 'content-type: message/ohttp-req' --data-binary '' \
+  "$ohttp_base/api/ohttp/preview/relay")"
+[[ "$code" != "502" && "$code" != "504" ]] && ok "/api/ohttp/preview/relay → relay is up ($code)" \
+  || bad "/api/ohttp/preview/relay → $code (upstream relay down)"
+# The API container must not be able to reach the egress service; only nginx
+# (public config) and the preview relay (gateway) share its networks.
+if "${COMPOSE[@]}" exec -T server node -e \
+  "fetch('http://preview-egress:4200/healthz').then(()=>process.exit(1)).catch(()=>process.exit(0))" >/dev/null 2>&1; then
+  ok "API cannot reach preview-egress"
+else
+  bad "API can reach preview-egress (network isolation broken)"
+fi
+if "${COMPOSE[@]}" exec -T preview-egress node -e \
+  "fetch('http://redis:6379').then(()=>process.exit(1)).catch(()=>process.exit(0))" >/dev/null 2>&1; then
+  ok "preview-egress cannot reach redis"
+else
+  bad "preview-egress can reach redis (network isolation broken)"
+fi
+# The plain gateway endpoint must reject a caller without the relay token.
+if "${COMPOSE[@]}" exec -T preview-egress node -e \
+  "fetch('http://127.0.0.1:4200/gateway',{method:'POST',body:Buffer.from([1])}).then(async r=>process.exit(r.status===403?0:1)).catch(()=>process.exit(1))" >/dev/null 2>&1; then
+  ok "preview-egress /gateway rejects calls without relay token"
+else
+  bad "preview-egress /gateway did not reject an untagged call"
+fi
+
 echo "— PIR (two sidecars) —"
 for role in a b; do
   if "${COMPOSE[@]}" exec -T "pir-$role" curl -fsS "http://127.0.0.1:$([[ $role == a ]] && echo 9470 || echo 9471)/health" >/dev/null; then
@@ -301,7 +343,7 @@ fi
 echo "— TURN (coturn, host network) —"
 if ss -lun 2>/dev/null | grep -q ':3478'; then ok "UDP 3478 listen"; else bad "UDP 3478 is not listening"; fi
 
-echo "— Host-group (tier 5-host + core-b + auditor-java, docs/10 §10.1.1) —"
+echo "— Host-group (tier 5-host + core-b + auditor-java + egress, docs/10 §10.1.1) —"
 expect_host() {
   local svc="$1" want="$2" cid got
   cid="$("${COMPOSE[@]}" ps -q "$svc" | head -1)"
@@ -323,6 +365,8 @@ for svc in postgres-b redis-b sentinel-b server-b; do expect_host "$svc" core-b;
 expect_host sentinel-c kt
 for svc in ohttp-relay ohttp-relay-a sidecar coturn; do expect_host "$svc" edge; done
 expect_host ohttp-relay-b pir-b-ops
+expect_host ohttp-relay-preview edge
+expect_host preview-egress egress
 expect_host kt-query kt
 expect_host pir-a pir-a
 expect_host kt-auditor-java auditor-java

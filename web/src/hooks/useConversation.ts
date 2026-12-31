@@ -7,6 +7,7 @@ import { useMessageInputStore } from '@store/messageInput'
 import { useShallow } from 'zustand/react/shallow'
 import { useMemo } from 'react'
 import type { Message } from '@store/conversation'
+import type { LinkPreview } from '@lib/linkPreview'
 
 export function useConversation(conversationId: string) {
   const conversation = useConversationStore((state) =>
@@ -36,7 +37,7 @@ export function useConversation(conversationId: string) {
     () => ({
       loadPrevious: () => loadPreviousMessages(conversationId),
       loadMessages: () => loadMessagesForConversation(conversationId),
-      sendMessage: (data: { content: string }, whisper?: boolean) =>
+      sendMessage: (data: { content: string; linkPreview?: LinkPreview }, whisper?: boolean) =>
         sendMessage(conversationId, data, undefined, { whisper: whisper === true }),
       uploadFile: (file: File, whisper?: boolean) =>
         uploadFile(conversationId, file, whisper === true),

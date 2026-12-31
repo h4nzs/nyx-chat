@@ -23,7 +23,8 @@ import {
   FiPaperclip,
   FiLock,
   FiAlertTriangle,
-  FiMoreHorizontal
+  FiMoreHorizontal,
+  FiBarChart2
 } from 'react-icons/fi'
 import { getUserColor } from '@utils/color'
 import { FaCheck, FaCheckDouble } from 'react-icons/fa'
@@ -412,10 +413,17 @@ const MessageItem = ({
       !message.optimistic &&
       !message.isViewOnce &&
       !message.fileUrl &&
+      !message.poll &&
       message.type !== 'SYSTEM' &&
       !message.content?.startsWith('{') &&
       !message.content?.startsWith('[') &&
       isWithinEditWindow
+
+    const handleEndPoll = () => {
+      showConfirm(t('chat:poll.end_confirm_title'), t('chat:poll.end_confirm_desc'), () => {
+        void useMessageStore.getState().sendPollTerminate(message.conversationId, message.id)
+      })
+    }
 
     const copyToClipboard = (text: string) => {
       navigator.clipboard.writeText(text).catch(() => {
@@ -444,7 +452,17 @@ const MessageItem = ({
             {
               label: t('chat:actions.copy_text'),
               icon: <FiCopy />,
-              onClick: () => copyToClipboard(message.content || '')
+              onClick: () =>
+                copyToClipboard(message.poll ? message.poll.question : message.content || '')
+            }
+          ]
+        : []),
+      ...(mine && message.poll && !message.poll.terminated && !message.optimistic
+        ? [
+            {
+              label: t('chat:actions.end_poll'),
+              icon: <FiBarChart2 />,
+              onClick: handleEndPoll
             }
           ]
         : []),

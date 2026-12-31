@@ -1,0 +1,25 @@
+# NYX preview egress, USER unit (selfhost ~/nyx-selfhost).
+#
+# See ops/systemd/nyx-preview-egress.service and docs/10 §10.25. The selfhost
+# env lives at ~/nyx-selfhost/preview-egress/env (0600); generate separate
+# PREVIEW_OHTTP_* keys and copy PREVIEW_TOKEN_SECRET from server/.env.
+
+[Unit]
+Description=NYX anonymous link-preview egress (OHTTP gateway + fetch)
+Documentation=file://@NYX_REPO@/deploy/selfhost/README.md
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+WorkingDirectory=@NYX_REPO@/server
+EnvironmentFile=-@NYX_STATE@/preview-egress/env
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node @NYX_REPO@/server/dist/egress/server.js
+Restart=always
+RestartSec=3
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=default.target

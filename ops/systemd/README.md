@@ -30,7 +30,8 @@ Unit map to tier 5-host (`docs/10` §10.1.1):
 | Host | Units/processes |
 |---|---|
 | `core` | pm2 `nyx-api` + nginx; agent Prometheus |
-| `edge` | pm2 or systemd `nyx-sidecar`, `nyx-ohttp-relay`, coturn; agent Prometheus |
+| `edge` | pm2 or systemd `nyx-sidecar`, `nyx-ohttp-relay`, `nyx-ohttp-relay-preview`, coturn; agent Prometheus |
+| `egress` | systemd `nyx-preview-egress` (link-preview OHTTP gateway + outbound fetcher); no DB/Redis; agent Prometheus |
 | `kt` | `nyx-kt-query-v2`; agent Prometheus |
 | `pir-a` | `nyx-pir@a`; agent Prometheus |
 | `pir-b-ops` | `nyx-pir@b`, `nyx-kt-auditor-v2`, central Prometheus + Alertmanager + Grafana; Prometheus agent |
@@ -268,6 +269,16 @@ Not KT service, but installed with the same pattern and need
 `docs/10` §10.18. This process doesn't hold any DB/Redis/locks; if
 The EnvironmentFile starts to contain `DATABASE_URL`/`JWT_SECRET`, there are responsibilities
 which is in the wrong place. Status: `curl -fsS http://127.0.0.1:4100/healthz`.
+
+## `nyx-preview-egress` + `nyx-ohttp-relay-preview` (anonymous link-preview egress)
+
+Separate host `egress` (`10.44.0.8`): `nyx-preview-egress` owns the preview
+gateway keys and fetches target sites; `nyx-ohttp-relay-preview` on `edge`
+(`127.0.0.1:4110`) forwards opaque envelopes to it. Neither unit needs
+DATABASE_URL/Redis/JWT_SECRET. Full install and key generation: docs/10 §10.25,
+`nyx-preview-egress.env.example` and `nyx-ohttp-relay-preview.env.example`.
+Status: `curl -fsS http://127.0.0.1:4110/healthz` on edge and
+`curl -fsS http://10.44.0.8:4200/healthz` from edge.
 
 ## Which is still not automatic (honestly)
 

@@ -95,6 +95,8 @@ transform_selfhost_nginx() {
     -e 's#root /var/www/nyx-web;#root @NYX_REPO@/web/dist;#' \
     -e 's#http://server:4000#http://127.0.0.1:4000#g' \
     -e 's#http://ohttp-relay:4100#http://127.0.0.1:4100#g' \
+    -e 's#http://ohttp-relay-preview:4110#http://127.0.0.1:4110#g' \
+    -e 's#http://preview-egress:4200#http://127.0.0.1:4200#g' \
     "$1"
 }
 

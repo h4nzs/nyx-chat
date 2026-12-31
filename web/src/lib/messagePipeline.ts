@@ -18,6 +18,8 @@ import {
 } from '@utils/typeGuards'
 import { handleStoryControlMessage } from '@lib/storyInbox'
 import { recordIncomingStoryReply, resolveVerifiedStoryReply } from '@lib/storyReply'
+import { createPollState, parsePollCreatePayload } from '@lib/polls'
+import { parseLinkPreviewPayload } from '@lib/linkPreview'
 
 export async function resolveCanonicalProfileIdentity(
   conversationId: string,
@@ -131,6 +133,18 @@ export function captureSilent(
   delete parsed.silent
 }
 
+function captureLinkPreview(
+  parsed: Record<string, unknown>,
+  body: string | null,
+  target: Message
+): void {
+  const raw = parsed.linkPreview
+  delete parsed.linkPreview
+  if (raw === undefined || !body) return
+  const preview = parseLinkPreviewPayload(raw, body)
+  if (preview) target.linkPreview = preview
+}
+
 export async function decryptMessageObject(
   rawMsg: RawServerMessage | Message,
   seenIds = new Set<string>(),
@@ -173,7 +187,6 @@ export async function decryptMessageObject(
     sessionId: rawMsg.sessionId,
     isBlindAttachment: rawMsg.isBlindAttachment,
     repliedToId: rawMsg.repliedToId ? asMessageId(rawMsg.repliedToId) : undefined,
-    linkPreview: rawMsg.linkPreview,
     expiresAt: rawMsg.expiresAt,
     isViewOnce: rawMsg.isViewOnce,
     reactions: []
@@ -242,6 +255,13 @@ export async function decryptMessageObject(
                 captureAutoDelete(parsed as Record<string, unknown>, finalMessage)
                 captureExpireTimer(parsed as Record<string, unknown>, finalMessage)
                 captureSilent(parsed as Record<string, unknown>, finalMessage)
+                const previewBody =
+                  parsed.content !== undefined
+                    ? String(parsed.content)
+                    : parsed.text !== undefined
+                      ? String(parsed.text)
+                      : null
+                captureLinkPreview(parsed as Record<string, unknown>, previewBody, finalMessage)
                 if (parsed.senderId) {
                   finalMessage.senderId = asUserId(String(parsed.senderId))
                   if (!finalMessage.sender)
@@ -588,6 +608,13 @@ export async function decryptMessageObject(
             captureAutoDelete(parsed as Record<string, unknown>, finalMessage)
             captureExpireTimer(parsed as Record<string, unknown>, finalMessage)
             captureSilent(parsed as Record<string, unknown>, finalMessage)
+            const previewBody =
+              parsed.content !== undefined
+                ? String(parsed.content)
+                : parsed.text !== undefined
+                  ? String(parsed.text)
+                  : null
+            captureLinkPreview(parsed as Record<string, unknown>, previewBody, finalMessage)
 
             if (parsed.senderId) {
               finalMessage.senderId = asUserId(String(parsed.senderId))
@@ -676,6 +703,17 @@ export async function decryptMessageObject(
             parsedPayload,
             String(rawMsg.id)
           )
+        } else if (isPlainObject(parsedPayload) && parsedPayload.type === 'poll') {
+          const pollPayload = parsePollCreatePayload(plainText)
+          if (!pollPayload) {
+            logger.warn(`[Poll] Ignored invalid poll payload in ${rawMsg.id}`)
+            return null
+          }
+          const authorId = await resolveCanonicalProfileIdentity(
+            String(finalMessage.conversationId),
+            String(finalMessage.senderId)
+          )
+          finalMessage = { ...finalMessage, poll: createPollState(pollPayload, authorId) }
         }
       }
     } else if (result?.status === 'pending') {

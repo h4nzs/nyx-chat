@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useEffect, useState, memo, lazy, Suspense } from 'react'
+import { useEffect, useMemo, useState, memo, lazy, Suspense } from 'react'
 import { Message } from '@store/conversation'
 import { useAuthStore } from '@store/auth'
 import { FiClock, FiEyeOff, FiCamera, FiVideo, FiEye, FiVolumeX } from 'react-icons/fi'
@@ -18,6 +18,9 @@ import { subscribeExpiryClock } from '@lib/expiryClock'
 import { AUTO_DECRYPT_MAX_BYTES, resolveFileMimeType } from '@lib/fileMetadata'
 import { isViewOnceExpired } from '@lib/viewOnce'
 import { useTranslation } from 'react-i18next'
+import PollMessage from './PollMessage'
+import { createPollState, parsePollCreatePayload } from '@lib/polls'
+import { parseLinkPreviewPayload } from '@lib/linkPreview'
 
 const FileAttachment = lazy(() => import('./FileAttachment'))
 const VoiceMessagePlayer = lazy(() => import('./VoiceMessagePlayer'))
@@ -30,7 +33,8 @@ const ReplyQuote = ({ message }: { message: Message }) => {
   const authorName = isMe ? 'You' : profile.name || 'Unknown'
   let contentPreview: string
 
-  if (message.isViewOnce) contentPreview = `[${t('messages.view_once_message')}]`
+  if (message.poll) contentPreview = `📊 ${message.poll.question}`
+  else if (message.isViewOnce) contentPreview = `[${t('messages.view_once_message')}]`
   else if (message.duration) contentPreview = 'Voice Message'
   else if (message.fileName) contentPreview = message.fileName
   else if (message.fileUrl) contentPreview = 'File'
@@ -59,7 +63,17 @@ function MessageBubble({ message, isOwn, onImageClick, isLastInSequence = true }
   const [timeLeft, setTimeLeft] = useState<string | null>(null)
   const [isTextExpanded, setIsTextExpanded] = useState(false)
 
-  const content = message.content || ''
+  const fallbackPollPayload = message.poll ? null : parsePollCreatePayload(message.content)
+  const poll =
+    message.poll ??
+    (fallbackPollPayload
+      ? createPollState(fallbackPollPayload, String(message.senderId))
+      : undefined)
+  const content = poll ? '' : message.content || ''
+  const linkPreview = useMemo(
+    () => parseLinkPreviewPayload(message.linkPreview, content),
+    [message.linkPreview, content]
+  )
   const isLongMessage = content.length > 800 || content.split('\n').length > 12
   const isDecryptionFailure =
     content === '<Decryption Failed>' || content.includes('[Decryption Failed')
@@ -225,6 +239,7 @@ function MessageBubble({ message, isOwn, onImageClick, isLastInSequence = true }
               </div>
             ) : (
               <>
+                {poll ? <PollMessage message={message} poll={poll} isOwn={isOwn} /> : null}
                 {isVoiceMessage && message.fileUrl && (
                   <div className="p-2 w-full max-w-[280px]">
                     <Suspense fallback={null}>
@@ -307,19 +322,9 @@ function MessageBubble({ message, isOwn, onImageClick, isLastInSequence = true }
               </>
             )}
 
-            {message.linkPreview && !message.fileUrl && !message.isViewOnce && (
+            {linkPreview && !message.fileUrl && !message.isViewOnce && (
               <div className="mt-2">
-                <LinkPreviewCard
-                  preview={
-                    message.linkPreview as {
-                      url: string
-                      title: string
-                      description: string
-                      image: string
-                      siteName: string
-                    }
-                  }
-                />
+                <LinkPreviewCard preview={linkPreview} />
               </div>
             )}
           </>

@@ -18,7 +18,9 @@ import {
   FiEdit2,
   FiCpu,
   FiVolumeX,
-  FiCrop
+  FiCrop,
+  FiBarChart2,
+  FiLink
 } from 'react-icons/fi'
 import clsx from 'clsx'
 import toast from 'react-hot-toast'
@@ -30,6 +32,7 @@ import { amIGroupAdmin } from '@lib/groupPseudonyms'
 import { useConnectionStore } from '@store/connection'
 import { useAuthStore } from '@store/auth'
 import { useThemeStore } from '@store/theme'
+import { useSettingsStore } from '@store/settings'
 import { useBurnerStore } from '@store/burner'
 import { useVerificationStore } from '@store/verification'
 import { LIMITS } from '@nyx/shared'
@@ -37,8 +40,12 @@ import { triggerSendFeedback } from '@utils/feedback'
 import { useUserProfile } from '@hooks/useUserProfile'
 import { isViewOnceComposerEligible } from '@lib/viewOnce'
 import AttachmentCropperModal from './AttachmentCropperModal'
+import PollCreateModal from './PollCreateModal'
 import ImageEditorModal from './ImageEditorModal'
 import Portal from './ui/Portal'
+import LinkPreviewCard from './LinkPreviewCard'
+import { findPreviewUrl, type LinkPreview } from '@lib/linkPreview'
+import { fetchLinkPreviewForComposer } from '@lib/linkPreviewClient'
 import { FiEdit3 } from 'react-icons/fi'
 import { useTranslation } from 'react-i18next'
 import { createLogger } from '../lib/logger'
@@ -49,7 +56,7 @@ const logger = createLogger('components/MessageInput')
 const EmojiPickerPanel = lazy(() => import('./EmojiPickerPanel'))
 
 interface MessageInputProps {
-  onSend: (data: { content: string }, whisper?: boolean) => void
+  onSend: (data: { content: string; linkPreview?: LinkPreview }, whisper?: boolean) => void
   onTyping: () => void
   onVoiceSend: (blob: Blob, duration: number, whisper?: boolean) => void
   conversation: {
@@ -132,7 +139,8 @@ const ReplyPreview = () => {
   const authorName = isMe ? t('input.you') : profile.name || t('input.unknown')
   let contentPreview = '...'
 
-  if (replyingTo.isViewOnce) contentPreview = `[${t('messages.view_once_message')}]`
+  if (replyingTo.poll) contentPreview = `📊 ${replyingTo.poll.question}`
+  else if (replyingTo.isViewOnce) contentPreview = `[${t('messages.view_once_message')}]`
   else if (replyingTo.duration) contentPreview = `[${t('input.voice_transmission')}]`
   else if (replyingTo.fileName)
     contentPreview = `[${t('input.file_attachment', { fileName: replyingTo.fileName })}]`
@@ -187,7 +195,13 @@ export default function MessageInput({
   const [showEmojiPicker, setShowEmojiPicker] = useState(false)
   const [showTimerMenu, setShowTimerMenu] = useState(false)
   const [showPlusMenu, setShowPlusMenu] = useState(false)
+  const [showPollModal, setShowPollModal] = useState(false)
   const [isSilentSend, setIsSilentSend] = useState(false)
+  const [previewCandidate, setPreviewCandidate] = useState<string | null>(null)
+  const [linkPreview, setLinkPreview] = useState<LinkPreview | null>(null)
+  const [isLoadingPreview, setIsLoadingPreview] = useState(false)
+  const previewAbortRef = useRef<AbortController | null>(null)
+  const linkPreviewsEnabled = useSettingsStore((s) => s.linkPreviewsEnabled)
 
   const fileInputRef = useRef<HTMLInputElement>(null)
   const emojiPickerRef = useRef<HTMLDivElement>(null)
@@ -313,6 +327,30 @@ export default function MessageInput({
     }
   }, [editingMessage, setHasTextUI])
 
+  useEffect(() => {
+    previewAbortRef.current?.abort()
+    previewAbortRef.current = null
+    setIsLoadingPreview(false)
+    setLinkPreview(null)
+    const text = inputRef.current?.value || ''
+    const canPreview =
+      linkPreviewsEnabled &&
+      !isBurner &&
+      !isTextDisabled &&
+      !editingMessage &&
+      !isViewOnce &&
+      stagedFiles.length === 0
+    setPreviewCandidate(canPreview ? findPreviewUrl(text) : null)
+  }, [
+    conversation.id,
+    linkPreviewsEnabled,
+    isBurner,
+    isTextDisabled,
+    editingMessage,
+    isViewOnce,
+    stagedFiles.length
+  ])
+
   const throttledTypingSignal = useCallback(
     throttle(() => {
       if (isConnected) onTyping()
@@ -378,11 +416,27 @@ export default function MessageInput({
     return () => {
       previewsRef.current.forEach((data) => URL.revokeObjectURL(data.url))
       previewsRef.current.clear()
+      previewAbortRef.current?.abort()
     }
   }, [])
 
   const handleTextChange = (e: ChangeEvent<HTMLTextAreaElement>) => {
     const newText = e.target.value
+    const canPreview =
+      linkPreviewsEnabled &&
+      !isBurner &&
+      !isTextDisabled &&
+      !editingMessage &&
+      !isViewOnce &&
+      stagedFiles.length === 0
+    const candidate = canPreview ? findPreviewUrl(newText) : null
+    setPreviewCandidate(candidate)
+    if (linkPreview && linkPreview.url !== candidate) {
+      previewAbortRef.current?.abort()
+      previewAbortRef.current = null
+      setIsLoadingPreview(false)
+      setLinkPreview(null)
+    }
 
     const currentHasText = newText.trim().length > 0
     if (currentHasText !== hasTextUI) {
@@ -394,6 +448,30 @@ export default function MessageInput({
         throttledTypingSignal()
       } else {
         sendConversationTyping(conversation.id, false)
+      }
+    }
+  }
+
+  const handleLoadPreview = async () => {
+    if (!previewCandidate || isLoadingPreview) return
+    previewAbortRef.current?.abort()
+    const controller = new AbortController()
+    previewAbortRef.current = controller
+    setIsLoadingPreview(true)
+    try {
+      const preview = await fetchLinkPreviewForComposer(previewCandidate, controller.signal)
+      if (controller.signal.aborted) return
+      if (preview) {
+        setLinkPreview(preview)
+      } else {
+        toast.error(t('chat:input.link_preview_failed'))
+      }
+    } catch {
+      if (!controller.signal.aborted) toast.error(t('chat:input.link_preview_failed'))
+    } finally {
+      if (previewAbortRef.current === controller) {
+        previewAbortRef.current = null
+        setIsLoadingPreview(false)
       }
     }
   }
@@ -473,8 +551,20 @@ export default function MessageInput({
     }
 
     if (currentText.trim() && !isViewOnce) {
-      onSend({ content: currentText }, silent)
+      const previewForMessage =
+        linkPreview && previewCandidate && linkPreview.url === previewCandidate
+          ? linkPreview
+          : undefined
+      onSend(
+        { content: currentText, ...(previewForMessage ? { linkPreview: previewForMessage } : {}) },
+        silent
+      )
 
+      previewAbortRef.current?.abort()
+      previewAbortRef.current = null
+      setIsLoadingPreview(false)
+      setLinkPreview(null)
+      setPreviewCandidate(null)
       if (inputRef.current) inputRef.current.value = ''
       setHasTextUI(false)
       setIsHD(false)
@@ -581,6 +671,44 @@ export default function MessageInput({
         <div className="px-4">
           <EditPreview />
           <ReplyPreview />
+
+          {linkPreviewsEnabled &&
+            !isBurner &&
+            !editingMessage &&
+            !isViewOnce &&
+            stagedFiles.length === 0 &&
+            previewCandidate &&
+            (linkPreview ? (
+              <div className="mb-2 relative max-w-sm">
+                <LinkPreviewCard preview={linkPreview} />
+                <button
+                  type="button"
+                  onClick={() => setLinkPreview(null)}
+                  aria-label={t('chat:input.link_preview_remove')}
+                  title={t('chat:input.link_preview_remove')}
+                  className="absolute top-2 right-2 p-1.5 rounded-full bg-black/50 text-white hover:bg-red-500 transition-colors z-10"
+                >
+                  <FiX size={14} aria-hidden="true" />
+                </button>
+              </div>
+            ) : (
+              <div className="mb-2 flex items-center justify-between gap-3 p-2.5 rounded-xl bg-bg-surface shadow-neu-flat-light dark:shadow-neu-flat-dark border border-text-secondary/10 max-w-md">
+                <span className="text-xs text-text-secondary truncate flex items-center gap-1.5 min-w-0">
+                  <FiLink size={14} aria-hidden="true" />
+                  <span className="truncate">{new URL(previewCandidate).hostname}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={handleLoadPreview}
+                  disabled={isLoadingPreview || !isConnected || isTextDisabled}
+                  className="px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wider bg-accent/10 text-accent hover:bg-accent/20 active:scale-95 transition-all disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
+                >
+                  {isLoadingPreview
+                    ? t('chat:input.link_preview_loading')
+                    : t('chat:input.link_preview')}
+                </button>
+              </div>
+            ))}
 
           {stagedFiles.length > 0 && (
             <motion.div
@@ -796,6 +924,18 @@ export default function MessageInput({
             </span>
           </button>
           <button
+            type="button"
+            disabled={isTextDisabled}
+            onClick={() => {
+              setShowPollModal(true)
+              setShowPlusMenu(false)
+            }}
+            className="flex items-center gap-3 w-full text-left px-4 py-3 text-sm hover:bg-black/5 dark:hover:bg-black/5 dark:bg-white/5 rounded-lg transition-colors text-text-primary disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            <FiBarChart2 size={18} />
+            <span>{t('input.create_poll')}</span>
+          </button>
+          <button
             onClick={() => {
               setShowEmojiPicker(true)
               setShowPlusMenu(false)
@@ -942,6 +1082,16 @@ export default function MessageInput({
             >
               <FiSmile size={18} />
             </button>
+            <button
+              type="button"
+              onClick={() => setShowPollModal(true)}
+              aria-label={t('chat:input.create_poll')}
+              title={t('chat:input.create_poll')}
+              disabled={isTextDisabled}
+              className="p-3 rounded-xl text-text-secondary transition-all hover:text-accent active:scale-95 shadow-neu-icon dark:shadow-neu-icon-dark disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              <FiBarChart2 size={18} />
+            </button>
           </div>
           <div className="md:hidden flex items-center">
             <button
@@ -1041,6 +1191,19 @@ export default function MessageInput({
             }}
           />
         </Portal>
+      )}
+      {showPollModal && (
+        <PollCreateModal
+          onClose={() => setShowPollModal(false)}
+          onCreate={(content) => {
+            setShowPollModal(false)
+            useMessageInputStore.getState().setReplyingTo(null)
+            useMessageInputStore.getState().setEditingMessage(null)
+            triggerSendFeedback()
+            onSend({ content })
+            if (isConnected) sendTypingStop()
+          }}
+        />
       )}
       {paintTarget && (
         <Portal>

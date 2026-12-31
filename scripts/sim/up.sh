@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # NYX full simulation stack (Postgres, Redis, API, WSS relay, WebTransport,
-# OHTTP relay, dual PIR, KT v2 with auditor, web/nginx, coturn).
+# OHTTP relays + preview egress, dual PIR, KT v2 with auditor, web/nginx, coturn).
 #
 #   bash scripts/sim/up.sh
 #
@@ -13,7 +13,8 @@ cd "$ROOT"
 
 SIM_DIR="$ROOT/.sim"
 ENV_FILE="$SIM_DIR/env"
-mkdir -p "$SIM_DIR"
+PREVIEW_ENV_FILE="$SIM_DIR/preview-egress.env"
+mkdir -p "$SIM_DIR" 
 chmod 700 "$SIM_DIR"
 
 COMPOSE=(docker compose -f "$ROOT/docker-compose.yml")
@@ -65,6 +66,11 @@ EOF
   chmod 600 "$ENV_FILE"
   echo "🔑 .sim/env created (random secrets, mode 0600)."
 fi
+if [[ ! -f "$PREVIEW_ENV_FILE" ]]; then
+  umask 077
+  : > "$PREVIEW_ENV_FILE"
+  chmod 600 "$PREVIEW_ENV_FILE"
+fi
 
 set -a
 # shellcheck disable=SC1090
@@ -86,13 +92,17 @@ export SIM_WEB_MODE="$WEB_MODE"
 
 # Values are always single-quoted: JSON (PIR keys) and hashes are safe, and compose
 # env_file strips the quotes. Without quoting, `source .sim/env` fails on `{`.
-set_env() {
-  local key="$1" value="$2"
-  grep -v "^${key}=" "$ENV_FILE" > "$ENV_FILE.tmp" || true
-  printf "%s='%s'\n" "$key" "$value" >> "$ENV_FILE.tmp"
-  mv "$ENV_FILE.tmp" "$ENV_FILE"
-  chmod 600 "$ENV_FILE"
+set_env_in_file() {
+  local file="$1" key="$2" value="$3"
+  grep -v "^${key}=" "$file" > "$file.tmp" || true
+  printf "%s='%s'\n" "$key" "$value" >> "$file.tmp"
+  mv "$file.tmp" "$file"
+  chmod 600 "$file"
   export "$key=$value"
+}
+
+set_env() {
+  set_env_in_file "$ENV_FILE" "$1" "$2"
 }
 
 # An old `.sim/env` does not get new keys when the template changes. Fill only the
@@ -113,12 +123,28 @@ ensure_secret SIM_CSRF_SECRET 32
 ensure_secret SIM_AT_REST_PEPPER 32
 ensure_secret SIM_APP_SECRET 48
 ensure_secret SIM_OHTTP_INTERNAL_TOKEN 48
+ensure_secret SIM_PREVIEW_OHTTP_INTERNAL_TOKEN 48
 ensure_secret SIM_PIR_ADMIN_TOKEN 48
 ensure_secret SIM_TURN_SECRET 48
 ensure_secret JWT_SECRET 32
 ensure_secret CSRF_SECRET 32
 ensure_secret NYX_AT_REST_PEPPER 32
 ensure_secret BACKUP_KEY_SECRET 32
+ensure_secret PREVIEW_TOKEN_SECRET 48
+
+# Keep the preview egress secrets out of the API container: that service reads its
+# own env file and never receives DATABASE_URL/JWT_SECRET. The token secret is
+# shared only to verify anonymous 120 s capability tokens.
+_saved_preview_token="${PREVIEW_TOKEN_SECRET:?PREVIEW_TOKEN_SECRET is empty}"
+if [[ -f "$PREVIEW_ENV_FILE" ]]; then
+  set -a
+  # shellcheck disable=SC1090
+  . "$PREVIEW_ENV_FILE"
+  set +a
+fi
+PREVIEW_TOKEN_SECRET="$_saved_preview_token"
+set_env_in_file "$PREVIEW_ENV_FILE" PREVIEW_TOKEN_SECRET "$PREVIEW_TOKEN_SECRET"
+set_env_in_file "$PREVIEW_ENV_FILE" PREVIEW_OHTTP_INTERNAL_TOKEN "${SIM_PREVIEW_OHTTP_INTERNAL_TOKEN:?SIM_PREVIEW_OHTTP_INTERNAL_TOKEN is empty}"
 
 # The old PIR relay (one relay for two shares) breaks the privacy model. Migrate only
 # the old default value; a custom operator value is left alone.
@@ -140,7 +166,7 @@ if [[ "${JWT_SECRET:-}" != "${SIM_JWT_SECRET:-}" ]]; then
 fi
 
 echo "🏗️  Build image Node (API/relay WSS/OHTTP/alat)..."
-"${COMPOSE[@]}" build server relay migrate ohttp-relay ohttp-relay-a ohttp-relay-b
+"${COMPOSE[@]}" build server relay migrate ohttp-relay ohttp-relay-a ohttp-relay-b ohttp-relay-preview preview-egress
 
 # OHTTP keys (P-256)
 if [[ -z "${OHTTP_PRIVATE_KEY:-}" || -z "${OHTTP_PUBLIC_KEY:-}" ]]; then
@@ -173,6 +199,35 @@ if [[ -z "${OHTTP_XWING_PRIVATE_KEY:-}" || -z "${OHTTP_XWING_PUBLIC_KEY:-}" ]]; 
   }
   set_env OHTTP_XWING_PRIVATE_KEY "$OHTTP_XWING_PRIVATE_KEY"
   set_env OHTTP_XWING_PUBLIC_KEY "$OHTTP_XWING_PUBLIC_KEY"
+fi
+
+# Separate preview egress OHTTP keys (P-256 + X-Wing). Never reuse the core
+# gateway key pair: the egress host must not open core OHTTP envelopes.
+if [[ -z "${PREVIEW_OHTTP_PRIVATE_KEY:-}" || -z "${PREVIEW_OHTTP_PUBLIC_KEY:-}" ]]; then
+  echo "🔐 Generating preview egress OHTTP gateway key..."
+  PV_OUT="$("${COMPOSE[@]}" run --rm --no-deps -T server \
+    pnpm exec tsx scripts/ohttp-key.ts --prefix=PREVIEW_OHTTP)"
+  PV_PRIVATE="$(printf '%s\n' "$PV_OUT" | sed -n 's/^PREVIEW_OHTTP_PRIVATE_KEY=//p')"
+  PV_PUBLIC="$(printf '%s\n' "$PV_OUT" | sed -n 's/^PREVIEW_OHTTP_PUBLIC_KEY=//p')"
+  [[ -n "$PV_PRIVATE" && -n "$PV_PUBLIC" ]] || {
+    echo "❌ Failed to generate preview OHTTP key" >&2
+    exit 1
+  }
+  set_env_in_file "$PREVIEW_ENV_FILE" PREVIEW_OHTTP_PRIVATE_KEY "$PV_PRIVATE"
+  set_env_in_file "$PREVIEW_ENV_FILE" PREVIEW_OHTTP_PUBLIC_KEY "$PV_PUBLIC"
+fi
+if [[ -z "${PREVIEW_OHTTP_XWING_PRIVATE_KEY:-}" || -z "${PREVIEW_OHTTP_XWING_PUBLIC_KEY:-}" ]]; then
+  echo "🔐 Generating preview egress OHTTP X-Wing gateway key..."
+  PVX_OUT="$("${COMPOSE[@]}" run --rm --no-deps -T server \
+    pnpm exec tsx scripts/ohttp-key.ts --suite=xwing --prefix=PREVIEW_OHTTP_XWING)"
+  PVX_PRIVATE="$(printf '%s\n' "$PVX_OUT" | sed -n 's/^PREVIEW_OHTTP_XWING_PRIVATE_KEY=//p')"
+  PVX_PUBLIC="$(printf '%s\n' "$PVX_OUT" | sed -n 's/^PREVIEW_OHTTP_XWING_PUBLIC_KEY=//p')"
+  [[ -n "$PVX_PRIVATE" && -n "$PVX_PUBLIC" ]] || {
+    echo "❌ Failed to generate preview OHTTP X-Wing key" >&2
+    exit 1
+  }
+  set_env_in_file "$PREVIEW_ENV_FILE" PREVIEW_OHTTP_XWING_PRIVATE_KEY "$PVX_PRIVATE"
+  set_env_in_file "$PREVIEW_ENV_FILE" PREVIEW_OHTTP_XWING_PUBLIC_KEY "$PVX_PUBLIC"
 fi
 
 # PIR manifest signing keys (ML-DSA-65)
@@ -263,9 +318,10 @@ echo "🚀 Starting the whole stack..."
 # recreate dependents when Redis is recreated, and an old connection can point at a
 # gone container IP (symptom: WT events vanish, chat and device links never arrive).
 # A recreate is cheap and the certificate lives in a volume.
-echo "🔁 Refreshing sidecar (Redis connection) and edge (nginx config)..."
-# nginx files are mounted, so Compose never sees them change. Without a recreate, a
-# new route (for example /api/ohttp/relay-a) stays 404 after `up.sh`.
+echo "🔁 Refreshing sidecar, preview egress/relay, and edge (nginx config)..."
+# nginx files and generated preview keys are mounted/env files, so Compose may not
+# see them change. Without a recreate, a new route stays 404 after `up.sh`.
+"${COMPOSE[@]}" up -d --no-deps --force-recreate preview-egress ohttp-relay-preview
 "${COMPOSE[@]}" up -d --no-deps --force-recreate sidecar edge
 
 # Do not wait for the API alone: other services can be up but not ready, and the user
@@ -293,7 +349,7 @@ wait_service() {
 
 for svc in postgres postgres-b pgbouncer redis redis-b redis-ha sentinel-a sentinel-b sentinel-c \
   server server-b relay kt-query kt-auditor kt-auditor-java pir-a pir-b \
-  ohttp-relay ohttp-relay-a ohttp-relay-b sidecar web edge; do
+  ohttp-relay ohttp-relay-a ohttp-relay-b ohttp-relay-preview preview-egress sidecar web edge; do
   echo -n "⏳ $svc"
   if wait_service "$svc" 150; then echo " ✅"; else exit 1; fi
 done

@@ -90,6 +90,9 @@ export const env = {
   linkHistoryEnabled: !['off', '0', 'false'].includes(
     (process.env.LINK_HISTORY_ENABLED || 'on').trim().toLowerCase()
   ),
+  // Signs short-lived anonymous preview capability tokens; the egress host holds
+  // the same secret only for verification and never sees an account id.
+  previewTokenSecret: (process.env.PREVIEW_TOKEN_SECRET || '').trim(),
   // Content-free mailbox wake-up. Strict mode disables it entirely.
   mailboxPushWakeupEnabled:
     (process.env.PRIVACY_STRICT_MODE || '').trim() !== '1' &&

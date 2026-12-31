@@ -581,7 +581,10 @@ export default function ChatWindow({ id, onMenuClick }: { id: string; onMenuClic
     }
   }
 
-  const handleSendMessage = (data: { content: string }, whisper?: boolean) => {
+  const handleSendMessage = (
+    data: { content: string; linkPreview?: import('@lib/linkPreview').LinkPreview },
+    whisper?: boolean
+  ) => {
     actions.sendMessage(data, whisper)
     if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current)
     sendConversationTyping(id, false)

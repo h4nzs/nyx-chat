@@ -51,7 +51,9 @@
       "7_days": "7 Hari",
       "14_days": "14 Hari",
       "30_days": "30 Hari"
-    }
+    },
+    "link_previews": "Pratinjau Tautan",
+    "link_previews_desc": "Saat aktif, tombol Pratinjau tautan muncul untuk tautan HTTPS. Tautan hanya diambil setelah Anda menekannya, melalui server NYX, sehingga situs tidak melihat IP Anda. Gambar pratinjau dienkripsi sebelum dikirim."
   },
   "data": {
     "keys": "Kunci Enkripsi",

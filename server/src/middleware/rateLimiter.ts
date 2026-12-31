@@ -83,6 +83,17 @@ export const authLimiter = redisLimiter({
   }
 })
 
+export const previewTokenLimiter = redisLimiter({
+  prefix: 'rl:preview-token:',
+  windowMs: 60 * 1000,
+  max: 30,
+  skip: skipRules,
+  keyGenerator: (req) => (req.user?.id ? `preview-user:${req.user.id}` : clientRateLimitTag(req)),
+  message: {
+    error: 'PREVIEW_RATE_LIMITED: Too many preview requests. Please wait a minute.'
+  }
+})
+
 export const uploadLimiter = redisLimiter({
   prefix: 'rl:upload:',
   windowMs: 60 * 60 * 1000,

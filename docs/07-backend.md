@@ -39,7 +39,7 @@ See [12-api-reference.md](12-api-reference.md) for the complete endpoint catalog
 | `stories.ts` | `/api/stories` | Encrypted story blob create/list/get/delete (rate-limited) |
 | `uploads.ts` | `/api/uploads` | Presigned R2 uploads (standard + burner) |
 | `backup.ts` | `/api/backup` | Presigned backup upload / download URL / delete |
-| `previews.ts` | `/api/previews` | Link preview fetch and image proxy |
+| `previews.ts` | `/api/previews` | Account-free preview capability token only; URL fetches go to `egress` via preview OHTTP (§10.25) |
 | `pushLinks.ts` | `/api/push` | Exchange push-link token for a conversation id |
 | `burner.ts` | `/api/burner` | Burner room creation and status |
 | `presence.ts` | `/api/presence` | Conversation-scoped presence long-poll, typing/away leases |

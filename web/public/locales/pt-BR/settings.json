@@ -51,7 +51,9 @@
       "7_days": "7 Dias",
       "14_days": "14 Dias",
       "30_days": "30 Dias"
-    }
+    },
+    "link_previews": "Prévias de links",
+    "link_previews_desc": "Quando ativado, um botão Prévia do link aparece para links HTTPS. O link só é buscado depois que você o pressiona, pelo servidor NYX, para que o site não veja seu IP. As imagens de prévia são criptografadas antes do envio."
   },
   "data": {
     "keys": "Chaves de Criptografia",

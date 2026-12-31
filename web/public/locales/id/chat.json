@@ -22,6 +22,10 @@
     "insert_emoji": "Masukkan emoji",
     "more_actions": "Tindakan lainnya",
     "message_text": "Teks pesan",
+    "link_preview": "Pratinjau tautan",
+    "link_preview_loading": "Memuat pratinjau…",
+    "link_preview_remove": "Hapus pratinjau",
+    "link_preview_failed": "Tidak dapat memuat pratinjau untuk tautan ini.",
     "send_message": "Kirim pesan",
     "record_voice": "Rekam pesan suara",
     "cancel_voice": "Batalkan Rekaman",
@@ -37,7 +41,8 @@
     "transmission_blocked": "KONTAK DIBLOKIR",
     "unblock_signal": "Buka Blokir",
     "timer_off": "Mati",
-    "auto_delete": "Hapus Otomatis"
+    "auto_delete": "Hapus Otomatis",
+    "create_poll": "Buat poll"
   },
   "timer": {
     "you": "Anda",
@@ -75,7 +80,8 @@
     "copy_id": "Salin ID Pesan",
     "block_sender": "Blokir Pengirim",
     "report_failed": "Gagal mengirim laporan.",
-    "sender_blocked": "Pengirim diblokir."
+    "sender_blocked": "Pengirim diblokir.",
+    "end_poll": "Tutup poll"
   },
   "banners": {
     "message_request": "Permintaan pesan",
@@ -255,6 +261,26 @@
     "no_results_simple": "Tidak ada hasil ditemukan.",
     "close": "Tutup pencarian",
     "label": "Cari pesan dalam percakapan ini"
+  },
+  "poll": {
+    "create_title": "Buat poll",
+    "question_label": "Pertanyaan",
+    "question_placeholder": "Ajukan pertanyaan",
+    "option_placeholder": "Opsi {{number}}",
+    "add_option": "Tambah opsi",
+    "remove_option": "Hapus opsi",
+    "allow_multiple": "Izinkan banyak jawaban",
+    "cancel": "Batal",
+    "send": "Kirim poll",
+    "invalid_question": "Isi pertanyaan (maks. {{max}} karakter).",
+    "invalid_options": "Tambahkan minimal 2 opsi (maks. {{max}} karakter per opsi).",
+    "single": "Pilihan tunggal",
+    "multiple": "Pilihan ganda",
+    "ended": "Poll ditutup",
+    "votes": "{{count}} suara",
+    "end_poll": "Tutup poll",
+    "end_confirm_title": "Tutup poll?",
+    "end_confirm_desc": "Setelah ditutup, tidak ada suara baru yang bisa masuk."
   },
   "user_info": {
     "view_profile": "Lihat Profil Lengkap"

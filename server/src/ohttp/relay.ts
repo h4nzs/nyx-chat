@@ -102,6 +102,7 @@ function main(): void {
     trustedGatewayHosts,
     trustedProxies: trustedProxies.length > 0 ? trustedProxies : undefined,
     internalToken: internalToken || undefined,
+    forwardClientTag: process.env.OHTTP_FORWARD_CLIENT_TAG !== '0',
     maxBody: process.env.OHTTP_RELAY_MAX_BODY,
     rateLimitPerMinute: process.env.OHTTP_RELAY_RATE_LIMIT
       ? Number(process.env.OHTTP_RELAY_RATE_LIMIT)

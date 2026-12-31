@@ -72,6 +72,21 @@ export interface SystemMessagePayload {
 export type GroupKeyDistributionPayload = SystemMessagePayload & { type: 'GROUP_KEY_DISTRIBUTION' }
 export type SystemKeyRequestPayload = SystemMessagePayload & { type: 'SYSTEM_KEY_REQUEST' }
 
+export interface PollVote {
+  userId: string
+  optionIndexes: number[]
+  voteCount: number
+}
+
+export interface PollState {
+  question: string
+  options: string[]
+  allowMultiple: boolean
+  authorId: string
+  votes: PollVote[]
+  terminated: boolean
+}
+
 export type Message = z.infer<typeof IncomingMessageSchema> & {
   tempId?: number
   type?: 'USER' | 'SYSTEM'
@@ -98,6 +113,7 @@ export type Message = z.infer<typeof IncomingMessageSchema> & {
   error?: boolean
   preview?: string
   reactions?: { id: string; emoji: string; userId: UserId; isMessage?: boolean }[]
+  poll?: PollState
   optimistic?: boolean
   repliedTo?: Message
   repliedToId?: MessageId

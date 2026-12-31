@@ -51,7 +51,9 @@
       "7_days": "7 Días",
       "14_days": "14 Días",
       "30_days": "30 Días"
-    }
+    },
+    "link_previews": "Vistas previas de enlaces",
+    "link_previews_desc": "Cuando está activado, aparece un botón Vista previa del enlace para enlaces HTTPS. El enlace solo se obtiene después de pulsarlo, a través del servidor de NYX, para que el sitio no vea tu IP. Las imágenes de vista previa se cifran antes de enviarse."
   },
   "data": {
     "keys": "Claves de cifrado",

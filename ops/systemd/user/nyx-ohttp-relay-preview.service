@@ -1,0 +1,25 @@
+# NYX preview OHTTP relay, USER unit (selfhost ~/nyx-selfhost).
+#
+# Env at ~/nyx-selfhost/ohttp-preview/relay.env (0600): target
+# http://127.0.0.1:4200/gateway, port 4110. No OHTTP key or account data.
+
+[Unit]
+Description=NYX preview OHTTP relay (separate process)
+Documentation=file://@NYX_REPO@/deploy/selfhost/README.md
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+WorkingDirectory=@NYX_REPO@/server
+EnvironmentFile=-@NYX_STATE@/ohttp-preview/relay.env
+Environment=NODE_ENV=production
+Environment=OHTTP_FORWARD_CLIENT_TAG=0
+ExecStart=/usr/bin/node @NYX_REPO@/server/dist/ohttp/relay.js
+Restart=always
+RestartSec=3
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=default.target

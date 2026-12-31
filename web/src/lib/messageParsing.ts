@@ -11,6 +11,15 @@ import {
   type SilentPayload
 } from '@utils/typeGuards'
 import { handleStoryControlMessage } from '@lib/storyInbox'
+import { resolvePseudonymToUserId } from '@lib/groupPseudonyms'
+import {
+  applyPollTerminate,
+  applyPollVote,
+  createPollState,
+  parsePollCreatePayload,
+  parsePollTerminatePayload,
+  parsePollVotePayload
+} from '@lib/polls'
 
 // History replay must keep delivery order: DELETE/VIEW after KEY, never before.
 let storyControlChain: Promise<void> = Promise.resolve()
@@ -102,6 +111,14 @@ export function processMessagesAndReactions(
     conversationId: string
   }[] = []
   const reactionRemoves: { targetMessageId: string; emoji: string; senderId: string }[] = []
+  const pollEvents: Array<{
+    kind: 'vote' | 'terminate'
+    targetMessageId: string
+    senderId: string
+    optionIndexes?: number[]
+    voteCount?: number
+    timestamp: number
+  }> = []
 
   for (const msg of decryptedItems) {
     const reactionPayload = parseReaction(msg.content)
@@ -193,7 +210,48 @@ export function processMessagesAndReactions(
           continue
         }
 
+        if (silentPayload.type === 'poll_vote') {
+          const votePayload = parsePollVotePayload(msg.content)
+          if (votePayload) {
+            pollEvents.push({
+              kind: 'vote',
+              targetMessageId: votePayload.targetMessageId,
+              senderId:
+                resolvePseudonymToUserId(String(msg.conversationId), String(msg.senderId)) ??
+                String(msg.senderId),
+              optionIndexes: votePayload.optionIndexes,
+              voteCount: votePayload.voteCount,
+              timestamp: new Date(preciseSentAt).getTime()
+            })
+          }
+          continue
+        }
+
+        if (silentPayload.type === 'poll_terminate') {
+          const terminatePayload = parsePollTerminatePayload(msg.content)
+          if (terminatePayload) {
+            pollEvents.push({
+              kind: 'terminate',
+              targetMessageId: terminatePayload.targetMessageId,
+              senderId:
+                resolvePseudonymToUserId(String(msg.conversationId), String(msg.senderId)) ??
+                String(msg.senderId),
+              timestamp: new Date(preciseSentAt).getTime()
+            })
+          }
+          continue
+        }
+
         continue
+      }
+      if (!msg.poll) {
+        const pollPayload = parsePollCreatePayload(msg.content)
+        if (pollPayload) {
+          const authorId =
+            resolvePseudonymToUserId(String(msg.conversationId), String(msg.senderId)) ??
+            String(msg.senderId)
+          msg.poll = createPollState(pollPayload, authorId)
+        }
       }
       chatMessages.push(msg)
     }
@@ -261,6 +319,21 @@ export function processMessagesAndReactions(
     }
   }
 
+  pollEvents.sort((a, b) => a.timestamp - b.timestamp)
+  for (const event of pollEvents) {
+    const target = messageMap.get(asMessageId(event.targetMessageId))
+    if (!target?.poll) continue
+    const nextPoll =
+      event.kind === 'vote'
+        ? applyPollVote(target.poll, event.senderId, {
+            userId: event.senderId,
+            optionIndexes: event.optionIndexes ?? [],
+            voteCount: event.voteCount ?? 0
+          })
+        : applyPollTerminate(target.poll, event.senderId)
+    if (nextPoll !== target.poll) target.poll = nextPoll
+  }
+
   edits.sort((a, b) => a.timestamp - b.timestamp)
   for (const edit of edits) {
     const target = messageMap.get(asMessageId(edit.targetMessageId))
@@ -285,6 +358,7 @@ export function processMessagesAndReactions(
       target.isBlindAttachment = false
       target.isDeletedLocal = true
       target.reactions = []
+      target.poll = undefined
     } else if (!target) {
       import('@lib/shadowVaultDb')
         .then((m) =>

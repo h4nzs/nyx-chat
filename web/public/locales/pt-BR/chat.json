@@ -22,6 +22,10 @@
     "insert_emoji": "Inserir emoji",
     "more_actions": "Mais opções",
     "message_text": "Texto da mensagem",
+    "link_preview": "Prévia do link",
+    "link_preview_loading": "Carregando prévia…",
+    "link_preview_remove": "Remover prévia",
+    "link_preview_failed": "Não foi possível carregar uma prévia para este link.",
     "send_message": "Enviar mensagem",
     "record_voice": "Gravar mensagem de voz",
     "cancel_voice": "Cancelar gravação",
@@ -37,7 +41,8 @@
     "transmission_blocked": "CONTATO BLOQUEADO",
     "unblock_signal": "Desbloquear",
     "timer_off": "Desligado",
-    "auto_delete": "Autoexcluir"
+    "auto_delete": "Autoexcluir",
+    "create_poll": "Criar enquete"
   },
   "timer": {
     "you": "Você",
@@ -75,7 +80,8 @@
     "copy_id": "Copiar ID da Mensagem",
     "block_sender": "Bloquear remetente",
     "report_failed": "Não foi possível enviar a denúncia.",
-    "sender_blocked": "Remetente bloqueado."
+    "sender_blocked": "Remetente bloqueado.",
+    "end_poll": "Encerrar enquete"
   },
   "banners": {
     "message_request": "Solicitação de mensagem",
@@ -255,6 +261,26 @@
     "no_results_simple": "Nenhum resultado encontrado.",
     "close": "Fechar busca",
     "label": "Buscar mensagens nesta conversa"
+  },
+  "poll": {
+    "create_title": "Criar enquete",
+    "question_label": "Pergunta",
+    "question_placeholder": "Faça uma pergunta",
+    "option_placeholder": "Opção {{number}}",
+    "add_option": "Adicionar opção",
+    "remove_option": "Remover opção",
+    "allow_multiple": "Permitir várias respostas",
+    "cancel": "Cancelar",
+    "send": "Enviar enquete",
+    "invalid_question": "Informe uma pergunta (máx. {{max}} caracteres).",
+    "invalid_options": "Adicione pelo menos 2 opções (máx. {{max}} caracteres cada).",
+    "single": "Escolha única",
+    "multiple": "Múltipla escolha",
+    "ended": "Enquete encerrada",
+    "votes": "{{count}} votos",
+    "end_poll": "Encerrar enquete",
+    "end_confirm_title": "Encerrar enquete?",
+    "end_confirm_desc": "Depois de encerrada, novos votos não serão aceitos."
   },
   "user_info": {
     "view_profile": "Ver Perfil Completo"

@@ -22,6 +22,10 @@
     "insert_emoji": "Insertar emoji",
     "more_actions": "Más opciones",
     "message_text": "Texto del mensaje",
+    "link_preview": "Vista previa del enlace",
+    "link_preview_loading": "Cargando vista previa…",
+    "link_preview_remove": "Quitar vista previa",
+    "link_preview_failed": "No se pudo cargar una vista previa para este enlace.",
     "send_message": "Enviar mensaje",
     "record_voice": "Grabar mensaje de voz",
     "cancel_voice": "Cancelar grabación",
@@ -37,7 +41,8 @@
     "transmission_blocked": "CONTACTO BLOQUEADO",
     "unblock_signal": "Desbloquear",
     "timer_off": "Apagado",
-    "auto_delete": "Autoeliminar"
+    "auto_delete": "Autoeliminar",
+    "create_poll": "Crear encuesta"
   },
   "timer": {
     "you": "Tú",
@@ -75,7 +80,8 @@
     "copy_id": "Copiar ID del mensaje",
     "block_sender": "Bloquear remitente",
     "report_failed": "No se pudo enviar el reporte.",
-    "sender_blocked": "Remitente bloqueado."
+    "sender_blocked": "Remitente bloqueado.",
+    "end_poll": "Finalizar encuesta"
   },
   "banners": {
     "message_request": "Solicitud de mensaje",
@@ -255,6 +261,26 @@
     "no_results_simple": "No se encontraron resultados.",
     "close": "Cerrar búsqueda",
     "label": "Buscar mensajes en este chat"
+  },
+  "poll": {
+    "create_title": "Crear encuesta",
+    "question_label": "Pregunta",
+    "question_placeholder": "Haz una pregunta",
+    "option_placeholder": "Opción {{number}}",
+    "add_option": "Añadir opción",
+    "remove_option": "Quitar opción",
+    "allow_multiple": "Permitir varias respuestas",
+    "cancel": "Cancelar",
+    "send": "Enviar encuesta",
+    "invalid_question": "Escribe una pregunta (máx. {{max}} caracteres).",
+    "invalid_options": "Añade al menos 2 opciones (máx. {{max}} caracteres cada una).",
+    "single": "Opción única",
+    "multiple": "Opción múltiple",
+    "ended": "Encuesta finalizada",
+    "votes": "{{count}} votos",
+    "end_poll": "Finalizar encuesta",
+    "end_confirm_title": "¿Finalizar encuesta?",
+    "end_confirm_desc": "Ya no se podrán emitir más votos."
   },
   "user_info": {
     "view_profile": "Ver perfil completo"

@@ -24,6 +24,7 @@ import {
 } from '@lib/viewOnce'
 import useDynamicIslandStore, { UploadActivity } from './dynamicIsland'
 import { createLogger } from '../lib/logger'
+import type { LinkPreview } from '@lib/linkPreview'
 
 const logger = createLogger('store/messageInput')
 
@@ -52,7 +53,7 @@ type State = {
   clearStagedFiles: () => void
   sendMessage: (
     conversationId: string,
-    data: { content: string },
+    data: { content: string; linkPreview?: LinkPreview },
     tempId?: number,
     options?: SendMessageOptions
   ) => Promise<void>
@@ -507,7 +508,7 @@ export const useMessageInputStore = createWithEqualityFn<State>((set, get) => ({
   },
 
   retrySendMessage: (message: Message) => {
-    const { conversationId, content, fileUrl, repliedTo, tempId } = message
+    const { conversationId, content, fileUrl, repliedTo, tempId, linkPreview } = message
 
     useMessageStore.getState().removeMessage(conversationId, message.id)
 
@@ -524,8 +525,16 @@ export const useMessageInputStore = createWithEqualityFn<State>((set, get) => ({
     if (repliedTo) {
       set({ replyingTo: repliedTo })
     }
-    get().sendMessage(conversationId, { content: content || '' }, tempId, {
-      whisper: message.isSilent === true
-    })
+    get().sendMessage(
+      conversationId,
+      {
+        content: content || '',
+        ...(linkPreview ? { linkPreview: linkPreview as LinkPreview } : {})
+      },
+      tempId,
+      {
+        whisper: message.isSilent === true
+      }
+    )
   }
 }))

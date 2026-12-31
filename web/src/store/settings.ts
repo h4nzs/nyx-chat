@@ -11,6 +11,8 @@ const logger = createLogger('store/settings')
 interface SettingsState {
   privacyCloak: boolean
   setPrivacyCloak: (val: boolean) => void
+  linkPreviewsEnabled: boolean
+  setLinkPreviewsEnabled: (val: boolean) => void
   coverTrafficMasterEnabled: boolean
   setCoverTrafficMasterEnabled: (val: boolean) => void
   coverTrafficMaximumGroups: string[]
@@ -22,6 +24,7 @@ interface SettingsState {
 const SettingsSchema = z
   .object({
     privacyCloak: z.boolean().optional(),
+    linkPreviewsEnabled: z.boolean().optional(),
     coverTrafficMasterEnabled: z.boolean().optional(),
     coverTrafficMaximumGroups: z.array(z.string()).optional(),
     ephemeralReceiptsGroups: z.array(z.string()).optional()
@@ -33,6 +36,9 @@ export const useSettingsStore = create<SettingsState>()(
     (set) => ({
       privacyCloak: false,
       setPrivacyCloak: (val) => set({ privacyCloak: val }),
+      // Opt-in like Signal: sites must not be contacted until the user asks for a preview.
+      linkPreviewsEnabled: false,
+      setLinkPreviewsEnabled: (val) => set({ linkPreviewsEnabled: val }),
       coverTrafficMasterEnabled: true,
       setCoverTrafficMasterEnabled: (val) => set({ coverTrafficMasterEnabled: val }),
       coverTrafficMaximumGroups: [],

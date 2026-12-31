@@ -941,6 +941,8 @@ jobs:
           sudo apt-get install -y google-chrome-stable
       - name: Build stack, start all services, run E2E + gate
         run: bash scripts/sim/e2e.sh
+      - name: Smoke full stack + preview egress isolation
+        run: bash scripts/sim/smoke.sh
       - name: Dump compose logs on failure
         if: failure()
         run: |

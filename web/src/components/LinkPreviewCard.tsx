@@ -2,21 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { useEffect, useState } from 'react'
-import { useAuthStore } from '../store/auth'
-import { clientVersionHeaders } from '../lib/clientVersion'
-import { getApiBaseUrl, getClientInstallationId, getCsrfToken } from '../lib/api'
 import { createLogger } from '../lib/logger'
+import type { LinkPreview } from '@lib/linkPreview'
+import { resolveLinkPreviewImageObjectUrl } from '@lib/linkPreviewClient'
 
 const logger = createLogger('components/LinkPreviewCard')
 
 interface LinkPreviewProps {
-  preview: {
-    url: string
-    title: string
-    description: string
-    image: string
-    siteName: string
-  }
+  preview: LinkPreview
 }
 
 export function safeExternalUrl(value: string): string | null {
@@ -29,66 +22,49 @@ export function safeExternalUrl(value: string): string | null {
 }
 
 const LinkPreviewCard = ({ preview }: LinkPreviewProps) => {
-  const [proxiedImage, setProxiedImage] = useState<string | null>(null)
+  const [imageUrl, setImageUrl] = useState<string | null>(null)
   const [hasError, setHasError] = useState(false)
-  const [isLoading, setIsLoading] = useState(true)
-  const token = useAuthStore((s) => s.accessToken)
+  const [isLoading, setIsLoading] = useState(!!preview.image)
+  const image = preview.image
 
   useEffect(() => {
-    if (!preview.image) {
+    if (!image) {
       setIsLoading(false)
+      setImageUrl(null)
       return
     }
 
     let isMounted = true
     let objectUrl: string | null = null
 
-    const fetchImage = async () => {
+    const loadImage = async () => {
       setIsLoading(true)
       setHasError(false)
+      setImageUrl(null)
       try {
-        const headers: Record<string, string> = {
-          ...clientVersionHeaders(),
-          'Content-Type': 'application/json',
-          'CSRF-Token': await getCsrfToken(),
-          'x-nyx-installation-id': await getClientInstallationId()
+        const resolved = await resolveLinkPreviewImageObjectUrl(image)
+        if (!isMounted) {
+          URL.revokeObjectURL(resolved)
+          return
         }
-        if (token) {
-          headers['Authorization'] = `Bearer ${token}`
-        }
-        const res = await fetch(`${getApiBaseUrl()}/api/previews/image`, {
-          method: 'POST',
-          credentials: 'include',
-          cache: 'no-store',
-          headers,
-          body: JSON.stringify({ url: preview.image })
-        })
-
-        if (res.ok && isMounted) {
-          const blob = await res.blob()
-          objectUrl = URL.createObjectURL(blob)
-          setProxiedImage(objectUrl)
-        } else {
-          if (isMounted) setHasError(true)
-        }
+        objectUrl = resolved
+        setImageUrl(objectUrl)
       } catch {
-        logger.error('Failed to proxy image request.')
+        logger.warn('Failed to decrypt preview image.')
         if (isMounted) setHasError(true)
       } finally {
         if (isMounted) setIsLoading(false)
       }
     }
 
-    fetchImage()
+    void loadImage()
 
     return () => {
       isMounted = false
-      if (objectUrl) {
-        URL.revokeObjectURL(objectUrl)
-      }
-      setProxiedImage(null)
+      if (objectUrl) URL.revokeObjectURL(objectUrl)
+      setImageUrl(null)
     }
-  }, [preview.image, token])
+  }, [image])
 
   const safeUrl = safeExternalUrl(preview.url)
   if (!preview.title || !safeUrl) return null
@@ -100,17 +76,17 @@ const LinkPreviewCard = ({ preview }: LinkPreviewProps) => {
       rel="noopener noreferrer"
       className="block mt-2 bg-bg-surface/50 p-3 rounded-lg hover:bg-secondary transition-colors max-w-sm border border-black/5 dark:border-white/5"
     >
-      {preview.image && !hasError && (
+      {image && !hasError && (
         <div className="w-full h-32 bg-black/20 dark:bg-white/5 rounded-t-lg flex items-center justify-center overflow-hidden">
           {isLoading ? (
             <span className="animate-pulse w-6 h-6 rounded-full border-2 border-accent border-t-transparent" />
-          ) : proxiedImage ? (
+          ) : imageUrl ? (
             <img
               width="400"
               height="128"
               loading="lazy"
               decoding="async"
-              src={proxiedImage}
+              src={imageUrl}
               alt={preview.title}
               className="w-full h-full object-cover"
             />

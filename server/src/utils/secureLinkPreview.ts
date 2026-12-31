@@ -4,7 +4,6 @@
 import dns from 'dns/promises'
 import ipaddr from 'ipaddr.js'
 import { Agent, fetch as undiciFetch, type Response as UndiciResponse } from 'undici'
-import { sanitizeForLog } from './logger.js'
 
 export interface LinkPreviewData {
   url: string
@@ -144,13 +143,25 @@ export async function fetchImagePinned(
   }
 }
 
-export async function validateRedirectChain(initialUrl: string): Promise<string> {
-  const parsedUrl = new URL(initialUrl)
-  if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
-    throw new Error('SSRF attempt blocked: Invalid URL protocol.')
+export function validatePreviewUrl(raw: unknown): string {
+  if (typeof raw !== 'string' || raw.trim().length === 0) {
+    throw new Error('Preview URL is required')
   }
+  let parsed: URL
+  try {
+    parsed = new URL(raw.trim())
+  } catch {
+    throw new Error('Invalid preview URL')
+  }
+  if (parsed.protocol !== 'https:') throw new Error('Preview URL must use HTTPS')
+  if (parsed.username || parsed.password)
+    throw new Error('Preview URL must not contain credentials')
+  parsed.hash = ''
+  return parsed.toString()
+}
 
-  let currentUrl = parsedUrl.toString()
+export async function validateRedirectChain(initialUrl: string): Promise<string> {
+  let currentUrl = validatePreviewUrl(initialUrl)
   let redirectCount = 0
   const maxRedirects = 5
 
@@ -171,7 +182,11 @@ export async function validateRedirectChain(initialUrl: string): Promise<string>
           return currentUrl
         }
 
-        currentUrl = new URL(location, currentUrl).toString()
+        const nextUrl = new URL(location, currentUrl)
+        if (nextUrl.protocol !== 'https:') {
+          throw new Error('Redirect to non-HTTPS URL blocked.')
+        }
+        currentUrl = validatePreviewUrl(nextUrl.toString())
         redirectCount++
       } else {
         return currentUrl
@@ -180,11 +195,6 @@ export async function validateRedirectChain(initialUrl: string): Promise<string>
       // An SSRF rejection propagates; any other HEAD failure may fall back only after the resolver confirms a public host.
       const message = error instanceof Error ? error.message : String(error)
       if (message.includes('SSRF')) throw error
-      console.warn(
-        'Redirect validation HEAD request failed for:',
-        sanitizeForLog(currentUrl),
-        '— re-validating with DNS before proceeding.'
-      )
       await resolveDns(currentUrl)
       return currentUrl
     } finally {
@@ -310,43 +320,33 @@ async function readCappedBody(
 }
 
 export async function getSecureLinkPreview(url: string): Promise<LinkPreviewData> {
-  try {
-    const safeUrl = await validateRedirectChain(url)
-    const { response, close } = await pinnedFetch(safeUrl, {
-      method: 'GET',
-      signal: AbortSignal.timeout(5000),
-      headers: {
-        'User-Agent': 'NYX-Preview-Bot/1.0',
-        Accept: 'text/html,application/xhtml+xml'
-      }
-    })
-
-    try {
-      if (response.status >= 300 && response.status < 400) {
-        throw new Error('Redirects are not allowed for security reasons (SSRF protection).')
-      }
-      if (!response.ok) throw new Error(`Target responded with ${response.status}`)
-      const contentType = response.headers.get('content-type') ?? ''
-      if (!/text\/html|application\/xhtml/i.test(contentType)) {
-        throw new Error('Target is not an HTML page')
-      }
-
-      const html = (await readCappedBody(response.body, HTML_MAX_BYTES)).toString('utf8')
-      const preview = parseHtmlPreview(html, safeUrl)
-      if (!preview.title) throw new Error('Target page has no title')
-      return preview
-    } finally {
-      await response.body?.cancel().catch(() => {})
-      await close()
+  const requestedUrl = validatePreviewUrl(url)
+  const safeUrl = await validateRedirectChain(requestedUrl)
+  const { response, close } = await pinnedFetch(safeUrl, {
+    method: 'GET',
+    signal: AbortSignal.timeout(5000),
+    headers: {
+      'User-Agent': 'NYX-Preview-Bot/1.0',
+      Accept: 'text/html,application/xhtml+xml'
     }
-  } catch (error) {
-    const errString = error instanceof Error ? error.message : String(error)
-    console.error(
-      'Secure link preview failed for URL:',
-      sanitizeForLog(url),
-      ':',
-      sanitizeForLog(errString)
-    )
-    throw error
+  })
+
+  try {
+    if (response.status >= 300 && response.status < 400) {
+      throw new Error('Redirects are not allowed for security reasons (SSRF protection).')
+    }
+    if (!response.ok) throw new Error(`Target responded with ${response.status}`)
+    const contentType = response.headers.get('content-type') ?? ''
+    if (!/text\/html|application\/xhtml/i.test(contentType)) {
+      throw new Error('Target is not an HTML page')
+    }
+
+    const html = (await readCappedBody(response.body, HTML_MAX_BYTES)).toString('utf8')
+    const preview = parseHtmlPreview(html, safeUrl)
+    if (!preview.title) throw new Error('Target page has no title')
+    return { ...preview, url: requestedUrl }
+  } finally {
+    await response.body?.cancel().catch(() => {})
+    await close()
   }
 }

@@ -84,7 +84,7 @@ Both fail silently on error and degrade to plain on-demand loading. When adding 
 
 ## 6.8 Key components worth knowing
 
-- `MessageInput.tsx` — composer with voice recording (anonymization DSP), file staging, expiring/view-once, link preview, silent menu.
+- `MessageInput.tsx` — composer with voice recording (anonymization DSP), file staging, expiring/view-once, explicit opt-in link preview button, silent menu.
 - `ChatWindow.tsx` — Virtuoso list, mark-as-read ACK batching, typing protocol, bulk delete, KT verdict banner.
 - `Login.tsx` — password/biometric login, panic password check, recovery-options modal (auto-opens only after login state settles — `isUnlocking` guard).
 - `SystemInitModal.tsx` — onboarding chain: Proof of Trust → Recovery phrase → Verify sequence → System init.

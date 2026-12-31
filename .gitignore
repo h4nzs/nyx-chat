@@ -142,6 +142,7 @@ graphify-out/
 .agents/skills/logo-design/
 .agents/skills/mobile-native/
 .agents/skills/deslop/
+.agents/skills/rust-anything/
 skills-lock.json
 
 # Scratch WebKit probe — not a product test; letting it in broke the required-tests

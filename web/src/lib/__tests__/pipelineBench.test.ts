@@ -99,6 +99,16 @@ const FIXTURES: Record<string, string> = {
     storyAuthorId: 'u2',
     storyText: 'story',
     hasMedia: false
+  }),
+  linkPreview: JSON.stringify({
+    text: 'Read https://signal.org/blog',
+    sentAt: 1_700_000_000_000,
+    linkPreview: {
+      url: 'https://signal.org/blog',
+      title: 'Signal Blog',
+      description: 'Privacy engineering',
+      siteName: 'Signal'
+    }
   })
 }
 
@@ -193,6 +203,22 @@ describe('pipeline bench: decryptMessageObject', () => {
     expect(story.content).toBe('balasan story')
     // No local story record in this fixture: the untrusted quote must be dropped.
     expect(story.repliedTo).toBeUndefined()
+
+    state.plaintext = FIXTURES.linkPreview!
+    const withPreview = (await decryptMessageObject(rawMessage(5))) as Message
+    expect(withPreview.content).toBe('Read https://signal.org/blog')
+    expect(withPreview.linkPreview).toMatchObject({
+      url: 'https://signal.org/blog',
+      title: 'Signal Blog'
+    })
+
+    state.plaintext = JSON.stringify({
+      text: 'No link here',
+      linkPreview: { url: 'https://signal.org/blog', title: 'Spoofed' }
+    })
+    const spoofed = (await decryptMessageObject(rawMessage(6))) as Message
+    expect(spoofed.content).toBe('No link here')
+    expect(spoofed.linkPreview).toBeUndefined()
 
     expect(asMessageId('m-1')).toBe('m-1')
     expect(asConversationId('c1')).toBe('c1')

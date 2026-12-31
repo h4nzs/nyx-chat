@@ -22,6 +22,10 @@
     "insert_emoji": "Insert emoji",
     "more_actions": "More actions",
     "message_text": "Message text",
+    "link_preview": "Preview link",
+    "link_preview_loading": "Loading preview…",
+    "link_preview_remove": "Remove preview",
+    "link_preview_failed": "Could not load a preview for this link.",
     "send_message": "Send message",
     "record_voice": "Record voice message",
     "cancel_voice": "Cancel Recording",
@@ -37,7 +41,8 @@
     "transmission_blocked": "TRANSMISSION BLOCKED",
     "unblock_signal": "Unblock Signal",
     "timer_off": "Off",
-    "auto_delete": "Auto-Delete"
+    "auto_delete": "Auto-Delete",
+    "create_poll": "Create poll"
   },
   "timer": {
     "you": "You",
@@ -75,7 +80,8 @@
     "copy_id": "Copy Message ID",
     "block_sender": "Block Sender",
     "report_failed": "Could not send the report.",
-    "sender_blocked": "Sender blocked."
+    "sender_blocked": "Sender blocked.",
+    "end_poll": "End poll"
   },
   "banners": {
     "message_request": "Message request",
@@ -255,6 +261,26 @@
     "no_results_simple": "No results found.",
     "close": "Close search",
     "label": "Search messages in this conversation"
+  },
+  "poll": {
+    "create_title": "Create poll",
+    "question_label": "Question",
+    "question_placeholder": "Ask a question",
+    "option_placeholder": "Option {{number}}",
+    "add_option": "Add option",
+    "remove_option": "Remove option",
+    "allow_multiple": "Allow multiple answers",
+    "cancel": "Cancel",
+    "send": "Send poll",
+    "invalid_question": "Enter a question (max {{max}} characters).",
+    "invalid_options": "Add at least 2 options (max {{max}} characters each).",
+    "single": "Single choice",
+    "multiple": "Multiple choice",
+    "ended": "Poll ended",
+    "votes": "{{count}} votes",
+    "end_poll": "End poll",
+    "end_confirm_title": "End poll?",
+    "end_confirm_desc": "No more votes can be cast after the poll ends."
   },
   "user_info": {
     "view_profile": "View Full Profile"

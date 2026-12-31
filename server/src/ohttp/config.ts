@@ -33,6 +33,12 @@ export interface OhttpConfig {
   internalToken?: string
 }
 
+export interface OhttpKeySet {
+  keys: readonly OhttpKeySlot[]
+  publicConfigs: readonly OhttpKeyConfig[]
+  pqPublicConfigs: readonly OhttpKeyConfig[]
+}
+
 function decodeKey(name: string, value: string | undefined, expected: number): Uint8Array {
   if (!value) throw new Error(`OHTTP: ${name} is required when OHTTP is enabled`)
   const bytes = new Uint8Array(Buffer.from(value, 'base64url'))
@@ -98,21 +104,13 @@ function resolveInternalToken(env: NodeJS.ProcessEnv, required: boolean): string
   return createHmac('sha256', secret).update('nyx-ohttp-internal-token-v1').digest('base64url')
 }
 
-// Default on: missing keys fail boot unless OHTTP_ENABLED=0 is set as a kill switch.
-export function isOhttpEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  return isFlagEnabled(env.OHTTP_ENABLED)
-}
-
-export function loadOhttpConfig(env: NodeJS.ProcessEnv = process.env): OhttpConfig | null {
-  if (!isOhttpEnabled(env)) return null
-
-  const port = env.PORT ?? '4000'
-  const tokenMode = parseTokenMode(env.OHTTP_TOKEN_MODE)
-  const relayTarget = env.OHTTP_RELAY_TARGET ?? `http://127.0.0.1:${port}/api/ohttp/gateway`
-  if (tokenMode === 'off') assertLoopbackRelayTarget(relayTarget)
+// The preview egress gateway uses the same key-slot grammar with its own keys,
+// so a compromise of one gateway cannot open the other's traffic.
+export function loadOhttpKeySet(env: NodeJS.ProcessEnv, prefix: string = 'OHTTP'): OhttpKeySet {
   const slots: OhttpKeySlot[] = []
   const publicConfigs: OhttpKeyConfig[] = []
   const pqPublicConfigs: OhttpKeyConfig[] = []
+  const name = (suffix: string) => `${prefix}${suffix}`
 
   const addSlot = (
     target: OhttpKeyConfig[],
@@ -131,58 +129,48 @@ export function loadOhttpConfig(env: NodeJS.ProcessEnv = process.env): OhttpConf
   addSlot(
     publicConfigs,
     OHTTP_KEY_ID,
-    'OHTTP_PRIVATE_KEY',
-    'OHTTP_PUBLIC_KEY',
+    name('_PRIVATE_KEY'),
+    name('_PUBLIC_KEY'),
     OHTTP_KEM_P256_SHA256
   )
 
-  const nextPriv = env.OHTTP_NEXT_PRIVATE_KEY
-  const nextPub = env.OHTTP_NEXT_PUBLIC_KEY
+  const nextPrivateName = name('_NEXT_PRIVATE_KEY')
+  const nextPublicName = name('_NEXT_PUBLIC_KEY')
+  const nextPriv = env[nextPrivateName]
+  const nextPub = env[nextPublicName]
   if (Boolean(nextPriv) !== Boolean(nextPub)) {
-    throw new Error('OHTTP: OHTTP_NEXT_PRIVATE_KEY and OHTTP_NEXT_PUBLIC_KEY must be set together')
+    throw new Error(`OHTTP: ${nextPrivateName} and ${nextPublicName} must be set together`)
   }
   if (nextPriv && nextPub) {
-    addSlot(
-      publicConfigs,
-      OHTTP_KEY_ID + 1,
-      'OHTTP_NEXT_PRIVATE_KEY',
-      'OHTTP_NEXT_PUBLIC_KEY',
-      OHTTP_KEM_P256_SHA256
-    )
+    addSlot(publicConfigs, OHTTP_KEY_ID + 1, nextPrivateName, nextPublicName, OHTTP_KEM_P256_SHA256)
     const [first, second] = publicConfigs
     if (first && second && Buffer.from(first.publicKey).equals(Buffer.from(second.publicKey))) {
       throw new Error('OHTTP: the rotation key must not equal the active key')
     }
   }
 
-  const xwingPriv = env.OHTTP_XWING_PRIVATE_KEY
-  const xwingPub = env.OHTTP_XWING_PUBLIC_KEY
+  const xwingPrivateName = name('_XWING_PRIVATE_KEY')
+  const xwingPublicName = name('_XWING_PUBLIC_KEY')
+  const xwingPriv = env[xwingPrivateName]
+  const xwingPub = env[xwingPublicName]
   if (Boolean(xwingPriv) !== Boolean(xwingPub)) {
-    throw new Error(
-      'OHTTP: OHTTP_XWING_PRIVATE_KEY and OHTTP_XWING_PUBLIC_KEY must be set together'
-    )
+    throw new Error(`OHTTP: ${xwingPrivateName} and ${xwingPublicName} must be set together`)
   }
   if (xwingPriv && xwingPub) {
-    addSlot(
-      pqPublicConfigs,
-      OHTTP_XWING_KEY_ID,
-      'OHTTP_XWING_PRIVATE_KEY',
-      'OHTTP_XWING_PUBLIC_KEY',
-      OHTTP_KEM_XWING
-    )
-    const nextXPriv = env.OHTTP_XWING_NEXT_PRIVATE_KEY
-    const nextXPub = env.OHTTP_XWING_NEXT_PUBLIC_KEY
+    addSlot(pqPublicConfigs, OHTTP_XWING_KEY_ID, xwingPrivateName, xwingPublicName, OHTTP_KEM_XWING)
+    const nextXPrivName = name('_XWING_NEXT_PRIVATE_KEY')
+    const nextXPubName = name('_XWING_NEXT_PUBLIC_KEY')
+    const nextXPriv = env[nextXPrivName]
+    const nextXPub = env[nextXPubName]
     if (Boolean(nextXPriv) !== Boolean(nextXPub)) {
-      throw new Error(
-        'OHTTP: OHTTP_XWING_NEXT_PRIVATE_KEY and OHTTP_XWING_NEXT_PUBLIC_KEY must be set together'
-      )
+      throw new Error(`OHTTP: ${nextXPrivName} and ${nextXPubName} must be set together`)
     }
     if (nextXPriv && nextXPub) {
       addSlot(
         pqPublicConfigs,
         OHTTP_XWING_NEXT_KEY_ID,
-        'OHTTP_XWING_NEXT_PRIVATE_KEY',
-        'OHTTP_XWING_NEXT_PUBLIC_KEY',
+        nextXPrivName,
+        nextXPubName,
         OHTTP_KEM_XWING
       )
       const [first, second] = pqPublicConfigs
@@ -190,8 +178,8 @@ export function loadOhttpConfig(env: NodeJS.ProcessEnv = process.env): OhttpConf
         throw new Error('OHTTP: the hybrid rotation key must not equal the active key')
       }
     }
-  } else if (env.OHTTP_XWING_NEXT_PRIVATE_KEY || env.OHTTP_XWING_NEXT_PUBLIC_KEY) {
-    throw new Error('OHTTP: set OHTTP_XWING_PRIVATE_KEY/PUBLIC_KEY before the next hybrid slot')
+  } else if (env[name('_XWING_NEXT_PRIVATE_KEY')] || env[name('_XWING_NEXT_PUBLIC_KEY')]) {
+    throw new Error(`OHTTP: set ${xwingPrivateName}/${xwingPublicName} before the next hybrid slot`)
   }
 
   const ids = slots.map((slot) => slot.keyId)
@@ -199,8 +187,25 @@ export function loadOhttpConfig(env: NodeJS.ProcessEnv = process.env): OhttpConf
     throw new Error('OHTTP: key id gateway duplikat')
   }
 
+  return { keys: slots, publicConfigs, pqPublicConfigs }
+}
+
+// Default on: missing keys fail boot unless OHTTP_ENABLED=0 is set as a kill switch.
+export function isOhttpEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return isFlagEnabled(env.OHTTP_ENABLED)
+}
+
+export function loadOhttpConfig(env: NodeJS.ProcessEnv = process.env): OhttpConfig | null {
+  if (!isOhttpEnabled(env)) return null
+
+  const port = env.PORT ?? '4000'
+  const tokenMode = parseTokenMode(env.OHTTP_TOKEN_MODE)
+  const relayTarget = env.OHTTP_RELAY_TARGET ?? `http://127.0.0.1:${port}/api/ohttp/gateway`
+  if (tokenMode === 'off') assertLoopbackRelayTarget(relayTarget)
+  const { keys, publicConfigs, pqPublicConfigs } = loadOhttpKeySet(env, 'OHTTP')
+
   return {
-    keys: slots,
+    keys,
     publicConfigs,
     pqPublicConfigs,
     relayTarget,

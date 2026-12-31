@@ -47,6 +47,7 @@
 | `VITE_OHTTP_ENABLED` | on | `0` makes search, group sync, KT search, PIR, presence, sealed mailbox post/pull/credential/push and token-scoped metadata calls go straight to the API (the API/edge sees the IP). The compiled default is on; a failed envelope is an error, never a direct retry. JWT-only routes stay outside the OHTTP allowlist |
 | `VITE_PIR_ENABLED` | on | Explicit `0` only: search falls back from PIR to the direct OPRF + database path |
 | `VITE_PIR_OPRF_ENABLED` | on | Explicit `0` only: the raw identifier is used as the query instead of the OPRF index |
+| `PREVIEW_TOKEN_SECRET` | required for preview | Missing/under 32 chars: `/api/previews/token` answers 503 and link previews are unavailable (no direct API URL route exists) |
 
 ## Production profile
 

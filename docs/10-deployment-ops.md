@@ -3,8 +3,9 @@
 ## 10.1 Topology (prod)
 
 Production topology is **tier 5-host** plus the `core-b`
-HA host from `docs/44` §44.3 (B2, §10.24) and the separate `auditor-java` host —
-seven hosts in total (`scripts/mesh/hosts.tsv`).
+HA host from `docs/44` §44.3 (B2, §10.24), the separate `auditor-java` host, and
+the separate `egress` host for anonymous link previews (§10.25) — eight hosts in
+total (`scripts/mesh/hosts.tsv`).
 Column `Host` use the name/address of WG mesh `10.44.0.0/24`; single host deployment
 (VPS now) remains legal, but it's the equivalent of a tier 4-host with all the
 compromises listed in §10.1 — not "correct production topology".
@@ -24,10 +25,11 @@ compromises listed in §10.1 — not "correct production topology".
 | Key Transparency | `kt` `10.44.0.3` | `10.44.0.3:8089` (HTTP read), `:8088` (gRPC write), `:8087` (gRPC auditor) — loopback only if one host | his Go binary `nyx-kt-query-v2` + LevelDB — **the only** owner of KT logs since v1 was retired (`docs/38`); binary + systemd unit sent `deploy.yml` (config + fixed log key owner ops, §10.15) |
 | PIR A/B Sidecar | `pir-a` `10.44.0.4`, `pir-b-ops` `10.44.0.5` | `:9470` / `:9471` at their respective WG addresses | binary `server/pir-sidecar`; **not** included `deploy.yml` — owner ops installed unit `nyx-pir@.service` (§10.19); two separate hosts is a XOR-PIR privacy requirement |
 | KT Auditor (Java fork) | `auditor-java` `10.44.0.7` | `kt` WG `10.44.0.3:8089` (read/config), `:8087` (gRPC Audit/TreeSize/SetAuditorHead) | fork `server/kt-auditor-java-v2` (AGPL-3.0 fork of upstream Signal Java auditor, NOTICE §4), jar + unit `nyx-kt-auditor-java-v2.service`, state `/var/lib/nyx/kt-auditor-java-v2/state.pb`; **separate host** from log and from Go auditor (`pir-b-ops`); manual install, not shipped by `deploy.yml`; loopback Prometheus `/metrics` on `:9469` (`NYX_KT_V2_AUDITOR_METRICS_ADDR`) |
+| Preview Egress | `egress` `10.44.0.8` | WG `10.44.0.8:4200` only (OHTTP gateway + config; outbound HTTPS fetcher) | systemd `nyx-preview-egress`; owns **separate** `PREVIEW_OHTTP_*` keys, no DB/Redis/JWT_SECRET; preview relay `nyx-ohttp-relay-preview` on `edge` `127.0.0.1:4110` forwards opaque envelopes over `edge → egress:4200`; the core API never receives preview target URLs (§10.25) |
 | Storage | (external) | Cloudflare R2 | Encrypted blobs + KT v2 snapshot archive (`kt-snapshots/`); credentials only in the server process |
 | Observability | `pir-b-ops` `10.44.0.5` + agent on each host | NYX `127.0.0.1:9464`, sidecar `:9465`, WSS relay `:9466`, KT v2 log `:9468`, KT v2 Go auditor `:9469` (Java auditor also uses loopback `:9469` on its own host); Prometheus center `:9090` (remote-write receiver, loopback + WG agent permission); Alertmanager `:9093` + ntfy relay `:9095`; exporter node `:9100`, postgres `:9187`, redis `:9121`, etcd `:2379`, Patroni `:8008`, PgBouncer `:9127`; Grafana | fixed exporter loopback **per host**; agent remote-writes to `pir-b-ops` via WG (§10.1.2). Configuration committed on `ops/`; manual installation |
 
-`deploy.yml` manages **web, marketing, `nyx-api`, `nyx-relay`, `nyx-sidecar`, binary + systemd log/Go-auditor KT v2 units, and `nyx-ohttp-relay`** units on one VPS target (the relay is restarted only when the unit is `enabled`); in tier 5-host only `core` is reached by the pipeline, while `core-b`/`edge`/`kt`/`pir-*`/`auditor-java` is installed by the operator. What **never** gets sent automatically (owner ops, manual sync): `ops/nginx/nyx.conf` (§10.9), config + KT log key (§10.15), coturn, `ops/prometheus` + `ops/grafana` (§10.12), sysctl/PostgreSQL/Redis (§10.11), WireGuard/nftables (§10.1.1; config generated `scripts/mesh/gen.sh`), and `.env` (only copied locally on VPS).
+`deploy.yml` manages **web, marketing, `nyx-api`, `nyx-relay`, `nyx-sidecar`, binary + systemd log/Go-auditor KT v2 units, `nyx-ohttp-relay`, and the preview relay/egress units** on one VPS target (the relay is restarted only when the unit is `enabled`); in tier 5-host only `core` is reached by the pipeline, while `core-b`/`edge`/`kt`/`pir-*`/`auditor-java`/`egress` is installed by the operator. What **never** gets sent automatically (owner ops, manual sync): `ops/nginx/nyx.conf` (§10.9), config + KT log key (§10.15), coturn, `ops/prometheus` + `ops/grafana` (§10.12), sysctl/PostgreSQL/Redis (§10.11), WireGuard/nftables (§10.1.1; config generated `scripts/mesh/gen.sh`), and `.env` (only copied locally on VPS).
 
 **Sim mirrors prod.** Every change that adds a host or changes this production
 /deployment topology (host list in `scripts/mesh/hosts.tsv`, links in
@@ -53,6 +55,7 @@ default-deny.
 | client → `core` | HTTPS/WSS 443 (tunnel) | TLS | public |
 | client → `edge` | QUIC 33333/udp, TURN 3478 tcp+udp, 5349/tcp, range relay | DTLS/TLS | public (only on `edge`) |
 | `edge` → `core` | Redis 6379, OHTTP gateway `:4000/api/ohttp/gateway`, rate-limit/presence | WG (Redis plaintext inside) | `wg0` from `10.44.0.2` only |
+| `edge` → `egress` | Preview OHTTP relay → gateway/config `:4200/tcp` | WG | `wg0` from `10.44.0.2` only; egress has no inbound link to core/DB/Redis |
 | `core` → `kt` | HTTP `:8089` (read), gRPC `:8088` (write) | WG | `wg0` from `10.44.0.1` |
 | `pir-b-ops` (auditor) → `kt` | gRPC `:8087` (`SetAuditorHead`), HTTP `:8089` (`Audit`/`TreeSize`) | WG | `wg0` from `10.44.0.5` |
 | `auditor-java` (auditor) → `kt` | gRPC `:8087` (`Audit`/`TreeSize`/`SetAuditorHead`), HTTP `:8089` (`/config`) | WG | `wg0` from `10.44.0.7` |
@@ -305,6 +308,9 @@ ls /var/lib/nyx/kt-v2-snapshots/         # verified KT snapshot archive (§10.13
 | `OHTTP_RELAY_HOST` / `OHTTP_RELAY_PORT` / `OHTTP_RELAY_ALLOW_PUBLIC_BIND` | Separate relay bind (default `127.0.0.1:4100`); non-loopback bind refused unless `ALLOW_PUBLIC_BIND=1` |
 | `OHTTP_RELAY_MAX_BODY` / `OHTTP_RELAY_RATE_LIMIT` | Separate relay body limit and per-minute limiter |
 | `OHTTP_API_RATE_LIMIT` | API-side OHTTP relay/gateway limiter per client tag (per minute, default `120`); override only for a single-IP E2E stack |
+| `PREVIEW_TOKEN_SECRET` | ≥32-char shared secret for account-free 120 s preview capability tokens (API signs, egress verifies); missing returns 503 from `/api/previews/token` and there is no direct API preview fallback |
+| `PREVIEW_OHTTP_*` / `PREVIEW_OHTTP_INTERNAL_TOKEN` | Preview gateway key pair (separate from core `OHTTP_*`), relay→egress token; only on `egress`/preview relay, never in the core API |
+| `EGRESS_HOST` / `EGRESS_PORT` / `EGRESS_ALLOW_PUBLIC_BIND` | Preview egress bind (`10.44.0.8:4200` on prod; `0.0.0.0:4200` in Docker with the flag; loopback default) |
 | `KT_V2_BACKFILL_ON_LOGIN` | `1` = backfill KT v2 log at login (opt-in, off by default) |
 | `LINK_HISTORY_ENABLED` | `on` (default) / `off` for linked-device history archive |
 | `DELETED_ACCOUNT_RETENTION_DAYS` | Retention of deleted-account rows (default `30`) |
@@ -2208,3 +2214,77 @@ Patroni/etcd to stay light; Patroni behavior is covered by
 `scripts/ha/postgres-failover-drill.sh`. `scripts/sim/smoke.sh` checks
 `pg_is_in_recovery()`, WAL receiver state, PgBouncer + exporter, both sticky
 backends, `server-b` health, and the `nyx.host=core-b` labels.
+
+## 10.25 Anonymous link-preview egress (`egress` host) — added 2026-12-31
+
+Link previews are opt-in (default off) and fetched only when the user presses
+**Preview link**. The target URL is **not** sent to the core API: it travels
+inside a dedicated OHTTP envelope through a dedicated relay to the `egress` host.
+
+**Data path**
+
+`browser --OHTTP(preview)--> edge nginx /api/ohttp/preview/relay -> nyx-ohttp-relay-preview (127.0.0.1:4110) -> nyx-preview-egress (10.44.0.8:4200) --HTTPS--> target site`
+
+- `edge` relay sees the client IP (for rate limiting only) and opaque ciphertext.
+- `egress` sees the relay IP, the decrypted target URL, and an **account-free**
+  capability token (`typ`-less HMAC payload with only `jti`, `iat`, `exp`; 120 s).
+  It never sees a user ID, device ID, cookie, or core JWT.
+- Target site sees the `egress` public IP, never the user's IP.
+- Core API issues the short-lived capability token at `POST /api/previews/token`
+  (auth required, rate-limited per user). It does not receive the URL.
+- Core API `/api/previews` URL routes are removed; the client has no direct
+  API fallback. Metadata and image responses are sealed in OHTTP. The image is
+  sanitized, encrypted and uploaded as an encrypted attachment; only the
+  encrypted descriptor enters the E2EE message JSON (§15.8).
+- Preview gateway keys (`PREVIEW_OHTTP_*`) are separate from core `OHTTP_*`; the
+  egress host cannot open core OHTTP envelopes, and core cannot open preview
+  envelopes.
+- No target URL, token or client IP is logged by the egress or API preview
+  token route. `OHTTP_FORWARD_CLIENT_TAG=0` makes the preview relay omit its
+  IP-derived tag, so the egress cannot link requests from one client address.
+  The gateway allowlist has only `POST /api/previews` and
+  `POST /api/previews/image`; body limit 4 KiB per request, per-token cap 8
+  requests/120 s, SSRF-safe public-address/DNS pinning and HTTPS-only redirects.
+
+**Host/network contract**
+
+- `egress` (`10.44.0.8`, public TCP 22 only) has outbound Internet access and no
+  WireGuard/network link to `core`, Redis, Postgres or KT. Only `edge` may reach
+  `:4200` over WG (`scripts/mesh/links.tsv`).
+- `nyx-ohttp-relay-preview` runs on `edge` (`127.0.0.1:4110`), targets
+  `http://10.44.0.8:4200/gateway` with `OHTTP_GATEWAY_TRUSTED_HOSTS=10.44.0.8`.
+- nginx exposes two exact same-origin paths:
+  - `/api/ohttp/preview/config` → preview egress `/config` (public keys only; cookies stripped)
+  - `/api/ohttp/preview/relay` → preview relay `/relay` (opaque envelope; cookies stripped)
+- Plain `/gateway` on egress requires `PREVIEW_OHTTP_INTERNAL_TOKEN` from the
+  relay and is never exposed by nginx.
+
+**Install (tier prod)**
+
+1. On `egress`: create `/etc/nyx/preview-egress/env` (0600) from
+   `ops/systemd/nyx-preview-egress.env.example`; generate separate keys with
+   `pnpm --filter nyx-server run ohttp-key:generate -- --prefix=PREVIEW_OHTTP`
+   and `--suite=xwing --prefix=PREVIEW_OHTTP_XWING`; set `PREVIEW_TOKEN_SECRET`
+   to the same value as core `.env`; set `PREVIEW_OHTTP_INTERNAL_TOKEN`; install
+   `ops/systemd/nyx-preview-egress.service` and start it.
+2. On `edge`: create `/etc/nyx/ohttp/nyx-ohttp-relay-preview.env` from
+   `ops/systemd/nyx-ohttp-relay-preview.env.example` (same internal token,
+   target `http://10.44.0.8:4200/gateway`) and install
+   `ops/systemd/nyx-ohttp-relay-preview.service`.
+3. On `core`: add `PREVIEW_TOKEN_SECRET` (≥32 chars) to `/root/nyx-app/.env`
+   and restart `nyx-api`. Update nginx from `ops/nginx/nyx.conf`; in Docker/selfhost
+   it uses `preview-egress:4200` / `ohttp-relay-preview:4110` (selfhost transform
+   `127.0.0.1`). In tier prod these two locations run on the `edge` nginx because
+   only `edge` has the WG link to `egress`; use `10.44.0.8:4200` and
+   `127.0.0.1:4110` as upstreams there.
+4. Verify on `edge`: `curl -fsS http://10.44.0.8:4200/healthz` and
+   `curl -fsS http://127.0.0.1:4110/healthz`; through nginx:
+   `curl -fsS https://api.nyx.example/api/ohttp/preview/config -o /dev/null`.
+
+**Local simulation.** `docker-compose.yml` runs `preview-egress` (host label
+`egress`, networks `egress` + internal `preview-edge` only), `ohttp-relay-preview`
+(`edge`, networks `edge` + `egress`), and nginx routes. `.sim/preview-egress.env`
+is generated by `scripts/sim/up.sh` with separate P-256/X-Wing preview keys and
+secret; `scripts/sim/smoke.sh` checks health, public config/relay routing, label
+placement, that the API cannot reach `preview-egress`, that `preview-egress`
+cannot reach Redis, and that `/gateway` rejects calls without the relay token.

@@ -30,6 +30,29 @@ location = /api/ohttp/relay-b {
     proxy_read_timeout 30s;
 }
 
+
+# Preview egress: separate relay (edge) -> separate gateway host. Config is public
+# keys only; nginx strips cookies before either upstream.
+location = /api/ohttp/preview/config {
+    rewrite ^/api/ohttp/preview/config$ /config break;
+    proxy_pass http://$nyx_preview_egress;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header Cookie "";
+    proxy_read_timeout 15s;
+}
+
+location = /api/ohttp/preview/relay {
+    rewrite ^/api/ohttp/preview/relay$ /relay break;
+    proxy_pass http://$nyx_ohttp_relay_preview;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header CF-Connecting-IP $remote_addr;
+    proxy_set_header Cookie "";
+    client_max_body_size 8m;
+    proxy_read_timeout 30s;
+}
+
 location /api/ {
     proxy_pass http://$nyx_api;
     proxy_http_version 1.1;

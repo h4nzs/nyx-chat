@@ -564,6 +564,37 @@ jobs:
                 echo "ℹ️  nyx-ohttp-relay.service not enabled yet — the relay is still served by the API (OHTTP_RELAY_EXTERNAL not set)"
             fi
 
+            # 12b. PREVIEW EGRESS UNITS (separate host in tier prod; on single-host
+            #      VPS only touched when the operator already enabled them).
+            echo "🛰️  Deploying preview OHTTP relay + preview egress units..."
+            for unit in nyx-ohttp-relay-preview nyx-preview-egress; do
+                if [ -f "$TARGET_DIR/ops/systemd/${unit}.service" ]; then
+                    install -m 644 "$TARGET_DIR/ops/systemd/${unit}.service" "/etc/systemd/system/${unit}.service"
+                fi
+            done
+            systemctl daemon-reload
+            for pair in 'nyx-ohttp-relay-preview:dist/ohttp/relay.js:4110' 'nyx-preview-egress:dist/egress/server.js:4200'; do
+                unit="${pair%%:*}"; rest="${pair#*:}"; dist="${rest%%:*}"; port="${rest##*:}"
+                if systemctl is-enabled --quiet "$unit" 2>/dev/null; then
+                    if [ ! -f "$TARGET_DIR/server/$dist" ]; then
+                        echo "::error::$dist is missing — $unit cannot run"
+                        exit 1
+                    fi
+                    systemctl restart "$unit"
+                    sleep 2
+                    if systemctl is-active --quiet "$unit"; then
+                        echo "✅ $unit aktif"
+                        curl -fsS --max-time 5 "http://127.0.0.1:$port/healthz"; echo
+                    else
+                        systemctl status "$unit" --no-pager -l || true
+                        echo "::error::$unit failed to start after deploy"
+                        exit 1
+                    fi
+                else
+                    echo "ℹ️  $unit.service not enabled yet — install its env/keys first (docs/10 §10.25)"
+                fi
+            done
+
             # 13. VERIFY THE SELFHOST COPY (non-blocking): the nginx config and systemd
             #     units in the repo are the source; ~/nyx-selfhost is only a copy. Drift is
             #     reported as a warning so the deploy does not fail over a selfhost machine

@@ -330,7 +330,7 @@ class NyxShadowVaultProxy {
       )
         return false
 
-      return hasContent || isFile || isTombstone || m.isViewOnce === true
+      return hasContent || isFile || isTombstone || m.isViewOnce === true || !!m.poll
     })
 
     if (validMessages.length === 0) return
@@ -347,7 +347,13 @@ class NyxShadowVaultProxy {
         | 'senderUsername'
         | 'senderAvatarUrl'
         | 'fileMeta'
-      type TextField = 'repliedToId' | 'receipt' | 'reactions' | 'senderId' | 'viewOnceState'
+      type TextField =
+        | 'poll'
+        | 'repliedToId'
+        | 'receipt'
+        | 'reactions'
+        | 'senderId'
+        | 'viewOnceState'
       type FlagField = 'autoDelete' | 'isViewOnce' | 'isDeletedLocal' | 'isTimerNotice' | 'isSilent'
       type NumberField = 'expiresAt' | 'expireTimer' | 'sentAt' | 'seq' | 'orderInstant'
       interface WritePlan {
@@ -418,6 +424,7 @@ class NyxShadowVaultProxy {
         if (Array.isArray(m.reactions)) {
           addText(plan, 'reactions', JSON.stringify(m.reactions))
         }
+        if (m.poll) addText(plan, 'poll', JSON.stringify(m.poll))
 
         const mSender = m.sender as
           | { name?: string; username?: string; avatarUrl?: string }
@@ -545,6 +552,10 @@ class NyxShadowVaultProxy {
           plan.textIndex.reactions !== undefined
             ? (text('reactions') ?? undefined)
             : (existing?.reactions ?? undefined)
+        const encryptedPoll =
+          plan.textIndex.poll !== undefined
+            ? (text('poll') ?? undefined)
+            : (existing?.poll ?? undefined)
 
         const mSender = m.sender as
           | { name?: string; username?: string; avatarUrl?: string }
@@ -594,6 +605,7 @@ class NyxShadowVaultProxy {
             : existing?.repliedToId,
           repliedTo: encryptedRepliedTo,
           reactions: encryptedReactions,
+          poll: encryptedPoll,
           receipt: encryptedReceipt,
           autoDelete: autoDeleteRaw,
           createdAt: plan.createdAtRaw ?? existing?.createdAt ?? null,
@@ -724,6 +736,7 @@ class NyxShadowVaultProxy {
         r.senderId,
         r.repliedToId ?? null,
         r.reactions ?? null,
+        r.poll ?? null,
         r.receipt ?? null,
         r.viewOnceState ?? null
       )
@@ -764,11 +777,12 @@ class NyxShadowVaultProxy {
       const autoDelete = flags[i * 5 + 2] === true
       const isTimerNotice = flags[i * 5 + 3] === true
       const isSilent = flags[i * 5 + 4] === true
-      const senderIdText = texts[i * 5] ?? ''
-      const repliedToIdText = texts[i * 5 + 1] ?? null
-      const rawReactions = texts[i * 5 + 2]
-      const rawReceipt = texts[i * 5 + 3]
-      const rawViewOnceState = texts[i * 5 + 4]
+      const senderIdText = texts[i * 6] ?? ''
+      const repliedToIdText = texts[i * 6 + 1] ?? null
+      const rawReactions = texts[i * 6 + 2]
+      const rawPoll = texts[i * 6 + 3]
+      const rawReceipt = texts[i * 6 + 4]
+      const rawViewOnceState = texts[i * 6 + 5]
       const viewOnceState =
         rawViewOnceState === 'opened' ||
         rawViewOnceState === 'expired' ||
@@ -831,6 +845,22 @@ class NyxShadowVaultProxy {
         } catch {}
       }
 
+      let decryptedPoll: Message['poll']
+      if (rawPoll) {
+        try {
+          const parsed: unknown = JSON.parse(rawPoll)
+          if (
+            parsed &&
+            typeof parsed === 'object' &&
+            typeof (parsed as { question?: unknown }).question === 'string' &&
+            Array.isArray((parsed as { options?: unknown }).options) &&
+            Array.isArray((parsed as { votes?: unknown }).votes)
+          ) {
+            decryptedPoll = parsed as Message['poll']
+          }
+        } catch {}
+      }
+
       let decryptedReceipt: Message['receipt']
       if (rawReceipt) {
         try {
@@ -846,6 +876,7 @@ class NyxShadowVaultProxy {
         repliedToId: repliedToIdText ? asMessageId(repliedToIdText) : undefined,
         repliedTo: decryptedRepliedTo,
         reactions: decryptedReactions,
+        poll: decryptedPoll,
         receipt: decryptedReceipt,
         autoDelete,
         isTimerNotice,

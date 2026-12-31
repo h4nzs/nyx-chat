@@ -3,6 +3,7 @@
 
 import type { Message } from '@nyx/shared'
 import { compareMessagesByOrder } from './messageOrder'
+import { parsePollCreatePayload } from '@lib/polls'
 
 const HIDDEN_PAYLOAD_TYPES = new Set<string>([
   'STORY_KEY',
@@ -17,10 +18,15 @@ const HIDDEN_PAYLOAD_TYPES = new Set<string>([
   'UNSEND',
   'reaction_remove',
   'SYSTEM_KEY_REQUEST',
-  'TIMER'
+  'TIMER',
+  'poll_vote',
+  'poll_terminate'
 ])
 
 export function withPreview(msg: Message): Message {
+  if (msg.poll) {
+    return { ...msg, preview: `📊 ${msg.poll.question}` }
+  }
   if (msg.content) {
     const contentToParse = msg.content.trim()
     if (contentToParse.startsWith('STORY_KEY:')) {
@@ -39,6 +45,10 @@ export function withPreview(msg: Message): Message {
         }
         if (payload.type === 'edit' && typeof payload.text === 'string') {
           return { ...msg, preview: `✎ ${payload.text}`, content: payload.text, isEdited: true }
+        }
+        if (payload.type === 'poll') {
+          const poll = parsePollCreatePayload(contentToParse)
+          return { ...msg, preview: poll ? `📊 ${poll.question}` : '' }
         }
         if (payload.type && HIDDEN_PAYLOAD_TYPES.has(payload.type)) {
           return { ...msg, preview: '' }

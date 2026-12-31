@@ -10,7 +10,8 @@ import {
   isPublicAddress,
   parseHtmlPreview,
   proxiedImageContentType,
-  resolveDns
+  resolveDns,
+  validatePreviewUrl
 } from '../src/utils/secureLinkPreview.js'
 
 test('isPublicAddress: public addresses pass', () => {
@@ -118,6 +119,19 @@ test('image proxy accepts raster types only and normalizes the header', () => {
       null,
       String(rejected)
     )
+  }
+})
+
+test('validatePreviewUrl: HTTPS only, no credentials or fragment', () => {
+  assert.equal(validatePreviewUrl('https://example.com/a#frag'), 'https://example.com/a')
+  for (const rejected of [
+    'http://example.com/',
+    ['java', 'script:alert(1)'].join(':'),
+    'https://user:pass@example.com/',
+    'not a url',
+    ''
+  ]) {
+    assert.throws(() => validatePreviewUrl(rejected), /Preview URL|Invalid preview URL/)
   }
 })
 

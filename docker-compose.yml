@@ -12,6 +12,8 @@
 #   appnet  — internal: API ↔ relay ↔ PIR ↔ KT (no route out)
 #   data    — internal: Postgres/PgBouncer/Redis HAProxy; API and sidecar only
 #   redisnet — internal: Redis master/replica/Sentinel (fixed addresses)
+#   egress  — preview egress + preview relay only; preview egress can reach the internet
+#   preview-edge — internal: nginx config route → preview egress; not shared with API
 name: nyx-sim
 
 x-node-build: &node-build
@@ -89,6 +91,10 @@ x-host-pir-b-ops: &host-pir-b-ops
 # Seventh host: the Java fork of the third-party auditor (separate machine).
 x-host-auditor-java: &host-auditor-java
   nyx.host: auditor-java
+# Eighth host: outbound link-preview fetcher + preview OHTTP gateway (isolated
+# from the API, Redis and the core OHTTP gateway).
+x-host-egress: &host-egress
+  nyx.host: egress
 
 services:
   postgres:
@@ -539,6 +545,72 @@ services:
     <<: *ohttp-relay
     labels: *host-pir-b-ops
 
+  # Preview OHTTP relay on edge. Its gateway target is the separate egress host;
+  # it has no OHTTP private key or preview-token secret.
+  ohttp-relay-preview:
+    build: *node-build
+    restart: unless-stopped
+    labels: *host-edge
+    working_dir: /app/server
+    command: ["node", "dist/ohttp/relay.js"]
+    environment:
+      NODE_ENV: development
+      OHTTP_RELAY_HOST: 0.0.0.0
+      OHTTP_RELAY_ALLOW_PUBLIC_BIND: "1"
+      OHTTP_RELAY_PORT: "4110"
+      OHTTP_GATEWAY_TARGET: http://preview-egress:4200/gateway
+      OHTTP_GATEWAY_TRUSTED_HOSTS: preview-egress
+      OHTTP_INTERNAL_TOKEN: ${SIM_PREVIEW_OHTTP_INTERNAL_TOKEN:-nyx-sim-preview-ohttp-internal-token-0123456789}
+      OHTTP_TOKEN_MODE: "on"
+      OHTTP_FORWARD_CLIENT_TAG: "0"
+      OHTTP_RELAY_RATE_LIMIT: ${SIM_PREVIEW_RELAY_RATE_LIMIT:-30}
+      OHTTP_TRUSTED_PROXIES: ${SIM_OHTTP_TRUSTED_PROXIES:-172.16.0.0/12}
+    depends_on:
+      preview-egress:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:4110/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+    networks: [edge, egress]
+
+  # Dedicated link-preview egress on `egress`. It never joins the API/data
+  # networks and holds no DATABASE_URL, Redis or core JWT secret.
+  preview-egress:
+    build: *node-build
+    restart: unless-stopped
+    labels: *host-egress
+    working_dir: /app/server
+    command: ["node", "dist/egress/server.js"]
+    env_file:
+      - .sim/preview-egress.env
+    environment:
+      NODE_ENV: development
+      EGRESS_HOST: 0.0.0.0
+      EGRESS_ALLOW_PUBLIC_BIND: "1"
+      EGRESS_PORT: "4200"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:4200/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+    networks: [egress, preview-edge]
+
   sidecar:
     build:
       context: .
@@ -788,12 +860,18 @@ services:
         condition: service_healthy
       ohttp-relay-b:
         condition: service_healthy
+      ohttp-relay-preview:
+        condition: service_healthy
+      preview-egress:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1/"]
       interval: 5s
       timeout: 3s
       retries: 20
-    networks: [edge]
+    # preview-edge is internal: nginx fetches the public egress OHTTP config but
+    # API/relay containers never join it.
+    networks: [edge, preview-edge]
 
   # Test TURN relay. `network_mode: host` is deliberate: Playwright peers live on the
   # host loopback and coturn must see/serve loopback (`allow-loopback-peers`).
@@ -856,3 +934,7 @@ networks:
     ipam:
       config:
         - subnet: 10.231.0.0/24
+  # Preview egress needs outbound internet and is isolated from app/data networks.
+  egress:
+  preview-edge:
+    internal: true

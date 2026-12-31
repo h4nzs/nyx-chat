@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import {
+  OHTTP_DEFAULT_ALLOWLIST,
   OHTTP_KEM_XWING,
   OHTTP_XWING_ACCEPT,
   decodeOhttpKeyConfigCollection,
-  isOhttpTargetAllowed
+  isOhttpTargetAllowed,
+  type OhttpAllowRule
 } from '@nyx/shared'
 import { authFetch, getClientInstallationId, getCsrfToken } from '@lib/api'
 import { CLIENT_VERSION_HEADER, CLIENT_VERSION_VALUE, clientVersionHeaders } from './clientVersion'
@@ -21,6 +23,13 @@ export interface OhttpHttpResult {
 export interface OhttpKeyMaterial {
   configB64: string
   keyId: number
+}
+
+export interface OhttpConfigOptions {
+  url?: string
+  pinKey?: string
+  hybridPinKey?: string
+  cacheKey?: string
 }
 
 interface WorkerSuccess {
@@ -70,11 +79,13 @@ function base64ToBytes(value: string): Uint8Array {
   return out
 }
 
-let cachedConfig: OhttpKeyMaterial | null = null
+const cachedConfigs = new Map<string, OhttpKeyMaterial>()
 
-export async function loadOhttpConfig(): Promise<OhttpKeyMaterial> {
-  if (cachedConfig) return cachedConfig
-  const response = await fetch('/api/ohttp/config', {
+export async function loadOhttpConfig(options: OhttpConfigOptions = {}): Promise<OhttpKeyMaterial> {
+  const cacheKey = options.cacheKey ?? 'default'
+  const cached = cachedConfigs.get(cacheKey)
+  if (cached) return cached
+  const response = await fetch(options.url ?? '/api/ohttp/config', {
     credentials: 'include',
     headers: {
       ...clientVersionHeaders(),
@@ -85,14 +96,16 @@ export async function loadOhttpConfig(): Promise<OhttpKeyMaterial> {
   const bytes = new Uint8Array(await response.arrayBuffer())
   const configs = decodeOhttpKeyConfigCollection(bytes)
   const hybrid = configs.some((config) => config.kemId === OHTTP_KEM_XWING)
-  if (!hybrid && localStorage.getItem(OHTTP_HYBRID_PIN_KEY)) {
+  const hybridPinKey = options.hybridPinKey ?? OHTTP_HYBRID_PIN_KEY
+  if (!hybrid && localStorage.getItem(hybridPinKey)) {
     throw new Error('OHTTP_HYBRID_REMOVED')
   }
-  const pinKey = hybrid ? OHTTP_HYBRID_PIN_KEY : OHTTP_CONFIG_PIN_KEY
+  const pinKey = hybrid ? hybridPinKey : (options.pinKey ?? OHTTP_CONFIG_PIN_KEY)
   const decision = await evaluateOhttpConfigPin(configs, localStorage.getItem(pinKey))
   if (decision.changed) localStorage.setItem(pinKey, decision.pinJson)
-  cachedConfig = { configB64: bytesToBase64(bytes), keyId: decision.keyId }
-  return cachedConfig
+  const material = { configB64: bytesToBase64(bytes), keyId: decision.keyId }
+  cachedConfigs.set(cacheKey, material)
+  return material
 }
 
 export async function ohttpServerAvailable(): Promise<boolean> {
@@ -171,13 +184,17 @@ export async function ohttpFetch(
     body?: Uint8Array
     withToken?: boolean
     relayUrl?: string
+    allowlist?: readonly OhttpAllowRule[]
+    config?: OhttpConfigOptions
   } = {}
 ): Promise<OhttpHttpResult> {
   if (!ohttpEnabled()) throw new Error('OHTTP_DISABLED')
   const url = new URL(input, window.location.origin)
   const method = (init.method ?? 'GET').toUpperCase()
   if (url.origin !== window.location.origin) throw new Error('OHTTP_CROSS_ORIGIN')
-  if (!isOhttpTargetAllowed(method, url.pathname)) throw new Error('OHTTP_TARGET_NOT_ALLOWED')
+  if (!isOhttpTargetAllowed(method, url.pathname, init.allowlist ?? OHTTP_DEFAULT_ALLOWLIST)) {
+    throw new Error('OHTTP_TARGET_NOT_ALLOWED')
+  }
 
   const tokenMode = ohttpTokenMode()
   const headers: [string, string][] = [...(init.headers ?? [])]
@@ -201,7 +218,7 @@ export async function ohttpFetch(
     headers.push([CLIENT_VERSION_HEADER, CLIENT_VERSION_VALUE])
   }
 
-  const config = await loadOhttpConfig()
+  const config = await loadOhttpConfig(init.config)
   const id = nextId++
   const request = {
     id,
@@ -232,7 +249,7 @@ export async function ohttpJson<T>(input: string): Promise<T> {
 }
 
 export function _resetOhttpClientForTests(): void {
-  cachedConfig = null
+  cachedConfigs.clear()
   cachedToken = null
   worker?.terminate()
   worker = null

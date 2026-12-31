@@ -53,6 +53,8 @@ Everything at the repository root that isn't the web/server/shared/marketing cod
 | `redis` | `redis:alpine` | cache + pub/sub |
 | `server` | `./server` (Dockerfile) | port 4000; `REDIS_URL=redis://redis:6379` (service hostname) |
 | `ohttp-relay` | `./server` (Dockerfile) | `pnpm run relay` in `:4100`; `OHTTP_GATEWAY_TARGET=http://server:4000/api/ohttp/gateway` + `OHTTP_GATEWAY_TRUSTED_HOSTS=server` (docs/10 §10.18) |
+| `ohttp-relay-preview` | `./server` (Dockerfile) | `node dist/ohttp/relay.js` in `:4110`; gateway target `http://preview-egress:4200/gateway` (docs/10 §10.25) |
+| `preview-egress` | `./server` (Dockerfile) | `node dist/egress/server.js` in `:4200`; isolated `egress`/`preview-edge` networks, separate `PREVIEW_OHTTP_*` keys, .sim/preview-egress.env |
 | `web` | `./web` (Dockerfile) | nginx + PWA, exposed on host port 3000 |
 
 Sidecar PIR **doesn't** have a Compose service (run binary `server/pir-sidecar` manually or add your own service) — docs/10 §10.19.
@@ -189,6 +191,8 @@ The `.well-known` endpoints themselves are documented in `22-backend-reference.m
 | `ops/systemd/nyx-kt-query-v2.service` (+`nyx-kt-query-v2.env.example`) | KT log service systemd unit (ML-DSA-65, `nyx-kt-query-v2`) — one process (LevelDB flock), `ProtectSystem=strict` + `ReadWritePaths`. The only log since v1 was retired (`docs/38`) |
 | `ops/systemd/nyx-kt-auditor-v2.service` (+`.env.example`) | Third party auditor KT v2 (mode 3, metrics `:9469`) |
 | `ops/systemd/nyx-ohttp-relay.service` + `nyx-ohttp-relay.env.example` | Separate process OHTTP relay (loopback `:4100`, no DB/Redis/JWT) — docs/10 §10.18 |
+| `ops/systemd/nyx-ohttp-relay-preview.service` + `nyx-ohttp-relay-preview.env.example` | Preview OHTTP relay on `edge` (`127.0.0.1:4110`) → egress gateway over WG — docs/10 §10.25 |
+| `ops/systemd/nyx-preview-egress.service` + `nyx-preview-egress.env.example` | Preview egress host (`egress`) OHTTP gateway + outbound fetcher; separate keys, no DB/Redis/JWT — docs/10 §10.25 |
 | `ops/systemd/user/*.service` | **user** units for selfhost `~/nyx-selfhost` (`systemctl --user`): `nyx-ohttp-relay`, `nyx-pir-sidecar`; copied `scripts/sync-selfhost.sh` |
 | `ops/systemd/README.md` | First installation runbook, verification, rollback (`.prev`), and troubleshooting table |
 

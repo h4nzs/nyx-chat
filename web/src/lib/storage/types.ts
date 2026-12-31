@@ -95,6 +95,7 @@ export interface DecryptedMessageRecord {
   repliedToId?: string | null
   repliedTo?: string
   reactions?: string | null
+  poll?: string | null
   receipt?: string | null
   autoDelete?: boolean | string
   createdAt: string | Date | null

@@ -289,10 +289,23 @@ identities can be repeated — see `utils/guestPolicy.ts`).
 
 ## previews — `/api/previews`
 
+Only the account-free capability route lives in the core API. Link-preview URL
+fetches go to the **separate egress host** inside preview OHTTP envelopes; there
+is no direct core route for a target URL.
+
 | Method | Path | Notes |
 |---|---|---|
-| POST | `/` | `requireAuth`; body `{ url }` → link preview metadata `{url, title, description, image, siteName}` (`image` is an absolute http(s) URL or `null`) |
-| POST | `/image` | `requireAuth`; body `{ url }` → proxied image bytes (`Cache-Control: private, no-store`). Targets must resolve to a public address and be a raster image (`image/png`, `image/jpeg`, `image/gif`, `image/webp`, `image/avif`); SVG and others are rejected with 400 |
+| POST | `/token` | `requireAuth` + per-user limiter (30/min); returns `{ token, expiresInSeconds: 120 }`. Token payload has only `jti`, `iat`, `exp` (HMAC with `PREVIEW_TOKEN_SECRET`), no user/device claim. `503 PREVIEW_EGRESS_UNAVAILABLE` when `PREVIEW_TOKEN_SECRET` is missing. `Cache-Control: private, no-store` |
+
+**Preview OHTTP edge endpoints (nginx, not core Express):**
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/api/ohttp/preview/config` | Preview egress `application/ohttp-keys` (P-256 + X-Wing with `Accept: application/ohttp-keys+xwing`); public keys only, cookies stripped |
+| POST | `/api/ohttp/preview/relay` | Opaque `message/ohttp-req` envelope → `ohttp-relay-preview` on `edge` → `egress` gateway. Inner targets allowlisted to `POST /api/previews` and `POST /api/previews/image`, body limit 4 KiB, bearer preview token required |
+
+Preview fetch failure responses are generic JSON (`Failed to extract link preview…`,
+`Could not fetch preview image`) and never include the target URL or host.
 
 ## push — `/api/push`
 
@@ -339,6 +352,12 @@ Allowlist (`OHTTP_DEFAULT_ALLOWLIST`, `packages/shared/src/ohttp.ts`): `GET /api
 POST targets: sync 64 KB, invite claim 16 KB, KT search 4 KB, presence 8 KB,
 mailbox post 1 MB, mailbox pull 64 KB, mailbox credential/grant/push 8 KiB.
 JWT-only routes are not in the allowlist.
+
+**Preview gateway allowlist** (`OHTTP_PREVIEW_ALLOWLIST`, separate from the default):
+`POST /api/previews`, `POST /api/previews/image`; both 4 KiB body limit. These paths
+are **not** in `OHTTP_DEFAULT_ALLOWLIST` and the core `/api/ohttp/gateway` cannot
+fetch previews; the preview egress owns separate `PREVIEW_OHTTP_*` keys. See
+docs/10 §10.25.
 
 ## pir — `/api/pir` (docs/42, docs/10 §10.19)
 

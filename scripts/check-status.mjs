@@ -108,7 +108,8 @@ const PRIVACY_SWITCHES = [
   'VITE_PIR_ENABLED',
   'VITE_PIR_OPRF_ENABLED',
   'MAILBOX_PUSH_WAKEUP',
-  'PRIVACY_STRICT_MODE'
+  'PRIVACY_STRICT_MODE',
+  'PREVIEW_TOKEN_SECRET'
 ]
 
 /** Every source file (minus tests/dist) as one string. */

@@ -209,10 +209,11 @@ export default function SettingsPage() {
     }))
   )
   const { showConfirm } = useModalStore(useShallow((s) => ({ showConfirm: s.showConfirm })))
-  const { coverTrafficMaster, coverTrafficMaximumGroups } = useSettingsStore(
+  const { coverTrafficMaster, coverTrafficMaximumGroups, linkPreviewsEnabled } = useSettingsStore(
     useShallow((s) => ({
       coverTrafficMaster: s.coverTrafficMasterEnabled,
-      coverTrafficMaximumGroups: s.coverTrafficMaximumGroups
+      coverTrafficMaximumGroups: s.coverTrafficMaximumGroups,
+      linkPreviewsEnabled: s.linkPreviewsEnabled
     }))
   )
 
@@ -829,6 +830,19 @@ export default function SettingsPage() {
                   setReadReceipts(!readReceipts)
                 }}
               />
+              <div className="pt-4 border-t border-text-secondary/10 space-y-3 mt-4">
+                <RockerSwitch
+                  label={t('settings:privacy.link_previews')}
+                  checked={linkPreviewsEnabled}
+                  onChange={() => {
+                    const settings = useSettingsStore.getState()
+                    settings.setLinkPreviewsEnabled(!settings.linkPreviewsEnabled)
+                  }}
+                />
+                <p className="text-xs text-text-secondary px-3 -mt-1">
+                  {t('settings:privacy.link_previews_desc')}
+                </p>
+              </div>
               <div className="pt-4 border-t border-text-secondary/10 space-y-3 mt-4">
                 <RockerSwitch
                   label={t('settings:privacy.cover_traffic_master')}

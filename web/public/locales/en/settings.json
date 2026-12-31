@@ -51,7 +51,9 @@
       "7_days": "7 Days",
       "14_days": "14 Days",
       "30_days": "30 Days"
-    }
+    },
+    "link_previews": "Link Previews",
+    "link_previews_desc": "When enabled, a Preview link button appears for HTTPS links. The link is fetched only after you press it, through the NYX server, so the website does not see your IP. Preview images are encrypted before sending."
   },
   "data": {
     "keys": "Encryption Keys",

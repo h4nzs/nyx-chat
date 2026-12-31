@@ -3,7 +3,9 @@
 This stack powers **all** NYX services with the same topology as
 deployment: web (Vite dev or production bundle, see *Web mode* below) on
 behind nginx, the API, and the **WSS relay (`nyx-relay`)
-separate process and three OHTTP relays (one common path + one per share PIR)**,
+separate process, three OHTTP relays (one common path + one per share PIR), a
+separate preview OHTTP relay on edge, and an isolated preview egress host
+(`egress`) for anonymous link previews (§10.25)**,
 sidecar WebTransport (QUIC/UDP), two XOR-PIR sidecars, the KT v2 log + auditor,
 Postgres, Redis, and coturn. API
 run with `WSS_GATEWAY=relay`, so `/socket.io` actually goes through
@@ -222,10 +224,11 @@ published to the host on a regular `up.sh`. The client reaches the WSS relay via
   third party credentials; the service keeps booting with a warning. Local VAPID
   created `up.sh`, but push remains disabled in dev build (`isPushSupported()`),
   so the new push feature was tested in the production build.
-- **One machine, five host labels.** KT auditor, PIR B, and share B OHTTP relay
-  shares label `pir-b-ops`; PIR A and OHTTP relay share A are separate. That
-  proves volume/mount and network limits, not organizational independence —
-  the same operator retains all hosts.
+- **One machine, host labels + isolated networks.** KT auditor, PIR B, and share B
+  OHTTP relay share label `pir-b-ops`; PIR A and OHTTP relay A are separate;
+  `preview-egress` is label `egress` and sits only on `egress` + `preview-edge`
+  (API/Redis not attached). That proves volume/mount and network limits, not
+  organizational independence — the same operator retains all hosts.
 - **Manual split-origin, not gate CI.** Profile `SIM_SPLIT_ORIGIN=1` tests
   CORS/cookie/absolute API URL with Chromium; it does not run the E2E suite
   (which requires one-origin for `global.setup.ts`). `*.localhost` is mapped
@@ -263,7 +266,7 @@ executed.
   relay ignores `CF-Connecting-IP` and all clients share one limiter tag.
   Do not use a range this wide on a host without network isolation.
 - **`up.sh` waits for every service to be ready**, not just `/health` API: server,
-  WSS relay, three OHTTP relays, KT query/auditor, PIR A/B, sidecar, web, and
+  WSS relay, three OHTTP relays, preview relay/egress, KT query/auditor, PIR A/B, sidecar, web, and
 edges. If one fails, the script prints that service's log and exits non-zero,
   so a half-life stack no longer looks like success.
 

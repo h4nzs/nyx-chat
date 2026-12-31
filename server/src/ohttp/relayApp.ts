@@ -22,6 +22,9 @@ export interface OhttpRelayOptions {
   trustedProxies?: readonly string[]
   upstreamTimeoutMs?: number
   internalToken?: string
+  // Preview relay: authenticate to the egress gateway without sending the
+  // stable IP-derived tag, so the egress cannot link requests from one address.
+  forwardClientTag?: boolean
 }
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]'])
@@ -89,10 +92,12 @@ export function createOhttpRelayApp(options: OhttpRelayOptions): Express {
     const upstreamHeaders: Record<string, string> = { 'content-type': OHTTP_REQUEST_TYPE }
     if (options.internalToken) {
       upstreamHeaders[OHTTP_INTERNAL_HEADER] = options.internalToken
-      upstreamHeaders[OHTTP_CLIENT_TAG_HEADER] = relayClientTag(
-        options.internalToken,
-        clientAddress(req)
-      )
+      if (options.forwardClientTag !== false) {
+        upstreamHeaders[OHTTP_CLIENT_TAG_HEADER] = relayClientTag(
+          options.internalToken,
+          clientAddress(req)
+        )
+      }
     }
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), timeoutMs)
