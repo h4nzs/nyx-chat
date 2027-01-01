@@ -50,34 +50,32 @@ export function usePushNotifications() {
   }, [])
 
   const sendSubscriptionToSocket = useCallback((subscription: PushSubscription) => {
-    const socket = transportClient
-    if (!socket || !transportClient.connected) {
+    const subJSON = subscription.toJSON()
+    if (!subJSON.endpoint || !subJSON.keys?.p256dh || !subJSON.keys?.auth) return
+    const mailboxSubscription = {
+      endpoint: subJSON.endpoint,
+      p256dh: subJSON.keys.p256dh,
+      auth: subJSON.keys.auth
+    }
+    void setMailboxPushSubscription(mailboxSubscription).catch(() => {})
+
+    if (!transportClient?.connected) {
+      if (retryTimerRef.current) clearTimeout(retryTimerRef.current)
       retryTimerRef.current = setTimeout(() => {
+        retryTimerRef.current = null
         if (!mountedRef.current) return
-        const retrySocket = transportClient
-        if (retrySocket && retrySocket.connected) {
-          sendSubscriptionToSocket(subscription)
-        }
+        if (localStorage.getItem('nyx_push_enabled') !== 'true') return
+        if (transportClient?.connected) sendSubscriptionToSocket(subscription)
       }, 2000)
       return
     }
-
-    const subJSON = subscription.toJSON()
-    if (subJSON.endpoint && subJSON.keys?.p256dh && subJSON.keys?.auth) {
-      const mailboxSubscription = {
-        endpoint: subJSON.endpoint,
+    transportClient.sendEvent('push:subscribe', {
+      endpoint: subJSON.endpoint,
+      keys: {
         p256dh: subJSON.keys.p256dh,
         auth: subJSON.keys.auth
       }
-      void setMailboxPushSubscription(mailboxSubscription).catch(() => {})
-      transportClient.sendEvent('push:subscribe', {
-        endpoint: subJSON.endpoint,
-        keys: {
-          p256dh: subJSON.keys.p256dh,
-          auth: subJSON.keys.auth
-        }
-      })
-    }
+    })
   }, [])
 
   useEffect(() => {
@@ -140,9 +138,9 @@ export function usePushNotifications() {
       })
 
       if (mountedRef.current) {
+        localStorage.setItem('nyx_push_enabled', 'true')
         sendSubscriptionToSocket(subscription)
         setIsSubscribed(true)
-        localStorage.setItem('nyx_push_enabled', 'true')
         markPushVerificationPending()
         toast.success(i18n.t('common:notifications_enabled', 'Notifications enabled!'))
       }
@@ -168,6 +166,10 @@ export function usePushNotifications() {
 
   const unsubscribeFromPush = useCallback(async () => {
     if (!mountedRef.current) return
+    if (retryTimerRef.current) {
+      clearTimeout(retryTimerRef.current)
+      retryTimerRef.current = null
+    }
     setLoading(true)
     try {
       const registration = await getReadyServiceWorker(2000)

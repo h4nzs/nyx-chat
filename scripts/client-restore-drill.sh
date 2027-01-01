@@ -42,7 +42,7 @@ DRILL_TS="${NYX_CLIENT_DRILL_TS:-$ROOT/web/scripts/client-restore-drill.ts}"
 
 FAILED=0
 ok()  { printf '  \033[32mOK\033[0m   %s\n' "$1"; }
-bad() { printf '  \033[31mGAGAL\033[0m %s\n' "$1"; FAILED=1; }
+bad() { printf '  \033[31mFAIL\033[0m %s\n' "$1"; FAILED=1; }
 hdr() { printf '\n== %s ==\n' "$1"; }
 
 CLUSTER_STARTED=0
@@ -55,7 +55,7 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-hdr "1. Perkakas"
+hdr "1. Tools"
 missing=0
 for tool in initdb pg_ctl psql pg_dump createdb pg_restore; do
   command -v "$tool" >/dev/null 2>&1 || { bad "$tool is not on PATH"; missing=1; }
@@ -157,7 +157,7 @@ else
 fi
 
 # 8. summary
-hdr "8. Ringkasan"
+hdr "8. Summary"
 if [ "$FAILED" -eq 0 ]; then
   printf '\033[32mALL PASSED\033[0m — dump restored, .nyxbak recovered, ids/ciphertext match.\n'
   printf 'Temporary cluster removed (trap).\n'

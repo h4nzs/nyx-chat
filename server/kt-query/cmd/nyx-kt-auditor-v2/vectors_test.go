@@ -79,7 +79,7 @@ func decodeAuditorUpdate(t *testing.T, raw []byte) *tpb.AuditorUpdate {
 	t.Helper()
 	update := &tpb.AuditorUpdate{}
 	if err := proto.Unmarshal(raw, update); err != nil {
-		t.Fatalf("urai kt.AuditorUpdate: %v", err)
+		t.Fatalf("parse kt.AuditorUpdate: %v", err)
 	}
 	return update
 }
@@ -164,12 +164,12 @@ func TestVectorsShouldSucceed(t *testing.T) {
 			t.Fatalf("update %d rejected: %v", index, err)
 		}
 		if err := tree.addLeafNode(update.commitment, prefix.rootHash, uint64(index)); err != nil {
-			t.Fatalf("update ke-%d: %v", index, err)
+			t.Fatalf("update %d: %v", index, err)
 		}
 
 		root, err := tree.rootHash()
 		if err != nil {
-			t.Fatalf("update ke-%d: %v", index, err)
+			t.Fatalf("update %d: %v", index, err)
 		}
 		if !bytes.Equal(root, entry.logRoot) {
 			t.Fatalf("log tree root after update %d does not match the vector:\ngot %x\nwant %x",

@@ -62,6 +62,11 @@ test('transport ticket is short-lived & verifiable', () => {
   assert.ok(payload && typeof payload === 'object')
   assert.equal((payload as Record<string, unknown>).deviceId, 'd1')
   assert.equal((payload as Record<string, unknown>).typ, 'transport')
+  assert.equal(
+    typeof (payload as Record<string, unknown>).iatMs,
+    'number',
+    'ms claim for the sidecar revocation watermark'
+  )
   assert.equal(verifyTypedToken(ticket, ['access']), null)
 })
 

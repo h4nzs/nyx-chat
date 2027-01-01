@@ -167,6 +167,23 @@ describe('issuance', () => {
     expect(resumeRotationMock).toHaveBeenCalledWith('conv-1')
   })
 
+  it('refreshes an expired member token and retries issuance once on TOKEN_STALE', async () => {
+    let issueCalls = 0
+    apiMock.mockImplementation(async (path: string, options?: { body?: string }) => {
+      const body = JSON.parse(options?.body ?? '{}') as IssueBody
+      if (path === '/api/groups/token/refresh') {
+        expect(body).toMatchObject({ token: 'MEMBER_TOKEN' })
+        return { expiresAt: new Date().toISOString(), epoch: 0 }
+      }
+      issueCalls += 1
+      if (issueCalls === 1) throw Object.assign(new Error('TOKEN_STALE'), { status: 410 })
+      return { suite: PP_SUITE, accepted: body.commitments?.length ?? 0 }
+    })
+
+    expect(await issuePrivacyPassTokens('conv-1', 1)).toBe(1)
+    expect(issueCalls).toBe(2)
+  })
+
   it('uses a token already refreshed by an active rotation without resuming it', async () => {
     apiMock.mockImplementation(async (_path: string, options?: { body?: string }) => {
       const body = JSON.parse(options?.body ?? '{}') as IssueBody

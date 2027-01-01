@@ -58,7 +58,7 @@ func loadConfig(path string) (*transparency.PrivateConfig, *fileConfig, error) {
 	}
 	var parsed fileConfig
 	if err := yaml.Unmarshal(raw, &parsed); err != nil {
-		return nil, nil, fmt.Errorf("urai config %s: %w", path, err)
+		return nil, nil, fmt.Errorf("parse config %s: %w", path, err)
 	}
 
 	seed, err := decodeHexKey(parsed.API.SigningKey, mldsa.PrivateKeySize, "api.signing-key")

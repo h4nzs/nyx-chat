@@ -32,7 +32,7 @@ cleanup() {
     docker logs "$C2" >&2 2>/dev/null || true
   fi
   if [[ "${KEEP_DRILL:-0}" == "1" ]]; then
-    echo "ℹ️  KEEP_DRILL=1 — container + $TMP dipertahankan" >&2
+    echo "ℹ️  KEEP_DRILL=1 — container + $TMP kept" >&2
     exit $status
   fi
   docker rm -f "$C1" "$C2" >/dev/null 2>&1 || true

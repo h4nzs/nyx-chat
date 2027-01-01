@@ -76,7 +76,7 @@ func (s *fileStateStore) load() (*auditorState, error) {
 
 	var file stateFile
 	if err := json.Unmarshal(raw, &file); err != nil {
-		return nil, fmt.Errorf("urai state %s: %w", s.path, err)
+		return nil, fmt.Errorf("parse state %s: %w", s.path, err)
 	}
 
 	signature, err := base64.StdEncoding.DecodeString(file.Signature)
@@ -140,7 +140,7 @@ func (s *fileStateStore) store(state *auditorState) error {
 	}
 	signature, err := signState(s.privateKey, signed)
 	if err != nil {
-		return fmt.Errorf("tandatangani state: %w", err)
+		return fmt.Errorf("sign state: %w", err)
 	}
 	raw, err := json.Marshal(stateFile{
 		statePayload: payload,
@@ -170,7 +170,7 @@ func (s *fileStateStore) store(state *auditorState) error {
 		return fmt.Errorf("close state %s: %w", temporaryPath, err)
 	}
 	if err := os.Rename(temporaryPath, s.path); err != nil {
-		return fmt.Errorf("pindahkan state ke %s: %w", s.path, err)
+		return fmt.Errorf("move state to %s: %w", s.path, err)
 	}
 	return nil
 }

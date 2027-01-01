@@ -160,7 +160,7 @@ drilled="$(grep -oE '^\s+alertname: [A-Za-z0-9_]+' "$TESTS" | awk '{print $2}' |
 undrilled="$(comm -23 <(echo "$rules") <(echo "$drilled") || true)"
 if [[ -n "$undrilled" ]]; then
   echo "$undrilled" | sed 's/^/   - /' >&2
-  fail "rules have no drill cases di ops/prometheus/tests.yml"
+  fail "rules have no drill cases in ops/prometheus/tests.yml"
 fi
 ok "all $(echo "$rules" | wc -l) rules have drill cases"
 

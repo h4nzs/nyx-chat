@@ -118,9 +118,9 @@ fi
 if [[ "$failed" -ne 0 ]]; then
   cat >&2 <<'EOF'
 
-Perbaikan:
+Fix:
   scripts/vendor-signal.sh                      # Rust (needs a Signal checkout at the NOTICE pin)
-  (cd server/kt-query && go mod vendor)         # Go   (idem)
+  (cd server/kt-query && go mod vendor)         # Go   (same)
 then commit `vendor/`, `server/kt-query/vendor/`, and the `NOTICE` updates.
 EOF
   exit 1

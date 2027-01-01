@@ -94,7 +94,7 @@ func (s *snapshotter) runOnce(ctx context.Context) (snapshotManifest, error) {
 		return manifest, err
 	}
 	if err := os.MkdirAll(s.dir, 0o700); err != nil {
-		return manifest, fmt.Errorf("siapkan direktori snapshot: %w", err)
+		return manifest, fmt.Errorf("prepare snapshot directory: %w", err)
 	}
 
 	s.mu.Lock()

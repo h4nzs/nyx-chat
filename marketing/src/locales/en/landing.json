@@ -2,6 +2,9 @@
   "header": {
     "login": "Login"
   },
+  "meta": {
+    "title": "Private & Encrypted Messaging"
+  },
   "hero": {
     "badge": "{{version}} • E2EE Encrypted • Anonymous",
     "title_prefix": "PRIVATE",

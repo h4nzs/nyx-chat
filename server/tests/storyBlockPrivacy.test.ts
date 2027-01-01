@@ -267,8 +267,15 @@ test('story: payload/quota is limited and media is bound to the R2 ledger', () =
   )
   assert.match(
     stories,
-    /deleteObjectsAndForget\(prisma as unknown as UploadLedgerDb, \[story\.mediaObjectKey\]\)/,
+    /deleteObjectsAndForget\(prisma as unknown as UploadLedgerDb, \[mediaObjectKey\]\)/,
     'deleting a story deletes the R2 blob, not only the DB row'
+  )
+  assert.ok(
+    stories.indexOf('await prisma.story.delete({ where: { id } })') <
+      stories.indexOf(
+        'deleteObjectsAndForget(prisma as unknown as UploadLedgerDb, [mediaObjectKey])'
+      ),
+    'the story row is removed before its media, so a DB failure cannot leave a broken story'
   )
 })
 

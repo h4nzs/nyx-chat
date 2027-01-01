@@ -290,12 +290,12 @@ jobs:
         run: pnpm exec playwright install --with-deps chromium
       # Production build + `vite preview`: the production worker is bundled, so WebKit
       # under COEP no longer rejects the Vite dev ESM import.
-      - name: Smoke Firefox (build produksi)
+      - name: Smoke Firefox (production build)
         working-directory: web
         env:
           CI: 'true'
         run: bash ../scripts/e2e-kt.sh pnpm exec playwright test --config=playwright.browsers.config.ts --project=firefox
-      - name: Smoke WebKit (build produksi)
+      - name: Smoke WebKit (production build)
         working-directory: web
         env:
           CI: 'true'
@@ -322,7 +322,7 @@ jobs:
           retention-days: 7
 
   perf-flows:
-    name: Perf flow nyata (stack penuh, build produksi)
+    name: Real perf flow (full stack, production build)
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -369,7 +369,7 @@ jobs:
           retention-days: 7
 
   pwa:
-    name: PWA produksi (SW + offline)
+    name: PWA production (SW + offline)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -390,7 +390,7 @@ jobs:
       - name: PWA service worker + offline shell
         working-directory: web
         run: pnpm run test:e2e:pwa
-      - name: Budget bundle produksi
+      - name: Production bundle budget
         working-directory: web
         # `test:e2e:pwa` already builds `dist/`; the budget reads that build output.
         run: pnpm run check:bundle-budget

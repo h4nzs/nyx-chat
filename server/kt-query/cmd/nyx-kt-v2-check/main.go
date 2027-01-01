@@ -209,6 +209,9 @@ func loadAnchorStorage(path string, cfg *transparency.PublicConfig) (*anchorStor
 	if err != nil {
 		return nil, fmt.Errorf("root in the anchor is not hex: %w", err)
 	}
+	if anchor.TreeSize == 0 || len(root) != 32 {
+		return nil, fmt.Errorf("anchor %s has an invalid tree size or root", path)
+	}
 	storage.head = &db.TransparencyTreeHead{TreeSize: anchor.TreeSize, Timestamp: anchor.Timestamp}
 	storage.root = root
 	return storage, nil
@@ -257,7 +260,7 @@ func publicConfigFromFile(path string) (*transparency.PublicConfig, error) {
 	}
 	var parsed minimalConfig
 	if err := yaml.Unmarshal(raw, &parsed); err != nil {
-		return nil, fmt.Errorf("urai config %s: %w", path, err)
+		return nil, fmt.Errorf("parse config %s: %w", path, err)
 	}
 	seed, err := hex.DecodeString(strings.TrimSpace(os.ExpandEnv(parsed.API.SigningKey)))
 	if err != nil {
@@ -307,7 +310,6 @@ func runVerifySearch(args []string) error {
 	anchorPath := flags.String("anchor", "", "client anchor file (read then updated)")
 	configPath := flags.String("config", "", "kt-server config (log public key)")
 	signatureKey := flags.String("signature-key", "", "log ML-DSA-65 public key in hex")
-	consistentWith := flags.Uint64("consistent-with", 0, "test consistency against this tree size (without using the anchor)")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -335,11 +337,6 @@ func runVerifySearch(args []string) error {
 	if err != nil {
 		return err
 	}
-	if *consistentWith != 0 {
-		storage.head = &db.TransparencyTreeHead{TreeSize: *consistentWith}
-		storage.root = nil
-	}
-
 	searchKey, err := resolveSearchKey(*hash, *key)
 	if err != nil {
 		return err
@@ -372,11 +369,11 @@ func runVerifySearch(args []string) error {
 
 	fullTreeHead := &tpb.FullTreeHead{}
 	if err := proto.Unmarshal(frames[0], fullTreeHead); err != nil {
-		return fmt.Errorf("urai FullTreeHead: %w", err)
+		return fmt.Errorf("parse FullTreeHead: %w", err)
 	}
 	condensed := &pb.CondensedTreeSearchResponse{}
 	if err := proto.Unmarshal(frames[1], condensed); err != nil {
-		return fmt.Errorf("urai CondensedTreeSearchResponse: %w", err)
+		return fmt.Errorf("parse CondensedTreeSearchResponse: %w", err)
 	}
 	if condensed.Value == nil || condensed.Search == nil {
 		return errors.New("response does not contain a search proof/value")

@@ -198,7 +198,15 @@ async function issueOnce(
   } catch (error) {
     const apiError = error as { status?: number; message?: string }
     const message = String(apiError?.message ?? '')
-    if (apiError?.status === 404 || message.includes('TOKEN_UNKNOWN')) {
+    if (apiError?.status === 410 && message.includes('TOKEN_STALE')) {
+      // The expired token is still inside the refresh grace; extend it before minting a send proof.
+      await api('/api/groups/token/refresh', {
+        method: 'POST',
+        body: JSON.stringify({ token: memberToken }),
+        anonymous: true
+      })
+      issued = await issue(requestedGroupToken)
+    } else if (apiError?.status === 404 || message.includes('TOKEN_UNKNOWN')) {
       const { ensureConversationCredential } = await import('./conversationAuth')
       await ensureConversationCredential(conversationId)
       issued = await issue(requestedGroupToken)

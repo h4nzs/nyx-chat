@@ -72,7 +72,6 @@ const OP_MONITOR_BUILD: u8 = 6;
 /// `version` on `SlimSearchRequest` = "no version limit".
 const NO_VERSION: u32 = u32::MAX;
 
-
 struct Scratch {
     input: Vec<u8>,
     output: Vec<u8>,
@@ -115,7 +114,6 @@ fn read_input(length: usize) -> Option<Vec<u8>> {
     SCRATCH_STATE.with(|cell| Some(cell.borrow().input[..length].to_vec()))
 }
 
-
 struct Reader<'a> {
     buf: &'a [u8],
     pos: usize,
@@ -127,9 +125,12 @@ impl<'a> Reader<'a> {
     }
 
     fn take(&mut self, length: usize) -> Result<&'a [u8], String> {
-        let end = self.pos.checked_add(length).ok_or("frame: panjang meluap")?;
+        let end = self
+            .pos
+            .checked_add(length)
+            .ok_or("frame: length overflow")?;
         if end > self.buf.len() {
-            return Err("frame: data masukan terpotong".to_string());
+            return Err("frame: input data is truncated".to_string());
         }
         let out = &self.buf[self.pos..end];
         self.pos = end;
@@ -199,7 +200,6 @@ fn err_frame(message: &str) -> Vec<u8> {
     out
 }
 
-
 fn decoding_keys_from_stored(stored: &StoredMonitoringData) -> Result<MonitoringData, String> {
     MonitoringData::try_from(stored.clone())
         .map_err(|e| format!("cannot read monitoring data: {e}"))
@@ -226,7 +226,8 @@ fn last_tree_head_from_stored(bytes: &[u8]) -> Result<Option<LastTreeHead>, Stri
     if bytes.is_empty() {
         return Ok(None);
     }
-    let stored = StoredTreeHead::decode(bytes).map_err(|e| format!("cannot read tree head: {e}"))?;
+    let stored =
+        StoredTreeHead::decode(bytes).map_err(|e| format!("cannot read tree head: {e}"))?;
     stored
         .into_last_tree_head()
         .map(Some)
@@ -245,8 +246,8 @@ impl ConfigBytes {
     fn to_public_config(&self) -> Result<PublicConfig, String> {
         let mut auditor_keys = Vec::with_capacity(self.auditor_keys.len());
         for raw in &self.auditor_keys {
-            let key = VerifyingKey::from_bytes(raw)
-                .map_err(|e| format!("invalid auditor key: {e}"))?;
+            let key =
+                VerifyingKey::from_bytes(raw).map_err(|e| format!("invalid auditor key: {e}"))?;
             auditor_keys.push(key);
         }
         let signature_key = VerifyingKey::from_bytes(&self.signature_key)
@@ -320,7 +321,6 @@ impl Request {
     }
 }
 
-
 /// Read one varint from `bytes[offset..]`.
 fn read_varint(bytes: &[u8], offset: usize) -> Option<(u64, usize)> {
     let mut value: u64 = 0;
@@ -390,15 +390,25 @@ fn split_len_fields(bytes: &[u8]) -> Result<HashMap<u64, Vec<u8>>, String> {
                     return Err("protobuf: corrupt field length".to_string());
                 };
                 index = next;
-                let end = index.checked_add(length as usize).ok_or("protobuf: panjang meluap")?;
+                let end = index
+                    .checked_add(length as usize)
+                    .ok_or("protobuf: length overflow")?;
                 if end > bytes.len() {
-                    return Err("protobuf: field terpotong".to_string());
+                    return Err("protobuf: field is truncated".to_string());
                 }
                 out.insert(field, bytes[index..end].to_vec());
                 index = end;
             }
-            5 => index = index.checked_add(4).ok_or("protobuf: field 32-bit meluap")?,
-            1 => index = index.checked_add(8).ok_or("protobuf: field 64-bit meluap")?,
+            5 => {
+                index = index
+                    .checked_add(4)
+                    .ok_or("protobuf: 32-bit field overflows")?
+            }
+            1 => {
+                index = index
+                    .checked_add(8)
+                    .ok_or("protobuf: 64-bit field overflows")?
+            }
             other => return Err(format!("protobuf: unsupported wire type: {other}")),
         }
         if index > bytes.len() {
@@ -407,7 +417,6 @@ fn split_len_fields(bytes: &[u8]) -> Result<HashMap<u64, Vec<u8>>, String> {
     }
     Ok(out)
 }
-
 
 /// `transparency.UpdateResponse` (from the NYX log writer / test service) →
 /// `FullTreeHead` + `CondensedTreeSearchResponse` that `verify_search` can check. The
@@ -602,8 +611,12 @@ fn verify_distinguished(req: &Request) -> Result<Writer, String> {
     let kt = KeyTransparency {
         config: req.public_config()?,
     };
-    kt.verify_distinguished(&full_tree_head, last_tree_head.as_ref(), &last_distinguished)
-        .map_err(|e| format!("distinguished verification failed: {e}"))?;
+    kt.verify_distinguished(
+        &full_tree_head,
+        last_tree_head.as_ref(),
+        &last_distinguished,
+    )
+    .map_err(|e| format!("distinguished verification failed: {e}"))?;
     Ok(Writer::default())
 }
 
@@ -635,7 +648,8 @@ fn tree_size_from_stored(bytes: &[u8]) -> Result<Option<u64>, String> {
     if bytes.is_empty() {
         return Ok(None);
     }
-    let stored = StoredTreeHead::decode(bytes).map_err(|e| format!("cannot read tree head: {e}"))?;
+    let stored =
+        StoredTreeHead::decode(bytes).map_err(|e| format!("cannot read tree head: {e}"))?;
     Ok(stored.tree_head.map(|head| head.tree_size))
 }
 

@@ -153,10 +153,10 @@ under non-collusion (RFC 9458).
 | OHTTP relay | IP, timing, encrypted OHTTP blob/size | Inner path/body, handle, sender/content. Rate-limits by IP; no stable tag to API on sealed routes. |
 | OHTTP gateway | Decrypted mailbox path/headers/body (`recipientTag`, `NYX-SS1`) | Plaintext, sender, conversation or account credential; content-free logs. |
 | API | `MailboxItem` rows and presented pull tags | Sender/recipient account or conversation id; no account lookup, account push or `sendJsonToUser` on the sealed path. |
-| Redis | Mailbox rate-limit keys; account-bound presence/calls | Sealed payload or mailbox account link; presence/calls stay residual. |
+| Redis | Mailbox rate-limit keys; conversation-token presence leases; account-bound call routing | Sealed payload or mailbox account link; calls stay account-bound, presence/typing stay token-scoped. |
 | Postgres | `MailboxItem`, `MailboxCredential`, `MailboxGrant` (no account/conversation columns; grant has no tag) | Join from mailbox rows to `User`; legacy `Message`/`ReceiptBatch`/`GroupMailboxItem` are removed. `UserHiddenConversation` still stores sealed `userId`/`conversationId` plus opaque `mailboxGrantHash` for routing and revocation; direct 1:1 tags come from the shared session seed, not that row. |
 | Push service | Push endpoint and wake-up timing | Content, sender or conversation id; wake-up only. |
-| Sidecar | IP and account JWT/ticket for calls/presence/typing | Sealed message delivery; separate proxy domain is not no-trace. |
+| Sidecar | IP and account JWT/ticket for calls and key sync | Mailbox wake was removed; calls/key sync stay account-bound, separate proxy domain is not no-trace. |
 
 Target: one opaque `MailboxItem` with `recipientTag`, `kind`, `payload`,
 `createdAtBucket`, `expiresAt`, `seq`; `POST /api/mailbox/post` and
@@ -165,8 +165,8 @@ sender/conversation in the row or route, and rotating recipient handles. The
 frozen `NYX-SS1` fields, error codes, limits and cutover removals are in
 `docs/45` Phase 8 (8A). **Exact residual: full no-graph/no-trace is not yet
 achieved.** Recipient handles, relay IP, coarse 15-minute timing, push timing
-and account-bound calls/presence/typing remain visible; OHTTP still depends on
-relay/gateway non-collusion.
+and account-bound calls/key sync remain visible; presence/typing are token-scoped;
+OHTTP still depends on relay/gateway non-collusion.
 
 ## 3.8 Crypto code rules (invariants)
 

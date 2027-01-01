@@ -318,17 +318,19 @@ export async function liveBackupStore(): Promise<BackupStore> {
         await sqlite.restoreSqliteBackup(key, kvRows, messageRows)
       }
 
-      if (validatedAttachments) {
-        try {
-          await writeBackupAttachments(validatedAttachments, opfsAttachmentStorage())
-        } catch (error) {
-          if (previousSqlite) {
-            await sqlite
-              .restoreSqliteBackup(previousSqlite.key, previousSqlite.kv, previousSqlite.messages)
-              .catch(() => {})
-          }
-          throw error
+      try {
+        // A backup without attachment tables must still clear stale OPFS attachments.
+        await writeBackupAttachments(
+          validatedAttachments ?? { entries: [] },
+          opfsAttachmentStorage()
+        )
+      } catch (error) {
+        if (previousSqlite) {
+          await sqlite
+            .restoreSqliteBackup(previousSqlite.key, previousSqlite.kv, previousSqlite.messages)
+            .catch(() => {})
         }
+        throw error
       }
 
       onProgress?.(Object.keys(recordsByTable).length, Object.keys(recordsByTable).length)

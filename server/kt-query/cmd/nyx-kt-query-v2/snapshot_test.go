@@ -26,7 +26,7 @@ func TestVerifyCheckExpectations(t *testing.T) {
 		wantRoot string
 		wantErr  bool
 	}{
-		{name: "cocok, root case-insensitive", size: 5, rootHex: root, wantSize: 5, wantRoot: strings.ToUpper(root)},
+		{name: "valid match, root case-insensitive", size: 5, rootHex: root, wantSize: 5, wantRoot: strings.ToUpper(root)},
 		{name: "no expectations = no-op", size: 5, rootHex: root},
 		{name: "different size", size: 6, rootHex: root, wantSize: 5, wantErr: true},
 		{name: "different root", size: 5, rootHex: root, wantRoot: strings.Repeat("0", 64), wantErr: true},

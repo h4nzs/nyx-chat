@@ -249,13 +249,54 @@ function assertPdfMetadataScrubbable(bytes: Uint8Array): void {
   }
 }
 
+function scrubPdfLiteralMetadata(text: string): string {
+  const pattern = new RegExp(`\\/(?:${PDF_METADATA_KEYS})\\s*\\(`, 'g')
+  let out = text
+  let match: RegExpExecArray | null
+  while ((match = pattern.exec(out))) {
+    const open = match.index + match[0].length - 1
+    let cursor = open + 1
+    let depth = 1
+    while (cursor < out.length && depth > 0) {
+      const ch = out[cursor]
+      if (ch === '\\') {
+        cursor += 2
+        continue
+      }
+      if (ch === '(') depth += 1
+      else if (ch === ')') depth -= 1
+      cursor += 1
+    }
+    if (depth !== 0) throw new MediaSanitizationError('INVALID_DOCUMENT')
+    const close = cursor - 1
+    out = out.slice(0, open + 1) + ' '.repeat(Math.max(0, close - open - 1)) + out.slice(close)
+    pattern.lastIndex = close + 1
+  }
+  return out
+}
+
+function scrubPdfMetadataStreams(text: string): string {
+  const dictPattern = /<<(?:(?!>>)[\s\S])*?\/Type\s*\/Metadata\b(?:(?!>>)[\s\S])*?>>/g
+  let out = text
+  let match: RegExpExecArray | null
+  while ((match = dictPattern.exec(out))) {
+    const afterDict = match.index + match[0].length
+    const streamMatch = /^\s*stream(\r\n|\n|\r)/.exec(out.slice(afterDict))
+    if (!streamMatch) continue
+    const dataStart = afterDict + streamMatch[0].length
+    const end = out.indexOf('endstream', dataStart)
+    if (end < 0) throw new MediaSanitizationError('INVALID_DOCUMENT')
+    out = out.slice(0, dataStart) + ' '.repeat(end - dataStart) + out.slice(end)
+    dictPattern.lastIndex = end + 'endstream'.length
+  }
+  return out
+}
+
 function scrubPdfMetadata(bytes: Uint8Array): Uint8Array {
   let text = new TextDecoder('latin1').decode(bytes)
   const replaceSameLength = (match: string) => ' '.repeat(match.length)
-  text = text.replace(
-    new RegExp(`(\\/(?:${PDF_METADATA_KEYS})\\s*)\\((?:\\\\.|[^\\\\)])*\\)`, 'g'),
-    (match, key: string) => `${key}(${' '.repeat(Math.max(0, match.length - key.length - 2))})`
-  )
+  text = scrubPdfMetadataStreams(text)
+  text = scrubPdfLiteralMetadata(text)
   text = text.replace(
     new RegExp(`(\\/(?:${PDF_METADATA_KEYS})\\s*)<[0-9A-Fa-f\\s]+>`, 'g'),
     (match, key: string) => {
@@ -377,6 +418,9 @@ export function sanitizeZipDocument(bytes: Uint8Array): Uint8Array {
   let cdSize = view.getUint32(eocd + 12, true)
   let cdOffset = view.getUint32(eocd + 16, true)
   const commentLength = view.getUint16(eocd + 20, true)
+  if (eocd + 22 + commentLength > bytes.length) {
+    throw new MediaSanitizationError('INVALID_DOCUMENT')
+  }
   if (entryCount === 0xffff || cdSize === 0xffffffff || cdOffset === 0xffffffff) {
     if (eocd < 20 || view.getUint32(eocd - 20, true) !== 0x07064b50) {
       throw new MediaSanitizationError('INVALID_DOCUMENT')
@@ -389,7 +433,7 @@ export function sanitizeZipDocument(bytes: Uint8Array): Uint8Array {
     cdSize = readZipU64(view, zip64Offset + 40)
     cdOffset = readZipU64(view, zip64Offset + 48)
   }
-  if (entryCount > 0xffff || cdOffset + cdSize > eocd) {
+  if (entryCount > 0xffff || cdOffset > eocd || cdSize > eocd - cdOffset) {
     throw new MediaSanitizationError('UNSUPPORTED_DOCUMENT')
   }
   const entries: ZipEntry[] = []
@@ -400,6 +444,9 @@ export function sanitizeZipDocument(bytes: Uint8Array): Uint8Array {
     }
     const flags = view.getUint16(cursor + 8, true)
     const method = view.getUint16(cursor + 10, true)
+    if ((flags & 0x0001) !== 0 || (flags & 0x0040) !== 0 || method === 99) {
+      throw new MediaSanitizationError('UNSUPPORTED_DOCUMENT')
+    }
     const crc = view.getUint32(cursor + 16, true)
     const compSizeRaw = view.getUint32(cursor + 20, true)
     const uncompSizeRaw = view.getUint32(cursor + 24, true)
@@ -430,7 +477,7 @@ export function sanitizeZipDocument(bytes: Uint8Array): Uint8Array {
       uncompSize = parsed.uncompSize
       localOffset = parsed.localOffset
     }
-    const central = bytes.slice(cursor, cursor + total)
+    const central = bytes.slice(cursor, cursor + 46 + nameLen + extraLen)
     const nameBytes = bytes.slice(cursor + 46, cursor + 46 + nameLen)
     const name = new TextDecoder().decode(nameBytes)
     if (localOffset + 30 > bytes.length || view.getUint32(localOffset, true) !== 0x04034b50) {
@@ -438,6 +485,15 @@ export function sanitizeZipDocument(bytes: Uint8Array): Uint8Array {
     }
     const localNameLen = view.getUint16(localOffset + 26, true)
     const localExtraLen = view.getUint16(localOffset + 28, true)
+    if (
+      localNameLen !== nameLen ||
+      localOffset + 30 + localNameLen > bytes.length ||
+      bytes
+        .slice(localOffset + 30, localOffset + 30 + localNameLen)
+        .some((byte, index) => byte !== nameBytes[index])
+    ) {
+      throw new MediaSanitizationError('INVALID_DOCUMENT')
+    }
     const payloadStart = localOffset + 30 + localNameLen + localExtraLen
     if (payloadStart + compSize > bytes.length) {
       throw new MediaSanitizationError('INVALID_DOCUMENT')
@@ -515,16 +571,14 @@ export function sanitizeZipDocument(bytes: Uint8Array): Uint8Array {
     parts.push(part)
     centralSize += part.length
   }
-  const comment = bytes.slice(eocd + 22, eocd + 22 + commentLength)
-  const eocdOut = new Uint8Array(22 + comment.length)
+  const eocdOut = new Uint8Array(22)
   const eocdView = new DataView(eocdOut.buffer)
   eocdView.setUint32(0, 0x06054b50, true)
   eocdView.setUint16(8, entries.length, true)
   eocdView.setUint16(10, entries.length, true)
   eocdView.setUint32(12, centralSize, true)
   eocdView.setUint32(16, centralOffset, true)
-  eocdView.setUint16(20, comment.length, true)
-  eocdOut.set(comment, 22)
+  eocdView.setUint16(20, 0, true)
   parts.push(eocdOut)
 
   const out = new Uint8Array(offset + centralSize + eocdOut.length)

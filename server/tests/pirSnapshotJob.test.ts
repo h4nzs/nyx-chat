@@ -3,7 +3,7 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import {
@@ -117,6 +117,10 @@ test('PIR refresh: build per server, write files, then hot-swap both sidecars', 
       })
       return new Response('{"status":"ok"}', { status: 200 })
     }
+    const serverADir = path.join(dir, 'a')
+    await mkdir(serverADir, { recursive: true })
+    await writeFile(path.join(serverADir, 'shard-1.bin'), 'stale')
+    await writeFile(path.join(serverADir, 'shard-1.json'), '{}')
 
     const result = await refreshPirSnapshot(config({ shardDir: dir }), {
       collect: async () => [source('u1', 'a'.repeat(64)), source('u2', 'b'.repeat(64))],
@@ -158,6 +162,7 @@ test('PIR refresh: build per server, write files, then hot-swap both sidecars', 
       assert.equal(stored.manifest.epoch, 123456789)
       assert.ok(stored.signature.length > 0)
     }
+    assert.deepEqual((await readdir(serverADir)).sort(), ['shard-0.bin', 'shard-0.json'])
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

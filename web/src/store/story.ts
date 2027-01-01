@@ -23,6 +23,7 @@ import {
   extractStoryPayload
 } from '@lib/storyInbox'
 import { validateStoryVideoFile } from '@lib/storyMedia'
+import { canUserSendMessages } from '@lib/groupPermissions'
 import { deleteCachedBlobUrl } from '@utils/blobCache'
 import { useConversationStore } from './conversation'
 import { useMessageStore } from './message'
@@ -456,7 +457,11 @@ export const useStoryStore = createWithEqualityFn<StoryState>((set, get) => ({
     }
     const groupIds = new Set(groupConversationIds.map(String))
     for (const c of conversations) {
-      if (c.isGroup && groupIds.has(String(c.id))) {
+      if (
+        c.isGroup &&
+        groupIds.has(String(c.id)) &&
+        canUserSendMessages(String(c.id), String(me.id))
+      ) {
         addTarget({ kind: 'group', id: String(c.id), conversationId: c.id })
       }
     }

@@ -9,7 +9,6 @@ import { useConnectionStore } from '../store/connection'
 import { isForceLogoutForThisDevice } from './forceLogout'
 import { enqueueConversationJob } from './conversationQueue'
 import { createLogger } from './logger'
-import { markPerf } from './perfMarks'
 
 const logger = createLogger('Socket')
 import {
@@ -251,15 +250,6 @@ export function initSocketListeners() {
     }
     setTimeout(pollSyncMessages, 300)
     void replayCachedInboundEnvelopes()
-    void import('@lib/mailboxDelivery')
-      .then(({ setMailboxWakeSender, refreshMailboxWakeSubscription }) => {
-        setMailboxWakeSender((tags) => {
-          if (!transportClient.connected) return
-          transportClient.sendEvent('mailbox:subscribe', { tags })
-        })
-        void refreshMailboxWakeSubscription(true).catch(captureAndLog)
-      })
-      .catch(captureAndLog)
   })
 
   transportClient.on('connect_error', (message) => {
@@ -269,9 +259,6 @@ export function initSocketListeners() {
 
   transportClient.on('disconnect', (reason) => {
     useConnectionStore.getState().setStatus('disconnected')
-    void import('@lib/mailboxDelivery')
-      .then(({ setMailboxWakeSender }) => setMailboxWakeSender(undefined))
-      .catch(() => {})
 
     syncPollGeneration++
     clearSyncRetryTimer()
@@ -286,13 +273,6 @@ export function initSocketListeners() {
 
   transportClient.on('message:new', (payload: BinaryPayload | RawServerMessage) => {
     void handleLiveInboundEnvelope(payload)
-  })
-
-  transportClient.on('mailbox:wake', () => {
-    markPerf('mailbox:wake')
-    void import('@lib/mailboxDelivery')
-      .then(({ pollMailboxNow }) => pollMailboxNow())
-      .catch(() => {})
   })
 
   transportClient.on('message:deleted', (data: { conversationId: string; id: string }) => {
@@ -342,9 +322,8 @@ export function initSocketListeners() {
   transportClient.on('conversation:new', (conversation: Conversation) => {
     void Promise.resolve(useConversationStore.getState().addOrUpdateConversation(conversation))
       .then(() => import('@lib/mailboxDelivery'))
-      .then(({ markMailboxActive, refreshMailboxWakeSubscription }) => {
+      .then(({ markMailboxActive }) => {
         markMailboxActive()
-        void refreshMailboxWakeSubscription().catch(captureAndLog)
       })
       .catch(captureAndLog)
     if (conversation.isGroup) {

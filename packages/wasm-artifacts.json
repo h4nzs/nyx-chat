@@ -6,14 +6,14 @@
   "artifacts": [
     {
       "path": "packages/spqr-wasm/dist/spqr.wasm",
-      "bytes": 518813,
-      "sha256": "7e1ed8eaec58c30b3bb98e645034b7724814883cfcb44da3c13f7b323efbfc68",
+      "bytes": 510945,
+      "sha256": "0076b091e2218e6cc5d0df3140c52249c73b52372b3d606415ec1f8e08e3b463",
       "source": "vendor/signal/spqr@3a69df8f01179fce970693f072b710a8ab8dc6c2"
     },
     {
       "path": "packages/keytrans-wasm-v2/dist/keytrans-v2.wasm",
-      "bytes": 278724,
-      "sha256": "83b0dc36b2c3e9b367f9f0ccfa41d90fef47645dbce5eaecb5e6f07ad4382269",
+      "bytes": 278754,
+      "sha256": "03ca01fd27cf1bd6b32f02143321e2e4de341d33ccfc7b065e4746897dcb90f4",
       "source": "packages/keytrans-v2@nyx-kt-v2-fork (NOTICE §2)"
     },
     {

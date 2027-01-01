@@ -470,7 +470,8 @@ export const OHTTP_MAILBOX_POST_MAX_BODY_BYTES = 1024 * 1024
 export const OHTTP_MAILBOX_PULL_MAX_BODY_BYTES = 64 * 1024
 export const OHTTP_MAILBOX_CREDENTIAL_MAX_BODY_BYTES = 8 * 1024
 export const OHTTP_INVITE_CLAIM_MAX_BODY_BYTES = 16 * 1024
-export const OHTTP_PREVIEW_MAX_BODY_BYTES = 4 * 1024
+// Covers a maximum-length 4096-char URL plus JSON body overhead.
+export const OHTTP_PREVIEW_MAX_BODY_BYTES = 16 * 1024
 export const OHTTP_SEALED_PATHS = [
   '/api/groups/invites/claim',
   '/api/mailbox/post',

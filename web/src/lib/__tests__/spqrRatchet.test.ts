@@ -144,8 +144,8 @@ withSkip('spqr wasm: ratchet', () => {
 
   it('insufficient entropy → SpqrError(4), not a trap', () => {
     const stingy = instantiateSpqrRatchet(wasmBytes, {
-      entropyBytes: 64,
-      randomBytes: () => new Uint8Array(8)
+      entropyBytes: 32,
+      randomBytes: () => new Uint8Array(32)
     })
     const state = stingy.initialState({ authKey: AUTH_KEY, direction: 'A2B' })
 

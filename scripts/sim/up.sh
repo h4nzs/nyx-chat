@@ -165,7 +165,7 @@ if [[ "${JWT_SECRET:-}" != "${SIM_JWT_SECRET:-}" ]]; then
   set_env JWT_SECRET "${SIM_JWT_SECRET:?SIM_JWT_SECRET is empty}"
 fi
 
-echo "🏗️  Build image Node (API/relay WSS/OHTTP/alat)..."
+echo "🏗️  Build image Node (API/relay WSS/OHTTP/tools)..."
 "${COMPOSE[@]}" build server relay migrate ohttp-relay ohttp-relay-a ohttp-relay-b ohttp-relay-preview preview-egress
 
 # OHTTP keys (P-256)

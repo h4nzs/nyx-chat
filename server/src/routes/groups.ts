@@ -295,7 +295,13 @@ router.post('/pp/issue', zodValidate({ body: ppIssueBodySchema }), async (req, r
     })
     if (!conversation) return res.status(404).json({ error: 'TOKEN_UNKNOWN' })
     const epoch = conversation.groupState?.groupEpoch ?? 0
-    if (evaluateMemberToken(row, epoch) === 'stale') {
+    const tokenStatus = evaluateMemberToken(row, epoch)
+    if (tokenStatus === 'stale') {
+      return res.status(410).json({ error: 'TOKEN_STALE' })
+    }
+    // An expired token may refresh and pull; a send proof is a post.
+    if (scope === 'send' && tokenStatus !== 'ok') {
+      incCounter(PRIVACY_PASS, { route: 'issue', result: 'denied' })
       return res.status(410).json({ error: 'TOKEN_STALE' })
     }
     // 1:1 conversations have no groupState, so the enrolled member token alone authorizes issuance.

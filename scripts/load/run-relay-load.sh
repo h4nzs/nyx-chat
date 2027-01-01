@@ -56,10 +56,10 @@ k6 run --quiet "${common_env[@]}" --env NYX_SMOKE=1 --env NYX_RUN=smoke \
   --env NYX_ITER_SLEEP_SECONDS=1 \
   "$ROOT/scripts/load/relay.k6.js" \
   || fail "SMOKE failed: harness is not healthy yet (do not continue to full load)."
-ok "SMOKE lulus (send 201 + fetch 200, 0 error)"
+ok "SMOKE passed (send 201 + fetch 200, 0 error)"
 
 echo
 echo "── 4/4 FULL LOAD (NYX_MAX_VUS=${NYX_MAX_VUS:-500}, pause ${NYX_ITER_SLEEP_SECONDS:-25}s) ──"
 k6 run --quiet "${common_env[@]}" --env NYX_RUN=full "$ROOT/scripts/load/relay.k6.js" \
   || fail "load test gate not met (see THRESHOLDS above)."
-ok "gate WS-G(3) terpenuhi: send/fetch p95 < 200ms, error rate < 1%"
+ok "gate WS-G(3) met: send/fetch p95 < 200ms, error rate < 1%"

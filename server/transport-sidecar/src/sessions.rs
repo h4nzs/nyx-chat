@@ -114,82 +114,6 @@ impl<V: Clone> SessionTable<V> {
     }
 }
 
-#[derive(Default)]
-struct TagSubscriptionState {
-    tags_by_session: std::collections::HashMap<String, HashSet<String>>,
-    sessions_by_tag: std::collections::HashMap<String, HashSet<String>>,
-}
-
-// In-memory only: a tag subscription must never be persisted or linked to an account.
-#[derive(Default)]
-pub struct TagSubscriptions {
-    inner: Mutex<TagSubscriptionState>,
-}
-
-impl TagSubscriptions {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    pub fn replace_session(&self, session_key: &str, tags: Vec<String>) {
-        let mut guard = self
-            .inner
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        Self::remove_locked(&mut guard, session_key);
-        let unique: HashSet<String> = tags.into_iter().collect();
-        if unique.is_empty() {
-            return;
-        }
-        for tag in &unique {
-            guard
-                .sessions_by_tag
-                .entry(tag.clone())
-                .or_default()
-                .insert(session_key.to_string());
-        }
-        guard
-            .tags_by_session
-            .insert(session_key.to_string(), unique);
-    }
-
-    pub fn remove_session(&self, session_key: &str) {
-        let mut guard = self
-            .inner
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        Self::remove_locked(&mut guard, session_key);
-    }
-
-    fn remove_locked(guard: &mut TagSubscriptionState, session_key: &str) {
-        let Some(previous) = guard.tags_by_session.remove(session_key) else {
-            return;
-        };
-        for tag in previous {
-            if let Some(sessions) = guard.sessions_by_tag.get_mut(&tag) {
-                sessions.remove(session_key);
-                if sessions.is_empty() {
-                    guard.sessions_by_tag.remove(&tag);
-                }
-            }
-        }
-    }
-
-    pub fn matching_sessions(&self, tags: &[String]) -> Vec<String> {
-        let guard = self
-            .inner
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let mut matches = HashSet::new();
-        for tag in tags {
-            if let Some(sessions) = guard.sessions_by_tag.get(tag) {
-                matches.extend(sessions.iter().cloned());
-            }
-        }
-        matches.into_iter().collect()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -250,33 +174,6 @@ mod tests {
             2,
             "a single iteration still finds both users"
         );
-    }
-
-    #[test]
-    fn tag_subscriptions_fan_out_by_tag_and_clean_up_sessions() {
-        let subs = TagSubscriptions::new();
-        let tag_a = "A".repeat(43);
-        let tag_b = "B".repeat(43);
-        subs.replace_session("u1:d1:1", vec![tag_a.clone()]);
-        subs.replace_session("u2:d2:2", vec![tag_a.clone(), tag_b.clone()]);
-
-        let mut matched = subs.matching_sessions(std::slice::from_ref(&tag_a));
-        matched.sort();
-        assert_eq!(matched, vec!["u1:d1:1".to_string(), "u2:d2:2".to_string()]);
-        assert_eq!(
-            subs.matching_sessions(std::slice::from_ref(&tag_b)).len(),
-            1
-        );
-
-        subs.replace_session("u1:d1:1", vec![tag_b.clone()]);
-        assert_eq!(subs.matching_sessions(&[tag_a]).len(), 1);
-        assert_eq!(
-            subs.matching_sessions(std::slice::from_ref(&tag_b)).len(),
-            2
-        );
-
-        subs.remove_session("u1:d1:1");
-        assert_eq!(subs.matching_sessions(&[tag_b]).len(), 1);
     }
 
     #[test]

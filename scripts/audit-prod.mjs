@@ -63,7 +63,7 @@ for (const advisory of advisories) {
     problems.push(`${name}: exception ${id} without an adequate written reason`)
     continue
   }
-  accepted.push(`${name} ${id} (${advisory.severity}) — ditoleransi s/d ${exception.expires}`)
+  accepted.push(`${name} ${id} (${advisory.severity}) — accepted until ${exception.expires}`)
 }
 
 for (const id of Object.keys(exceptions)) {

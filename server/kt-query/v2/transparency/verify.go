@@ -52,6 +52,9 @@ type ClientStorage interface {
 }
 
 func verifyFullTreeHead(storage ClientStorage, fth *pb.FullTreeHead, root []byte) error {
+	if fth == nil || fth.TreeHead == nil {
+		return errors.New("tree head is missing")
+	}
 	last, lastRoot, err := storage.GetLastTreeHead()
 	if err != nil {
 		return err
@@ -97,6 +100,9 @@ func verifyFullTreeHead(storage ClientStorage, fth *pb.FullTreeHead, root []byte
 			return errors.New("auditor tree head not provided even though auditing is required")
 		}
 		for _, auditorTreeHead := range fth.FullAuditorTreeHeads {
+			if auditorTreeHead == nil || auditorTreeHead.TreeHead == nil {
+				return errors.New("auditor tree head is missing")
+			}
 			then := auditorTreeHead.TreeHead.Timestamp
 			if now > then && now-then > timeAuditorMaxBehind.Milliseconds() {
 				return errors.New("auditor timestamp is too far behind current time")
@@ -136,7 +142,7 @@ func verifyFullTreeHead(storage ClientStorage, fth *pb.FullTreeHead, root []byte
 
 	}
 
-	signatures := make([]*db.Signature, len(fth.TreeHead.Signatures))
+	signatures := make([]*db.Signature, 0, len(fth.TreeHead.Signatures))
 	for _, signature := range fth.TreeHead.Signatures {
 		signatures = append(signatures, &db.Signature{Signature: signature.Signature, AuditorPublicKey: signature.AuditorPublicKey})
 	}
@@ -149,6 +155,9 @@ func verifyFullTreeHead(storage ClientStorage, fth *pb.FullTreeHead, root []byte
 }
 
 func verifySearch(storage ClientStorage, req *pb.TreeSearchRequest, res *pb.TreeSearchResponse, update bool) error {
+	if req == nil || res == nil || res.TreeHead == nil || res.TreeHead.TreeHead == nil || res.Search == nil {
+		return errors.New("search response is missing a required field")
+	}
 	if len(res.VrfProof) != 0 {
 		return errors.New("v2 search response must not contain a VRF proof")
 	}
@@ -172,6 +181,9 @@ func verifySearch(storage ClientStorage, req *pb.TreeSearchRequest, res *pb.Tree
 		}
 		id := guide.next()
 		step := res.Search.Steps[i]
+		if step == nil || step.Prefix == nil {
+			return errors.New("search proof step is missing a required field")
+		}
 
 		guide.insert(id, step.Prefix.Counter)
 
@@ -268,6 +280,9 @@ func VerifyUpdate(storage ClientStorage, req *pb.UpdateRequest, res *pb.UpdateRe
 }
 
 func VerifyMonitor(storage ClientStorage, req *pb.MonitorRequest, res *pb.MonitorResponse) error {
+	if req == nil || res == nil || res.TreeHead == nil || res.TreeHead.TreeHead == nil {
+		return errors.New("monitor response is missing a required field")
+	}
 	if len(req.Keys) != len(res.Proofs) {
 		return errors.New("monitoring response is malformed: wrong number of key proofs")
 	}
@@ -326,6 +341,9 @@ func newMonitorData(storage ClientStorage, treeSize uint64) *monitorData {
 }
 
 func (md *monitorData) verify(key *pb.MonitorKey, proof *pb.MonitorProof) error {
+	if key == nil || proof == nil {
+		return errors.New("monitor proof is missing")
+	}
 	data, err := md.storage.GetData(key.SearchKey)
 	if err != nil {
 		return err
@@ -341,6 +359,9 @@ func (md *monitorData) verify(key *pb.MonitorKey, proof *pb.MonitorProof) error 
 	stepMap := make(map[uint64]*pb.ProofStep)
 	for i, entry := range entries {
 		step := proof.Steps[i]
+		if step == nil || step.Prefix == nil {
+			return errors.New("monitor proof step is missing a required field")
+		}
 
 		proof := &prefix.SearchResult{Proof: step.Prefix.Proof, Counter: step.Prefix.Counter}
 		prefixRoot, err := prefix.Evaluate(data.Index, data.Pos, proof)

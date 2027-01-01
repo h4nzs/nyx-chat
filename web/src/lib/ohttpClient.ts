@@ -248,11 +248,21 @@ export async function ohttpJson<T>(input: string): Promise<T> {
   return JSON.parse(new TextDecoder().decode(result.body)) as T
 }
 
-export function _resetOhttpClientForTests(): void {
+function resetOhttpClient(errorMessage: string): void {
   cachedConfigs.clear()
   cachedToken = null
   worker?.terminate()
   worker = null
+  const error = new Error(errorMessage)
+  for (const slot of pending.values()) slot.reject(error)
   pending.clear()
   nextId = 1
+}
+
+export function resetOhttpClientSession(): void {
+  resetOhttpClient('OHTTP session ended')
+}
+
+export function _resetOhttpClientForTests(): void {
+  resetOhttpClient('OHTTP client reset')
 }

@@ -26,7 +26,7 @@ usage() {
   cat <<'EOF'
 Usage: bash scripts/mesh/gen.sh [--out DIR] [--keys] [--host NAME]
 
-  --out DIR     direktori keluaran (default <repo>/build/mesh, gitignored)
+  --out DIR     output directory (default <repo>/build/mesh, gitignored)
   --keys        make WireGuard private keys with `wg genkey` (mode 0600)
                 and write `pubkeys.txt` for distribution between hosts
   --host NAME   generate only one host
@@ -62,7 +62,7 @@ while IFS=$'\t' read -r name addr pubip port tcp udp note; do
   [[ "$addr" =~ ^10\.44\.0\.([0-9]{1,3})$ ]] || die "$name: WG address must be in 10.44.0.0/24, got '$addr'"
   local_octet="${BASH_REMATCH[1]}"
   (( 10#$local_octet >= 1 && 10#$local_octet <= 254 )) || die "$name: invalid last octet $local_octet"
-  [[ -z "${ADDR_OF[$name]:-}" ]] || die "host ganda: $name"
+  [[ -z "${ADDR_OF[$name]:-}" ]] || die "duplicate host: $name"
   [[ -z "${ADDR_OF[$addr]:-}" ]] || die "duplicate address: $addr ($name and ${ADDR_OF[$addr]})"
   [[ "$port" =~ ^[0-9]{1,5}$ ]] || die "$name: invalid wg_port: '$port'"
   [[ "$pubip" == "-" || "$pubip" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] \

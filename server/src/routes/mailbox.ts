@@ -16,7 +16,6 @@ import { hashGroupToken } from '../utils/groupTokens.js'
 import { incCounter, GROUP_SYNC, PRIVACY_PASS } from '../utils/metrics.js'
 import {
   deliverMailboxWakeups,
-  publishMailboxWake,
   shouldDeliverMailboxPush,
   type MailboxPushDb
 } from '../utils/mailboxPush.js'
@@ -191,11 +190,8 @@ router.post('/post', zodValidate({ body: mailboxPostBodySchema }), async (req, r
       }
       throw error
     }
-    if (env.mailboxPushWakeupEnabled) {
-      void publishMailboxWake(redisClient, uniqueTags).catch(() => {})
-      if (shouldDeliverMailboxPush(silent)) {
-        void deliverMailboxWakeups(prisma as unknown as MailboxPushDb, uniqueTags).catch(() => {})
-      }
+    if (env.mailboxPushWakeupEnabled && shouldDeliverMailboxPush(silent)) {
+      void deliverMailboxWakeups(prisma as unknown as MailboxPushDb, uniqueTags).catch(() => {})
     }
     incCounter(GROUP_SYNC, { result: 'mailbox_post' })
     res.status(201).json({ written })

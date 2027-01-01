@@ -73,10 +73,14 @@ async function applyVerifiedStoryReply(
   if (!verified) {
     return { ...message, content: metadata.text, repliedTo: undefined }
   }
+  const senderId = await resolveCanonicalProfileIdentity(
+    String(message.conversationId),
+    String(message.senderId)
+  )
   void recordIncomingStoryReply({
     storyId: verified.storyId,
     messageId: rawMessageId,
-    senderId: String(message.senderId),
+    senderId,
     text: metadata.text ?? '',
     conversationId: String(message.conversationId),
     createdAt: message.createdAt

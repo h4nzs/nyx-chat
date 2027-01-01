@@ -2028,6 +2028,7 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
         let mk: Uint8Array | null = null
         let nonce: Uint8Array | null = null
         let ciphertext: Uint8Array | null = null
+        let paddedPlaintext: Uint8Array | null = null
         const cksBytes = state.CKs ? b64ToBytes(state.CKs) : null
 
         try {
@@ -2039,8 +2040,10 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
           mk = messageKey
 
           nonce = sodium.randombytes_buf(24)
+          const FINAL_OVERHEAD = 24 + 16
+          paddedPlaintext = padBuffer(plaintextBytes, PADDING_BLOCK_SIZE - FINAL_OVERHEAD)
           ciphertext = sodium.crypto_aead_xchacha20poly1305_ietf_encrypt(
-            plaintextBytes,
+            paddedPlaintext,
             null,
             null,
             nonce,
@@ -2072,6 +2075,7 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
           if (mk) sodium.memzero(mk)
           if (nonce) sodium.memzero(nonce)
           if (ciphertext) sodium.memzero(ciphertext)
+          if (paddedPlaintext) sodium.memzero(paddedPlaintext)
           sodium.memzero(plaintextBytes)
         }
         break

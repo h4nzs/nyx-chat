@@ -38,6 +38,55 @@ function latin1(bytes: Uint8Array): string {
   return new TextDecoder('latin1').decode(bytes)
 }
 
+function makeSimpleZip(options: {
+  flags?: number
+  entryComment?: string
+  comment?: string
+}): Uint8Array {
+  const encoder = new TextEncoder()
+  const name = encoder.encode('word/document.xml')
+  const data = encoder.encode('<w:document>body</w:document>')
+  const entryComment = encoder.encode(options.entryComment ?? '')
+  const comment = encoder.encode(options.comment ?? '')
+  const flags = options.flags ?? 0
+  const local = new Uint8Array(30 + name.length + data.length)
+  const localView = new DataView(local.buffer)
+  localView.setUint32(0, 0x04034b50, true)
+  localView.setUint16(4, 20, true)
+  localView.setUint16(6, flags, true)
+  localView.setUint32(18, data.length, true)
+  localView.setUint32(22, data.length, true)
+  localView.setUint16(26, name.length, true)
+  local.set(name, 30)
+  local.set(data, 30 + name.length)
+  const central = new Uint8Array(46 + name.length + entryComment.length)
+  const centralView = new DataView(central.buffer)
+  centralView.setUint32(0, 0x02014b50, true)
+  centralView.setUint16(4, 20, true)
+  centralView.setUint16(6, 20, true)
+  centralView.setUint16(8, flags, true)
+  centralView.setUint32(20, data.length, true)
+  centralView.setUint32(24, data.length, true)
+  centralView.setUint16(28, name.length, true)
+  centralView.setUint16(32, entryComment.length, true)
+  central.set(name, 46)
+  central.set(entryComment, 46 + name.length)
+  const eocd = new Uint8Array(22 + comment.length)
+  const eocdView = new DataView(eocd.buffer)
+  eocdView.setUint32(0, 0x06054b50, true)
+  eocdView.setUint16(8, 1, true)
+  eocdView.setUint16(10, 1, true)
+  eocdView.setUint32(12, central.length, true)
+  eocdView.setUint32(16, local.length, true)
+  eocdView.setUint16(20, comment.length, true)
+  eocd.set(comment, 22)
+  const out = new Uint8Array(local.length + central.length + eocd.length)
+  out.set(local, 0)
+  out.set(central, local.length)
+  out.set(eocd, local.length + central.length)
+  return out
+}
+
 function makeZip64Document(): Uint8Array {
   const encoder = new TextEncoder()
   const entries = [
@@ -299,6 +348,58 @@ describe('document sanitizer', () => {
     expect(text).not.toMatch(/SECRET_(AUTHOR|CREATOR|PRODUCER|TITLE|XMP_CREATOR)/)
     expect(text).toContain('%PDF-1.4')
     expect(text).toContain('%%EOF')
+  })
+
+  it('clears nested PDF literal strings and uncompressed custom metadata streams', async () => {
+    const nested = new File(
+      [
+        '%PDF-1.4\n1 0 obj\n<< /Author (Alice (work) SECRET_NESTED) /Title (Public) >>\nendobj\n%%EOF\n'
+      ],
+      'nested.pdf',
+      { type: 'application/pdf' }
+    )
+    const nestedText = latin1(new Uint8Array(await (await sanitizeDocument(nested)).arrayBuffer()))
+    expect(nestedText).not.toContain('SECRET_NESTED')
+    expect(nestedText).not.toContain('Alice')
+    expect(nestedText).toContain('%PDF-1.4')
+
+    const customMetadata = new File(
+      [
+        '%PDF-1.4\n1 0 obj\n<< /Type /Metadata /Subtype /XML /Length 34 >>\nstream\n<custom>SECRET_CUSTOM</custom>\nendstream\nendobj\n%%EOF\n'
+      ],
+      'custom.pdf',
+      { type: 'application/pdf' }
+    )
+    const customText = latin1(
+      new Uint8Array(await (await sanitizeDocument(customMetadata)).arrayBuffer())
+    )
+    expect(customText).not.toContain('SECRET_CUSTOM')
+    expect(customText).toContain('stream')
+    expect(customText).toContain('endstream')
+  })
+
+  it('drops zip entry and archive comments and rejects encrypted entries', async () => {
+    const commented = new File(
+      [
+        makeSimpleZip({
+          entryComment: 'SECRET_ENTRY_COMMENT',
+          comment: 'SECRET_ARCHIVE_COMMENT'
+        }) as BlobPart
+      ],
+      'comments.docx',
+      { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }
+    )
+    const text = latin1(new Uint8Array(await (await sanitizeDocument(commented)).arrayBuffer()))
+    expect(text).not.toContain('SECRET_ENTRY_COMMENT')
+    expect(text).not.toContain('SECRET_ARCHIVE_COMMENT')
+    expect(text).toContain('word/document.xml')
+
+    const encrypted = new File([makeSimpleZip({ flags: 1 }) as BlobPart], 'encrypted.docx', {
+      type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    })
+    await expect(sanitizeDocument(encrypted)).rejects.toMatchObject({
+      code: 'UNSUPPORTED_DOCUMENT'
+    })
   })
 
   it('replaces OOXML document properties and drops thumbnails', async () => {

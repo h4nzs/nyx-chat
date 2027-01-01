@@ -123,21 +123,26 @@ router.delete('/:id', requireAuth, async (req, res) => {
       return res.status(403).json({ error: 'Unauthorized to delete this story' })
     }
 
-    if (story.mediaObjectKey) {
+    const mediaObjectKey = story.mediaObjectKey
+    let deleteMedia = false
+    if (mediaObjectKey) {
       const shared = await prisma.story.findFirst({
         where: {
-          mediaObjectKey: story.mediaObjectKey,
+          mediaObjectKey,
           id: { not: story.id },
           expiresAt: { gt: new Date() }
         },
         select: { id: true }
       })
-      if (!shared) {
-        await deleteObjectsAndForget(prisma as unknown as UploadLedgerDb, [story.mediaObjectKey])
-      }
+      deleteMedia = !shared
     }
 
     await prisma.story.delete({ where: { id } })
+    if (deleteMedia && mediaObjectKey) {
+      await deleteObjectsAndForget(prisma as unknown as UploadLedgerDb, [mediaObjectKey]).catch(
+        (error) => console.warn('[Stories] Media delete failed after story removal:', error)
+      )
+    }
     res.json({ success: true })
   } catch (error) {
     console.error('[Stories] Delete error:', error)

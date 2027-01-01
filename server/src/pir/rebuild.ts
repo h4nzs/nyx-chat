@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { mkdir, rename, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { PirConfig, PirServer } from './config.js'
 import { loadPirSigningKey, type PirSigningKey } from './manifest.js'
@@ -59,6 +59,14 @@ async function writeShardFiles(dir: string, artifacts: PirShardArtifact[]): Prom
       const temp = `${target}.${process.pid}.${Date.now()}.tmp`
       await writeFile(temp, data, { mode: 0o600 })
       await rename(temp, target)
+    }
+  }
+  // Shard files from a larger previous generation would fail the next boot or mix epochs.
+  const keep = new Set(artifacts.map((artifact) => artifact.manifest.shard))
+  for (const name of await readdir(dir)) {
+    const match = /^shard-(\d+)\.(bin|json)$/.exec(name)
+    if (match && !keep.has(Number(match[1]))) {
+      await rm(path.join(dir, name), { force: true })
     }
   }
 }

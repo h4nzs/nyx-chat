@@ -119,8 +119,8 @@ test('invite only creates new rows; old member tokens cannot be overwritten', ()
 
 test('leave does not swallow deleteMembership failures', () => {
   const src = read('../src/routes/conversations.ts')
-  const start = src.indexOf("router.delete('/:id/leave'")
-  const end = src.indexOf("router.delete('/:id/group'", start)
+  const start = src.search(/router\.delete\(\s*'\/:id\/leave'/)
+  const end = src.search(/router\.delete\(\s*'\/:id\/group'/)
   const route = src.slice(start, end)
 
   assert.ok(start >= 0 && end > start, 'the leave route must exist')

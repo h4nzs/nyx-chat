@@ -624,10 +624,21 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
   },
 
   deleteGroup: async (id) => {
-    try {
-      await authFetch(`/api/conversations/${id}`, { method: 'DELETE' })
-      get().removeConversation(id)
-    } catch (error: unknown) {
+    const conversation = get().conversations.find((c) => c.id === id)
+    const meId = useAuthStore.getState().user?.id
+    const meta = conversation?.decryptedMetadata as
+      | { participants?: string[]; members?: GroupMemberEntry[]; authSecret?: string }
+      | undefined
+    const others = new Set<string>()
+    for (const participant of conversation?.participants ?? []) {
+      const uid = String(getParticipantUserId(participant))
+      if (uid !== meId) others.add(uid)
+    }
+    for (const uid of meta?.participants ?? []) if (uid !== meId) others.add(uid)
+    for (const member of meta?.members ?? []) {
+      if (member.userId !== meId) others.add(member.userId)
+    }
+    const showError = (error: unknown) => {
       logger.error('Failed to delete group:', error)
       toast.error(
         getToastErrorMessage(
@@ -636,6 +647,28 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
           'Only the group creator can delete the group.'
         )
       )
+    }
+    if (others.size > 0) {
+      showError(new Error('GROUP_MEMBERS_REMAIN'))
+      return
+    }
+    try {
+      const { getMyAdminToken } = await import('@lib/groupPseudonyms')
+      const groupToken = meta?.authSecret
+      const adminToken = getMyAdminToken(id)
+      if (!groupToken || !adminToken) throw new Error('GROUP_DELETE_CREDENTIALS_UNAVAILABLE')
+      await authFetch(`/api/conversations/${id}/leave`, {
+        method: 'DELETE',
+        headers: { 'X-Group-Token': groupToken },
+        body: JSON.stringify({ targetRecipients: [] })
+      })
+      await authFetch(`/api/conversations/${id}/group`, {
+        method: 'DELETE',
+        headers: { 'X-Group-Token': groupToken, 'X-Admin-Token': adminToken }
+      })
+      get().removeConversation(id)
+    } catch (error: unknown) {
+      showError(error)
     }
   },
 

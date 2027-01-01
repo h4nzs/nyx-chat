@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, it } from 'vitest'
+import { OHTTP_PREVIEW_MAX_BODY_BYTES } from '@nyx/shared'
 import {
   canonicalPreviewUrl,
   extractPreviewUrls,
@@ -27,6 +28,14 @@ describe('link preview URL rules', () => {
     ]) {
       expect(canonicalPreviewUrl(rejected)).toBeNull()
     }
+  })
+
+  it('fits a maximum-length URL inside the preview OHTTP body limit', () => {
+    const url = `https://signal.org/${'a'.repeat(4096 - 'https://signal.org/'.length)}`
+    expect(url.length).toBe(4096)
+    expect(canonicalPreviewUrl(url)).toBe(url)
+    const body = new TextEncoder().encode(JSON.stringify({ url }))
+    expect(body.length).toBeLessThanOrEqual(OHTTP_PREVIEW_MAX_BODY_BYTES)
   })
 
   it('extracts URLs from text and strips surrounding punctuation', () => {

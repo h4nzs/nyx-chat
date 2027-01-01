@@ -148,4 +148,4 @@ done
 log "RPO met: rows before the failover are not lost, and the rows after it exist too"
 log "old host rejoined as a replica"
 echo
-echo "🎉 Drill failover lulus (REST $FIRST_PORT → $NEW_PORT, pg_rewind + catch-up)."
+echo "🎉 Failover drill passed (REST $FIRST_PORT → $NEW_PORT, pg_rewind + catch-up)."

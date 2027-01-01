@@ -265,16 +265,17 @@ test('open chat, send message, peer receives via realtime mailbox wake', async (
   report.add('send', 'wall.send-to-peer-render', peerRenderedAt - startedAt)
   report.addMeasures('peer-receive', beforeB, afterB, ['incoming:decrypt', 'mailbox:poll'])
 
-  const wake = newMarkTimes(beforeB, afterB, 'mailbox:wake')
+  const pollMarks = newMarkTimes(beforeB, afterB, 'mailbox:poll')
   const decryptEnd = newMarkTimes(beforeB, afterB, 'incoming:decrypt:end')
-  expect(wake.length, 'peer must receive mailbox:wake from the realtime transport').toBeGreaterThan(
-    0
-  )
+  expect(
+    pollMarks.length,
+    'peer must receive the message through mailbox polling without an account-bound wake socket'
+  ).toBeGreaterThan(0)
   if (decryptEnd.length > 0) {
     report.add(
       'peer-receive',
-      'mailbox-wake-to-decrypt',
-      decryptEnd[decryptEnd.length - 1]! - wake[wake.length - 1]!
+      'mailbox-poll-to-decrypt',
+      decryptEnd[decryptEnd.length - 1]! - pollMarks[pollMarks.length - 1]!
     )
   }
 })

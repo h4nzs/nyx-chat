@@ -28,6 +28,7 @@ import { readImageDimensions, type ImageDimensions } from '@lib/imageDimensions'
 import { resolveFileMimeType } from '@lib/fileMetadata'
 import { fetchEncryptedBlob, maxCiphertextBytesForFileSize } from '@lib/encryptedDownload'
 import { STORY_REACTION_EMOJIS } from '@lib/storyInbox'
+import { canUserSendMessages } from '@lib/groupPermissions'
 import { isStoryExpired } from '@lib/storyStorage'
 import { getStoryDurationMs, STORY_PLAYBACK_MAX_VIDEO_MS } from '@lib/storyMedia'
 import toast from 'react-hot-toast'
@@ -84,7 +85,7 @@ function formatRemaining(expiresAt: string): string {
 }
 
 export default function StoryViewer({ userId, onClose }: { userId: UserId; onClose: () => void }) {
-  const { t } = useTranslation(['chat', 'common', 'modals'])
+  const { t } = useTranslation(['chat', 'common', 'modals', 'errors'])
   const allStories = useStoryStore((state) => state.stories[String(userId)] || [])
   const stories = useMemo(
     () => allStories.filter((story) => story.decryptedData && !isStoryExpired(story)),
@@ -436,6 +437,32 @@ export default function StoryViewer({ userId, onClose }: { userId: UserId; onClo
     if (!conversationId) {
       toast.error(t('chat:stories.conversation_missing', 'Open a chat with this contact to reply.'))
       return
+    }
+    const conversation = useConversationStore
+      .getState()
+      .conversations.find((c) => c.id === conversationId)
+    if (conversation?.isGroup && me && !canUserSendMessages(conversationId, String(me.id))) {
+      toast.error(
+        t('errors:only_admins_can_send_messages', 'Only admins can send messages in this group.')
+      )
+      return
+    }
+    if (conversation && !conversation.isGroup) {
+      try {
+        const { hasPendingIdentityChangeForConversation } = await import('@lib/peerIdentityTrust')
+        if (await hasPendingIdentityChangeForConversation(conversationId)) {
+          toast.error(
+            t(
+              'errors:identity_changed_blocked',
+              'This contact security key changed. Verify it in Contact Info before sending a message.'
+            ),
+            { icon: '🛡️', duration: 8000 }
+          )
+          return
+        }
+      } catch (e) {
+        logger.warn('Failed to check the identity pin', e)
+      }
     }
     setIsSendingReply(true)
     try {

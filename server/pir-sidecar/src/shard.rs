@@ -202,7 +202,12 @@ impl ShardSet {
             .unwrap_or_else(|error| error.into_inner());
         if let Some(count) = state.shard_count {
             if count != shard.manifest.shard_count {
-                return Err(InstallError::ShardCountMismatch);
+                // A newer epoch may change the shard count; drop the old generation so a
+                // set never mixes shardCounts.
+                if shard.manifest.epoch <= state.epoch {
+                    return Err(InstallError::ShardCountMismatch);
+                }
+                state.shards.clear();
             }
         }
         if let Some(existing) = state.shards.get(&shard.manifest.shard) {
@@ -414,7 +419,7 @@ mod tests {
         let mut bumped = base.clone();
         bumped.epoch = 2;
         set.install(shard_of(bumped, same_slots.clone()))
-            .expect("epoch naik");
+            .expect("epoch increases");
         let error = set
             .install(shard_of(base.clone(), same_slots.clone()))
             .unwrap_err();
@@ -432,7 +437,21 @@ mod tests {
         cross.shard = 1;
         cross.shard_count = 2;
         cross.epoch = 3;
-        let error = set.install(shard_of(cross, cross_slots)).unwrap_err();
+        set.install(shard_of(cross, cross_slots))
+            .expect("a newer epoch may change the shard count");
+        assert_eq!(set.shard_count(), Some(2));
+        assert_eq!(set.installed(), 1);
+        assert!(set.get(0).is_none());
+        assert_eq!(set.epoch(), 3);
+
+        let same_epoch_slots = slots_fixture(64, 256);
+        let mut same_epoch = manifest_for(64, 256, &same_epoch_slots);
+        same_epoch.shard = 0;
+        same_epoch.shard_count = 3;
+        same_epoch.epoch = 3;
+        let error = set
+            .install(shard_of(same_epoch, same_epoch_slots))
+            .unwrap_err();
         assert_eq!(error, InstallError::ShardCountMismatch);
     }
 

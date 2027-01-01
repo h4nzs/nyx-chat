@@ -45,7 +45,7 @@ describe('handleServiceWorkerUpdate (R2)', () => {
   })
 })
 
-describe('penanda reload di sessionStorage (R2)', () => {
+describe('reload marker in sessionStorage (R2)', () => {
   beforeEach(() => {
     sessionStorage.clear()
   })
