@@ -143,6 +143,38 @@ function routingChanged(oldMeta: GroupMetadataShape, newMeta: GroupMetadataShape
   )
 }
 
+// A member add may append routing entries for the new member only; old entries stay untouched.
+function routingMapsOnlyGrew(
+  oldMeta: GroupMetadataShape,
+  newMeta: GroupMetadataShape,
+  addedUserIds: ReadonlySet<string>
+): boolean {
+  const preserved = (oldMap: unknown, newMap: unknown, keyIsUserId: boolean): boolean => {
+    const oldEntries = (isPlainObject(oldMap) ? oldMap : {}) as Record<string, unknown>
+    const nextEntries = (isPlainObject(newMap) ? newMap : {}) as Record<string, unknown>
+    for (const [key, value] of Object.entries(oldEntries)) {
+      if (nextEntries[key] !== value) return false
+    }
+    for (const [key, value] of Object.entries(nextEntries)) {
+      if (key in oldEntries) continue
+      if (keyIsUserId) {
+        if (!addedUserIds.has(key)) return false
+      } else if (typeof value !== 'string' || !addedUserIds.has(value)) {
+        return false
+      }
+    }
+    return true
+  }
+  return (
+    preserved(oldMeta.pseudonymMap, newMeta.pseudonymMap, false) &&
+    preserved(oldMeta.deliveryTokenMap, newMeta.deliveryTokenMap, true)
+  )
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
 // Receivers validate decrypted state changes because the server cannot read the encrypted permissions.
 export function isAuthorizedGroupMetadataUpdate(
   oldMeta: unknown,
@@ -194,8 +226,13 @@ export function isAuthorizedGroupMetadataUpdate(
     if (!canAddMembers) return false
     if (addedMembers.some((member) => member.role !== 'MEMBER')) return false
   }
-  if (routingChanged(oldData, newData) && !isAdmin && !(canAddMembers && memberAdded)) {
-    return false
+  if (routingChanged(oldData, newData) && !isAdmin) {
+    if (!canAddMembers || !memberAdded) return false
+    const addedUserIds = new Set<string>([
+      ...addedMembers.map((member) => member.userId),
+      ...Array.from(newParticipants).filter((id) => !oldParticipants.has(id))
+    ])
+    if (!routingMapsOnlyGrew(oldData, newData, addedUserIds)) return false
   }
   if (profileChanged(oldData, newData) && !isAdmin) {
     if (oldPermissions.editGroupInfo !== 'everyone' || !isOldMember) return false

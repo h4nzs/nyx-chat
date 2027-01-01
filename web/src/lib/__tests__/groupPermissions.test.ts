@@ -215,4 +215,46 @@ describe('groupPermissions', () => {
     }
     expect(isAuthorizedGroupMetadataUpdate(oldMeta, addedMemberPayload, 'u-member')).toBe(true)
   })
+
+  it('rejects a non-admin member-add that rewrites existing routing entries', () => {
+    const oldMeta = baseMeta()
+    const oldWithTokens = {
+      ...oldMeta,
+      deliveryTokenMap: {
+        'u-owner': 'tok-owner',
+        'u-admin': 'tok-admin',
+        'u-member': 'tok-member'
+      }
+    }
+    const addMember = {
+      ...oldWithTokens,
+      participants: [...oldMeta.participants, 'u-new'],
+      members: [...members, { userId: 'u-new', role: 'MEMBER', joinedAtGeneration: 1 }],
+      generation: 2
+    }
+    const remappedPseudonym = {
+      ...addMember,
+      pseudonymMap: { ...oldMeta.pseudonymMap, P_OWNER: 'u-new', P_NEW: 'u-new' }
+    }
+    expect(isAuthorizedGroupMetadataUpdate(oldWithTokens, remappedPseudonym, 'u-member')).toBe(
+      false
+    )
+
+    const rewrittenTokens = {
+      ...addMember,
+      deliveryTokenMap: {
+        ...oldWithTokens.deliveryTokenMap,
+        'u-owner': 'tok-other',
+        'u-new': 'tok-new'
+      }
+    }
+    expect(isAuthorizedGroupMetadataUpdate(oldWithTokens, rewrittenTokens, 'u-member')).toBe(false)
+
+    const validAdd = {
+      ...addMember,
+      pseudonymMap: { ...oldMeta.pseudonymMap, P_NEW: 'u-new' },
+      deliveryTokenMap: { ...oldWithTokens.deliveryTokenMap, 'u-new': 'tok-new' }
+    }
+    expect(isAuthorizedGroupMetadataUpdate(oldWithTokens, validAdd, 'u-member')).toBe(true)
+  })
 })

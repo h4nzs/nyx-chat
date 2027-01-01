@@ -9,7 +9,8 @@ import path from 'node:path'
 
 import {
   createConversationBodySchema,
-  missingDeliveryTokens
+  missingDeliveryTokens,
+  updateConversationDetailsBodySchema
 } from '../src/utils/conversationSchemas.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -26,6 +27,40 @@ const clientBody = {
   deliveryTokens: { [PEER]: DELIVERY_TOKEN },
   adminSecretHash: ADMIN_HASH
 }
+
+const validGroupMetadata = JSON.stringify({
+  v: 2,
+  kind: 'group_metadata',
+  sigV: 2,
+  chainId: 'chain-1',
+  ct: 'c'.repeat(43),
+  signature: 's'.repeat(43),
+  senderDeviceKey: 'device-key',
+  senderKeyId: 'sender-key-id'
+})
+
+test('PUT /details: rejects null, empty, oversized, and non-envelope metadata', () => {
+  const parsed = updateConversationDetailsBodySchema.parse({
+    encryptedMetadata: validGroupMetadata
+  })
+  assert.equal(parsed.encryptedMetadata, validGroupMetadata)
+  for (const bad of [
+    null,
+    '',
+    'x'.repeat(512 * 1024 + 1),
+    'random garbage',
+    JSON.stringify({ v: 2, kind: 'group_metadata' })
+  ]) {
+    assert.throws(
+      () => updateConversationDetailsBodySchema.parse({ encryptedMetadata: bad }),
+      'invalid encryptedMetadata must not reach Prisma'
+    )
+  }
+  assert.throws(
+    () => updateConversationDetailsBodySchema.parse({}),
+    'missing encryptedMetadata rejected'
+  )
+})
 
 test('POST /conversations: adminSecretHash SURVIVES parse (zod strip regression)', () => {
   const parsed = createConversationBodySchema.parse(clientBody) as Record<string, unknown>

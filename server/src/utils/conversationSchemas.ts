@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { z } from 'zod'
+import { isValidGroupMetadataEnvelope } from './groupMetadataBlob.js'
 
 const DELIVERY_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/
 
@@ -75,8 +76,14 @@ export const addParticipantsBodySchema = z.object({
   targetRecipients: z.array(userIdSchema).max(MAX_INVITE_PARTICIPANTS).optional()
 })
 
+export const MAX_GROUP_METADATA_CHARS = 512 * 1024
+
 export const updateConversationDetailsBodySchema = z.object({
-  encryptedMetadata: z.string().nullable().optional(),
+  encryptedMetadata: z
+    .string()
+    .min(1)
+    .max(MAX_GROUP_METADATA_CHARS)
+    .refine(isValidGroupMetadataEnvelope, { message: 'Invalid group metadata' }),
   targetRecipients: z.array(userIdSchema).max(MAX_CONVERSATION_PARTICIPANTS).optional()
 })
 

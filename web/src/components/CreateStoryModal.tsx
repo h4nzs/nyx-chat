@@ -24,6 +24,7 @@ import {
   type StoryDistributionList
 } from '@lib/storyStorage'
 import { validateStoryVideoFile, type StoryMediaError } from '@lib/storyMedia'
+import { canUserSendMessages } from '@lib/groupPermissions'
 
 const ContactItem = ({
   contact,
@@ -195,7 +196,7 @@ export default function CreateStoryModal({ onClose }: { onClose: () => void }) {
   const groups = useMemo(
     () =>
       conversations
-        .filter((c) => c.isGroup)
+        .filter((c) => c.isGroup && canUserSendMessages(String(c.id), String(me?.id ?? '')))
         .map((c) => {
           const meta = c.decryptedMetadata as { title?: string } | undefined
           const maybeNamed = c as unknown as { name?: string }
@@ -204,7 +205,7 @@ export default function CreateStoryModal({ onClose }: { onClose: () => void }) {
             title: meta?.title || maybeNamed.name || t('modals:create_story.privacy.group_fallback')
           }
         }),
-    [conversations, t]
+    [conversations, me?.id, t]
   )
 
   const toggleUser = (id: string) => {

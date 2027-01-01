@@ -6,6 +6,7 @@ import { asConversationId, asStoryId, asUserId } from '@nyx/shared'
 import { isPlainObject, type SilentPayload } from '@utils/typeGuards'
 import { decryptStoryPayload } from './storyCrypto'
 import { saveStoryKey } from './shadowVaultDb'
+import { resolvePseudonymToUserId } from './groupPseudonyms'
 import {
   getStoryRecord,
   isStoryExpired,
@@ -235,7 +236,9 @@ export async function handleStoryControlMessage(input: {
   createdAt?: string
   payload: SilentPayload
 }): Promise<boolean> {
-  const { payload, senderId } = input
+  const { payload } = input
+  // Group control messages carry the sender's pseudonym; story records use the real user id.
+  const senderId = resolvePseudonymToUserId(input.conversationId, input.senderId) ?? input.senderId
   const createdAt = input.createdAt ?? new Date().toISOString()
   try {
     switch (payload.type) {

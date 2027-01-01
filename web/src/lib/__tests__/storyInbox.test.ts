@@ -11,7 +11,13 @@ const KEY_B = 'b'.repeat(43)
 const state = vi.hoisted(() => ({
   records: new Map<string, StoryItem>(),
   keys: new Map<string, { key: string; senderId?: string }>(),
-  currentUser: { id: 'me' }
+  currentUser: { id: 'me' },
+  pseudonymMap: {} as Record<string, Record<string, string>>
+}))
+
+vi.mock('../groupPseudonyms', () => ({
+  resolvePseudonymToUserId: (conversationId: string, pseudonym: string) =>
+    state.pseudonymMap[conversationId]?.[pseudonym]
 }))
 
 vi.mock('../storyCrypto', () => ({
@@ -84,6 +90,7 @@ beforeEach(() => {
   state.records.clear()
   state.keys.clear()
   state.currentUser = { id: 'me' }
+  state.pseudonymMap = {}
 })
 
 describe('parseStoryKeyControl', () => {
@@ -241,5 +248,53 @@ describe('handleStoryControlMessage', () => {
       payload: { type: 'STORY_VIEW', storyId: 'mine' }
     })
     expect(selfView).toBe(false)
+  })
+
+  it('resolves a group pseudonym to the real user id for keys, views, reactions, and deletes', async () => {
+    state.pseudonymMap.conv_group = { P_ALICE: 'alice', P_BOB: 'bob' }
+    expect(
+      await handleStoryControlMessage({
+        conversationId: 'conv_group',
+        senderId: 'P_ALICE',
+        payload: storyEnvelope()
+      })
+    ).toBe(true)
+    expect(state.records.get('story_1')?.senderId).toBe('alice')
+    expect(state.keys.get('story_1')?.senderId).toBe('alice')
+
+    state.records.set('mine', {
+      id: 'mine' as StoryItem['id'],
+      senderId: 'me' as StoryItem['senderId'],
+      encryptedPayload: JSON.stringify({ text: 'mine' }),
+      createdAt: new Date().toISOString(),
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      views: [],
+      reactions: []
+    })
+    expect(
+      await handleStoryControlMessage({
+        conversationId: 'conv_group',
+        senderId: 'P_BOB',
+        createdAt: new Date().toISOString(),
+        payload: { type: 'STORY_VIEW', storyId: 'mine' }
+      })
+    ).toBe(true)
+    expect(state.records.get('mine')?.views?.[0]?.viewerId).toBe('bob')
+    expect(
+      await handleStoryControlMessage({
+        conversationId: 'conv_group',
+        senderId: 'P_BOB',
+        payload: { type: 'STORY_REACTION', storyId: 'mine', emoji: '👍' }
+      })
+    ).toBe(true)
+    expect(state.records.get('mine')?.reactions?.[0]?.senderId).toBe('bob')
+    expect(
+      await handleStoryControlMessage({
+        conversationId: 'conv_group',
+        senderId: 'P_ALICE',
+        payload: { type: 'STORY_DELETE', storyId: 'story_1' }
+      })
+    ).toBe(true)
+    expect(state.records.has('story_1')).toBe(false)
   })
 })
