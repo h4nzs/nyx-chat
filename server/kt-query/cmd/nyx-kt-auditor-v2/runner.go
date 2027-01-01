@@ -175,13 +175,13 @@ func (a *auditorRunner) applyUpdate(raw *tpb.AuditorUpdate) error {
 
 	position := a.totalUpdatesProcessed
 	if err := a.prefix.apply(update, position); err != nil {
-		return fmt.Errorf("update ke-%d (%s): %w", position, update, err)
+		return fmt.Errorf("update %d (%s): %w", position, update, err)
 	}
 	if len(a.prefix.rootHash) != 32 {
 		return fmt.Errorf("update %d: prefix tree root is not 32 bytes after verification", position)
 	}
 	if err := a.log.addLeafNode(update.commitment, a.prefix.rootHash, position); err != nil {
-		return fmt.Errorf("update ke-%d: %w", position, err)
+		return fmt.Errorf("update %d: %w", position, err)
 	}
 
 	a.totalUpdatesProcessed++
@@ -211,7 +211,7 @@ func (a *auditorRunner) sendHead(ctx context.Context) error {
 
 	head, raw, err := transparency.SignNewAuditorHead(a.privateKey, a.config, a.totalUpdatesProcessed, root, a.name)
 	if err != nil {
-		return fmt.Errorf("tandatangani tree head: %w", err)
+		return fmt.Errorf("sign tree head: %w", err)
 	}
 
 	if _, err := a.client.SetAuditorHead(ctx, &tpb.AuditorTreeHead{

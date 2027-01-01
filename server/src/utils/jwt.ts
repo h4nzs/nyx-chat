@@ -13,7 +13,9 @@ const REFRESH_TTL_SEC = 60 * 60 * 24 * 30
 export type TokenType = 'access' | 'refresh' | 'transport' | 'ohttp'
 
 export function signTransportTicket(payload: object) {
-  return jwt.sign({ ...payload, typ: 'transport' }, env.jwtSecret, { expiresIn: '15s' })
+  return jwt.sign({ ...payload, iatMs: Date.now(), typ: 'transport' }, env.jwtSecret, {
+    expiresIn: '15s'
+  })
 }
 
 export function signAccessToken(payload: string | Buffer | object, opts: SignOptions = {}) {

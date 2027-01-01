@@ -24,7 +24,7 @@ jobs:
       # Fail fast when the vendored Signal sources are not committed: the deploy ships a
       # zip with no Signal checkout, so a missing `vendor/` makes the shipped artifact
       # impossible to rebuild from the repo (NOTICE carries the pins).
-      - name: 🛡️ Guard sumber Signal ter-vendor (NOTICE)
+      - name: 🛡️ Guard vendored Signal source (NOTICE)
         run: bash scripts/check-vendor.sh
 
       # PNPM SETUP
@@ -114,7 +114,7 @@ jobs:
           VITE_PIR_RELAYS: ${{ secrets.VITE_PIR_RELAYS }}
         run: pnpm --filter nyx-web run build
 
-      - name: 🚀 Build Marketing (Sisi Publik)
+      - name: 🚀 Build Marketing (Public Site)
         run: pnpm --filter ./marketing run build
 
       # PHASE 4: BUILD SERVER
@@ -442,7 +442,7 @@ jobs:
             for OLD_UNIT in nyx-kt-query nyx-kt-auditor; do
                 if systemctl is-enabled --quiet "$OLD_UNIT" 2>/dev/null; then
                     systemctl disable --now "$OLD_UNIT" || true
-                    echo "⏹️  $OLD_UNIT (KT v1) dihentikan — log v1 dipensiunkan"
+                    echo "⏹️  $OLD_UNIT (KT v1) stopped — v1 log retired"
                 fi
                 if [ -f "/etc/systemd/system/$OLD_UNIT.service" ]; then
                     rm -f "/etc/systemd/system/$OLD_UNIT.service"
@@ -486,7 +486,7 @@ jobs:
                 # KT v2 log writing: the same endpoint as the unit's `-write-addr`. Added
                 # only once; an operator value is never overwritten.
                 if [ -f "$TARGET_DIR/.env" ] && ! grep -q '^KT_V2_SERVER_URL=' "$TARGET_DIR/.env"; then
-                    printf '\n# [NOTICE §2] Log Key Transparency v2 (ML-DSA); satu-satunya log sejak docs/38.\nKT_V2_SERVER_URL=http://127.0.0.1:8088\n' >> "$TARGET_DIR/.env"
+                    printf '\n# [NOTICE §2] Log Key Transparency v2 (ML-DSA); the only log since docs/38.\nKT_V2_SERVER_URL=http://127.0.0.1:8088\n' >> "$TARGET_DIR/.env"
                     cp "$TARGET_DIR/.env" "$TARGET_DIR/server/.env"
                     pm2 restart nyx-api --update-env
                     echo "✅ KT_V2_SERVER_URL added — KT v2 log writes active after API restart"
@@ -500,7 +500,7 @@ jobs:
                 systemctl restart nyx-kt-query-v2
                 sleep 2
                 if systemctl is-active --quiet nyx-kt-query-v2; then
-                    echo "✅ nyx-kt-query-v2 aktif — log KT v2 hidup"
+                    echo "✅ nyx-kt-query-v2 active — KT v2 log is live"
                     curl -fsS --max-time 5 http://127.0.0.1:8089/healthz; echo
                 else
                     systemctl status nyx-kt-query-v2 --no-pager -l || true
@@ -527,7 +527,7 @@ jobs:
                 systemctl restart nyx-kt-auditor-v2
                 sleep 2
                 if systemctl is-active --quiet nyx-kt-auditor-v2; then
-                    echo "✅ nyx-kt-auditor-v2 aktif — tree head v2 diaudit"
+                    echo "✅ nyx-kt-auditor-v2 active — v2 tree head is audited"
                 else
                     systemctl status nyx-kt-auditor-v2 --no-pager -l || true
                     echo "::error::nyx-kt-auditor-v2 failed to start after deploy — v2 log stopped being signed by the auditor"
@@ -553,7 +553,7 @@ jobs:
                 systemctl restart nyx-ohttp-relay
                 sleep 2
                 if systemctl is-active --quiet nyx-ohttp-relay; then
-                    echo "✅ nyx-ohttp-relay aktif"
+                    echo "✅ nyx-ohttp-relay active"
                     curl -fsS --max-time 5 http://127.0.0.1:4100/healthz; echo
                 else
                     systemctl status nyx-ohttp-relay --no-pager -l || true
@@ -583,7 +583,7 @@ jobs:
                     systemctl restart "$unit"
                     sleep 2
                     if systemctl is-active --quiet "$unit"; then
-                        echo "✅ $unit aktif"
+                        echo "✅ $unit active"
                         curl -fsS --max-time 5 "http://127.0.0.1:$port/healthz"; echo
                     else
                         systemctl status "$unit" --no-pager -l || true

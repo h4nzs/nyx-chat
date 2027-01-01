@@ -82,7 +82,7 @@ report() {
   printf '%-46s %10s byte  %s\n' "$label" "$(wc -c < "$file" | tr -d '[:space:]')" "$(sha256_of "$file")"
 }
 
-echo "== root kanonik: $CANONICAL_ROOT"
+echo "== canonical root: $CANONICAL_ROOT"
 stage_tree
 
 echo "== building from vendored source (toolchain from rust-toolchain.toml)…"
@@ -101,9 +101,9 @@ KT_V2_DIST="$SRC_ROOT/packages/keytrans-wasm-v2/dist/keytrans-v2.wasm"
 MEDIASAN_DIST="$SRC_ROOT/packages/mediasan-wasm/dist/mediasan.wasm"
 
 echo "== build output"
-report "spqr.wasm (root kanonik)" "$SPQR_BUILT"
-report "keytrans-v2.wasm (root kanonik)" "$KT_V2_BUILT"
-report "mediasan.wasm (root kanonik)" "$MEDIASAN_BUILT"
+report "spqr.wasm (canonical root)" "$SPQR_BUILT"
+report "keytrans-v2.wasm (canonical root)" "$KT_V2_BUILT"
+report "mediasan.wasm (canonical root)" "$MEDIASAN_BUILT"
 RUSTC_VERSION="$(cd "$CANONICAL_ROOT/packages/spqr-wasm" && rustc --version)"
 
 if [[ "$MODE" == "update" ]]; then
@@ -163,7 +163,7 @@ while IFS=$'\t' read -r rel expected built; do
   elif [[ "$disk" != "$expected" ]]; then
     echo "GUARD FAILED: the committed binary does NOT match the manifest for $rel" >&2
     echo "  manifest : $expected" >&2
-    echo "  di disk  : $disk" >&2
+    echo "  on disk  : $disk" >&2
     failed=1
   else
     echo "ok: $rel — committed binary = build result from vendored source ($expected)"

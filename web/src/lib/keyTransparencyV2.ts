@@ -235,7 +235,10 @@ export function instantiateKeyTransparencyVerifier(
       throw new KtVerificationError('kt: input frame exceeds the scratch buffer')
     }
     inputView(frame.length).set(frame)
-    wasm.kt_run(frame.length)
+    const code = wasm.kt_run(frame.length)
+    if (code !== KT_OK) {
+      throw new KtVerificationError(`kt: verifier returned status ${code}`)
+    }
 
     const reader = new FrameReader(outputBytes())
     const status = reader.u8()

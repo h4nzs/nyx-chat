@@ -23,7 +23,7 @@ const linkClass = 'inline-flex min-h-6 items-center px-1 py-1 hover:text-accent 
     </p>
 
     <nav aria-label={t('common:footer.nav_label')} class="flex flex-wrap justify-center items-center gap-x-3 gap-y-2 text-xs font-bold mt-1 mb-8">
-      <a href={`${langPrefix}/`} class={linkClass}>{t('common:nav.home')}</a>
+      <a href={lang === 'en' ? '/' : langPrefix} class={linkClass}>{t('common:nav.home')}</a>
       <span class="text-text-secondary/50" aria-hidden="true">•</span>
 
       <a href={`${langPrefix}/help`} class={linkClass}>{t('common:nav.help')}</a>

@@ -68,6 +68,57 @@ const HAS_WASM = existsSync(WASM_PATH)
 const HAS_FIXTURES = existsSync(resolve(FIXTURE_DIR, 'search-first.bin'))
 const withSkip = HAS_WASM && HAS_FIXTURES ? describe : describe.skip
 
+function fakeWasmReturning(ret: number): Uint8Array<ArrayBuffer> {
+  const leb = (value: number) => {
+    const out: number[] = []
+    let n = value
+    do {
+      let byte = n & 0x7f
+      n >>>= 7
+      if (n) byte |= 0x80
+      out.push(byte)
+    } while (n)
+    return out
+  }
+  const section = (id: number, body: number[]) => [id, ...leb(body.length), ...body]
+  const name = (text: string) => [...leb(text.length), ...[...text].map((c) => c.charCodeAt(0))]
+  const types = [2, 0x60, 0, 1, 0x7f, 0x60, 1, 0x7f, 1, 0x7f]
+  const funcs = [3, 0, 0, 1]
+  const mem = [1, 0, 8]
+  const exports = [
+    4,
+    ...name('memory'),
+    2,
+    0,
+    ...name('kt_in_ptr'),
+    0,
+    0,
+    ...name('kt_out_ptr'),
+    0,
+    1,
+    ...name('kt_run'),
+    0,
+    2
+  ]
+  const body = (value: number) => [0, 0x41, value, 0x0b]
+  const code = [3, 4, ...body(0), 4, ...body(0), 4, ...body(ret)]
+  return new Uint8Array([
+    0,
+    97,
+    115,
+    109,
+    1,
+    0,
+    0,
+    0,
+    ...section(1, types),
+    ...section(3, funcs),
+    ...section(5, mem),
+    ...section(7, exports),
+    ...section(10, code)
+  ])
+}
+
 let verifier: KeyTransparencyVerifier
 
 withSkip('Key Transparency v2 (WASM)', () => {
@@ -175,6 +226,11 @@ withSkip('Key Transparency v2 (WASM)', () => {
         now: fixture.now
       })
     ).toThrow()
+  })
+
+  it('rejects a non-zero WASM return code instead of reading stale output', () => {
+    const fake = instantiateKeyTransparencyVerifier(fakeWasmReturning(3))
+    expect(() => fake.monitorStep(new Uint8Array(0))).toThrow(/status 3/)
   })
 
   it('rejects a wrong log key', () => {

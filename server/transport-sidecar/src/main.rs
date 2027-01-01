@@ -72,7 +72,8 @@ struct Claims {
     device_id: Option<String>,
     typ: Option<String>,
     jti: Option<String>,
-    iat: Option<i64>,
+    #[serde(rename = "iatMs")]
+    iat_ms: Option<i64>,
 }
 
 fn token_type_is(claims: &Claims, expected: &str) -> bool {
@@ -95,12 +96,13 @@ fn tokens_revoked_after_key(pepper: &str, user_id: &str) -> String {
 }
 
 // A missing or corrupt watermark means "not revoked", the same as the Node gate.
-fn token_revoked_by_watermark(iat: i64, watermark: Option<&str>) -> bool {
+// The watermark is in milliseconds, so iatMs is compared directly; iat seconds drops same-second revokes.
+fn token_revoked_by_watermark(iat_ms: i64, watermark: Option<&str>) -> bool {
     let Some(raw) = watermark else {
         return false;
     };
     match raw.trim().parse::<i64>() {
-        Ok(revoked_at) => iat < revoked_at,
+        Ok(revoked_at) => iat_ms < revoked_at,
         Err(_) => false,
     }
 }
@@ -144,12 +146,12 @@ async fn is_token_revoked(
     redis: &mut redis::aio::MultiplexedConnection,
     pepper: &str,
     user_id: &str,
-    iat: i64,
+    iat_ms: i64,
 ) -> bool {
     let key = tokens_revoked_after_key(pepper, user_id);
     let watermark: Result<Option<String>, _> = redis.get(&key).await;
     match watermark {
-        Ok(value) => token_revoked_by_watermark(iat, value.as_deref()),
+        Ok(value) => token_revoked_by_watermark(iat_ms, value.as_deref()),
         Err(e) => {
             warn!("cannot read the recovery watermark (fail-open): {e}");
             false
@@ -161,7 +163,7 @@ async fn is_token_revoked(
 struct TicketAuth {
     user_id: Option<String>,
     device_id: Option<String>,
-    iat: Option<i64>,
+    iat_ms: Option<i64>,
     jti: Option<String>,
 }
 
@@ -485,7 +487,7 @@ async fn main() -> Result<()> {
                                                 ticket.user_id =
                                                     token_data.claims.id.or(token_data.claims.sub);
                                                 ticket.device_id = token_data.claims.device_id;
-                                                ticket.iat = token_data.claims.iat;
+                                                ticket.iat_ms = token_data.claims.iat_ms;
                                                 ticket.jti = token_data.claims.jti;
                                             } else {
                                                 metrics.auth_failed(AuthFailure::TicketInvalid);
@@ -554,14 +556,14 @@ async fn handle_connection(conn: Connection, params: ConnectionParams) -> Result
     let TicketAuth {
         user_id: ticket_user_id,
         device_id: ticket_device_id,
-        iat: ticket_iat,
+        iat_ms: ticket_iat_ms,
         jti: ticket_jti,
     } = ticket;
-    let (user_id, device_id, auth_method, auth_iat, auth_jti) = if let (Some(uid), Some(did)) =
+    let (user_id, device_id, auth_method, auth_iat_ms, auth_jti) = if let (Some(uid), Some(did)) =
         (ticket_user_id, ticket_device_id)
     {
         info!("User {} authenticated via URL Ticket", uid);
-        (uid, did, AuthMethod::Ticket, ticket_iat, ticket_jti)
+        (uid, did, AuthMethod::Ticket, ticket_iat_ms, ticket_jti)
     } else {
         let (mut _auth_send, mut auth_recv) = conn.accept_bi().await.context("auth_accept_bi")?;
 
@@ -632,7 +634,7 @@ async fn handle_connection(conn: Connection, params: ConnectionParams) -> Result
             return Err(anyhow::anyhow!("Unauthorized: wrong token type"));
         }
 
-        let auth_iat = token_data.claims.iat;
+        let auth_iat_ms = token_data.claims.iat_ms;
         let auth_jti = token_data.claims.jti;
         let uid = match token_data.claims.id.or(token_data.claims.sub) {
             Some(id) => id,
@@ -647,11 +649,11 @@ async fn handle_connection(conn: Connection, params: ConnectionParams) -> Result
             .device_id
             .unwrap_or_else(|| "unknown".to_string());
         info!("User {} authenticated via BWH-V1 Stream", uid);
-        (uid, did, AuthMethod::Bwh, auth_iat, auth_jti)
+        (uid, did, AuthMethod::Bwh, auth_iat_ms, auth_jti)
     };
 
-    if let Some(iat) = auth_iat {
-        if is_token_revoked(&mut pub_conn, &at_rest_pepper, &user_id, iat).await {
+    if let Some(iat_ms) = auth_iat_ms {
+        if is_token_revoked(&mut pub_conn, &at_rest_pepper, &user_id, iat_ms).await {
             metrics.auth_failed(AuthFailure::Revoked);
             warn!(
                 "Token for user {} was issued before account recovery — rejected",
@@ -988,7 +990,7 @@ mod auth_tests {
             device_id: None,
             typ: typ.map(str::to_string),
             jti: None,
-            iat: None,
+            iat_ms: None,
         }
     }
 
@@ -1039,20 +1041,24 @@ mod cert_tests {
     #[test]
     fn watermark_rejects_older_tokens_only() {
         assert!(token_revoked_by_watermark(
-            1_700_000_099,
-            Some("1700000100")
+            1_700_000_099_000,
+            Some("1700000100000")
+        ));
+        assert!(token_revoked_by_watermark(
+            1_700_000_100_100,
+            Some("1700000100250")
         ));
         assert!(!token_revoked_by_watermark(
-            1_700_000_100,
-            Some("1700000100")
+            1_700_000_100_250,
+            Some("1700000100250")
         ));
         assert!(!token_revoked_by_watermark(
-            1_700_000_101,
-            Some("1700000100")
+            1_700_000_100_300,
+            Some("1700000100250")
         ));
-        assert!(!token_revoked_by_watermark(1_700_000_099, None));
+        assert!(!token_revoked_by_watermark(1_700_000_099_000, None));
         assert!(!token_revoked_by_watermark(
-            1_700_000_099,
+            1_700_000_099_000,
             Some("not-a-number")
         ));
     }

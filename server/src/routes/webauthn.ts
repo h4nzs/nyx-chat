@@ -15,6 +15,11 @@ import {
 import { isoBase64URL } from '@simplewebauthn/server/helpers'
 import { nanoid } from 'nanoid'
 import { markPirSnapshotDirty } from '../pir/dirty.js'
+import { redisClient } from '../lib/redis.js'
+import {
+  consumeAttestationChallenge,
+  storeAttestationChallenge
+} from '../utils/webauthnAttestation.js'
 import { parseCredentialTransports, toBase64UrlCredentialId } from '../utils/webauthnCredentials.js'
 import { ensureUserShareId } from '../utils/userShareId.js'
 import { deviceActivityBucket } from '../utils/temporalBucket.js'
@@ -31,6 +36,7 @@ const router: Router = Router()
 const rpID = env.webauthnRpID
 const expectedOrigin = env.webauthnOrigins
 const rpName = 'NYX'
+const LOGIN_CHALLENGE_TTL_SECONDS = 60
 
 router.get('/webauthn/register/options', requireAuth, async (req, res, next) => {
   try {
@@ -169,9 +175,10 @@ router.get('/webauthn/login/options', async (req, res, next) => {
       rpID,
       userVerification: 'required'
     })
+    await storeAttestationChallenge(redisClient, options.challenge, LOGIN_CHALLENGE_TTL_SECONDS)
     res.cookie('webauthn_challenge', options.challenge, {
       httpOnly: true,
-      maxAge: 60000,
+      maxAge: LOGIN_CHALLENGE_TTL_SECONDS * 1000,
       secure: env.nodeEnv === 'production'
     })
     res.json(options)
@@ -185,6 +192,9 @@ router.post('/webauthn/login/verify', async (req, res, next) => {
     const { body } = req
     const challenge = req.cookies.webauthn_challenge
     if (!challenge) throw new ApiError(400, 'Challenge expired or missing.')
+    res.clearCookie('webauthn_challenge')
+    const challengeAlive = await consumeAttestationChallenge(redisClient, challenge)
+    if (!challengeAlive) throw new ApiError(400, 'Challenge expired or missing.')
 
     const credentialID = body.id
     const userAuthenticator = await prisma.authenticator.findUnique({
@@ -215,7 +225,6 @@ router.post('/webauthn/login/verify', async (req, res, next) => {
     } as VerifyOpts)
 
     if (verification.verified) {
-      res.clearCookie('webauthn_challenge')
       const { authenticationInfo } = verification
 
       await prisma.authenticator.update({
@@ -271,7 +280,6 @@ router.post('/webauthn/login/verify', async (req, res, next) => {
         req
       )
       setAuthCookies(res, tokens)
-      res.clearCookie('webauthn_challenge')
 
       res.json({
         verified: true,

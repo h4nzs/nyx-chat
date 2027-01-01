@@ -129,6 +129,11 @@ export function resetGroupMailboxOverridesForTests(): void {
   mailboxTokenOverrides.clear()
 }
 
+export function resetGroupPseudonymsForTests(): void {
+  bootstrapTokens.clear()
+  mailboxTokenOverrides.clear()
+}
+
 // Block rotation stores a separate mailbox handle so the creator-issued
 // membership token stays valid for auth and epoch checks.
 export function getGroupMailboxTokenForUser(

@@ -52,12 +52,7 @@ import {
 import { identityTag } from '../utils/redisIdentity.js'
 import { sanitizeGroupMetadataBlob } from '../utils/groupMetadataBlob.js'
 import { storeGroupInviteBootstrap, type GroupInviteRedis } from '../utils/groupInviteBootstrap.js'
-import {
-  deriveMailboxTagSeed,
-  hashMailboxGrantForGrantToken,
-  issueMailboxGrantByHash,
-  type MailboxGrantDb
-} from '../utils/mailboxCredential.js'
+import { issueMailboxGrantByHash, type MailboxGrantDb } from '../utils/mailboxCredential.js'
 import {
   assertConversationMatches,
   authenticateConversationRequest,
@@ -81,6 +76,7 @@ import { deriveGroupInviteClaimTag, type Conversation } from '@nyx/shared'
 import {
   addParticipantsBodySchema,
   createConversationBodySchema,
+  MAX_CONVERSATION_PARTICIPANTS,
   missingDeliveryTokens,
   removeParticipantBodySchema,
   updateConversationDetailsBodySchema
@@ -149,11 +145,12 @@ async function rememberMailboxGrantByHash(
   }
 }
 
-async function deleteConversationMailboxGrants(conversationId: string): Promise<void> {
+async function purgeGroupConversation(conversationId: string): Promise<void> {
   const rows = await prisma.userHiddenConversation.findMany({
     where: { conversationId },
     select: { mailboxGrantHash: true, mailboxTagSeed: true }
   })
+  await prisma.conversation.delete({ where: { id: conversationId } })
   await revokeMailboxForRows(prisma, rows)
 }
 
@@ -161,27 +158,19 @@ router.post('/', zodValidate({ body: createConversationBodySchema }), async (req
   try {
     if (!req.user) throw new ApiError(401, 'Authentication required.')
     const creatorId = req.user.id
-    const {
-      userIds,
-      isGroup,
-      encryptedMetadata,
-      initialSession,
-      deliveryTokens,
-      mailboxTokens,
-      mailboxGrantToken
-    } = req.body as {
-      userIds: string[]
-      isGroup?: boolean
-      encryptedMetadata?: string | null
-      initialSession?: {
-        sessionId: string
-        initialKeysPerDevice: Record<string, string>
-        initiatorCiphertextsPerDevice: Record<string, string>
+    const { userIds, isGroup, encryptedMetadata, initialSession, deliveryTokens, mailboxTokens } =
+      req.body as {
+        userIds: string[]
+        isGroup?: boolean
+        encryptedMetadata?: string | null
+        initialSession?: {
+          sessionId: string
+          initialKeysPerDevice: Record<string, string>
+          initiatorCiphertextsPerDevice: Record<string, string>
+        }
+        deliveryTokens?: Record<string, string>
+        mailboxTokens?: Record<string, string>
       }
-      deliveryTokens?: Record<string, string>
-      mailboxTokens?: Record<string, string>
-      mailboxGrantToken?: string
-    }
 
     const allUserIds = Array.from(new Set([...userIds, creatorId]))
     if (isGroup === true && missingDeliveryTokens(allUserIds, deliveryTokens).length > 0) {
@@ -306,11 +295,6 @@ router.post('/', zodValidate({ body: createConversationBodySchema }), async (req
             ...(typeof mailboxTokenMap[uid] === 'string'
               ? { mailboxToken: mailboxTokenMap[uid] }
               : {}),
-            ...(uid === creatorId &&
-            typeof mailboxGrantToken === 'string' &&
-            MEMBERSHIP_TOKEN_SHAPE.test(mailboxGrantToken)
-              ? { mailboxGrantToken }
-              : {}),
             tokenEpoch: convo.groupState?.groupEpoch ?? 0,
             verifiedByTarget: uid === creatorId
           }))
@@ -333,18 +317,6 @@ router.post('/', zodValidate({ body: createConversationBodySchema }), async (req
         await releaseDailyCounter(redisClient, pairKey, pairCount)
       }
       throw dbError
-    }
-
-    const creatorMailboxToken = mailboxTokenMap[creatorId]
-    if (
-      creatorMailboxToken &&
-      typeof mailboxGrantToken === 'string' &&
-      MEMBERSHIP_TOKEN_SHAPE.test(mailboxGrantToken)
-    ) {
-      await rememberMailboxGrantByHash(
-        hashMailboxGrantForGrantToken(mailboxGrantToken),
-        deriveMailboxTagSeed(creatorMailboxToken)
-      )
     }
 
     const safeConversation = toConversation(
@@ -544,6 +516,15 @@ router.post(
 
     try {
       await prisma.$transaction(async (tx) => {
+        // Row lock on the conversation serializes concurrent invites before the member count check.
+        await tx.conversation.update({
+          where: { id: conversationId },
+          data: { updatedAt: new Date() }
+        })
+        const memberCount = await tx.userHiddenConversation.count({ where: { conversationId } })
+        if (memberCount + requestedUserIds.length > MAX_CONVERSATION_PARTICIPANTS) {
+          throw new ApiError(400, 'GROUP_FULL')
+        }
         await upsertMemberships(
           tx as unknown as MembershipBatchPrisma,
           conversationId,
@@ -556,6 +537,7 @@ router.post(
         )
       })
     } catch (error) {
+      if (error instanceof ApiError) throw error
       console.error('[OpaqueMailbox] Failed to write participant memberships:', error)
       throw new ApiError(503, 'PARTICIPANT_MEMBERSHIP_UNAVAILABLE')
     }
@@ -596,9 +578,16 @@ router.post(
 
     const addRecipients = req.body?.targetRecipients as string[] | undefined
     if (Array.isArray(addRecipients) && addRecipients.length > 0) {
-      await emitEventToUsers(addRecipients, 'group:participants_changed', {
-        conversationId: asConversationId(conversationId)
-      })
+      const allowedRecipients = await filterConversationMembers(
+        prisma,
+        conversationId,
+        addRecipients
+      )
+      if (allowedRecipients.length > 0) {
+        await emitEventToUsers(allowedRecipients, 'group:participants_changed', {
+          conversationId: asConversationId(conversationId)
+        })
+      }
     }
     res.status(201).json([])
   }
@@ -624,13 +613,20 @@ router.delete(
       return next
     })
     if (Array.isArray(removeRecipients) && removeRecipients.length > 0) {
-      await emitEventToUsers(removeRecipients, 'conversation:participant_removed', {
-        conversationId: asConversationId(conversationId),
-        userId: asUserId(userId)
-      })
-      await emitEventToUsers(removeRecipients, 'group:participants_changed', {
-        conversationId: asConversationId(conversationId)
-      })
+      const allowedRecipients = await filterConversationMembers(
+        prisma,
+        conversationId,
+        removeRecipients
+      )
+      if (allowedRecipients.length > 0) {
+        await emitEventToUsers(allowedRecipients, 'conversation:participant_removed', {
+          conversationId: asConversationId(conversationId),
+          userId: asUserId(userId)
+        })
+        await emitEventToUsers(allowedRecipients, 'group:participants_changed', {
+          conversationId: asConversationId(conversationId)
+        })
+      }
     }
     await emitEventToUser(userId, 'conversation:deleted', {
       id: asConversationId(conversationId),
@@ -644,36 +640,47 @@ router.delete(
   }
 )
 
-router.delete('/:id/leave', async (req, res) => {
-  const { id: conversationId } = req.params
-  const userId = req.user!.id
+router.delete(
+  '/:id/leave',
+  zodValidate({ body: removeParticipantBodySchema }),
+  async (req, res) => {
+    const { id: conversationId } = req.params as { id: string }
+    const userId = req.user!.id
 
-  const leaveGate = await authorizeMemberLeave(
-    groupDb,
-    conversationId,
-    req.headers as Record<string, unknown>,
-    userId
-  )
-  if (!leaveGate.ok) return res.status(leaveGate.status).json({ error: leaveGate.error })
+    const leaveGate = await authorizeMemberLeave(
+      groupDb,
+      conversationId,
+      req.headers as Record<string, unknown>,
+      userId
+    )
+    if (!leaveGate.ok) return res.status(leaveGate.status).json({ error: leaveGate.error })
 
-  const leaveRecipients = req.body?.targetRecipients as string[] | undefined
-  await removeMembershipAndNotify(
-    prisma as unknown as MembershipPrisma,
-    { userId, conversationId },
-    async () => {
-      if (Array.isArray(leaveRecipients) && leaveRecipients.length > 0) {
-        await emitEventToUsers(leaveRecipients, 'conversation:participant_removed', {
-          conversationId: asConversationId(conversationId),
-          userId: asUserId(userId)
-        })
-        await emitEventToUsers(leaveRecipients, 'group:participants_changed', {
-          conversationId: asConversationId(conversationId)
-        })
+    const leaveRecipients = req.body?.targetRecipients as string[] | undefined
+    await removeMembershipAndNotify(
+      prisma as unknown as MembershipPrisma,
+      { userId, conversationId },
+      async () => {
+        if (Array.isArray(leaveRecipients) && leaveRecipients.length > 0) {
+          const allowedRecipients = await filterConversationMembers(
+            prisma,
+            conversationId,
+            leaveRecipients
+          )
+          if (allowedRecipients.length > 0) {
+            await emitEventToUsers(allowedRecipients, 'conversation:participant_removed', {
+              conversationId: asConversationId(conversationId),
+              userId: asUserId(userId)
+            })
+            await emitEventToUsers(allowedRecipients, 'group:participants_changed', {
+              conversationId: asConversationId(conversationId)
+            })
+          }
+        }
       }
-    }
-  )
-  res.status(204).end()
-})
+    )
+    res.status(204).end()
+  }
+)
 
 router.delete('/:id/group', async (req, res, next) => {
   try {
@@ -683,8 +690,7 @@ router.delete('/:id/group', async (req, res, next) => {
     const purgeGate = await authorizeGroupPurge(groupDb, id, req.headers as Record<string, unknown>)
     if (!purgeGate.ok) return res.status(purgeGate.status).json({ error: purgeGate.error })
 
-    await deleteConversationMailboxGrants(id)
-    await prisma.conversation.delete({ where: { id } })
+    await purgeGroupConversation(id)
     res.status(204).end()
   } catch (error) {
     next(error)

@@ -184,7 +184,7 @@ export function loadOhttpKeySet(env: NodeJS.ProcessEnv, prefix: string = 'OHTTP'
 
   const ids = slots.map((slot) => slot.keyId)
   if (new Set(ids).size !== ids.length) {
-    throw new Error('OHTTP: key id gateway duplikat')
+    throw new Error('OHTTP: duplicate gateway key id')
   }
 
   return { keys: slots, publicConfigs, pqPublicConfigs }

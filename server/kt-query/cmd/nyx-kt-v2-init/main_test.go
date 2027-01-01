@@ -51,7 +51,7 @@ func TestInitializeMembuatConfigDanKunci(t *testing.T) {
 	}
 	var parsed generatedConfig
 	if err := yaml.Unmarshal(raw, &parsed); err != nil {
-		t.Fatalf("urai config: %v", err)
+		t.Fatalf("parse config: %v", err)
 	}
 	if parsed.DB.File != db {
 		t.Fatalf("db.file = %q", parsed.DB.File)

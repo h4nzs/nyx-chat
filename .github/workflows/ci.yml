@@ -175,7 +175,7 @@ jobs:
       # measures only the lines a PR changes (lcov from the web step above + git diff).
       # Two refs (`<base> HEAD`) and one base fetch keep it working on the default
       # shallow clone.
-      - name: Fetch commit dasar (changed-lines)
+      - name: Fetch base commit (changed-lines)
         if: github.event_name == 'pull_request'
         run: git fetch --no-tags --depth=1 origin ${{ github.event.pull_request.base.sha }}
       # Not blocking merges yet: the number is reported first and becomes a gate after
@@ -244,7 +244,7 @@ jobs:
       - name: Clippy (deny warnings)
         working-directory: server/transport-sidecar
         run: cargo clippy --all-targets -- -D warnings
-      - name: Test (protokol murni + fuzz deterministik)
+      - name: Test (pure protocol + deterministic fuzz)
         working-directory: server/transport-sidecar
         run: cargo test -- --nocapture
       # The other direction: the fixture is made by rust-hpke and opened by the same
@@ -318,7 +318,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
-      - name: Drill alert (promtool diunduh skrip sendiri, dipin 3.15.0)
+      - name: Drill alert (promtool downloaded by the script, pinned 3.15.0)
         run: SKIP_LIVE=1 bash scripts/drill-alerts.sh
 
   dr-oracle:
@@ -328,7 +328,7 @@ jobs:
     #   2. gate DRIFT: the committed vectors must equal a regeneration (otherwise NYX
     #      and the vectors can drift apart silently),
     #   3. run the NYX-vs-vector tests plus the two-way interop tests.
-    name: DR oracle (vektor + interop)
+    name: DR oracle (vectors + interop)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -417,7 +417,7 @@ jobs:
         run: node scripts/audit-prod.mjs
       # Transitive pins must live in `overrides:` (not `resolutions`, which pnpm
       # ignores) and must really appear in the lockfile.
-      - name: Overrides pnpm berlaku
+      - name: pnpm overrides enforced
         run: node scripts/check-overrides.mjs
       # Reject actions pinned to a moving ref (`@master`/`@main`).
       - name: Action pins (no moving refs)
@@ -641,7 +641,7 @@ jobs:
       - name: Install Playwright Firefox
         working-directory: web
         run: pnpm exec playwright install --with-deps firefox
-      - name: Smoke Firefox (build produksi)
+      - name: Smoke Firefox (production build)
         working-directory: web
         env:
           CI: 'true'
@@ -745,7 +745,7 @@ jobs:
     # prove: WebTransport siblings (transport/chat/regression/spqr/pqV2) and a real
     # coturn relay (call). The spec list has one source in `e2e/wt-specs.json`, used by
     # both the run command and the gate below.
-    name: E2E (Chrome penuh — WebTransport/QUIC aktif)
+    name: E2E (full Chrome — WebTransport/QUIC active)
     runs-on: ubuntu-latest
     timeout-minutes: 35
     services:
@@ -809,7 +809,7 @@ jobs:
         uses: actions-rust-lang/setup-rust-toolchain@v2
         with:
           toolchain: stable
-      - name: Test sidecar (protokol murni + fuzz deterministik)
+      - name: Test sidecar (pure protocol + deterministic fuzz)
         working-directory: server/transport-sidecar
         run: cargo test -- --nocapture
       - name: Build sidecar

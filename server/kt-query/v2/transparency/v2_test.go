@@ -128,6 +128,12 @@ func TestSearchProofVerifiesWithMLDSA(t *testing.T) {
 	if err := transparencyv2.VerifySearch(storage, req, res); err != nil {
 		t.Fatalf("verify search: %v", err)
 	}
+	if len(storage.head.Signatures) != 1 || storage.head.Signatures[0] == nil {
+		t.Fatalf("stored tree head signatures = %d, want 1 non-nil", len(storage.head.Signatures))
+	}
+	if !bytes.Equal(storage.head.Signatures[0].Signature, res.TreeHead.TreeHead.Signatures[0].Signature) {
+		t.Fatal("stored tree head signature differs from the verified signature")
+	}
 
 	tampered := proto.Clone(res).(*pb.TreeSearchResponse)
 	tampered.TreeHead.TreeHead.Signatures[0].Signature[0] ^= 0xff
@@ -140,6 +146,29 @@ func TestSearchProofVerifiesWithMLDSA(t *testing.T) {
 	withVRF.VrfProof = bytes.Repeat([]byte{0x01}, 80)
 	if err := transparencyv2.VerifySearch(newClientStorage(config.Public()), req, withVRF); err == nil {
 		t.Fatal("v2 verifier must reject a response carrying a VRF proof")
+	}
+}
+
+func TestVerifySearchRejectsMissingResponseFields(t *testing.T) {
+	config := testConfig(t, transparencyv2.ContactMonitoring, nil)
+	storage := newClientStorage(config.Public())
+	req := &pb.TreeSearchRequest{SearchKey: []byte{0x75, 0xaa}, Consistency: &pb.Consistency{}}
+	cases := []struct {
+		name string
+		res  *pb.TreeSearchResponse
+	}{
+		{"missing tree head", &pb.TreeSearchResponse{Search: &pb.SearchProof{}}},
+		{"missing inner tree head", &pb.TreeSearchResponse{TreeHead: &pb.FullTreeHead{}, Search: &pb.SearchProof{}}},
+		{"missing search proof", &pb.TreeSearchResponse{TreeHead: &pb.FullTreeHead{TreeHead: &pb.TreeHead{}}, Search: nil}},
+		{"missing proof prefix", &pb.TreeSearchResponse{TreeHead: &pb.FullTreeHead{TreeHead: &pb.TreeHead{TreeSize: 1}}, Search: &pb.SearchProof{Steps: []*pb.ProofStep{{}}}}},
+	}
+	for _, tc := range cases {
+		if err := transparencyv2.VerifySearch(storage, req, tc.res); err == nil {
+			t.Fatalf("%s: VerifySearch must return an error", tc.name)
+		}
+	}
+	if err := transparencyv2.VerifyMonitor(storage, &pb.MonitorRequest{}, &pb.MonitorResponse{}); err == nil {
+		t.Fatal("VerifyMonitor must reject a response without a tree head")
 	}
 }
 

@@ -2,6 +2,9 @@
   "header": {
     "login": "Masuk"
   },
+  "meta": {
+    "title": "Perpesanan Pribadi & Terenkripsi"
+  },
   "hero": {
     "badge": "{{version}} • Terenkripsi E2EE • Anonim",
     "title_prefix": "PERCAKAPAN",

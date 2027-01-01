@@ -51,7 +51,13 @@ fn load_shards(state: &AppState, dir: &Path) -> Result<usize> {
                     .is_some_and(|name| name.starts_with("shard-"))
         })
         .collect();
-    manifests.sort();
+    manifests.sort_by_key(|path| {
+        path.file_stem()
+            .and_then(|name| name.to_str())
+            .and_then(|name| name.strip_prefix("shard-"))
+            .and_then(|id| id.parse::<u32>().ok())
+            .unwrap_or(u32::MAX)
+    });
 
     let mut loaded = 0;
     for manifest_path in &manifests {
@@ -150,18 +156,18 @@ mod tests {
     }
 
     #[test]
-    fn loopback_selalu_diizinkan() {
+    fn loopback_is_always_allowed() {
         assert!(ensure_bind_allowed(addr("127.0.0.1:9470"), false).is_ok());
         assert!(ensure_bind_allowed(addr("[::1]:9470"), false).is_ok());
     }
 
     #[test]
-    fn non_loopback_ditolak_secara_default() {
+    fn non_loopback_is_rejected_by_default() {
         assert!(ensure_bind_allowed(addr("0.0.0.0:9470"), false).is_err());
     }
 
     #[test]
-    fn non_loopback_boleh_dengan_opt_in() {
+    fn non_loopback_needs_an_opt_in() {
         assert!(ensure_bind_allowed(addr("0.0.0.0:9470"), true).is_ok());
     }
 }

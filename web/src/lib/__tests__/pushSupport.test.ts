@@ -27,6 +27,14 @@ describe('pushSupport', () => {
     expect(hook).toMatch(/isPushSupported\(\)/)
   })
 
+  it('push retry is gated on the enabled flag and cancelled on disable', () => {
+    const hook = read('../../hooks/usePushNotifications.ts')
+    const unsubscribe = hook.slice(hook.indexOf('const unsubscribeFromPush'))
+
+    expect(hook).toMatch(/localStorage\.getItem\('nyx_push_enabled'\) !== 'true'\) return/)
+    expect(unsubscribe).toMatch(/clearTimeout\(retryTimerRef\.current\)/)
+  })
+
   it('SW registration and wipe only touch the service worker in production builds', () => {
     const registration = read('../serviceWorkerRegistration.ts')
     const nuke = read('../nukeProtocol.ts')

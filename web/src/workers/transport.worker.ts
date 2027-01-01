@@ -146,12 +146,7 @@ function stopChaffing() {
   isChaffingActive = false
 }
 
-async function initWebTransport(
-  url: string,
-  token: string,
-  certificateHash?: string,
-  deviceIdentity?: string
-) {
+async function initWebTransport(url: string, token: string, certificateHash?: string) {
   // Only the current transport may report CLOSED/ERROR; an old one used to look like a real disconnect.
   const generation = ++connectionGeneration
   const isCurrent = () => generation === connectionGeneration
@@ -211,16 +206,8 @@ async function initWebTransport(
     controlWriter = stream.writable.getWriter()
     datagramWriter = wt.datagrams.writable.getWriter()
 
-    let parsedIdentity: unknown = null
-    if (deviceIdentity) {
-      try {
-        parsedIdentity = JSON.parse(deviceIdentity)
-      } catch (_e) {
-        parsedIdentity = null
-      }
-    }
-    const authData = JSON.stringify({ token, identity: parsedIdentity })
-    const authBytes = new TextEncoder().encode(authData)
+    // The sidecar reads the raw access token; a JSON wrapper breaks every BWH auth.
+    const authBytes = new TextEncoder().encode(token)
 
     const authFrame = new Uint8Array(1 + 4 + authBytes.length)
     authFrame[0] = 0x00
@@ -379,7 +366,7 @@ self.onmessage = async (event: MessageEvent<MainToTransportWorker>) => {
         } catch {}
         transport = null
       }
-      await initWebTransport(data.url, data.token, data.certificateHash, data.deviceIdentity)
+      await initWebTransport(data.url, data.token, data.certificateHash)
       break
     case 'CHAFF_CONFIG':
       updateChaffProfile(data)

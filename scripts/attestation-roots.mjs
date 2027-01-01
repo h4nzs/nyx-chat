@@ -56,9 +56,9 @@ import { fileURLToPath } from 'node:url'
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
-const USAGE = `Pemakaian:
+const USAGE = `Usage:
   node scripts/attestation-roots.mjs inspect <cert.pem|cert.der> [...]
-  node scripts/attestation-roots.mjs bundle --out <keluaran.pem> <cert.pem|cert.der> [...]
+  node scripts/attestation-roots.mjs bundle --out <output.pem> <cert.pem|cert.der> [...]
   node scripts/attestation-roots.mjs refresh [--out <pem>] [--meta <json>]
       [--sources mds,android,apple] [--mds-root <pem>] [--accept-new-mds-chain]
       [--keep-expired] [--dry-run]
@@ -407,6 +407,7 @@ const REFRESH_FLAGS = [
   'dry-run'
 ]
 const CHECK_FLAGS = ['bundle', 'meta', 'strict']
+const BOOLEAN_FLAGS = new Set(['strict', 'accept-new-mds-chain', 'keep-expired', 'dry-run'])
 
 function parseArgs(argv, allowed) {
   const opts = {}
@@ -419,13 +420,16 @@ function parseArgs(argv, allowed) {
           `unknown option: --${key} (valid options: ${allowed.map((k) => `--${k}`).join(', ')})`
         )
       }
+      if (BOOLEAN_FLAGS.has(key)) {
+        opts[key] = true
+        continue
+      }
       const next = argv[i + 1]
       if (next === undefined || next.startsWith('--')) {
-        opts[key] = true
-      } else {
-        opts[key] = next
-        i += 1
+        throw new Error(`option --${key} requires a value`)
       }
+      opts[key] = next
+      i += 1
     } else {
       throw new Error(`unknown argument: ${arg}`)
     }
@@ -528,7 +532,7 @@ async function refresh(argv) {
     const raw = file ? readFileSync(file, 'utf8') : await fetchText(url)
     const blocks = extractPemBlocks(raw)
     const filtered = filterRoots(
-      blocks.map((pem) => ({ cert: new X509Certificate(pem), source: 'android' })),
+      blocks.map((pem) => ({ der: Buffer.from(pem), source: 'android' })),
       { now, keepExpired }
     )
     candidates.push(...filtered.kept)
@@ -550,7 +554,7 @@ async function refresh(argv) {
     const raw = file ? readFileSync(file, 'utf8') : await fetchText(url)
     const blocks = extractPemBlocks(raw)
     const filtered = filterRoots(
-      blocks.map((pem) => ({ cert: new X509Certificate(pem), source: 'apple-webauthn' })),
+      blocks.map((pem) => ({ der: Buffer.from(pem), source: 'apple-webauthn' })),
       { now, keepExpired }
     )
     candidates.push(...filtered.kept)

@@ -2,6 +2,9 @@
   "header": {
     "login": "Entrar"
   },
+  "meta": {
+    "title": "Mensagens privadas e criptografadas"
+  },
   "hero": {
     "badge": "{{version}} • Criptografia E2EE • Anônimo",
     "title_prefix": "CONVERSAS",
@@ -51,14 +54,6 @@
     "no_phone": {
       "title": "SEM NÚMERO NEM E-MAIL",
       "desc": "Cadastre-se apenas com um nome de usuário. Sua identidade real fica a salvo. Ninguém pode 'salvar seu contato' sem a sua permissão."
-    },
-    "ghost_app": {
-      "title": "APP FANTASMA (PWA)",
-      "desc": "Sem instalação. Abra no navegador, converse, feche a aba e limpe os dados. Zero rastro forense deixado no seu dispositivo."
-    },
-    "argon2": {
-      "title": "SEGURANÇA ARGON2",
-      "desc": "O único chat web que transforma sua senha em uma chave de criptografia de nível militar, usando um hash resistente a ataques de memória."
     },
     "tactile": {
       "title": "NEOMORFISMO REFINADO",

@@ -175,7 +175,6 @@ export type MainToTransportWorker =
       url: string
       token: string
       certificateHash?: string
-      deviceIdentity?: string
     }
   | { type: 'DISCONNECT' }
   | { type: 'SEND_STREAM'; opCode: TransportOpCode; payload: BinaryPayload }

@@ -92,7 +92,7 @@ func TestStateStoreMenolakStateYangDiubah(t *testing.T) {
 	}
 	var file stateFile
 	if err := json.Unmarshal(raw, &file); err != nil {
-		t.Fatalf("urai: %v", err)
+		t.Fatalf("parse: %v", err)
 	}
 	file.TotalUpdatesProcessed = 100
 	tampered, err := json.Marshal(file)
@@ -134,7 +134,7 @@ func TestStateStoreMenolakIsiTidakLengkap(t *testing.T) {
 		}
 		signature, err := signState(privateKey, signed)
 		if err != nil {
-			t.Fatalf("tandatangani: %v", err)
+			t.Fatalf("sign: %v", err)
 		}
 		raw, err := json.Marshal(stateFile{
 			statePayload: payload,

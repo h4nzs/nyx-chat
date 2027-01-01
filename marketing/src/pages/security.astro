@@ -24,16 +24,17 @@ const t = useTranslations(lang);
 const title = t('security:meta.title') !== 'security:meta.title' ? t('security:meta.title') : 'Security Architecture | NYX Chat';
 const description = t('security:meta.description') !== 'security:meta.description' ? t('security:meta.description') : 'The zero-knowledge, post-quantum architecture of NYX.';
 const homeLabel = t('common:nav.home');
-const navSecurity = 'Security';
+const navSecurity = t('common:nav.security');
 
 const securitySchema = JSON.stringify({
   "@context": "https://schema.org",
   "@type": "TechArticle",
-  "headline": "NYX Security Architecture & Zero-Knowledge Protocol",
-  "alternativeHeadline": "How NYX protects metadata without storing user identities",
+  "headline": title,
+  "alternativeHeadline": t('security:hero.subtitle'),
+  "inLanguage": lang,
   "author": { "@type": "Organization", "name": "NYX Project" },
   "keywords": "PQX3DH, ML-KEM-768, X-Wing, Argon2id, Zero-Knowledge, End-to-End Encryption, WebTransport",
-  "articleBody": "NYX takes a radical approach to security: Trust No One (TNO). PQX3DH hybrid key exchange, Double Ratchet, blind relay, and an encrypted local vault.",
+  "articleBody": t('security:seo.geo_hook'),
   "datePublished": "2026-03-01"
 });
 

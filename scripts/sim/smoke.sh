@@ -15,6 +15,11 @@ if [[ -f "$ROOT/.sim/env" ]]; then
 fi
 if [[ "${SIM_SPLIT_ORIGIN:-0}" == "1" ]]; then
   COMPOSE+=(-f "$ROOT/deploy/sim/docker-compose.split.yml")
+  API_HEALTH_URL="http://127.0.0.1:8081/health"
+  API_HEALTH_HOST=(-H 'Host: api.localhost')
+else
+  API_HEALTH_URL="http://localhost:8080/health"
+  API_HEALTH_HOST=()
 fi
 
 pass=0
@@ -51,7 +56,7 @@ fi
 echo "— Ingress load-balances two APIs (sticky cookie) —"
 for pair in a:server:4000 b:server-b:4000; do
   key="${pair%%:*}"; want="${pair#*:}"
-  got="$(curl -fsS -D - -o /dev/null -H "Cookie: nyx_sim_backend=$key" http://localhost:8080/health 2>/dev/null \
+  got="$(curl -fsS -D - -o /dev/null "${API_HEALTH_HOST[@]}" -H "Cookie: nyx_sim_backend=$key" "$API_HEALTH_URL" 2>/dev/null \
     | tr -d '\r' | awk -F': ' 'tolower($1)=="x-nyx-sim-backend"{print $2}' | tail -1)"
   if [[ "$got" == "$want" ]]; then
     ok "cookie $key → $got"
@@ -59,7 +64,7 @@ for pair in a:server:4000 b:server-b:4000; do
     bad "cookie $key → ${got:-<empty>} (must be $want)"
   fi
 done
-if curl -fsS -D - -o /dev/null http://localhost:8080/health 2>/dev/null | tr -d '\r' | grep -qiE '^set-cookie: nyx_sim_backend=(a|b)'; then
+if curl -fsS -D - -o /dev/null "${API_HEALTH_HOST[@]}" "$API_HEALTH_URL" 2>/dev/null | tr -d '\r' | grep -qiE '^set-cookie: nyx_sim_backend=(a|b)'; then
   ok "request without a cookie gets a sticky cookie"
 else
   bad "a request without a cookie got no sticky cookie"
@@ -67,7 +72,7 @@ fi
 
 echo "— WebTransport —"
 if "${COMPOSE[@]}" exec -T sidecar test -s /certs/transport_cert.der; then
-  ok "sidecar cert ada ($("${COMPOSE[@]}" exec -T sidecar sha256sum /certs/transport_cert.der | cut -d' ' -f1 | cut -c1-16)…)"
+  ok "sidecar cert exists ($("${COMPOSE[@]}" exec -T sidecar sha256sum /certs/transport_cert.der | cut -d' ' -f1 | cut -c1-16)…)"
 else
   bad "sidecar cert is missing"
 fi

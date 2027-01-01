@@ -170,7 +170,7 @@ func TestConfigV2MengeksposKunciMLDSA(t *testing.T) {
 
 	var payload map[string]any
 	if err := json.NewDecoder(response.Body).Decode(&payload); err != nil {
-		t.Fatalf("urai config: %v", err)
+		t.Fatalf("parse config: %v", err)
 	}
 	if _, ok := payload["vrfKey"]; ok {
 		t.Error("v2 must not expose vrfKey")
@@ -212,11 +212,11 @@ func TestSearchDanMonitorV2BisaDiverifikasi(t *testing.T) {
 
 	fullTreeHead := &tpb.FullTreeHead{}
 	if err := proto.Unmarshal(frames[0], fullTreeHead); err != nil {
-		t.Fatalf("urai FullTreeHead: %v", err)
+		t.Fatalf("parse FullTreeHead: %v", err)
 	}
 	condensed := &pb.CondensedTreeSearchResponse{}
 	if err := proto.Unmarshal(frames[1], condensed); err != nil {
-		t.Fatalf("urai condensed: %v", err)
+		t.Fatalf("parse condensed: %v", err)
 	}
 	if condensed.Search == nil || condensed.Value == nil {
 		t.Fatal("search proof or value missing")
@@ -265,7 +265,7 @@ func TestSearchDanMonitorV2BisaDiverifikasi(t *testing.T) {
 	}
 	monitorResponse := &tpb.MonitorResponse{}
 	if err := proto.Unmarshal(readAll(t, postResponse.Body), monitorResponse); err != nil {
-		t.Fatalf("urai monitor response: %v", err)
+		t.Fatalf("parse monitor response: %v", err)
 	}
 	if len(monitorResponse.Proofs) != 1 {
 		t.Fatalf("proof count = %d, want 1", len(monitorResponse.Proofs))
@@ -289,11 +289,11 @@ func TestDistinguishedAnchorV2BisaDiverifikasi(t *testing.T) {
 	frames := splitFramed(t, readAll(t, response.Body))
 	fullTreeHead := &tpb.FullTreeHead{}
 	if err := proto.Unmarshal(frames[0], fullTreeHead); err != nil {
-		t.Fatalf("urai FullTreeHead: %v", err)
+		t.Fatalf("parse FullTreeHead: %v", err)
 	}
 	condensed := &pb.CondensedTreeSearchResponse{}
 	if err := proto.Unmarshal(frames[1], condensed); err != nil {
-		t.Fatalf("urai condensed: %v", err)
+		t.Fatalf("parse condensed: %v", err)
 	}
 	if err := transparency.VerifySearch(
 		newTestClientStorage(config.Public()),

@@ -448,7 +448,11 @@ export async function writeBackupAttachments(
   validated: ValidatedBackupAttachments,
   storage: BackupAttachmentStorage
 ): Promise<{ count: number; sampleId: string | null }> {
-  if (validated.entries.length === 0) return { count: 0, sampleId: null }
+  if (validated.entries.length === 0) {
+    if (storage.replaceAll) await storage.replaceAll([])
+    else if (storage.clear) await storage.clear()
+    return { count: 0, sampleId: null }
+  }
   if (storage.replaceAll) {
     await storage.replaceAll(
       validated.entries.map((entry) => ({ id: entry.id, data: concatBytes(entry.chunks) }))

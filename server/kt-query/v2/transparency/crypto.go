@@ -153,6 +153,9 @@ func SignNewAuditorHead(sigKey *mldsa.PrivateKey, config *PublicConfig, treeSize
 }
 
 func verifyTreeHead(config *PublicConfig, head *pb.TreeHead, root []byte) error {
+	if head == nil {
+		return errors.New("tree head is missing")
+	}
 	tbs := &treeHeadTbs{
 		TreeSize:  head.TreeSize,
 		Timestamp: head.Timestamp,
@@ -164,6 +167,9 @@ func verifyTreeHead(config *PublicConfig, head *pb.TreeHead, root []byte) error 
 	}
 
 	for _, signature := range head.Signatures {
+		if signature == nil {
+			return errors.New("tree head signature is missing")
+		}
 		if config.Mode == ThirdPartyAuditing {
 			if err := verifyAuditorPublicKey(config.AuditorKeys, signature.AuditorPublicKey); err != nil {
 				return err
@@ -190,6 +196,9 @@ func verifyAuditorPublicKey(configAuditorMap map[string]*mldsa.PublicKey, audito
 }
 
 func verifyAuditorTreeHead(config *PublicConfig, head *pb.FullAuditorTreeHead, root []byte, auditorPublicKey []byte) error {
+	if head == nil || head.TreeHead == nil {
+		return errors.New("auditor tree head is missing")
+	}
 	if err := verifyAuditorPublicKey(config.AuditorKeys, auditorPublicKey); err != nil {
 		return err
 	}

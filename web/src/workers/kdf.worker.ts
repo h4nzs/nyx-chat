@@ -191,15 +191,7 @@ async function retrievePrivateKeys(
     try {
       salt = sodium.from_base64(saltStr, sodium.base64_variants[B64_VARIANT])
     } catch {
-      try {
-        salt = sodium.from_base64(saltStr, sodium.base64_variants.ORIGINAL)
-      } catch {
-        try {
-          salt = sodium.from_base64(saltStr, sodium.base64_variants.URLSAFE)
-        } catch {
-          return { success: false, reason: 'decryption_failed' }
-        }
-      }
+      return { success: false, reason: 'decryption_failed' }
     }
 
     kek = await _deriveKey(password, salt)
@@ -227,23 +219,13 @@ async function retrievePrivateKeys(
     }
 
     const b64v = sodium.base64_variants[B64_VARIANT]
-    const fallback = sodium.base64_variants.ORIGINAL
-    const safeFromB64 = (str: string | undefined) => {
-      if (!str) return undefined
-      try {
-        return sodium.from_base64(str, b64v)
-      } catch {
-        return sodium.from_base64(str, fallback)
-      }
-    }
-
     return {
       success: true,
       keys: {
-        pqEncryption: safeFromB64(keys.pqEncryption)!,
-        pqSignedPreKey: safeFromB64(keys.pqSignedPreKey)!,
-        signingV2: safeFromB64(keys.signingV2)!,
-        masterSeed: safeFromB64(keys.masterSeed)
+        pqEncryption: sodium.from_base64(keys.pqEncryption!, b64v),
+        pqSignedPreKey: sodium.from_base64(keys.pqSignedPreKey!, b64v),
+        signingV2: sodium.from_base64(keys.signingV2!, b64v),
+        masterSeed: keys.masterSeed ? sodium.from_base64(keys.masterSeed, b64v) : undefined
       }
     }
   } catch (error: unknown) {

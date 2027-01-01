@@ -25,6 +25,31 @@ test('login rejects changed identity keys for an existing device before writing'
   assert.ok(check > 0 && update > check, 'the mismatch check runs before the device update')
 })
 
+test('webauthn login challenge is single-use and cleared on every attempt', () => {
+  const optionsStart = webauthnSource.indexOf("router.get('/webauthn/login/options'")
+  const verifyStart = webauthnSource.indexOf("router.post('/webauthn/login/verify'")
+  assert.ok(optionsStart >= 0 && verifyStart > optionsStart)
+  const options = webauthnSource.slice(optionsStart, verifyStart)
+  assert.match(
+    options,
+    /storeAttestationChallenge\(\s*redisClient,\s*options\.challenge,\s*LOGIN_CHALLENGE_TTL_SECONDS\s*\)/
+  )
+  assert.match(options, /maxAge: LOGIN_CHALLENGE_TTL_SECONDS \* 1000/)
+
+  const verify = webauthnSource.slice(verifyStart)
+  const clearIdx = verify.indexOf("res.clearCookie('webauthn_challenge')")
+  const consumeIdx = verify.indexOf('consumeAttestationChallenge(redisClient, challenge)')
+  const verifyIdx = verify.indexOf('verifyAuthenticationResponse({')
+  assert.ok(
+    clearIdx > 0 && consumeIdx > clearIdx && verifyIdx > consumeIdx,
+    'the cookie is cleared and the Redis challenge is consumed before verifying the assertion'
+  )
+  assert.match(
+    verify,
+    /if \(!challengeAlive\) throw new ApiError\(400, 'Challenge expired or missing\.'\)/
+  )
+})
+
 test('webauthn login returns IDENTITY_RECOVERY_REQUIRED when no device binding matches', () => {
   assert.match(
     webauthnSource,

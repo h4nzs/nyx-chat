@@ -348,7 +348,20 @@ const ConversationItem = memo(
 
     const previewText = renderPreviewText()
 
-    const canDeleteGroup = !conversation.isGroup || amIGroupAdmin(conversation.id)
+    const groupMeta = conversation.decryptedMetadata as
+      | { participants?: string[]; members?: Array<{ userId: string }> }
+      | undefined
+    const otherMemberIds = new Set<string>()
+    for (const participant of conversation.participants ?? []) {
+      const uid = String(getParticipantUserId(participant))
+      if (uid !== meId) otherMemberIds.add(uid)
+    }
+    for (const uid of groupMeta?.participants ?? []) if (uid !== meId) otherMemberIds.add(uid)
+    for (const member of groupMeta?.members ?? []) {
+      if (member.userId !== meId) otherMemberIds.add(member.userId)
+    }
+    const canDeleteGroup =
+      !conversation.isGroup || (amIGroupAdmin(conversation.id) && otherMemberIds.size === 0)
 
     const handleContextMenu = (e: React.MouseEvent | React.TouchEvent) => {
       e.preventDefault()

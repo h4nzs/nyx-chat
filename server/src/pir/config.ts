@@ -83,7 +83,7 @@ function parseServers(raw: string | undefined, allowInsecureHttp: boolean): PirS
     if (!ID_PATTERN.test(id)) {
       throw new Error('PIR: server id must be 1..16 characters [a-z0-9_-]')
     }
-    if (seen.has(id)) throw new Error(`PIR: id server ${id} duplikat`)
+    if (seen.has(id)) throw new Error(`PIR: server id ${id} is duplicated`)
     seen.add(id)
     return { id, url: parseServerUrl(record?.url, id, allowInsecureHttp) }
   })

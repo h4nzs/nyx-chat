@@ -147,7 +147,7 @@ func main() {
 		if err := verifyCheckExpectations(head.TreeSize, rootHex, *checkExpectSize, *checkExpectRoot); err != nil {
 			log.Fatalf("[kt-query-v2] -check FAILED: %v", err)
 		}
-		log.Printf("[kt-query-v2] -check cocok: treeSize=%d root=%s", head.TreeSize, rootHex)
+		log.Printf("[kt-query-v2] -check ok: treeSize=%d root=%s", head.TreeSize, rootHex)
 		return
 	} else if *checkExpectSize != 0 || *checkExpectRoot != "" {
 		log.Fatalf("[kt-query-v2] -expect-size/-expect-root only apply together with -check")
@@ -203,7 +203,7 @@ func main() {
 			auditors = strings.Join(sortedKeys(config.AuditorKeys), ",")
 		}
 		go func() {
-			log.Printf("[kt-query-v2] auditor gRPC di %s — auditor terkonfigurasi: %s (mode=%d)",
+			log.Printf("[kt-query-v2] auditor gRPC on %s — configured auditors: %s (mode=%d)",
 				*auditorAddr, auditors, config.Mode)
 			if err := auditorServer.Serve(auditorListener); err != nil {
 				log.Printf("[kt-query-v2] auditor gRPC stopped: %v", err)

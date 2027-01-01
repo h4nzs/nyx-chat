@@ -106,7 +106,7 @@ func parseFlags(args []string) (options, error) {
 
 Every flag can also come from env: NYX_KT_V2_AUDITOR_NAME, NYX_KT_V2_AUDITOR_KEY_FILE,
 NYX_KT_V2_AUDITOR_STATE_FILE, NYX_KT_V2_QUERY_URL, NYX_KT_V2_AUDITOR_ADDR,
-NYX_KT_V2_AUDITOR_METRICS_ADDR, dst.
+NYX_KT_V2_AUDITOR_METRICS_ADDR, etc.
 
 Exits with status ≠ 0 if the service config is not mode 3, the auditor key is
 not registered in the config, or an update cannot be verified.
@@ -246,11 +246,11 @@ func fetchPublicConfig(base, name string, publicKey *mldsa.PublicKey) (*transpar
 
 	var payload configPayload
 	if err := json.NewDecoder(response.Body).Decode(&payload); err != nil {
-		return nil, fmt.Errorf("GET /config: urai JSON: %w", err)
+		return nil, fmt.Errorf("GET /config: parse JSON: %w", err)
 	}
 	if payload.ABIVersion != 2 || payload.ValueFormat != "nyx-kt-value-v2" {
 		return nil, fmt.Errorf("service is not a KT v2 log (abiVersion=%d valueFormat=%q) — "+
-			"arahkan -read-url ke nyx-kt-query-v2", payload.ABIVersion, payload.ValueFormat)
+			"point -read-url at nyx-kt-query-v2", payload.ABIVersion, payload.ValueFormat)
 	}
 	if transparency.DeploymentMode(payload.Mode) != transparency.ThirdPartyAuditing {
 		return nil, fmt.Errorf("service runs in mode %d, not 3 (ThirdPartyAuditing) — "+

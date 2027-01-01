@@ -2,6 +2,9 @@
   "header": {
     "login": "Entrar"
   },
+  "meta": {
+    "title": "Mensajería privada y cifrada"
+  },
   "hero": {
     "badge": "{{version}} • Cifrado E2E • Anónimo",
     "title_prefix": "CONVERSACIONES",
@@ -51,14 +54,6 @@
     "no_phone": {
       "title": "SIN NÚMERO NI CORREO",
       "desc": "Regístrate solo con un nombre de usuario. Tu identidad real se mantiene a salvo. Nadie puede 'guardar tu contacto' sin tu permiso."
-    },
-    "ghost_app": {
-      "title": "APP FANTASMA (PWA)",
-      "desc": "Sin instalación. Ábrela en el navegador, chatea, cierra la pestaña y limpia los datos. Cero rastro forense en tu dispositivo."
-    },
-    "argon2": {
-      "title": "SEGURIDAD ARGON2",
-      "desc": "El único chat web que convierte tu contraseña en una clave de cifrado de grado militar utilizando un hash resistente a ataques de memoria."
     },
     "tactile": {
       "title": "NEUMORFISMO REFINADO",

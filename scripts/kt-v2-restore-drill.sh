@@ -366,7 +366,7 @@ bundle_mode() {
   step 6
   local grow
   grow="$(write_entries 1 2 0)"
-  echo "$grow" | tail -3
+  echo "$grow" | grep -v '^DRILL_FIRST_VALUE=' | tail -3
   "$CHECK" verify-search -url "$BASE" -key "$DISTINGUISHED_KEY_B64" \
     -config "$CONFIG" -anchor "$WORK/bundle-anchor.json" \
     || fail "the log from the bundle cannot grow without breaking the anchor"
@@ -518,7 +518,7 @@ ok "old entry proof passed VerifySearch with the pre-disaster anchor"
 # 7. Growth without a fork
 step 6
 GROW_OUT="$(write_entries 1 2 "$ENTRIES")" || fail "writing a new entry after recovery failed"
-echo "$GROW_OUT" | tail -2 | sed 's/^/   /'
+echo "$GROW_OUT" | grep -v '^DRILL_FIRST_VALUE=' | tail -2 | sed 's/^/   /'
 read -r SIZE_AFTER ROOT_AFTER <<<"$(head_fields)"
 [[ -n "${SIZE_AFTER:-}" ]] || fail "cannot read the tree head after growth"
 [[ "$SIZE_AFTER" -gt "$SIZE_BEFORE" ]] || fail "log did not grow ($SIZE_AFTER ≤ $SIZE_BEFORE)"
@@ -569,23 +569,26 @@ mkdir -p "$WORK/corrupt"
 if tar -xzf "$CORRUPT" -C "$WORK/corrupt" 2>/dev/null; then
   fail "tar accepted the corrupted archive (byte $ORIG_BYTE→$NEW_BYTE @ $OFFSET)"
 fi
-# LevelDB can RECOVER from a partial copy, so `-check` exiting 0 is NOT proof of a
-# valid archive; it only builds a tree from the files present. What decides it: the
-# tree size must differ from the verified one. If it matches, a corrupt archive was
-# accepted as intact.
-CORRUPT_OUT="$("$QUERY" -check -config "$CONFIG" -db "$WORK/corrupt" 2>&1)" && CORRUPT_RC=0 || CORRUPT_RC=1
-CORRUPT_SIZE="$(echo "$CORRUPT_OUT" | sed -n 's/.*treeSize=\([0-9]*\).*/\1/p' | tail -1)"
-if [[ "$CORRUPT_RC" -eq 0 ]]; then
-  echo "   ℹ️  plain -check on the extraction leftovers exits 0 (treeSize=${CORRUPT_SIZE:-?}) — partial LevelDB recovery; that is why the exit code is not used as proof"
+# A truncated archive is a partial copy. LevelDB can RECOVER from the files present,
+# so plain `-check` can exit 0 (treeSize=0) while the expected-head gate must reject it.
+TRUNCATED="$WORK/truncated.tar.gz"
+head -c "$(( $(stat -c%s "$ARCHIVE_PATH") / 2 ))" "$ARCHIVE_PATH" > "$TRUNCATED"
+mkdir -p "$WORK/truncated"
+if tar -xzf "$TRUNCATED" -C "$WORK/truncated" 2>/dev/null; then
+  fail "tar accepted the truncated archive"
 fi
-# The right gate: the expected head. It must REJECT the leftover extraction.
-if "$QUERY" -check -config "$CONFIG" -db "$WORK/corrupt" \
-     -expect-size "$SIZE_AFTER" -expect-root "$ROOT_AFTER" >/dev/null 2>&1; then
-  fail "corrupted archive passed -check -expect-size/-expect-root (verification gate leaks)"
+TRUNC_OUT="$("$QUERY" -check -config "$CONFIG" -db "$WORK/truncated" 2>&1)" && TRUNC_RC=0 || TRUNC_RC=1
+TRUNC_SIZE="$(echo "$TRUNC_OUT" | sed -n 's/.*treeSize=\([0-9]*\).*/\1/p' | tail -1)"
+if [[ "$TRUNC_RC" -eq 0 ]]; then
+  echo "   ℹ️  plain -check on the truncated extraction exits 0 (treeSize=${TRUNC_SIZE:-?}) — partial LevelDB recovery; that is why the exit code is not used as proof"
+fi
+if "$QUERY" -check -config "$CONFIG" -db "$WORK/truncated" \
+     -expect-size "$SIZE_BEFORE" -expect-root "$ROOT_BEFORE" >/dev/null 2>&1; then
+  fail "truncated archive passed -check -expect-size/-expect-root (verification gate leaks)"
 fi
 "$CHECK" head -url "$BASE" -expect-size "$SIZE_AFTER" >/dev/null \
   || fail "the drill instance is no longer healthy after the negative control"
-ok "fake root, fake value, wrong key, and corrupted archive are all rejected"
+ok "fake root, fake value, wrong key, corrupted and truncated archives are all rejected"
 
 # 10. Rollback scenario (observation, not policy)
 step 9
@@ -658,4 +661,4 @@ echo
 echo "✅ KT v2 RECOVERY DRILL PASSED: $ENTRIES entries → snapshot $ARCHIVE → DB deleted"
 echo "   → recovered (size=$SIZE_BEFORE identical) → grew to size=$SIZE_AFTER without breaking the anchor,"
 echo "   auditor runs on the recovered instance, and all negative controls are truly red."
-echo "   Laporan rollback: $WORK/rollback-report.txt"
+echo "   Rollback report: $WORK/rollback-report.txt"

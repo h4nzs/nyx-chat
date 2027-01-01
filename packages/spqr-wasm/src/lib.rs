@@ -253,9 +253,9 @@ pub extern "C" fn spqr_send(state_len: u32, entropy_len: u32) -> i32 {
         return ERR_ENTROPY;
     }
 
-    let mut rng = OsRngShim;
+    let mut rng = OsRngShim { exhausted: false };
     match spqr::send(&state, &mut rng) {
-        Ok(send) => {
+        Ok(send) if !rng.exhausted => {
             let mut out = Vec::with_capacity(state.len() + send.msg.len() + 32);
             push_u32(&mut out, send.state.len());
             out.extend_from_slice(&send.state);
@@ -274,6 +274,7 @@ pub extern "C" fn spqr_send(state_len: u32, entropy_len: u32) -> i32 {
             }
             write_output(&out)
         }
+        Ok(_) => ERR_ENTROPY,
         Err(_) => ERR_CRATE,
     }
 }
@@ -314,7 +315,9 @@ pub extern "C" fn spqr_recv(state_len: u32, msg_len: u32) -> i32 {
 
 /// RNG that draws every byte from the host entropy buffer (see `custom_entropy`), so it
 /// is deterministic and auditable from the client side.
-struct OsRngShim;
+struct OsRngShim {
+    exhausted: bool,
+}
 
 impl rand::RngCore for OsRngShim {
     fn next_u32(&mut self) -> u32 {
@@ -330,9 +333,12 @@ impl rand::RngCore for OsRngShim {
     }
 
     fn fill_bytes(&mut self, dest: &mut [u8]) {
-        // `getrandom` is already pointed at the custom backend; a failure here means the
-        // host injected too little entropy, which is a caller error.
-        getrandom::fill(dest).expect("entropy exhausted");
+        // A WASM trap is worse than a status code: mark exhaustion, discard the result
+        // in spqr_send, and let the host treat it as ERR_ENTROPY.
+        if getrandom::fill(dest).is_err() {
+            self.exhausted = true;
+            dest.fill(0);
+        }
     }
 }
 

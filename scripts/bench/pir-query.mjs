@@ -208,13 +208,13 @@ async function main() {
     `\nXOR-PIR bench — S=${SLOTS}, R=${RECORD_BYTES}, ${answered} query (+${WARMUP} warmup)`
   )
   console.log(
-    `  p50 ${p50.toFixed(3)} ms  p95 ${p95.toFixed(3)} ms  p99 ${p99.toFixed(3)} ms  rata-rata ${mean.toFixed(3)} ms`
+    `  p50 ${p50.toFixed(3)} ms  p95 ${p95.toFixed(3)} ms  p99 ${p99.toFixed(3)} ms  mean ${mean.toFixed(3)} ms`
   )
   console.log(
     `  traffic ${bytesPerQuery.toFixed(0)} B/query (share ${share.length} B + response ${RECORD_BYTES} B)`
   )
   console.log(
-    `  RSS sidecar ${(rss / 1024 / 1024).toFixed(1)} MiB, shard ${(shardBytes / 1024 / 1024).toFixed(1)} MiB, rasio ${rssRatio?.toFixed(2) ?? 'n/a'}x`
+    `  RSS sidecar ${(rss / 1024 / 1024).toFixed(1)} MiB, shard ${(shardBytes / 1024 / 1024).toFixed(1)} MiB, ratio ${rssRatio?.toFixed(2) ?? 'n/a'}x`
   )
   console.log(
     `  regression limits: p95 < ${MAX_P95_MS} ms, <= ${MAX_BYTES} B/query, RSS <= ${MAX_RSS_RATIO}x`

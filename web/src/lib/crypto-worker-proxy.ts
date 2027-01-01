@@ -514,22 +514,17 @@ export function worker_x3dh_v2_recipient(payload: {
   initiatorCiphertexts: Uint8Array
   myPqOneTimePreKey?: CryptoBuffer
 }): Promise<Uint8Array> {
-  const transfer: Transferable[] = [payload.initiatorCiphertexts.buffer]
-
-  return sendToWorker<ArrayBuffer>(
-    'x3dh_v2_recipient',
-    {
-      myPqIdentityKey: {
-        publicKey: asBuffer(payload.myPqIdentityKey.publicKey),
-        privateKey: asBuffer(payload.myPqIdentityKey.privateKey)
-      },
-      myPqSignedPreKey: { privateKey: asBuffer(payload.myPqSignedPreKey.privateKey) },
-      theirSigningKeyV2: asBuffer(payload.theirSigningKeyV2),
-      initiatorCiphertexts: payload.initiatorCiphertexts,
-      myPqOneTimePreKey: payload.myPqOneTimePreKey ? asBuffer(payload.myPqOneTimePreKey) : undefined
+  // Never transfer the handshake bytes: the caller retries with them after a failed regenerate.
+  return sendToWorker<ArrayBuffer>('x3dh_v2_recipient', {
+    myPqIdentityKey: {
+      publicKey: asBuffer(payload.myPqIdentityKey.publicKey),
+      privateKey: asBuffer(payload.myPqIdentityKey.privateKey)
     },
-    transfer
-  ).then((res) => new Uint8Array(res))
+    myPqSignedPreKey: { privateKey: asBuffer(payload.myPqSignedPreKey.privateKey) },
+    theirSigningKeyV2: asBuffer(payload.theirSigningKeyV2),
+    initiatorCiphertexts: payload.initiatorCiphertexts,
+    myPqOneTimePreKey: payload.myPqOneTimePreKey ? asBuffer(payload.myPqOneTimePreKey) : undefined
+  }).then((res) => new Uint8Array(res))
 }
 
 export function worker_x3dh_v2_recipient_regenerate(payload: {
@@ -540,23 +535,18 @@ export function worker_x3dh_v2_recipient_regenerate(payload: {
   theirSigningKeyV2: CryptoBuffer
   initiatorCiphertexts: Uint8Array
 }): Promise<Uint8Array> {
-  const transfer: Transferable[] = [payload.initiatorCiphertexts.buffer]
-
-  return sendToWorker<ArrayBuffer>(
-    'x3dh_v2_recipient_regenerate',
-    {
-      keyId: payload.keyId,
-      masterSeed: asBuffer(payload.masterSeed),
-      myPqIdentityKey: {
-        publicKey: asBuffer(payload.myPqIdentityKey.publicKey),
-        privateKey: asBuffer(payload.myPqIdentityKey.privateKey)
-      },
-      myPqSignedPreKey: { privateKey: asBuffer(payload.myPqSignedPreKey.privateKey) },
-      theirSigningKeyV2: asBuffer(payload.theirSigningKeyV2),
-      initiatorCiphertexts: payload.initiatorCiphertexts
+  // Never transfer the handshake bytes: the caller retries with them after a failed regenerate.
+  return sendToWorker<ArrayBuffer>('x3dh_v2_recipient_regenerate', {
+    keyId: payload.keyId,
+    masterSeed: asBuffer(payload.masterSeed),
+    myPqIdentityKey: {
+      publicKey: asBuffer(payload.myPqIdentityKey.publicKey),
+      privateKey: asBuffer(payload.myPqIdentityKey.privateKey)
     },
-    transfer
-  ).then((res) => new Uint8Array(res))
+    myPqSignedPreKey: { privateKey: asBuffer(payload.myPqSignedPreKey.privateKey) },
+    theirSigningKeyV2: asBuffer(payload.theirSigningKeyV2),
+    initiatorCiphertexts: payload.initiatorCiphertexts
+  }).then((res) => new Uint8Array(res))
 }
 
 export interface FileEncryptSession {
