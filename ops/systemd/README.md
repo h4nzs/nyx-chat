@@ -1,72 +1,77 @@
-# `ops/systemd/` — unmanaged prod process `deploy.yml`
+# `ops/systemd/` — systemd units outside the `nyx-api` pm2 cluster
 
-Services that **should not** live in cluster `nyx-api` are installed as units
-systemd. This repo ships its units, so binary updates are no longer manual.
+Services that **should not** live in the `nyx-api` cluster run as systemd units.
+This repository ships the units, and the manual `deploy.yml` workflow refreshes
+the ones that are enabled.
 
-| File | Goals |
+| File | Purpose |
 |---|---|
-| `nyx-kt-query-v2.service` | Systemd units for **KT v2 log** (ML-DSA, LevelDB owner) |
-| `nyx-kt-query-v2.env.example` | Template `EnvironmentFile` log v2 (port 8089/8088/8087, snapshot v2) |
-| `nyx-kt-auditor-v2.service` | Systemd units for **auditor v2** (ML-DSA, mode 3) |
-| `nyx-kt-auditor-v2.env.example` | Template `EnvironmentFile` auditor v2 |
-| `nyx-kt-auditor-java-v2.service` | Systemd unit for the **Java fork** of the auditor (own host `auditor-java`, AGPL-3.0 fork of upstream Signal Java auditor, NOTICE §4) |
-| `nyx-kt-auditor-java-v2.env.example` | Template `EnvironmentFile` Java auditor v2 |
-| `nyx-kt-query-v2` / `nyx-kt-auditor-v2` / `nyx-kt-v2-init` (binary) | Binary v2 + bootstrap tool; built CI and shipped `deploy.yml` |
-| `nyx-prometheus-agent.service` | Prometheus **agent** units per multi-host host: scrape loopback that host → remote-write to central Prometheus on `pir-b-ops` via WireGuard; label `host` coming from target_sd_file (docs/10 §10.1.2) |
-| `nyx-prometheus-central.service` | **Central Prometheus** unit in `pir-b-ops`: receiver remote-write + evaluation `alerts.yml`, loopback `:9090` (`ops/prometheus/central.yml`) |
-| `nyx-alertmanager.service` | Alertmanager unit on `pir-b-ops`, loopback `:9093`, secret free config `ops/alertmanager/alertmanager.yml` |
-| `nyx-ntfy-relay.service` | Alertmanager relay unit → ntfy on `pir-b-ops`, loopback `:9095`; topic in `/etc/nyx/alertmanager/ntfy-relay.env` (0600) |
-| `nyx-grafana.service` | Grafana unit on `pir-b-ops`, loopback `:3001`, datasource + dashboard provisioned from `ops/grafana/` |
-| `user/nyx-ohttp-relay.service` | **user** unit (`systemctl --user`) for selfhost `~/nyx-selfhost`: separate process OHTTP relay (docs/10 §10.18) |
-| `user/nyx-pir@.service` | Unit **user** template for selfhost: two PIR sidecars (`nyx-pir@a` :9470, `nyx-pir@b` :9471; `PIR_ROLE=%i`, docs/10 §10.19, docs/42 §42.8) |
+| `nyx-kt-query-v2.service` | systemd unit for the **KT v2 log** (ML-DSA, LevelDB owner) |
+| `nyx-kt-query-v2.env.example` | `EnvironmentFile` template for the v2 log (ports 8089/8088/8087, v2 snapshot) |
+| `nyx-kt-auditor-v2.service` | systemd unit for **auditor v2** (ML-DSA, mode 3) |
+| `nyx-kt-auditor-v2.env.example` | `EnvironmentFile` template for auditor v2 |
+| `nyx-kt-auditor-java-v2.service` | systemd unit for the **Java fork** of the auditor (own host `auditor-java`, AGPL-3.0 fork of the upstream Signal Java auditor, NOTICE §4) |
+| `nyx-kt-auditor-java-v2.env.example` | `EnvironmentFile` template for Java auditor v2 |
+| `nyx-kt-query-v2` / `nyx-kt-auditor-v2` / `nyx-kt-v2-init` (binary) | v2 binaries + bootstrap tool; built in CI and shipped by `deploy.yml` |
+| `nyx-prometheus-agent.service` | Prometheus **agent** unit for each multi-host host: scrapes that host's loopback and remote-writes to central Prometheus on `pir-b-ops` over WireGuard; the `host` label comes from the file_sd target (docs/10 §10.1.2) |
+| `nyx-prometheus-central.service` | **central Prometheus** unit in `pir-b-ops`: remote-write receiver + `alerts.yml` evaluation, loopback and WireGuard `10.44.0.5:9090` (`ops/prometheus/central.yml`) |
+| `nyx-alertmanager.service` | Alertmanager unit in `pir-b-ops`, loopback `:9093`, secret-free config `ops/alertmanager/alertmanager.yml` |
+| `nyx-ntfy-relay.service` | Alertmanager relay unit to ntfy in `pir-b-ops`, loopback `:9095`; topic in `/etc/nyx/alertmanager/ntfy-relay.env` (0600) |
+| `nyx-grafana.service` | Grafana unit in `pir-b-ops`, loopback `:3001`, datasource and dashboard provisioned from `ops/grafana/` |
+| `user/nyx-ohttp-relay.service` | **user** unit (`systemctl --user`) for selfhost `~/nyx-selfhost`: separate OHTTP relay process (docs/10 §10.18) |
+| `user/nyx-pir@.service` | **user** template unit for selfhost: two PIR sidecars (`nyx-pir@a` :9470, `nyx-pir@b` :9471; `PIR_ROLE=%i`, docs/10 §10.19, docs/42 §42.8) |
 
-`nyx-api` and `nyx-sidecar` **fixed at pm2** (managed `deploy.yml`); don't
-created systemd units for both. The only ones that move to systemd are processes
-have their own lifecycle or may not participate `pm2 restart`: log/auditor KT,
-OHTTP relay, PIR sidecar, and metric agent.
+`nyx-api` and `nyx-sidecar` stay on **pm2** (managed by `deploy.yml`); do not
+create systemd units for them. The processes moved to systemd have their own
+lifecycle or must not be affected by `pm2 restart`: KT log/auditor, OHTTP relay,
+PIR sidecar, and metrics agents.
 
-Unit map to tier 5-host (`docs/10` §10.1.1):
+Unit map for the tier 5-host setup (`docs/10` §10.1.1):
 
 | Host | Units/processes |
 |---|---|
-| `core` | pm2 `nyx-api` + nginx; agent Prometheus |
-| `edge` | pm2 or systemd `nyx-sidecar`, `nyx-ohttp-relay`, `nyx-ohttp-relay-preview`, coturn; agent Prometheus |
-| `egress` | systemd `nyx-preview-egress` (link-preview OHTTP gateway + outbound fetcher); no DB/Redis; agent Prometheus |
-| `kt` | `nyx-kt-query-v2`; agent Prometheus |
-| `pir-a` | `nyx-pir@a`; agent Prometheus |
+| `core` | pm2 `nyx-api` + nginx; Prometheus agent |
+| `edge` | pm2 or systemd `nyx-sidecar`, `nyx-ohttp-relay`, `nyx-ohttp-relay-preview`, coturn; Prometheus agent |
+| `egress` | systemd `nyx-preview-egress` (link-preview OHTTP gateway + outbound fetcher); no DB/Redis; Prometheus agent |
+| `kt` | `nyx-kt-query-v2`; Prometheus agent |
+| `pir-a` | `nyx-pir@a`; Prometheus agent |
 | `pir-b-ops` | `nyx-pir@b`, `nyx-kt-auditor-v2`, central Prometheus + Alertmanager + Grafana; Prometheus agent |
-| `auditor-java` | `nyx-kt-auditor-java-v2` (Java fork, separate JVM + state protobuf; loopback Prometheus `:9469`); agent Prometheus |
+| `auditor-java` | `nyx-kt-auditor-java-v2` (Java fork, separate JVM + protobuf state; loopback Prometheus `:9469`); Prometheus agent |
 
-First install of the Java auditor host (`auditor-java`, `10.44.0.7`) is manual
-(`deploy.yml` ships the log and Go auditor on the single VPS target, not this
-unit): install a JDK 21+ runtime, run `server/kt-auditor-java-v2/build.sh`, copy
-the shaded jar to `/opt/nyx/kt-auditor-java-v2/kt-auditor-java-v2.jar`, install
-`nyx-kt-auditor-java-v2.service` + its env file `/etc/nyx/kt-v2/nyx-kt-auditor-java.env`
-(seed file mode 0600, state directory `/var/lib/nyx/kt-auditor-java-v2`), register
-the public key on the `kt` host (`nyx-kt-v2-init -second-auditor-name ...` or the
-existing config's `api.auditors`), install `nyx-prometheus-agent` with
-`/etc/prometheus/file_sd/nyx-kt-auditor-java-v2.json` pointing at `127.0.0.1:9469`
-with `host: auditor-java`, then `systemctl enable --now nyx-kt-auditor-java-v2 nyx-prometheus-agent`.
+The first installation on the Java auditor host (`auditor-java`, `10.44.0.7`) is
+manual (`deploy.yml` ships the log and Go auditor to the single VPS target, not
+this unit): install a JDK 21+ runtime, run `server/kt-auditor-java-v2/build.sh`,
+copy the shaded jar to `/opt/nyx/kt-auditor-java-v2/kt-auditor-java-v2.jar`,
+install `nyx-kt-auditor-java-v2.service` plus its env file
+`/etc/nyx/kt-v2/nyx-kt-auditor-java.env` (seed file mode 0600, state directory
+`/var/lib/nyx/kt-auditor-java-v2`), register the public key on the `kt` host
+(`nyx-kt-v2-init -second-auditor-name ...` or the existing config's
+`api.auditors`), install `nyx-prometheus-agent` with
+`/etc/prometheus/file_sd/nyx-kt-auditor-java-v2.json` pointing at
+`127.0.0.1:9469` with `host: auditor-java`, then run
+`systemctl enable --now nyx-kt-auditor-java-v2 nyx-prometheus-agent`.
 The Java process exposes the same `nyx_kt_auditor_*` metrics as the Go auditor.
 
 ### Ops host (`pir-b-ops`): central Prometheus, Alertmanager, Grafana
 
 The four system units in this directory cover the host ops observability stack.
-The agent per host (above) still does the scraping; the unit below only accepts
-remote-write, evaluate rules, send notifications, and display
-dashboards. All listeners **loopback** — `9090`, `9093`, `9095`, `3001` opened
-via tunnel/SSH, never via nftables (`docs/10` §10.1.1 only
-allow `9090` from the WG agent address).
+The per-host agents above do the scraping; these units only accept remote-write,
+evaluate rules, send notifications, and display dashboards. Alertmanager, the
+relay, and Grafana listen on **loopback** (`9093`, `9095`, `3001`). Central
+Prometheus listens on loopback plus the WireGuard address `10.44.0.5:9090`:
+agents remote-write over WG to `:9090`, and nftables allows that port only from
+agent WG addresses (`docs/10` §10.1.1). The Prometheus UI stays reachable through
+loopback/SSH tunnel, never through nftables.
 
-| Units | Config (from repo, don't edit on server) | Data/state |
+| Units | Config (from repo, do not edit on the server) | Data/state |
 |---|---|---|
 | `nyx-prometheus-central` | `ops/prometheus/central.yml` + `alerts.yml` → `/etc/prometheus/` | `/var/lib/prometheus` (`StateDirectory`) |
 | `nyx-alertmanager` | `ops/alertmanager/alertmanager.yml` → `/etc/alertmanager/` | `/var/lib/alertmanager` |
 | `nyx-ntfy-relay` | `ops/alertmanager/ntfy-relay.mjs` → `/opt/nyx/ops/alertmanager/`; topic in `/etc/nyx/alertmanager/ntfy-relay.env` (0600) | — |
 | `nyx-grafana` | `ops/grafana/ops-host/grafana.ini` → `/etc/grafana/`; datasource `ops/grafana/provisioning/datasources/prometheus.yml`; provider `ops/grafana/ops-host/dashboards.yml`; dashboard `ops/grafana/dashboards/nyx-overview.json` | `/var/lib/grafana` |
 
-Install sequence (once per host; requires `prometheus`, `alertmanager`, Node.js, and
-Grafana on `/usr/share/grafana`):
+Install sequence (once per host; requires `prometheus`, `alertmanager`, Node.js,
+and Grafana on `/usr/share/grafana`):
 
 ```bash
 # 1. Config — check first, then copy
@@ -98,7 +103,7 @@ install -m 600 ops/alertmanager/ntfy-relay.env.example \
                /etc/nyx/alertmanager/ntfy-relay.env   # fill in NTFY_TOPIC
 node /opt/nyx/ops/alertmanager/ntfy-relay.mjs --self-test
 
-# 4. Unit
+# 4. Units
 install -m 644 ops/systemd/nyx-prometheus-central.service \
                ops/systemd/nyx-alertmanager.service \
                ops/systemd/nyx-ntfy-relay.service \
@@ -108,15 +113,15 @@ systemctl daemon-reload
 systemctl enable --now nyx-prometheus-central nyx-alertmanager nyx-ntfy-relay nyx-grafana
 ```
 
-Verification (which is proven: the series really **comes** from the agent, not just
-live process):
+Verification (proves the series really **comes from the agent**, not just that a
+process is live):
 
 ```bash
 curl -s 127.0.0.1:9090/-/ready                        # "Prometheus Server is Ready."
 curl -s 127.0.0.1:9090/api/v1/alertmanagers           # activeAlertmanagers is not empty
 # The seven monitored hosts should appear as seven different `host` values once the
-# agent is installed on auditor-java. If not enough, check the host's agent or remote_write rejection
-# (404 = receiver is not active).
+# agent is installed on auditor-java. If not, check the host's agent or remote_write
+# rejection (404 = receiver is not active).
 curl -s 127.0.0.1:9090/api/v1/query --data-urlencode 'query=count by (host) (up{job="node"})'
 curl -s 127.0.0.1:9090/api/v1/rules | grep -o '"name":"nyx[^"]*"' | wc -l   # number of rules
 curl -s 127.0.0.1:9093/-/ready                        # "Alertmanager is Ready."
@@ -126,45 +131,47 @@ curl -s -u admin:"$GF_SECURITY_ADMIN_PASSWORD" \
   127.0.0.1:3001/api/datasources/uid/prometheus/health   # "Successfully queried…"
 ```
 
-Honest limitations: **WG agent address has not been permitted by anyone other than the list
-in `docs/10` §10.1.2** — adding host means updating nftables host ops
-and `agent.yml` (address `10.44.0.5:9090`). All the units above have never been
-run on real ops host (no second host on development machine); which
-checked only unit syntax (`systemd-analyze verify`), config
-Prometheus, and YAML provisioning.
+Known limitations: only the WG agent addresses listed in `docs/10` §10.1.2 are
+allowed to reach `:9090`; adding a host means updating the host ops nftables and
+`agent.yml` (address `10.44.0.5:9090`). The units above have never been run on a
+real ops host (there is no second host on the development machine); they were
+checked with `systemd-analyze verify`, Prometheus config checks, and YAML
+provisioning only.
 
 > **KT log v1 is retired (2026-10-28).** Units `nyx-kt-query.service` and
-> `nyx-kt-auditor.service` removed from co-author v1 repo (`docs/38`).
-> `deploy.yml` turns off + deletes v1 unit which is still `enabled` on VPS;
-> LevelDB v1 was left on disk (archive/rollback operator, docs/39).
+> `nyx-kt-auditor.service` were removed with the v1 log (`docs/38`). `deploy.yml`
+> turns off and deletes a v1 unit that is still `enabled` on the VPS; LevelDB v1
+> was left on disk for the operator archive/rollback (`docs/39`).
 
-Which is **automatic** since this unit is in the repo (`.github/workflows/deploy.yml`, docs/10 §10.3):
-build binary from vendor → enter `nyx-deploy.zip` → copied to
-`/root/nyx-app/server/kt-query/` (+ units refreshed to `/etc/systemd/system/`) →
-`systemctl restart nyx-kt-query-v2` then `nyx-kt-auditor-v2` **if the unit has
-`enabled`** (the order is important: the auditor calls `TreeSize`/`Audit`/`SetAuditorHead`
-to the log service). Before restart, the old binary is saved as
-`nyx-kt-query-v2.prev` for fast rollback.
+Deployment of these units is handled by the manual workflow in
+`.github/workflows/deploy.yml` (docs/10 §10.3): build binaries from vendor →
+include them in `nyx-deploy.zip` → copy to `/root/nyx-app/server/kt-query/` and
+refresh units to `/etc/systemd/system/` → restart `nyx-kt-query-v2`, then
+`nyx-kt-auditor-v2` **if the unit is `enabled`**. The order matters: the auditor
+calls `TreeSize`/`Audit`/`SetAuditorHead` on the log service. Before restart,
+the old binary is saved as `nyx-kt-query-v2.prev` for fast rollback.
 
-The first installation of v2 is also automatic if `/etc/nyx/kt-v2/config.yaml` does not already exist:
-`nyx-kt-v2-init` creates ML-DSA config + key **on VPS** (never goes through CI),
-then the two units `enable` and `KT_V2_SERVER_URL=http://127.0.0.1:8088` are added
-to `/root/nyx-app/.env` if it doesn't already exist. `KT_QUERY_URL` **not** changed deploy.
+The first v2 installation also runs during `deploy.yml` when
+`/etc/nyx/kt-v2/config.yaml` does not exist yet: `nyx-kt-v2-init` creates the
+ML-DSA config and key **on the VPS** (never in CI), then both units are enabled
+and `KT_V2_SERVER_URL=http://127.0.0.1:8088` is added to `/root/nyx-app/.env` if
+it is not already present. `deploy.yml` does not change `KT_QUERY_URL`.
 
-Why systemd and not pm2: this service holds a **LevelDB flock** — it must be one
-process. Two processes at once (e.g. one in pm2 + one in systemd) die with
-`resource temporarily unavailable`. It also has its own lifecycle: `pm2 restart nyx-api` should not disconnect KT read services.
+Why systemd and not pm2: this service holds a **LevelDB flock**, so it must be
+one process. Two processes at once (for example one in pm2 and one in systemd)
+fail with `resource temporarily unavailable`. It also has its own lifecycle:
+`pm2 restart nyx-api` must not disconnect KT read services.
 
-## Bootstrap v2 (made by `nyx-kt-v2-init`)
+## Bootstrap v2 (created by `nyx-kt-v2-init`)
 
-- `config.yaml` (seed signing ML-DSA 32 byte, prefix/opening 32 bytes, the entry
-`api.auditors` contains the auditor's ML-DSA-65 public key, `distinguished: 1m`,
+- `config.yaml` (ML-DSA signing seed 32 bytes, prefix/opening 32 bytes, entry
+  `api.auditors` contains the auditor's ML-DSA-65 public key, `distinguished: 1m`,
   `db.file=/var/lib/nyx/kt-v2/tree.db`);
-- auditor seed file at path `NYX_KT_V2_AUDITOR_KEY_FILE`;
-- `0700` directory for config, DB, snapshot, and state auditor.
+- auditor seed file at `NYX_KT_V2_AUDITOR_KEY_FILE`;
+- directory mode `0700` for config, DB, snapshot, and auditor state.
 
 ```bash
-# Status after deploy (all loopbacks):
+# Status after deploy (all loopback):
 curl -s 127.0.0.1:8089/healthz
 systemctl status nyx-kt-query-v2 nyx-kt-auditor-v2 --no-pager
 journalctl -u nyx-kt-query-v2 -n 30 --no-pager
@@ -172,9 +179,9 @@ curl -s 127.0.0.1:9468/metrics | grep -E '^nyx_kt_query_(tree_size|writes)'
 curl -s 127.0.0.1:9469/metrics | grep -E '^nyx_kt_auditor_'
 ```
 
-**Don't** run `nyx-kt-v2-init -force` on logs that already contain evidence:
-it replaces the log identity and all old evidence becomes unverified.
-Subsequent deployments never overwrite existing config/keys.
+**Do not** run `nyx-kt-v2-init -force` on logs that already contain evidence: it
+replaces the log identity and all old evidence becomes unverified. Later
+deployments never overwrite existing config or keys.
 
 ## NYX server side (`/root/nyx-app/.env`, docs/10 §10.6)
 
@@ -185,32 +192,34 @@ KT_SNAPSHOT_DIR=/var/lib/nyx/kt-v2-snapshots  # = NYX_KT_V2_SNAPSHOT_DIR
 pm2 restart nyx-api
 ```
 
-`KT_SERVER_URL` is no longer read: if it is still on `.env`, boot writes one
-warning and ignore it. The client only receives config `abiVersion: 2`, so
-`KT_QUERY_URL` which still points to v1 service will make all KT verdicts
+`KT_SERVER_URL` is no longer read: if it is still in `.env`, boot writes one
+warning and ignores it. The client only receives config `abiVersion: 2`, so a
+`KT_QUERY_URL` that still points at a v1 service makes all KT verdicts
 `unavailable` (visible), not secretly verified.
 
 ```bash
-# Proof that the server side has used KT (not fallen into TOFU):
+# Proof that the server side uses KT (not TOFU):
 curl -s 127.0.0.1:9464/metrics | grep '^nyx_kt_queries_total'
 curl -s https://api.nyx.example/health   # liveness probe remains green
 
-# KT's own process log evidence exposes metrics (job scrape `nyx-kt-query-v2`):
+# KT log metrics (job scrape `nyx-kt-query-v2`):
 curl -s 127.0.0.1:9468/metrics | grep -E '^nyx_kt_query_(tree_size|distinguished_timestamp)'
 ```
 
-No ports need to be opened on the firewall: all loopback listeners (docs/10 §10.9).
+No ports need to be opened on the firewall: all listeners are loopback
+(docs/10 §10.9).
 
 ## Third party auditor (mode 3)
 
-Running log **mode 1** (`ContactMonitoring`) while `api.auditors` is empty: proof
-contains the auditor's signature byte, but zero auditor head means none check it
-(`docs/34` §34.5). Adding entry `api.auditors` turns on mode 3 — and from then on the
-client **requires** the head auditor: until the first auditor sends `SetAuditorHead`,
-client verification failed with `auditor tree head not provided even though auditing is required`. Therefore the order is: prepare the auditor first, just activate mode 3.
+Log mode 1 (`ContactMonitoring`, empty `api.auditors`) verifies only the log's
+own signature; there is no independent auditor. Adding entries to `api.auditors`
+enables mode 3: the client then **requires** an auditor head. Until the first
+auditor sends `SetAuditorHead`, client verification fails with `auditor tree head
+not provided even though auditing is required`. Prepare the auditor first, then
+activate mode 3.
 
-`nyx-kt-v2-init` has created an auditor seed + entry `api.auditors` for one name
-(default to `-auditor-name`). Verification:
+`nyx-kt-v2-init` creates an auditor seed and an `api.auditors` entry for one name
+(default `-auditor-name`). Verify:
 
 ```bash
 systemctl status nyx-kt-auditor-v2 --no-pager
@@ -221,79 +230,83 @@ journalctl -u nyx-kt-auditor-v2 -n 50 --no-pager   # search for "tree head SENT 
 
 Operational notes:
 
-- Auditors can be turned off without turning off the log: old evidence is still served, only tokens
-  new hand that stops. The client rejects head auditors older than **7
-  day** (`timeAuditorMaxBehind` upstream), so don't put a signature beat
-  longer than 24 hours (`NYX_KT_V2_AUDITOR_SIGNATURE_INTERVAL`).
-- When the auditor finds inconsistencies, he stops signing (log
-`INCONSISTENT — tree head not sent`) and **doesn't** save state;
-  restarting doesn't make it skip past the failed update.
-- State auditor is in `NYX_KT_V2_AUDITOR_STATE_FILE` (default
-`/var/lib/nyx/kt-auditor-v2/state.json`, mode 0600, signed). Delete it = auditor
-re-audits from position 0, not a disaster, but he loses the last position he had
-signed.
-- Auditors on the same host prove **historical consistency**, not independence
-  organisasi (`docs/38` §38.3).
+- Auditors can be stopped without stopping the log: old evidence is still served,
+  only new heads stop. The client rejects auditor heads older than **7 days**
+  (`timeAuditorMaxBehind` upstream), so keep the signing interval under 24 hours
+  (`NYX_KT_V2_AUDITOR_SIGNATURE_INTERVAL`).
+- When the auditor finds an inconsistency it stops signing (`INCONSISTENT — tree
+  head not sent`) and does **not** save state; restarting does not skip past the
+  failed update.
+- Auditor state lives at `NYX_KT_V2_AUDITOR_STATE_FILE` (default
+  `/var/lib/nyx/kt-auditor-v2/state.json`, mode 0600, signed). Deleting it makes
+  the auditor re-audit from position 0; it is not a disaster, but the last signed
+  position is lost.
+- Auditors on the same host prove **historical consistency**, not organizational
+  independence (`docs/38` §38.3).
 
 ## Upgrade & rollback
 
-- **Binary:** automatically every push to `main` (§10.3). If the unit is already `enabled`,
-  deploy restarts and verifies `systemctl is-active`; if it fails, deploy
-  stopped with red status (KT log dead = new identity key not audited).
-- **Unit:** is also copied from the repo when deploying. Unit changes in repo due
-  it applies to the next deploy — don't edit it only on VPS.
-- **Fast rollback:** `/root/nyx-app/server/kt-query/nyx-kt-query-v2.prev` is binary
-  from previous deploy; `install -m 755 nyx-kt-query-v2.prev nyx-kt-query-v2 && systemctl restart nyx-kt-query-v2`. Rollback to **log v1** is no longer an option
-  env: client rejected ABI 1 and writer v1 was removed — it needs a redeploy commit
-  previously (`docs/38` §38.2).
-- **Config/keys are never touched by deploy** — that's the only part that isn't
-  can be restored automatically.
+- **Binary:** updated whenever the manual `deploy.yml` workflow runs (§10.3). A
+  push to `main` only runs CI and deploys nothing. If the unit is `enabled`,
+  deploy restarts it and verifies `systemctl is-active`; failure stops the deploy
+  with a red status (KT log dead = new identity key not audited).
+- **Unit:** also copied from the repository during deploy, so unit changes apply
+  on the next deploy; do not edit only the unit on the VPS.
+- **Fast rollback:** `/root/nyx-app/server/kt-query/nyx-kt-query-v2.prev` is the
+  binary from the previous deploy; run
+  `install -m 755 nyx-kt-query-v2.prev nyx-kt-query-v2 && systemctl restart nyx-kt-query-v2`.
+  Rolling back to **log v1** is no longer an option: the client rejects ABI 1 and
+  the v1 writer was removed; it would need a redeploy of an older commit
+  (`docs/38` §38.2).
+- **Config/keys are never touched by deploy** — that is the only part that
+  cannot be restored automatically.
 
 ## If you have problems
 
 | Symptom | Most common cause |
 |---|---|
-| `resource temporarily unavailable` in journal | There is another process holding LevelDB — checks `pgrep -af nyx-kt-query` and `ss -tlnp \| grep 8089`; v1 units that are still on must be turned off |
-| Service failed with `read config /etc/nyx/kt-v2/config.yaml` | Bootstrap is not working, or permissions/files are incorrect (`ls -l /etc/nyx/kt-v2`) |
-| `read-only file system` | `db.file`/`-snapshot-dir` outside `ReadWritePaths` unit (`ProtectSystem=strict`) |
-| Clients fall into TOFU | `KT_QUERY_URL` is empty/still pointing to v1, or the service is dead — check `nyx_kt_queries_total{result="disabled"}` |
-| Snapshot alert lights up | `KT_SNAPSHOT_DIR` (server) ≠ `NYX_KT_V2_SNAPSHOT_DIR` (unit), archive has never been created, or R2 credentials |
-| `distinguished` does not advance | `api.distinguished` is empty in config YAML (unit does not pass `-distinguished`); check log `[kt-query-v2]` at start |
-| Alert `NyxKtQueryDown` lights up | The log process is dead/disconnected. Registration **still** works (fail-open), so there are no errors in the application — check `systemctl status nyx-kt-query-v2`, `NYX_KT_V2_METRICS_ADDR`, and `curl -s 127.0.0.1:9468/metrics` |
-| Alert `NyxKtQuerySnapshotStalled` lights up | Local snapshots are not created >48 hours even though `NYX_KT_V2_SNAPSHOT_DIR` is filled — check disk space + log `snapshot` in journal (archives are created by the same process, so restarting too often also closes the path) |
+| `resource temporarily unavailable` in journal | Another process holds LevelDB — check `pgrep -af nyx-kt-query` and `ss -tlnp \| grep 8089`; v1 units that are still enabled must be disabled |
+| Service failed with `read config /etc/nyx/kt-v2/config.yaml` | Bootstrap failed, or permissions/files are wrong (`ls -l /etc/nyx/kt-v2`) |
+| `read-only file system` | `db.file`/`-snapshot-dir` outside the unit's `ReadWritePaths` (`ProtectSystem=strict`) |
+| Clients fall into TOFU | `KT_QUERY_URL` is empty or still points at v1, or the service is dead — check `nyx_kt_queries_total{result="disabled"}` |
+| Snapshot alert fires | `KT_SNAPSHOT_DIR` (server) ≠ `NYX_KT_V2_SNAPSHOT_DIR` (unit), no archive exists yet, or R2 credentials are missing |
+| `distinguished` does not advance | `api.distinguished` is empty in the config YAML (the unit does not pass `-distinguished`); check `[kt-query-v2]` in the log at startup |
+| Alert `NyxKtQueryDown` fires | The log process is dead or disconnected. Registration **still** works (fail-open), so the application shows no errors — check `systemctl status nyx-kt-query-v2`, `NYX_KT_V2_METRICS_ADDR`, and `curl -s 127.0.0.1:9468/metrics` |
+| Alert `NyxKtQuerySnapshotStalled` fires | Local snapshots have not been created for >48 hours even though `NYX_KT_V2_SNAPSHOT_DIR` is set — check disk space and `snapshot` in the journal (archives are created by the same process, so restarting too often also prevents them) |
 
-## `nyx-ohttp-relay` (separate process OHTTP relay)
+## `nyx-ohttp-relay` (separate OHTTP relay process)
 
-Not KT service, but installed with the same pattern and need
-`OHTTP_GATEWAY_TARGET` (loopback). See `nyx-ohttp-relay.env.example` and
-`docs/10` §10.18. This process doesn't hold any DB/Redis/locks; if
-The EnvironmentFile starts to contain `DATABASE_URL`/`JWT_SECRET`, there are responsibilities
-which is in the wrong place. Status: `curl -fsS http://127.0.0.1:4100/healthz`.
+Not a KT service, but installed the same way. It needs `OHTTP_GATEWAY_TARGET`
+(loopback). See `nyx-ohttp-relay.env.example` and `docs/10` §10.18. This process
+holds no DB, Redis, or locks; if its `EnvironmentFile` starts to contain
+`DATABASE_URL`/`JWT_SECRET`, the responsibility is in the wrong place. Status:
+`curl -fsS http://127.0.0.1:4100/healthz`.
 
 ## `nyx-preview-egress` + `nyx-ohttp-relay-preview` (anonymous link-preview egress)
 
 Separate host `egress` (`10.44.0.8`): `nyx-preview-egress` owns the preview
 gateway keys and fetches target sites; `nyx-ohttp-relay-preview` on `edge`
 (`127.0.0.1:4110`) forwards opaque envelopes to it. Neither unit needs
-DATABASE_URL/Redis/JWT_SECRET. Full install and key generation: docs/10 §10.25,
-`nyx-preview-egress.env.example` and `nyx-ohttp-relay-preview.env.example`.
-Status: `curl -fsS http://127.0.0.1:4110/healthz` on edge and
+`DATABASE_URL`/Redis/`JWT_SECRET`. Full install and key generation: docs/10
+§10.25, `nyx-preview-egress.env.example`, and
+`nyx-ohttp-relay-preview.env.example`. Status:
+`curl -fsS http://127.0.0.1:4110/healthz` on edge and
 `curl -fsS http://10.44.0.8:4200/healthz` from edge.
 
 ## Which is still not automatic (honestly)
 
-- KT archive recovery exercise **from R2** is still a manual step (§10.13). Drill
-  currently available (`scripts/kt-v2-restore-drill.sh`, job CI `kt-recovery-v2`)
-  uses **local** created snapshot `nyx-kt-query-v2`; object download from R2
-  not included. `--bundle` mode (real `.age` bundle) is prepared for operators
-  but has never been executed (`docs/39` §39.5c).
-- Auditor on another machine/operator: protocol is the same, but second install not yet
-executed (`docs/34` §34.6).
-- **Prometheus central + Alertmanager + Grafana** already have units in this directory
-  (`nyx-prometheus-central`, `nyx-alertmanager`, `nyx-ntfy-relay`, `nyx-grafana`), but
-  the installation is still manual and has never been run in real ops hosts (§10.12).
-  Coturn is also still owner ops. - WireGuard/nftables: config per host generated
-  `scripts/mesh/gen.sh` (inventory `scripts/mesh/hosts.tsv` + link
-  `scripts/mesh/links.tsv`, output `build/mesh/<host>/`), but still installed manually
-  by owner ops — no systemd units and nothing else enforces mesh address
-  `10.44.0.0/24` on boot.
+- KT archive recovery exercise **from R2** is still a manual step (§10.13). The
+  available drill (`scripts/kt-v2-restore-drill.sh`, CI job `kt-recovery-v2`) uses
+  a **locally** created snapshot from `nyx-kt-query-v2`; object download from R2
+  is not included. `--bundle` mode (a real `.age` bundle) is prepared for
+  operators but has never been executed (`docs/39` §39.5c).
+- Auditor on another machine/operator: the protocol is the same, but the second
+  installation has not been executed yet (`docs/34` §34.6).
+- **Central Prometheus + Alertmanager + Grafana** already have units in this
+  directory (`nyx-prometheus-central`, `nyx-alertmanager`, `nyx-ntfy-relay`,
+  `nyx-grafana`), but installation is still manual and has never been run on
+  real ops hosts (§10.12). Coturn is also still owned by ops.
+- **WireGuard/nftables:** config per host is generated by `scripts/mesh/gen.sh`
+  (inventory `scripts/mesh/hosts.tsv` + links `scripts/mesh/links.tsv`, output
+  `build/mesh/<host>/`), but still installed manually by ops — there are no
+  systemd units and nothing else enforces the mesh address `10.44.0.0/24` at boot.

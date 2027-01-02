@@ -57,7 +57,11 @@ overrides:
   bn.js: '>=5.2.3'
 # express 5.2.1 pulls qs 6.16.0 (vulnerable below 6.16.1).
   qs: '>=6.16.1'
-  ws: '>=8.20.1'
+# GHSA-rx28-c24h-x234, GHSA-w7p6-25gg-jppr, GHSA-8862-65x6-997w,
+# GHSA-25qv-j4h4-x525: ws <8.23.4 DoS advisories (fixed in 8.23.4).
+  ws: '>=8.23.4'
+# GHSA-2xrw-5p2q-h55j: js-yaml <4.3.3 advisory (fixed in 4.3.3; keep 4.x).
+  js-yaml: '>=4.3.3 <5'
   'socket.io-parser': '^4.2.6'
 # GHSA-fc5q-39xc-vjpf: picomatch <=4.0.7 (ReDoS via extglob). The 4.0.8 fix had
 # not shipped yet; `pnpm audit --prod` no longer reports the advisory, so the

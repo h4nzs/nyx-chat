@@ -77,7 +77,8 @@ echo "== 3/6  Env + certificates =="
 install -m 600 "$STAGE/env/server.env" "$REPO_DIR/server/.env"
 [[ -f "$STAGE/env/web.env" ]] && install -m 600 "$STAGE/env/web.env" "$REPO_DIR/web/.env"
 mkdir -p "$STATE_DIR/ohttp" "$STATE_DIR/pir" "$STATE_DIR/grafana" \
-         "$STATE_DIR/alertmanager" "$STATE_DIR/postgres-exporter" "$STATE_DIR/sidecar-cert-backup"
+         "$STATE_DIR/attestation" "$STATE_DIR/alertmanager" "$STATE_DIR/postgres-exporter" \
+         "$STATE_DIR/sidecar-cert-backup"
 for pair in \
   "ohttp-relay.env:$STATE_DIR/ohttp/relay.env" \
   "grafana.env:$STATE_DIR/grafana/grafana.env" \

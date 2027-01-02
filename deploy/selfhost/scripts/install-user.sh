@@ -67,14 +67,16 @@ pkill -f "${SELFHOST_DIR}/prometheus/bin/prometheus" 2>/dev/null || true
 pkill -f "${SELFHOST_DIR}/grafana/bin/grafana" 2>/dev/null || true
 for e in node postgres redis; do pkill -f "${SELFHOST_DIR}/$e-exporter/bin/prometheus-$e-exporter" 2>/dev/null || true; done
 for _ in $(seq 1 30); do
-  if ! ss -tln 2>/dev/null | grep -qE ':(3000|4000|4100|9470|9471|8087|8088|8089|9100|9121|9187)\b' && ! ss -uln 2>/dev/null | grep -q ':33333\b'; then
+  if ! grep -qE ':(3000|4000|4100|9470|9471|8087|8088|8089|9100|9121|9187)\b' \
+      <<<"$(ss -tln 2>/dev/null)" &&
+    ! grep -q ':33333\b' <<<"$(ss -uln 2>/dev/null)"; then
     break
   fi
   sleep 0.5
 done
 echo "   leftover sockets: $(ss -tuln 2>/dev/null | grep -cE ':(3000|4000|4100|9470|9471|33333|8087|8088|8089)\b')"
 
-echo "== 2/5  Pensiunkan unit KT v1 (docs/38) =="
+echo "== 2/5  Retire KT v1 units (docs/38) =="
 for u in "${RETIRED_UNITS[@]}"; do
   if systemctl --user list-unit-files "$u.service" >/dev/null 2>&1; then
     systemctl --user disable --now "$u" 2>/dev/null || true
@@ -83,7 +85,7 @@ for u in "${RETIRED_UNITS[@]}"; do
   fi
 done
 
-echo "== 3/5  Pasang unit ke ${DEST} =="
+echo "== 3/5  Install units to ${DEST} =="
 mkdir -p "$DEST"
 install -m 644 "${SRC}/systemd/user/nyx-api.service" \
                "${SRC}/systemd/user/nyx-nginx.service" \

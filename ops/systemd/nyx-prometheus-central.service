@@ -13,8 +13,7 @@
 #
 # Data lives in /var/lib/prometheus (DynamicUser plus StateDirectory), so no
 # directory needs manual creation. Retention is 15d/2GB; the 5-host ops host carries
-# five agents, so raise it if series churn hits that bound (`NyxPrometheusStorageFull`
-# exists in alerts.yml for that case).
+# five agents, so raise it if series churn hits that bound.
 
 [Unit]
 Description=NYX central Prometheus (remote-write receiver from each host agent)
@@ -26,11 +25,14 @@ StartLimitIntervalSec=0
 
 [Service]
 Type=simple
+# Loopback serves Grafana and SSH tunnels; the WireGuard address accepts agent
+# remote-writes. nftables allows :9090 only from the agent WireGuard addresses.
 ExecStart=/usr/bin/prometheus \
   --config.file=/etc/prometheus/central.yml \
   --storage.tsdb.path=/var/lib/prometheus \
   --web.enable-remote-write-receiver \
   --web.listen-address=127.0.0.1:9090 \
+  --web.listen-address=10.44.0.5:9090 \
   --storage.tsdb.retention.time=15d \
   --storage.tsdb.retention.size=2GB
 # SIGHUP = reload config + rules without dropping the series (systemctl reload).

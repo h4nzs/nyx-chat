@@ -126,7 +126,7 @@ cmd_sync_spqr() {
   # Same file set as scripts/vendor-signal.sh: upstream commits Cargo.lock, so a
   # copy without it is not a whole copy and the lock can drift from the pin.
   git -C "$CACHE/spqr" archive "$ref" -- \
-    Cargo.toml Cargo.lock build.rs LICENSE README.md SECURITY.md src benches proofs \
+    Cargo.toml Cargo.lock build.rs LICENSE README.md SECURITY.md hax.py src benches proofs \
     | tar -x -C "$dest"
 
   cat <<EOF
@@ -156,7 +156,9 @@ cmd_merge_fork() {
   stage="$REPO_ROOT/build/signal-merge/keytrans-v2"
   local work
   work="$(mktemp -d)"
-  trap 'rm -rf "$work"' EXIT
+  # The local is gone when an EXIT trap runs, so embed the already-expanded path.
+  # shellcheck disable=SC2064
+  trap "rm -rf -- $(printf '%q' "$work")" EXIT
 
   ours="$REPO_ROOT/packages/keytrans-v2"
   base="$work/base/rust/keytrans"

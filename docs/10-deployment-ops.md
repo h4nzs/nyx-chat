@@ -27,7 +27,7 @@ compromises listed in §10.1 — not "correct production topology".
 | KT Auditor (Java fork) | `auditor-java` `10.44.0.7` | `kt` WG `10.44.0.3:8089` (read/config), `:8087` (gRPC Audit/TreeSize/SetAuditorHead) | fork `server/kt-auditor-java-v2` (AGPL-3.0 fork of upstream Signal Java auditor, NOTICE §4), jar + unit `nyx-kt-auditor-java-v2.service`, state `/var/lib/nyx/kt-auditor-java-v2/state.pb`; **separate host** from log and from Go auditor (`pir-b-ops`); manual install, not shipped by `deploy.yml`; loopback Prometheus `/metrics` on `:9469` (`NYX_KT_V2_AUDITOR_METRICS_ADDR`) |
 | Preview Egress | `egress` `10.44.0.8` | WG `10.44.0.8:4200` only (OHTTP gateway + config; outbound HTTPS fetcher) | systemd `nyx-preview-egress`; owns **separate** `PREVIEW_OHTTP_*` keys, no DB/Redis/JWT_SECRET; preview relay `nyx-ohttp-relay-preview` on `edge` `127.0.0.1:4110` forwards opaque envelopes over `edge → egress:4200`; the core API never receives preview target URLs (§10.25) |
 | Storage | (external) | Cloudflare R2 | Encrypted blobs + KT v2 snapshot archive (`kt-snapshots/`); credentials only in the server process |
-| Observability | `pir-b-ops` `10.44.0.5` + agent on each host | NYX `127.0.0.1:9464`, sidecar `:9465`, WSS relay `:9466`, KT v2 log `:9468`, KT v2 Go auditor `:9469` (Java auditor also uses loopback `:9469` on its own host); Prometheus center `:9090` (remote-write receiver, loopback + WG agent permission); Alertmanager `:9093` + ntfy relay `:9095`; exporter node `:9100`, postgres `:9187`, redis `:9121`, etcd `:2379`, Patroni `:8008`, PgBouncer `:9127`; Grafana | fixed exporter loopback **per host**; agent remote-writes to `pir-b-ops` via WG (§10.1.2). Configuration committed on `ops/`; manual installation |
+| Observability | `pir-b-ops` `10.44.0.5` + agent on each host | NYX `127.0.0.1:9464`, sidecar `:9465`, WSS relay `:9466`, KT v2 log `:9468`, KT v2 Go auditor `:9469` (Java auditor also uses loopback `:9469` on its own host); Prometheus center `:9090` (remote-write receiver on loopback + WG `10.44.0.5:9090`, WG agents only); Alertmanager `:9093` + ntfy relay `:9095`; exporter node `:9100`, postgres `:9187`, redis `:9121`, etcd `:2379`, Patroni `:8008`, PgBouncer `:9127`; Grafana | fixed exporter loopback **per host**; agent remote-writes to `pir-b-ops` via WG (§10.1.2). Configuration committed on `ops/`; manual installation |
 
 `deploy.yml` manages **web, marketing, `nyx-api`, `nyx-relay`, `nyx-sidecar`, binary + systemd log/Go-auditor KT v2 units, `nyx-ohttp-relay`, and the preview relay/egress units** on one VPS target (the relay is restarted only when the unit is `enabled`); in tier 5-host only `core` is reached by the pipeline, while `core-b`/`edge`/`kt`/`pir-*`/`auditor-java`/`egress` is installed by the operator. What **never** gets sent automatically (owner ops, manual sync): `ops/nginx/nyx.conf` (§10.9), config + KT log key (§10.15), coturn, `ops/prometheus` + `ops/grafana` (§10.12), sysctl/PostgreSQL/Redis (§10.11), WireGuard/nftables (§10.1.1; config generated `scripts/mesh/gen.sh`), and `.env` (only copied locally on VPS).
 
@@ -141,7 +141,9 @@ deploy writes `nyx-api.json` and `nyx-relay.json` on `core`/`core-b`.
   that's what differentiates `node`/`postgres`/`redis` between hosts.
 - Center: `ops/prometheus/prometheus.yml` is still used for deployment one
   hosts; on multi-host use `ops/prometheus/central.yml` (**without**
-  `scrape_configs`, receiver only) with `--web.enable-remote-write-receiver`.
+  `scrape_configs`, receiver only) with `--web.enable-remote-write-receiver`
+  and `--web.listen-address=127.0.0.1:9090 --web.listen-address=10.44.0.5:9090`
+  (loopback for Grafana/SSH, WG address for the agents).
   The alert rule +`promtool test rules` remains in the center. Copies the loopback target
   to the center will create a dual host ops series (agent + center).
 - **Host ops has his own unit** in `ops/systemd/`:
@@ -149,7 +151,7 @@ deploy writes `nyx-api.json` and `nyx-relay.json` on `core`/`core-b`.
 `nyx-alertmanager` (`:9093`), `nyx-ntfy-relay` (`:9095`, ntfy topic in
   `/etc/nyx/alertmanager/ntfy-relay.env` 0600), and `nyx-grafana` (`:3001`,
   provisioning from `ops/grafana/ops-host/`). Install sequence + verification command
-  is at `ops/systemd/README.md`; everything loopbacks and doesn't enter zip deploy.
+  is at `ops/systemd/README.md`; those files are not in the zip deploy.
 - **Mute host alarm.** `up{job="nyx-api"} == 0` only lights up when the agent is still
   life and scrape fail. If the entire host dies, there are no samples at all;
   therefore the rule `NyxMetricsSourceSilent` uses `absent_over_time(...)` per

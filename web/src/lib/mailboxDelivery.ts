@@ -1133,6 +1133,10 @@ export async function pollOwnMailboxOnce(
   options: { conversationIds?: readonly string[] | null } = {}
 ): Promise<number> {
   markPerf('mailbox:poll:start')
+  const finishPoll = () => {
+    markPerf('mailbox:poll:end')
+    measurePerf('mailbox:poll', 'mailbox:poll:start', 'mailbox:poll:end')
+  }
   const { flushPendingGroupMetadataSync } = await import('./groupMetadataEvents')
   await flushPendingGroupMetadataSync()
   await ensureDeliveryStateLoaded()
@@ -1151,6 +1155,7 @@ export async function pollOwnMailboxOnce(
   }
   if (tags.size === 0) {
     await persistDeliveryState()
+    finishPoll()
     return 0
   }
   const credentials = new Map<string, string>()
@@ -1162,6 +1167,7 @@ export async function pollOwnMailboxOnce(
   }
   if (credentials.size === 0) {
     await persistDeliveryState()
+    finishPoll()
     return 0
   }
   await flushPendingViewOnceOpened()
@@ -1267,8 +1273,7 @@ export async function pollOwnMailboxOnce(
     if (stop || !anyTruncated) break
   }
   await persistDeliveryState()
-  markPerf('mailbox:poll:end')
-  measurePerf('mailbox:poll', 'mailbox:poll:start', 'mailbox:poll:end')
+  finishPoll()
   return handled
 }
 

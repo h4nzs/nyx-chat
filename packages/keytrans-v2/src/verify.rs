@@ -156,20 +156,45 @@ fn verify_full_tree_head(
     }
 
     // Verify the signatures in TreeHead.signature.
-    for (key, head) in
-        &tree_head
+    if config.mode.has_associated_keys() {
+        let heads = tree_head
             .to_single_signature_tree_heads(config.mode.get_associated_keys())
             .ok_or(Error::BadData(
                 "server signatures are either missing or not available for all auditors"
                     .to_string(),
-            ))?
-    {
+            ))?;
+        if heads.is_empty() {
+            return Err(Error::BadData(
+                "no auditor key is configured for this deployment mode".to_string(),
+            ));
+        }
+        for (key, head) in &heads {
+            verify_tree_head_signature(
+                config,
+                head,
+                &root,
+                &config.signature_key,
+                Some(key),
+                HEAD_CONTEXT,
+            )?;
+        }
+    } else {
+        // ContactMonitoring has no auditors, but the tree head still must carry
+        // the log operator's signature over the header without an auditor key.
+        let signature = tree_head
+            .signatures
+            .iter()
+            .find(|signature| signature.auditor_public_key.is_empty())
+            .ok_or(Error::BadData(
+                "server tree head signature is missing".to_string(),
+            ))?;
+        let head = tree_head.with_signature(signature);
         verify_tree_head_signature(
             config,
-            head,
+            &head,
             &root,
             &config.signature_key,
-            Some(key),
+            None,
             HEAD_CONTEXT,
         )?;
     }
@@ -183,12 +208,11 @@ fn verify_full_tree_head(
     )?;
 
     // Verify every auditor_tree_head.
-    let key_head_pairs =
-        fth.auditor_tree_heads(config.mode.get_associated_keys().iter())
-            .ok_or(Error::BadData(
-                "auditor tree heads are either missing or not available for all auditors"
-                    .to_string(),
-            ))?;
+    let key_head_pairs = fth
+        .auditor_tree_heads(config.mode.get_associated_keys().iter())
+        .ok_or(Error::BadData(
+            "auditor tree heads are either missing or not available for all auditors".to_string(),
+        ))?;
 
     for (verifying_key, auditor_tree_head) in key_head_pairs.iter() {
         let auditor_head = get_proto_field(&auditor_tree_head.tree_head, "tree_head")?;
@@ -1037,8 +1061,13 @@ mod test {
     const ONE_SECOND: Duration = Duration::from_secs(1);
 
     fn make_timestamp(time: SystemTime) -> i64 {
-        let duration = time.duration_since(UNIX_EPOCH).unwrap();
-        duration.as_millis().try_into().unwrap()
+        let duration = time
+            .duration_since(UNIX_EPOCH)
+            .expect("test time after epoch");
+        duration
+            .as_millis()
+            .try_into()
+            .expect("milliseconds fit in i64")
     }
 
     #[test_case(SystemTime::now() + MAX_AHEAD + ONE_SECOND; "far ahead")]
@@ -1549,5 +1578,4 @@ mod test {
 
         assert_eq!(1, data.greatest_version(),);
     }
-
 }

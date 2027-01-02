@@ -1,13 +1,19 @@
 // Copyright (c) 2026 Dehan Amada. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 
-export function useGlobalEscape(callback: () => void) {
+export function useGlobalEscape(callback: () => void, enabled = true) {
+  const callbackRef = useRef(callback)
   useEffect(() => {
+    callbackRef.current = callback
+  }, [callback])
+
+  useEffect(() => {
+    if (!enabled) return
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented) return
-      callback()
+      callbackRef.current()
       e.preventDefault()
       e.stopPropagation()
     }
@@ -17,5 +23,5 @@ export function useGlobalEscape(callback: () => void) {
     return () => {
       window.removeEventListener('keydown', handleKeyDown)
     }
-  }, [callback])
+  }, [enabled])
 }

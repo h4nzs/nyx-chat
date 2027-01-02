@@ -130,10 +130,12 @@ const CoverTrafficCard = ({ conversationId }: { conversationId: ConversationId }
 
 const GroupInfoPanel = ({
   conversationId,
-  onClose
+  onClose,
+  closeOnEscape = true
 }: {
   conversationId: ConversationId
   onClose: () => void
+  closeOnEscape?: boolean
 }) => {
   const { t } = useTranslation(['modals', 'common'])
   const { conversation } = useConversationStore(
@@ -174,7 +176,7 @@ const GroupInfoPanel = ({
     setTimeout(onClose, 300)
   }
 
-  useGlobalEscape(handleClose)
+  useGlobalEscape(handleClose, closeOnEscape)
 
   const metaV3Members =
     conversation?.decryptedMetadata?.v === 3 ? conversation.decryptedMetadata.members : undefined

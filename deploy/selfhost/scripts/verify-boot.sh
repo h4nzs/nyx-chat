@@ -24,7 +24,7 @@ TCP_PORTS="3000 4000 4100 9470 9471 8087 8088 8089 9090 9093 9464 9465 9468 9469
 FAILED=0
 
 ok()   { printf '  \033[32mOK\033[0m   %s\n' "$1"; }
-bad()  { printf '  \033[31mGAGAL\033[0m %s\n' "$1"; FAILED=1; }
+bad()  { printf '  \033[31mFAILED\033[0m %s\n' "$1"; FAILED=1; }
 hdr()  { printf '\n== %s ==\n' "$1"; }
 
 hdr "1. User manager runs without a login session (linger)"
@@ -34,7 +34,7 @@ else
   bad "linger NOT active → fix: loginctl enable-linger $TARGET_USER"
 fi
 
-hdr "2. Unit system (prasyarat)"
+hdr "2. System units (prerequisites)"
 for u in $SYSTEM_UNITS; do
   if systemctl is-enabled "$u" >/dev/null 2>&1; then
     systemctl is-active "$u" >/dev/null 2>&1 && ok "$u enabled + running" || bad "$u enabled but NOT running"
@@ -65,13 +65,13 @@ fi
 
 hdr "4. Loopback ports are up"
 for p in $TCP_PORTS; do
-  if ss -ltn 2>/dev/null | grep -q ":$p "; then
+  if grep -q ":$p " <<<"$(ss -ltn 2>/dev/null)"; then
     ok "tcp/$p is listening"
   else
     bad "tcp/$p NOT listening"
   fi
 done
-if ss -lun 2>/dev/null | grep -q ':33333 '; then
+if grep -q ':33333 ' <<<"$(ss -lun 2>/dev/null)"; then
   ok "udp/33333 (WebTransport sidecar) is listening"
 else
   bad "udp/33333 NOT listening"
@@ -110,9 +110,9 @@ fi
 
 hdr "8. KT v2 log running again (auditor produces a new round)"
 rounds=$(curl -s --max-time 5 http://127.0.0.1:9469/metrics 2>/dev/null | awk -F' ' '/^nyx_kt_auditor_rounds_total/{sum+=$2} END{print sum+0}')
-tree=$(ss -ltn 2>/dev/null | grep -q ':8089 ' && echo yes || echo no)
+if grep -q ':8089 ' <<<"$(ss -ltn 2>/dev/null)"; then tree=yes; else tree=no; fi
 [ "$rounds" -gt 0 ] && ok "auditor v2: $rounds rounds since start" || bad "auditor v2 has not completed a round yet"
-[ "$tree" = "ya" ] && ok "KT v2 log (read :8089) ready" || bad "KT v2 log (:8089) is not listening"
+[ "$tree" = "yes" ] && ok "KT v2 log (read :8089) ready" || bad "KT v2 log (:8089) is not listening"
 
 hdr "9. Trust proxy relay OHTTP (audit N10-03)"
 # Selfhost: nginx and the relay share this host and nginx connects to
@@ -130,8 +130,8 @@ else
     | tail -1 | sed 's/^[^=]*=//; s/[[:space:]"'"'"']//g' || true)
   if [ -z "$trust_raw" ]; then
     ok "OHTTP_TRUSTED_PROXIES empty (correct for selfhost: relay hop = loopback)"
-  elif printf '%s' "$trust_raw" | tr ',' '\n' \
-      | grep -vqE '^(127\.0\.0\.1|::1|127\.0\.0\.0/8)$'; then
+  elif grep -vqE '^(127\.0\.0\.1|::1|127\.0\.0\.0/8)$' \
+      <<<"$(printf '%s' "$trust_raw" | tr ',' '\n')"; then
     bad "OHTTP_TRUSTED_PROXIES=$trust_raw — selfhost has no container network; leave it empty (see deploy/selfhost/README.md)"
   else
     ok "OHTTP_TRUSTED_PROXIES=$trust_raw (loopback-only)"

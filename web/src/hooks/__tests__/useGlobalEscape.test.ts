@@ -36,4 +36,29 @@ describe('useGlobalEscape', () => {
 
     expect(callback).not.toHaveBeenCalled()
   })
+
+  it('does nothing while disabled', () => {
+    const callback = vi.fn()
+    renderHook(() => useGlobalEscape(callback, false))
+    const event = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true })
+
+    window.dispatchEvent(event)
+
+    expect(callback).not.toHaveBeenCalled()
+    expect(event.defaultPrevented).toBe(false)
+  })
+
+  it('calls the latest callback after a rerender without reattaching the listener', () => {
+    const first = vi.fn()
+    const second = vi.fn()
+    const { rerender } = renderHook(({ callback }) => useGlobalEscape(callback), {
+      initialProps: { callback: first }
+    })
+
+    rerender({ callback: second })
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }))
+
+    expect(first).not.toHaveBeenCalled()
+    expect(second).toHaveBeenCalledTimes(1)
+  })
 })

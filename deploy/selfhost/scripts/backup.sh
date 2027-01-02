@@ -22,8 +22,8 @@ STAGE="$BACKUP_DIR/nyx-backup-$TS"
 ARCHIVE="$BACKUP_DIR/nyx-backup-$TS.tar.gz.age"
 
 need() { command -v "$1" >/dev/null 2>&1 || { echo "backup: '$1' is missing. $2" >&2; exit 1; }; }
-need age "Pasang age (mis. ke ~/.local/bin): https://github.com/FiloSottile/age/releases"
-need pg_dump "Pasang postgresql-client."
+need age "Install age (for example in ~/.local/bin): https://github.com/FiloSottile/age/releases"
+need pg_dump "Install postgresql-client."
 [[ -f "$RECIPIENT_FILE" ]] || { echo "backup: recipient age file missing: $RECIPIENT_FILE" >&2; exit 1; }
 [[ -f "$REPO_DIR/server/.env" ]] || { echo "backup: $REPO_DIR/server/.env is missing" >&2; exit 1; }
 
@@ -34,11 +34,16 @@ set +a
 [[ -n "${DATABASE_URL:-}" ]] || { echo "backup: DATABASE_URL is empty" >&2; exit 1; }
 
 mkdir -p "$STAGE"/{env,units,kt}
-restarted=0
+restarted_query=0
+restarted_auditor=0
 restart_kt() {
-  if [[ "$restarted" -eq 1 ]]; then
-    systemctl --user start nyx-kt-query-v2 nyx-kt-auditor-v2 2>/dev/null || true
-    restarted=0
+  if [[ "$restarted_query" -eq 1 ]]; then
+    systemctl --user start nyx-kt-query-v2 2>/dev/null || true
+    restarted_query=0
+  fi
+  if [[ "$restarted_auditor" -eq 1 ]]; then
+    systemctl --user start nyx-kt-auditor-v2 2>/dev/null || true
+    restarted_auditor=0
   fi
 }
 trap restart_kt EXIT
@@ -69,9 +74,19 @@ if [[ -z "$kt_v2_tree_size" || -z "$kt_v2_root" ]]; then
 fi
 
 echo "== 2/5  KT v2 (consistent LevelDB: service stopped temporarily) =="
+if systemctl --user is-active --quiet nyx-kt-query-v2 2>/dev/null; then
+  restarted_query=1
+fi
 if systemctl --user is-active --quiet nyx-kt-auditor-v2 2>/dev/null; then
-  systemctl --user stop nyx-kt-auditor-v2 nyx-kt-query-v2
-  restarted=1
+  restarted_auditor=1
+fi
+# The log process owns the LevelDB lock and writes continuously, even when the
+# auditor is down, so stop the log itself before tar reads its directory.
+if [[ "$restarted_auditor" -eq 1 ]]; then
+  systemctl --user stop nyx-kt-auditor-v2
+fi
+if [[ "$restarted_query" -eq 1 ]]; then
+  systemctl --user stop nyx-kt-query-v2
 fi
 if [[ -d "$STATE_DIR/kt/v2" ]]; then
   tar -C "$STATE_DIR/kt" -czf "$STAGE/kt/kt-v2.tgz" v2

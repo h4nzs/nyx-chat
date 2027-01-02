@@ -226,7 +226,12 @@ export default function Chat() {
               }
             >
               {activeConversation.isGroup ? (
-                <GroupInfoPanel conversationId={asConversationId(activeId)} onClose={() => {}} />
+                // The embedded sidebar never closes; the overlay panel owns Escape.
+                <GroupInfoPanel
+                  conversationId={asConversationId(activeId)}
+                  onClose={() => {}}
+                  closeOnEscape={false}
+                />
               ) : (
                 peerUser && <UserInfoPanel userId={peerUser.id} />
               )}

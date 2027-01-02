@@ -12,8 +12,8 @@
     },
     {
       "path": "packages/keytrans-wasm-v2/dist/keytrans-v2.wasm",
-      "bytes": 278754,
-      "sha256": "03ca01fd27cf1bd6b32f02143321e2e4de341d33ccfc7b065e4746897dcb90f4",
+      "bytes": 280884,
+      "sha256": "399d51227d6e81dab25506c988094f6f84b8144123cbb7391e4973e223ce4c51",
       "source": "packages/keytrans-v2@nyx-kt-v2-fork (NOTICE §2)"
     },
     {

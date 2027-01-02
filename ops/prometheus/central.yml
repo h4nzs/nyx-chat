@@ -9,11 +9,13 @@
 # the `node` and `auditor` series.
 #
 # Run it on `pir-b-ops` with --web.enable-remote-write-receiver,
-# --web.listen-address=127.0.0.1:9090, --storage.tsdb.path=/var/lib/prometheus and
+# --web.listen-address=127.0.0.1:9090 --web.listen-address=10.44.0.5:9090,
+# --storage.tsdb.path=/var/lib/prometheus and
 # --storage.tsdb.retention.time=15d --storage.tsdb.retention.size=2GB.
 #
-# The loopback listen address plus nftables rules that allow port 9090 from agent
-# WG addresses only keep the UI private. Reach it through a tunnel or SSH.
+# Agents on other hosts write to 10.44.0.5:9090 over WireGuard. Loopback stays
+# available for Grafana and SSH tunnels; nftables allows port 9090 only from
+# agent WG addresses, so the UI never opens to the public network.
 
 global:
   evaluation_interval: 30s

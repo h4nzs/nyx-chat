@@ -30,7 +30,10 @@ pub use proto::{
 };
 pub use verify::Error;
 use verify::{verify_distinguished, verify_monitor, verify_search};
-pub use verifying::{AUDITOR_CONTEXT, HEAD_CONTEXT, ML_DSA_65_PUBLIC_KEY_SIZE, ML_DSA_65_SIGNATURE_SIZE, VerifyingKey};
+pub use verifying::{
+    AUDITOR_CONTEXT, HEAD_CONTEXT, ML_DSA_65_PUBLIC_KEY_SIZE, ML_DSA_65_SIGNATURE_SIZE,
+    VerifyingKey,
+};
 
 use crate::proto::AuditorTreeHead;
 
@@ -849,7 +852,7 @@ mod test {
             pos: 42,
             ptrs: Default::default(),
             owned: false,
-            search_key: hex::decode("0123456789").unwrap(),
+            search_key: hex::decode("0123456789").expect("search key hex"),
             max_observed_version: 0,
         };
         assert_eq!(

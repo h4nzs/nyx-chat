@@ -213,7 +213,7 @@ mod test {
             Ok::<u32, InvalidState>(if id < target { 0 } else { 1 })
         });
 
-        (result.unwrap(), ids)
+        (result.expect("guide execution should succeed"), ids)
     }
 
     #[test_case(0, 100; "version 0")]
@@ -221,7 +221,7 @@ mod test {
     fn test_version_proof_guide(version: u32, expected_id: u64) {
         let guide = ProofGuide::for_version(version, SearchRange::for_test(100, 700));
         let (result, ids) = execute_guide(guide, 100, 700, 399);
-        let (result_i, result_id) = result.unwrap();
+        let (result_i, result_id) = result.expect("guide result should exist");
         assert_eq!(ids[result_i], expected_id);
         assert_eq!(result_id, expected_id);
     }
@@ -233,7 +233,7 @@ mod test {
     fn test_most_recent_proof_guide(end: u64, target: u64, expected_id: u64) {
         let guide = ProofGuide::for_most_recent(SearchRange::for_test(100, end));
         let (result, ids) = execute_guide(guide, 100, end, target);
-        let (result_i, result_id) = result.unwrap();
+        let (result_i, result_id) = result.expect("guide result should exist");
         assert_eq!(ids[result_i], expected_id);
         assert_eq!(result_id, expected_id);
     }

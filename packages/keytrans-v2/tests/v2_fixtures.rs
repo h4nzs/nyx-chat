@@ -15,8 +15,8 @@
 use std::time::{Duration, UNIX_EPOCH};
 
 use libsignal_keytrans_v2::{
-    CondensedTreeSearchResponse, DeploymentMode, FullSearchResponse, FullTreeHead,
-    KeyTransparency, LastTreeHead, PublicConfig, SearchContext, SlimSearchRequest, VerifyingKey,
+    CondensedTreeSearchResponse, DeploymentMode, FullSearchResponse, FullTreeHead, KeyTransparency,
+    LastTreeHead, PublicConfig, SearchContext, SlimSearchRequest, VerifyingKey,
 };
 use prost::Message;
 
@@ -40,14 +40,16 @@ impl Config {
     fn parse(raw: &str) -> Self {
         let value: serde_json::Value = serde_json::from_str(raw).expect("config JSON");
         Self {
-            mode: value["mode"].as_u64().expect("mode") as u8,
+            mode: u8::try_from(value["mode"].as_u64().expect("mode")).expect("mode fits u8"),
             signature_key: hex::decode(value["signatureKey"].as_str().expect("signatureKey"))
                 .expect("signatureKey hex"),
             auditor_keys: value["auditorKeys"]
                 .as_array()
                 .expect("auditorKeys")
                 .iter()
-                .map(|key| hex::decode(key.as_str().expect("auditor key")).expect("auditor key hex"))
+                .map(|key| {
+                    hex::decode(key.as_str().expect("auditor key")).expect("auditor key hex")
+                })
                 .collect(),
             search_key: hex::decode(value["searchKey"].as_str().expect("searchKey"))
                 .expect("searchKey hex"),
@@ -92,8 +94,9 @@ fn split_frame(raw: &[u8]) -> (FullTreeHead, CondensedTreeSearchResponse) {
     let head = FullTreeHead::decode(&raw[4..4 + head_len]).expect("FullTreeHead");
     let offset = 4 + head_len;
     let condensed_len = read_len(offset);
-    let condensed = CondensedTreeSearchResponse::decode(&raw[offset + 4..offset + 4 + condensed_len])
-        .expect("CondensedTreeSearchResponse");
+    let condensed =
+        CondensedTreeSearchResponse::decode(&raw[offset + 4..offset + 4 + condensed_len])
+            .expect("CondensedTreeSearchResponse");
     (head, condensed)
 }
 
@@ -167,15 +170,16 @@ fn tampered_signatures_and_v1_vrf_are_rejected() {
 
     let (mut head, condensed) = split_frame(AUDITED);
     head.tree_head.as_mut().unwrap().signatures[0].signature[0] ^= 0xff;
-    assert!(kt
-        .verify_search(
+    assert!(
+        kt.verify_search(
             SlimSearchRequest::new(config.search_key.clone()),
             FullSearchResponse::new(condensed, &head),
             context(),
             false,
             now,
         )
-        .is_err());
+        .is_err()
+    );
 
     let (mut head, condensed) = split_frame(AUDITED);
     head.full_auditor_tree_heads[0]
@@ -183,15 +187,16 @@ fn tampered_signatures_and_v1_vrf_are_rejected() {
         .as_mut()
         .unwrap()
         .signature[0] ^= 0xff;
-    assert!(kt
-        .verify_search(
+    assert!(
+        kt.verify_search(
             SlimSearchRequest::new(config.search_key.clone()),
             FullSearchResponse::new(condensed, &head),
             context(),
             false,
             now,
         )
-        .is_err());
+        .is_err()
+    );
 
     let config = Config::parse(FIRST_CFG);
     let kt = KeyTransparency {
@@ -200,13 +205,40 @@ fn tampered_signatures_and_v1_vrf_are_rejected() {
     let now = UNIX_EPOCH + Duration::from_millis(config.verify_now_ms);
     let (head, mut condensed) = split_frame(FIRST);
     condensed.vrf_proof = vec![1u8; 80];
-    assert!(kt
-        .verify_search(
+    assert!(
+        kt.verify_search(
             SlimSearchRequest::new(config.search_key.clone()),
             FullSearchResponse::new(condensed, &head),
             context(),
             false,
             now,
         )
-        .is_err());
+        .is_err()
+    );
+
+    let (mut head, condensed) = split_frame(FIRST);
+    head.tree_head.as_mut().unwrap().signatures[0].signature[0] ^= 0xff;
+    assert!(
+        kt.verify_search(
+            SlimSearchRequest::new(config.search_key.clone()),
+            FullSearchResponse::new(condensed, &head),
+            context(),
+            false,
+            now,
+        )
+        .is_err()
+    );
+
+    let (mut head, condensed) = split_frame(FIRST);
+    head.tree_head.as_mut().unwrap().signatures.clear();
+    assert!(
+        kt.verify_search(
+            SlimSearchRequest::new(config.search_key.clone()),
+            FullSearchResponse::new(condensed, &head),
+            context(),
+            false,
+            now,
+        )
+        .is_err()
+    );
 }

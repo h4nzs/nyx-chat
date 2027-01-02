@@ -1,4 +1,4 @@
-# Patroni on host `core-b` (10.44.0.2), the second DB host.
+# Patroni on host `core-b` (10.44.0.6), the second DB host.
 # Copy to /etc/patroni/patroni.yml, fill the `__...__` placeholders from the secret
 # manager, then enable the unit. Never commit real values.
 scope: nyx-postgres

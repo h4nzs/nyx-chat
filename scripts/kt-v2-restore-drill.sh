@@ -391,15 +391,15 @@ assert_metrics() {
   local body
   body="$(curl -fsS --max-time 5 "http://127.0.0.1:${METRICS_PORT}/metrics" 2>/dev/null || true)"
   [[ -n "$body" ]] || fail "/metrics on the recovered instance did not respond at :${METRICS_PORT}"
-  echo "$body" | grep -q '^nyx_kt_query_tree_size ' || fail "nyx_kt_query_tree_size is missing"
-  echo "$body" | grep -q '^nyx_kt_query_reads_total{' || fail "nyx_kt_query_reads_total is missing"
-  if echo "$body" | grep -Eq '="[0-9a-fA-F]{32,}"'; then
+  grep -q '^nyx_kt_query_tree_size ' <<<"$body" || fail "nyx_kt_query_tree_size is missing"
+  grep -q '^nyx_kt_query_reads_total{' <<<"$body" || fail "nyx_kt_query_reads_total is missing"
+  if grep -Eq '="[0-9a-fA-F]{32,}"' <<<"$body"; then
     fail "a metric label looks like a long hash (possible identity leak)"
   fi
-  if echo "$body" | grep -Eq '="[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}'; then
+  if grep -Eq '="[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}' <<<"$body"; then
     fail "a metric label looks like a UUID (identity-leak indicator)"
   fi
-  ok "$(echo "$body" | grep -c '^nyx_kt_query_') nyx_kt_query_* series without identity labels"
+  ok "$(grep -c '^nyx_kt_query_' <<<"$body") nyx_kt_query_* series without identity labels"
 }
 
 trap 'cleanup; summary || exit 1' EXIT

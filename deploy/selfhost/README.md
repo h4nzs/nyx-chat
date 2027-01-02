@@ -12,7 +12,7 @@ This deployment uses **systemd user units**. PM2 is not used.
 - System packages: `postgresql`, `valkey`, `cloudflared`, `nginx`, `nodejs`, `pnpm`, `rust`, `go`, `age`, `rclone`.
 - `age` and `rclone` can be installed user-locally on `~/.local/bin` if you don't want sudo.
 
-## Instal / update
+## Install / update
 
 ```bash
 git clone git@github.com:h4nzs/nyx-chat.git ~/nyx-chat

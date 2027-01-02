@@ -247,4 +247,19 @@ withSkip('Key Transparency v2 (WASM)', () => {
       })
     ).toThrow()
   })
+
+  it('rejects a wrong log key in ContactMonitoring mode', () => {
+    const fixture = loadFixture('search-first')
+    const wrongKey = fixture.config.signatureKey.slice()
+    wrongKey[0]! ^= 0xff
+    expect(() =>
+      verifier.verifySearch({
+        config: { ...fixture.config, signatureKey: wrongKey },
+        searchKey: fixture.searchKey,
+        condensedResponse: fixture.condensedResponse,
+        fullTreeHead: fixture.fullTreeHead,
+        now: fixture.now
+      })
+    ).toThrow()
+  })
 })

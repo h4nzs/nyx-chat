@@ -520,7 +520,8 @@ mod test {
             }
         }
 
-        let got = evaluate_batch_proof(&[0, 1, 2, 4, 8, 16], 18, &values, &proof).unwrap();
+        let got = evaluate_batch_proof(&[0, 1, 2, 4, 8, 16], 18, &values, &proof)
+            .expect("batch proof should verify");
         let want = hex!("435b929d1b8da2cb7f35119903c1f72d3f048e30b0dd0081a97b41f8da37f58f");
         assert_eq!(got, want);
     }
